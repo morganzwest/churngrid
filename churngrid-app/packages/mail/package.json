@@ -1,0 +1,19 @@
+{
+  "name": "@churngrid/mail",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@churngrid/egress": "workspace:*",
+    "nodemailer": "^11.0.0"
+  },
+  "devDependencies": {
+    "@churngrid/tokens": "workspace:*",
+    "@types/nodemailer": "^8.0.0",
+    "selfsigned": "^5.4.0",
+    "smtp-server": "^3.14.0"
+  }
+}

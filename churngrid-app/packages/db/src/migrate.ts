@@ -30,6 +30,9 @@ export async function prepareRoles(
     await role('churngrid_privacy', passwords.privacy);
     await role('churngrid_ledger');
     await role('churngrid_lookup');
+    await role('churngrid_auth');
+    // The application has to take this role on by name, for a moment. It never holds its rights all the time
+    await admin.unsafe(`grant churngrid_auth to churngrid_app with inherit false, set true`);
     // The owner hands some functions to these two, which PostgreSQL only allows for a member
     await admin.unsafe(`grant churngrid_ledger, churngrid_lookup to churngrid_owner`);
     await admin.unsafe(`revoke all on schema public from public`);

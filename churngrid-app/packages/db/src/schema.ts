@@ -1,9 +1,10 @@
+import { ROLES } from '@churngrid/contract';
 import { bigint, boolean, customType, integer, jsonb, pgSchema, smallint, text, timestamp } from 'drizzle-orm/pg-core';
 
 /** The tables as TypeScript sees them. The SQL in ../migrations is what makes them. A test keeps the two the same. */
-const churngrid = pgSchema('churngrid');
-const bytes = customType<{ data: Uint8Array }>({ dataType: () => 'bytea' });
-const when = (name: string) => timestamp(name, { withTimezone: true }).notNull();
+export const churngrid = pgSchema('churngrid');
+export const bytes = customType<{ data: Uint8Array }>({ dataType: () => 'bytea' });
+export const when = (name: string) => timestamp(name, { withTimezone: true }).notNull();
 
 export const organisations = churngrid.table('organisations', {
   id: text('id').primaryKey(),
@@ -15,6 +16,16 @@ export const workspaces = churngrid.table('workspaces', {
   id: text('id').primaryKey(),
   orgId: text('org_id').notNull(),
   name: text('name').notNull(),
+  createdAt: when('created_at').defaultNow(),
+});
+
+export const memberships = churngrid.table('memberships', {
+  orgId: text('org_id').notNull(),
+  userId: text('user_id').notNull(),
+  role: text('role', { enum: ROLES }).notNull(),
+  status: text('status', { enum: ['active', 'suspended'] })
+    .notNull()
+    .default('active'),
   createdAt: when('created_at').defaultNow(),
 });
 

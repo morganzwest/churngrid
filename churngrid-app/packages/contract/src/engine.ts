@@ -45,7 +45,7 @@ export const PassageClaims = z
     // Nobody's, when the installation itself connects, such as to its own key service
     org: idOf('organisation').nullable(),
     job: idOf('job').nullable(),
-    use: z.enum(['web', 'database', 'storage']),
+    use: z.enum(['web', 'database', 'storage', 'mail']),
     host: z.string().min(1).max(253),
     port: z.int().min(1).max(65_535),
     expires: z.int().positive(),

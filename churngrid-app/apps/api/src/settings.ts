@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { Auth, breachedList } from '@churngrid/auth';
 import { connect } from '@churngrid/db';
 import { Inside, Outside } from '@churngrid/egress';
+import { Mailer } from '@churngrid/mail';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
 import {
@@ -20,6 +22,17 @@ import { z } from 'zod';
 const secret = z.string().min(1);
 /** Every setting of an installation. A secret may be given as a file instead, by adding _FILE to its name. */
 const Settings = z.object({
+  // Where people open ChurnGrid, such as https://churngrid.example
+  CHURNGRID_ADDRESS: z.url({ protocol: /^https$|^http$/ }).refine((a) => {
+    const { protocol, hostname } = new URL(a);
+    return protocol === 'https:' || hostname === 'localhost' || hostname === '127.0.0.1';
+  }),
+  CHURNGRID_PORT: z.coerce.number().int().min(1).max(65_535).default(8000),
+  CHURNGRID_LISTEN: z.string().default('0.0.0.0'),
+  // How many proxies of your own stand between people and the API
+  CHURNGRID_PROXIES: z.coerce.number().int().min(1).max(5).default(1),
+  CHURNGRID_MAIL: z.url({ protocol: /^smtps?$/ }).optional(),
+  CHURNGRID_MAIL_FROM: z.string().default('ChurnGrid <no-reply@localhost>'),
   CHURNGRID_DATABASE_URL: secret,
   CHURNGRID_TOKEN_PRIVATE_KEY: secret,
   CHURNGRID_GUARD: z.url(),
@@ -42,7 +55,8 @@ const Settings = z.object({
 export type Settings = z.infer<typeof Settings>;
 
 export function readSettings(env: Record<string, string | undefined> = process.env): Settings {
-  const given = { ...env };
+  // An empty value means the same as none, because Compose cannot leave one out
+  const given = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
   for (const name of Object.keys(Settings.shape)) {
     const file = env[`${name}_FILE`];
     if (given[name] === undefined && file && existsSync(file)) given[name] = readFileSync(file, 'utf8').trim();
@@ -97,8 +111,15 @@ export function makeParts(s: Settings) {
   const provider = keyProvider(s, (request) => outside.send({ org: null, job: null }, request));
   const vault = new Vault(provider, s.CHURNGRID_EARLIER_KEY ? [local(s.CHURNGRID_EARLIER_KEY)] : []);
   const s3 = makeS3(s);
+  const breached = breachedList(async (url, headers) => {
+    const answer = await outside.send({ org: null, job: null }, { method: 'GET', url, headers }, 1024 * 1024);
+    if (answer.status !== 200) throw new Error('No list');
+    return answer.body;
+  });
   return {
     db,
+    auth: new Auth({ db, address: s.CHURNGRID_ADDRESS, breached }),
+    mailer: s.CHURNGRID_MAIL ? new Mailer(outside, { url: s.CHURNGRID_MAIL, from: s.CHURNGRID_MAIL_FROM }) : undefined,
     tokens,
     outside,
     vault,

@@ -18,6 +18,9 @@ export const ID_PREFIX = {
   job: 'job',
   sealedValue: 'sv',
   upload: 'up',
+  session: 'ses',
+  signUp: 'sup',
+  mail: 'mail',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

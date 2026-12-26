@@ -7,6 +7,7 @@ import { getTableColumns, getTableName, is, Table } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, migrate, schema, sql, type Tenant } from '../src/index.ts';
+import * as people from '../src/people.ts';
 import { overClient } from '../src/tenant.ts';
 
 let t: TestDatabase;
@@ -24,7 +25,9 @@ const code = (work: Promise<unknown>) =>
     () => 'allowed',
     (e) => e.cause?.code ?? e.code ?? String(e),
   );
-const tables = Object.values(schema).filter((x) => is(x, Table)) as Table[];
+const tablesIn = (from: object) => Object.values(from).filter((x) => is(x, Table)) as Table[];
+const tables = tablesIn(schema);
+const identity = tablesIn(people);
 
 describe('a tenant', () => {
   it('sees its own rows and nobody else’s', async () => {
@@ -87,6 +90,23 @@ describe('a tenant', () => {
 });
 
 describe('without a tenant', () => {
+  it('the tables about people cannot be read at all', async () => {
+    expect(identity).toHaveLength(6);
+    for (const table of identity) {
+      const name = getTableName(table);
+      expect(await code(t.db.withTenant(harbour, (tx) => tx.select().from(table))), name).toBe('42501');
+      expect(await code(t.db.withoutTenant((tx) => tx.delete(table))), name).toBe('42501');
+    }
+  });
+  it('the role for people ends with its work, and sees no tenant', async () => {
+    await t.db.withTenant(harbour, async (tx) => {
+      const inside = await people.asPeople(tx, () => tx.execute(sql`select current_user as name`));
+      expect(inside[0]?.name).toBe('churngrid_auth');
+      expect((await tx.execute(sql`select current_user as name`))[0]?.name).toBe('churngrid_app');
+    });
+    const cross = t.db.withTenant(harbour, (tx) => people.asPeople(tx, () => tx.select().from(schema.workspaces)));
+    expect(await code(cross)).toBe('42501');
+  });
   it('every table looks empty', async () => {
     for (const table of tables)
       expect(await t.db.withoutTenant((tx) => tx.select().from(table)), getTableName(table)).toEqual([]);
@@ -156,7 +176,7 @@ describe('migrations', () => {
         from information_schema.columns where table_schema = 'churngrid' and table_name <> 'migrations'`;
     await admin.end();
     const real = rows.map((r) => `${r.table}.${r.column} ${r.type}${r.optional ? '?' : ''}`).sort();
-    const described = tables
+    const described = [...tables, ...identity]
       .flatMap((table) =>
         Object.values(getTableColumns(table)).map(
           (c) => `${getTableName(table)}.${c.name} ${c.getSQLType()}${c.notNull ? '' : '?'}`,

@@ -4,6 +4,7 @@
 !python
 !scripts
 !package.json
+!tsconfig.base.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 **/node_modules
@@ -12,3 +13,6 @@
 **/dist
 **/test
 **/tests
+**/.next
+**/e2e
+**/test-results

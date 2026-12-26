@@ -6,7 +6,8 @@ const at = (path) => fileURLToPath(new URL(`../.next/${path}`, import.meta.url))
 cpSync(at('static'), at('standalone/apps/console/.next/static'), { recursive: true });
 Object.assign(process.env, {
   PORT: '53010',
-  HOSTNAME: '127.0.0.1',
+  HOSTNAME: 'localhost',
+  CHURNGRID_API: 'http://127.0.0.1:53011',
   CHURNGRID_COMPONENTS: 'on',
   NODE_ENV: 'production',
 });

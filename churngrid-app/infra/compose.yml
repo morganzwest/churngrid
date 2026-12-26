@@ -1,10 +1,13 @@
 # A whole installation. `scripts/network-test.mjs` starts it and tries to break out of it.
 #
-# Four networks. Only `internet` leads outside, and only the guard is on it.
+# Six networks. Two of them lead outside: `internet`, with only the guard, and `street`, with only the front door.
+#   street    the front door, which people reach. It holds no data and no secret but its certificate
+#   edge      the front door, the console and the API
 #   data      the database and the programs that hold a password for it
 #   engine    the app, the engine and storage
 #   reader    the app, the reader, storage and the guard
 #   internet  the guard
+# The front door writes down who is asking, so nothing else may be reached from outside.
 name: ${CHURNGRID_NAME:-churngrid}
 
 x-locked: &locked
@@ -15,6 +18,9 @@ x-locked: &locked
   logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
 
 x-settings: &settings
+  CHURNGRID_ADDRESS: ${CHURNGRID_ADDRESS:?}
+  CHURNGRID_MAIL: ${CHURNGRID_MAIL:-}
+  CHURNGRID_MAIL_FROM: ${CHURNGRID_MAIL_FROM:-ChurnGrid <no-reply@localhost>}
   CHURNGRID_DATABASE_URL: postgres://churngrid_app:${CHURNGRID_APP_PASSWORD:?}@postgres:5432/churngrid
   CHURNGRID_TOKEN_PRIVATE_KEY: ${CHURNGRID_TOKEN_PRIVATE_KEY:?}
   CHURNGRID_GUARD: http://guard:8080
@@ -73,6 +79,38 @@ services:
     restart: "no"
     depends_on: { postgres: { condition: service_healthy }, storage: { condition: service_healthy } }
 
+  front:
+    <<: *locked
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment: { CHURNGRID_ADDRESS: "${CHURNGRID_ADDRESS:?}" }
+    # Lets it use ports 80 and 443, and nothing more
+    cap_add: [NET_BIND_SERVICE]
+    ports: ["${CHURNGRID_HTTPS_PORT:-443}:443", "${CHURNGRID_HTTP_PORT:-80}:80"]
+    networks: [street, edge]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "front:/data"]
+    tmpfs: ["/config"]
+    mem_limit: 256m
+    pids_limit: 100
+    depends_on: [api, console]
+
+  console:
+    <<: *locked
+    build: { context: .., dockerfile: infra/images/console.Dockerfile }
+    networks: [edge]
+    mem_limit: 512m
+    pids_limit: 100
+
+  api:
+    <<: *locked
+    build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { PROGRAM: api } }
+    environment: *settings
+    networks: [edge, data, engine, reader]
+    mem_limit: 1g
+    pids_limit: 200
+    healthcheck:
+      { test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/api/health"], interval: 3s, retries: 20 }
+    depends_on: { prepare: { condition: service_completed_successfully } }
+
   worker:
     <<: *locked
     build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { PROGRAM: worker } }
@@ -123,7 +161,10 @@ networks:
   engine: { internal: true }
   reader: { internal: true }
   internet: {}
+  edge: { internal: true }
+  street: {}
 
 volumes:
+  front:
   postgres:
   storage:

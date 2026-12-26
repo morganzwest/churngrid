@@ -1,0 +1,68 @@
+import { sql } from 'drizzle-orm';
+import { integer, text, timestamp } from 'drizzle-orm/pg-core';
+import { bytes, churngrid, when } from './schema.ts';
+import type { Tx } from './tenant.ts';
+
+/** Who people are. Only packages/auth may import this file, which `pnpm check` makes sure of. */
+export const users = churngrid.table('users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
+  password: text('password'),
+  passwordAt: timestamp('password_at', { withTimezone: true }),
+  createdAt: when('created_at').defaultNow(),
+});
+export const signUps = churngrid.table('sign_ups', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
+  organisation: text('organisation').notNull(),
+  password: text('password').notNull(),
+  createdAt: when('created_at').defaultNow(),
+});
+export const MAIL_KINDS = ['confirm', 'known', 'reset', 'locked', 'changed'] as const;
+export const mails = churngrid.table('mails', {
+  id: text('id').primaryKey(),
+  kind: text('kind', { enum: MAIL_KINDS }).notNull(),
+  userId: text('user_id'),
+  signUpId: text('sign_up_id'),
+  createdAt: when('created_at').defaultNow(),
+  runAfter: when('run_after').defaultNow(),
+  tries: integer('tries').notNull().default(0),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+});
+export const links = churngrid.table('links', {
+  hash: bytes('hash').primaryKey(),
+  kind: text('kind', { enum: ['confirm', 'reset'] }).notNull(),
+  userId: text('user_id'),
+  signUpId: text('sign_up_id'),
+  expiresAt: when('expires_at'),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+});
+export const sessions = churngrid.table('sessions', {
+  id: text('id').primaryKey(),
+  hash: bytes('hash').notNull(),
+  userId: text('user_id').notNull(),
+  strength: text('strength', { enum: ['password', 'full'] }).notNull(),
+  device: text('device').notNull(),
+  address: text('address'),
+  createdAt: when('created_at').defaultNow(),
+  seenAt: when('seen_at').defaultNow(),
+  expiresAt: when('expires_at'),
+});
+export const tries = churngrid.table('tries', {
+  key: bytes('key').primaryKey(),
+  count: integer('count').notNull(),
+  since: when('since'),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+});
+
+/** Takes on the one role that can read these tables, only for the work inside and only in this transaction. */
+export async function asPeople<T>(tx: Tx, work: () => Promise<T>): Promise<T> {
+  await tx.execute(sql`set local role churngrid_auth`);
+  const result = await work();
+  // After an error the whole transaction is undone, and the role with it
+  await tx.execute(sql`reset role`);
+  return result;
+}

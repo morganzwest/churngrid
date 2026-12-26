@@ -4,13 +4,21 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@churngrid/auth": "workspace:*",
+    "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",
     "@churngrid/egress": "workspace:*",
     "@churngrid/ledger": "workspace:*",
+    "@churngrid/mail": "workspace:*",
     "@churngrid/queue": "workspace:*",
     "@churngrid/storage": "workspace:*",
     "@churngrid/tokens": "workspace:*",
     "@churngrid/vault": "workspace:*",
+    "@hono/node-server": "^2.0.0",
+    "hono": "^5.0.0",
     "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@churngrid/testing": "workspace:*"
   }
 }

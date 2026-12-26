@@ -5,6 +5,7 @@ import { build } from 'esbuild';
 rmSync('dist', { recursive: true, force: true });
 await build({
   entryPoints: {
+    api: 'apps/api/src/api.ts',
     worker: 'apps/api/src/worker.ts',
     prepare: 'apps/api/src/prepare.ts',
     guard: 'apps/guard/src/main.ts',

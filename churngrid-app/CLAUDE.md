@@ -14,6 +14,7 @@ Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matchin
 - Every change of state writes an audit entry with `append`, in the same transaction.
 - Permissions come from `packages/contract/src/permissions.ts`, checked on the server.
 - Screens are built from `packages/ui`. A browser's own `select`, `input`, `dialog` or `button` anywhere else fails the lint. A new control goes on the Components page.
+- Who people are is read only by `packages/auth`, through its own database role. An answer never shows whether an email has an account.
 - Only `packages/egress` connects to the outside. Only `packages/db` opens a database connection.
 - Models are plain JSON. No pickle, joblib, dill or cloudpickle.
 - Made-up companies and people only. No real credentials anywhere, including tests.
@@ -22,10 +23,12 @@ Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matchin
 
 ## Commands
 
-|                                      |                                              |
-| ------------------------------------ | -------------------------------------------- |
-| `pnpm check`                         | Every check. Needs Docker. About 40 seconds  |
-| `pnpm check:fast`                    | The same without Docker or the network       |
-| `node scripts/check-the-checks.mjs`  | Plants faults and makes sure they are caught |
-| `pnpm dev:up` then `pnpm db:migrate` | Local database, storage and traces           |
-| `pnpm format`                        | Tidies everything                            |
+|                                      |                                                                                       |
+| ------------------------------------ | ------------------------------------------------------------------------------------- |
+| `pnpm check`                         | Every check. Needs Docker. About a minute                                             |
+| `pnpm try`                           | The console and API to look at, on a throwaway database                               |
+| `pnpm check:network`                 | Starts a whole installation and tries to break out of it. Needs `../churngrid-engine` |
+| `pnpm check:fast`                    | The same without Docker or the network                                                |
+| `node scripts/check-the-checks.mjs`  | Plants faults and makes sure they are caught                                          |
+| `pnpm dev:up` then `pnpm db:migrate` | Local database, storage and traces                                                    |
+| `pnpm format`                        | Tidies everything                                                                     |

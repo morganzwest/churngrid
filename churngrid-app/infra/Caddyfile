@@ -1,0 +1,17 @@
+{
+	admin off
+	persist_config off
+}
+
+{$CHURNGRID_ADDRESS} {
+	encode zstd gzip
+	# Whatever a person claims about their address is thrown away, and the real one is written in its place
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy console:3000 {
+			header_down -x-powered-by
+		}
+	}
+}

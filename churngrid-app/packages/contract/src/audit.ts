@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const AUDIT_TYPES = [
   'signin.ok',
   'signin.failed',
+  'password.changed',
   'mfa.enrolled',
   'mfa.changed',
   'mfa.codes',

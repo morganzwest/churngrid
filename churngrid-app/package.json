@@ -9,6 +9,7 @@
   "scripts": {
     "check": "node scripts/check.mjs",
     "check:fast": "node scripts/check.mjs --fast",
+    "try": "node scripts/try.mjs",
     "dev:up": "docker compose -f infra/compose.dev.yml up -d --wait",
     "dev:down": "docker compose -f infra/compose.dev.yml down",
     "check:network": "node scripts/network-test.mjs",

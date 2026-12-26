@@ -10,7 +10,7 @@
       "entry": ["test/**/*.test.ts", "test/dies.ts"]
     },
     "apps/api": {
-      "entry": ["src/worker.ts", "src/prepare.ts"]
+      "entry": ["src/api.ts", "src/worker.ts", "src/prepare.ts", "test/**/*.test.ts", "test/serve.ts"]
     },
     "apps/guard": {
       "entry": ["src/main.ts"]

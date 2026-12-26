@@ -8,12 +8,19 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 8,
   reporter: 'line',
   forbidOnly: Boolean(process.env.CI),
-  use: { baseURL: 'http://127.0.0.1:53010', locale: 'en-GB', timezoneId: 'Europe/London', trace: 'off' },
+  use: { baseURL: 'http://localhost:53010', locale: 'en-GB', timezoneId: 'Europe/London', trace: 'off' },
   projects: Object.entries(sizes).flatMap(([size, viewport]) =>
     (['light', 'dark'] as const).map((colorScheme) => ({
       name: `${size} ${colorScheme}`,
       use: { viewport, colorScheme, hasTouch: size === 'phone' },
     })),
   ),
-  webServer: { command: 'next build && node e2e/serve.mjs', url: 'http://127.0.0.1:53010/icon.svg', timeout: 90_000 },
+  webServer: [
+    { command: 'next build && node e2e/serve.mjs', url: 'http://localhost:53010/icon.svg', timeout: 90_000 },
+    {
+      command: 'node ../api/test/serve.ts http://localhost:53010 53011 53012',
+      url: 'http://127.0.0.1:53011/api/health',
+      timeout: 90_000,
+    },
+  ],
 });

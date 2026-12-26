@@ -1,27 +1,6 @@
-import AxeBuilder from '@axe-core/playwright';
-import { test as base, expect, type Page } from '@playwright/test';
+import { expect, faults, type Page, phone, test } from './test.ts';
 
-/** Any test fails if the page reports an error, which includes anything the content policy refused. */
-const test = base.extend<{ quiet: undefined }>({
-  quiet: [
-    async ({ page }, use) => {
-      const said: string[] = [];
-      page.on('console', (m) => {
-        if (m.type() === 'error' || m.type() === 'warning') said.push(m.text());
-      });
-      page.on('pageerror', (e) => said.push(String(e)));
-      await use(undefined);
-      expect(said).toEqual([]);
-    },
-    { auto: true },
-  ],
-});
-const faults = async (page: Page) => {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
-};
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.textContent ?? '');
-const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 820;
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/components');

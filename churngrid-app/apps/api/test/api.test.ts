@@ -1,0 +1,151 @@
+import { Auth, type Mail } from '@churngrid/auth';
+import { startDatabase, type TestDatabase } from '@churngrid/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { makeApi } from '../src/app.ts';
+
+const HOME = 'https://churngrid.example';
+const PASSWORD = 'otter candle bridge 42';
+let t: TestDatabase;
+let auth: Auth;
+let app: ReturnType<typeof makeApi>;
+const log: object[] = [];
+let n = 0;
+beforeAll(async () => {
+  t = await startDatabase();
+  auth = new Auth({ db: t.db, address: HOME, breached: async () => false, evenMs: 0 });
+  app = makeApi({ auth, address: HOME, log: (entry) => log.push(entry) });
+});
+afterAll(() => t?.stop());
+beforeEach(() => {
+  n++;
+  log.length = 0;
+});
+
+const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  app.request(path, {
+    method: 'POST',
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+    headers: { origin: HOME, 'content-type': 'application/json', 'x-forwarded-for': `203.0.113.${n}`, ...headers },
+  });
+// What came back, read as whatever the test expects
+// biome-ignore lint/suspicious/noExplicitAny: a test looks inside an answer
+const json = (answer: Response): Promise<any> => answer.json();
+const account = async () => {
+  const email = `person${n}@harbour.example`;
+  await post('/api/auth/sign-up', {
+    organisation: 'Harbour IT Support',
+    name: 'Marta Ellis',
+    email,
+    password: PASSWORD,
+  });
+  const box: Mail[] = [];
+  await auth.sendWaiting(async (m) => void box.push(m));
+  const link = box.find((m) => m.to === email)?.text.match(/#(\S+)/)?.[1];
+  expect((await post('/api/auth/confirm', { link })).status).toBe(200);
+  return email;
+};
+const signIn = async (email: string) => {
+  const answer = await post('/api/auth/sign-in', { email, password: PASSWORD });
+  return { answer, set: answer.headers.get('set-cookie') ?? '' };
+};
+
+describe('signing in', () => {
+  it('gives a cookie that scripts and other sites cannot use', async () => {
+    const { answer, set } = await signIn(await account());
+    expect(answer.status).toBe(200);
+    expect(await json(answer)).toEqual({ next: 'second-step' });
+    expect(set).toMatch(/^__Host-churngrid=[\w-]{43}; /);
+    for (const part of ['Path=/', 'HttpOnly', 'Secure', 'SameSite=Lax']) expect(set).toContain(part);
+    expect(set).not.toContain('Domain');
+  });
+  it('says who is signed in, and signs out only with the session’s own token', async () => {
+    const email = await account();
+    const cookie = (await signIn(email)).set.split(';')[0] ?? '';
+    const me = await json(await app.request('/api/me', { headers: { cookie } }));
+    expect(me).toMatchObject({ name: 'Marta Ellis', email, strength: 'password' });
+    expect((await post('/api/auth/sign-out', {}, { cookie })).status).toBe(403);
+    expect((await post('/api/auth/sign-out', {}, { cookie, 'x-churngrid-token': 'x'.repeat(43) })).status).toBe(403);
+    expect((await post('/api/auth/sign-out', {}, { cookie, 'x-churngrid-token': me.token })).status).toBe(200);
+    expect((await app.request('/api/me', { headers: { cookie } })).status).toBe(401);
+  });
+  it('answers word for word the same for a wrong password and an unknown email', async () => {
+    const email = await account();
+    const answers = await Promise.all(
+      [email, 'nobody@harbour.example'].map(async (address) => {
+        const a = await post('/api/auth/sign-in', { email: address, password: 'wrong password 1' });
+        return { status: a.status, headers: [...a.headers], body: await a.text() };
+      }),
+    );
+    expect(answers[0]).toEqual(answers[1]);
+    expect(answers[0]?.status).toBe(401);
+  });
+  it('says how long to wait when it is locked', async () => {
+    const wrong = { email: `locked${n}@harbour.example`, password: 'wrong password 1' };
+    for (let i = 0; i < 4; i++) await post('/api/auth/sign-in', wrong);
+    const answer = await post('/api/auth/sign-in', wrong);
+    expect(answer.status).toBe(429);
+    expect(Number(answer.headers.get('retry-after'))).toBeGreaterThan(800);
+  });
+});
+
+describe('every request', () => {
+  it.each([
+    ['another site', { origin: 'https://evil.example' }],
+    ['a site with a similar name', { origin: 'https://churngrid.example.evil.example' }],
+    ['no site at all', { origin: '' }],
+    ['a plain form', { 'content-type': 'text/plain' }],
+  ])('from %s cannot change anything', async (_, headers) => {
+    const answer = await post('/api/auth/forgot', { email: 'a@harbour.example' }, headers);
+    expect(answer.status).toBe(403);
+    expect(answer.headers.get('content-type')).toBe('application/problem+json');
+  });
+  it('that is not understood is refused, and says nothing about the inside', async () => {
+    for (const body of ['', 'null', '[]', '{"email":1}', '{"email":"a@b.example","password":"x","more":1}']) {
+      const answer = await post('/api/auth/sign-in', body);
+      expect(answer.status, body).toBe(422);
+      expect((await json(answer)).detail).toBe('The request was not understood.');
+    }
+    expect((await post('/api/auth/sign-in', { email: 'x'.repeat(70_000), password: 'x' })).status).toBe(413);
+    expect((await app.request('/api/nothing')).status).toBe(404);
+  });
+  it('names each field that needs changing', async () => {
+    const answer = await post('/api/auth/sign-up', {
+      organisation: '',
+      name: 'M',
+      email: 'fernhill',
+      password: PASSWORD,
+    });
+    expect(answer.status).toBe(422);
+    expect((await json(answer)).errors.map((e: { field: string }) => e.field)).toEqual(['organisation', 'email']);
+  });
+  it('is never kept by a browser or a proxy', async () => {
+    const answer = await app.request('/api/me');
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(answer.headers.get('content-security-policy')).toContain("default-src 'none'");
+  });
+  it('that fails inside says so without details, and writes down only the kind', async () => {
+    const broken = { signIn: () => Promise.reject(new RangeError('secret words')) } as unknown as Auth;
+    const answer = await makeApi({ auth: broken, address: HOME, log: (e) => log.push(e) }).request(
+      '/api/auth/sign-in',
+      {
+        method: 'POST',
+        body: '{"email":"a@b.example","password":"x"}',
+        headers: { origin: HOME, 'content-type': 'application/json' },
+      },
+    );
+    expect(answer.status).toBe(500);
+    expect(await answer.text()).not.toContain('secret');
+    expect(log).toEqual([{ event: 'request-failed', route: 'POST /api/auth/sign-in', error: 'RangeError' }]);
+  });
+  it('takes the address from our own proxy, not from the person', async () => {
+    const made = { 'x-forwarded-for': `10.9.8.${n}, 198.51.100.200` };
+    for (let i = 0; i < 41; i++)
+      await post(
+        '/api/auth/forgot',
+        { email: `x${i}@harbour.example` },
+        { 'x-forwarded-for': `10.0.0.${i}, 198.51.100.200` },
+      );
+    expect((await post('/api/auth/forgot', { email: 'y@harbour.example' }, made)).status).toBe(429);
+    expect((await post('/api/auth/forgot', { email: 'y@harbour.example' })).status).toBe(202);
+  });
+});

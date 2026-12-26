@@ -139,8 +139,10 @@ const NOT_A_DATABASE = new Set([
   1080, 1723, 2049, 2375, 2376, 2379, 3000, 3128, 3389, 4444, 5000, 5601, 5985, 5986, 6000, 6443, 8000, 8008, 8080,
   8081, 8088, 8443, 8500, 8888, 9000, 9090, 9200, 9443, 10250,
 ]);
-export function portOk(use: 'web' | 'database' | 'storage', port: number): boolean {
+export function portOk(use: 'web' | 'database' | 'storage' | 'mail', port: number): boolean {
   if (use === 'web') return port === 443 || port === 8443;
+  // The installation's own mail server, over TLS. Port 25 has none and is left out
+  if (use === 'mail') return port === 465 || port === 587 || port === 2465 || port === 2587;
   if (use === 'storage') return port === 443 || (port >= 1024 && ![2375, 2376, 3389, 6443, 10250].includes(port));
   return port >= 1024 && port <= 65_535 && !NOT_A_DATABASE.has(port) && !(port >= 5900 && port < 6000);
 }

@@ -11,6 +11,12 @@ module.exports = {
       to: { path: 'node_modules/(postgres|drizzle-orm|pg)/' },
     },
     {
+      name: 'only-auth-reads-people',
+      severity: 'error',
+      from: { path: '^(apps|packages)', pathNot: '^packages/(auth|db)/' },
+      to: { path: '^packages/db/src/people' },
+    },
+    {
       name: 'only-egress-connects-to-the-outside',
       severity: 'error',
       from: { path: '^(apps|packages)', pathNot: '^packages/egress/|/test/' },

@@ -27,6 +27,8 @@ const checks = {
     ? {}
     : {
         'Database, audit and vault tests': ['vitest', 'run', 'packages/db', 'packages/ledger', 'packages/vault'],
+        'Accounts tests': ['vitest', 'run', 'packages/auth'],
+        'API and email tests': ['vitest', 'run', 'apps/api', 'packages/mail'],
         'Queue tests': ['vitest', 'run', 'packages/queue'],
         'Storage tests': ['vitest', 'run', 'packages/storage'],
         'Known faults in packages': ['pnpm', 'audit', '--audit-level', 'moderate'],

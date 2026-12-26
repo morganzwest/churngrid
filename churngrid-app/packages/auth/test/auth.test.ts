@@ -1,0 +1,324 @@
+import { latest } from '@churngrid/ledger';
+import { ACTOR, startDatabase, type TestDatabase } from '@churngrid/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { Auth, AuthFault, type AuthOptions, type Mail } from '../src/index.ts';
+
+const PASSWORD = 'otter candle bridge 42';
+const HOME = 'https://churngrid.example';
+let t: TestDatabase;
+let clock = Date.parse('2026-03-02T09:00:00Z');
+let auth: Auth;
+let box: Mail[] = [];
+let n = 0;
+const make = (more: Partial<AuthOptions> = {}) =>
+  new Auth({
+    db: t.db,
+    address: HOME,
+    breached: async (p) => p === 'correct horse battery',
+    now: () => new Date(clock),
+    evenMs: 0,
+    ...more,
+  });
+const pass = (minutes: number) => {
+  clock += minutes * 60_000;
+};
+// Every test comes from its own address, so that one does not slow another down
+const from = () => ({ address: `203.0.113.${n % 250}`, agent: 'Mozilla/5.0 (Windows NT 10.0) Firefox/140.0' });
+const post = async () => {
+  box = [];
+  await auth.sendWaiting(async (mail) => void box.push(mail));
+  return box;
+};
+const linkIn = (mail: Mail | undefined) => mail?.text.match(/#(\S+)/)?.[1] ?? '';
+const fault = (work: Promise<unknown>) =>
+  work.then(
+    () => {
+      throw new Error('It was allowed');
+    },
+    (e) => {
+      if (!(e instanceof AuthFault)) throw e;
+      return { kind: e.kind, message: e.message, faults: e.faults, wait: e.wait };
+    },
+  );
+const join = async (organisation = 'Harbour IT Support') => {
+  const email = `person${++n}@harbour.example`;
+  await auth.signUp({ organisation, name: 'Marta Ellis', email, password: PASSWORD }, from());
+  const mail = (await post()).find((m) => m.to === email);
+  await auth.confirm(linkIn(mail), from());
+  const { session } = await auth.signIn({ email, password: PASSWORD }, from());
+  const [org] = await auth.organisationsOf(session.user.id);
+  if (!org) throw new Error('No organisation');
+  return { email, userId: session.user.id, org };
+};
+const trail = (orgId: string) =>
+  t.db.withTenant({ orgId, actor: ACTOR }, async (tx) => (await latest(tx)).map((e) => `${e.type}: ${e.text}`));
+
+beforeAll(async () => {
+  t = await startDatabase();
+});
+afterAll(() => t?.stop());
+beforeEach(() => {
+  auth = make();
+  n++;
+  pass(24 * 60 * 2);
+});
+
+describe('making an account', () => {
+  it('needs the link from the email, then makes the person, the organisation and its first audit entry', async () => {
+    const { org, userId } = await join('Harbour IT Support');
+    expect(org).toMatchObject({ name: 'Harbour IT Support', role: 'owner' });
+    expect(await trail(org.id)).toEqual(['org.created: Organisation created']);
+    expect(userId).toMatch(/^usr_/);
+  });
+  it('makes nothing before that', async () => {
+    const email = 'early@harbour.example';
+    await auth.signUp({ organisation: 'Harbour', name: 'Marta', email, password: PASSWORD }, from());
+    expect((await fault(auth.signIn({ email, password: PASSWORD }, from()))).kind).toBe('refused');
+  });
+  it('says what to change, field by field', async () => {
+    const f = await fault(auth.signUp({ organisation: ' ', name: '', email: 'fernhill', password: 'short' }, from()));
+    expect(f.kind).toBe('form');
+    expect(f.faults.map((x) => x.field)).toEqual(['organisation', 'name', 'email', 'password']);
+  });
+  it.each([
+    ['correct horse battery', /stolen/],
+    ['aaaaaaaaaaaaaa', /different/],
+    ['somebody 12345', /email/],
+    ['x'.repeat(201), /at most|different/],
+  ])('refuses the password %s', async (password, message) => {
+    const form = { organisation: 'A', name: 'B', email: 'somebody@harbour.example', password };
+    expect((await fault(auth.signUp(form, from()))).faults[0]?.message).toMatch(message);
+  });
+  it('gives the same answer for an address that has an account, and tells its owner by email', async () => {
+    const { email } = await join();
+    const again = {
+      organisation: 'Other',
+      name: 'Someone',
+      email: email.toUpperCase(),
+      password: 'another long one 77',
+    };
+    expect(await auth.signUp(again, from())).toBeUndefined();
+    const [mail] = await post();
+    expect(mail).toMatchObject({ to: email, subject: 'You already have a ChurnGrid account' });
+    expect((await fault(auth.signIn({ email, password: 'another long one 77' }, from()))).kind).toBe('refused');
+  });
+  it('confirms once, not after a day, and only one of two requests', async () => {
+    const email = 'twice@harbour.example';
+    const form = { organisation: 'Harbour', name: 'Marta', email, password: PASSWORD };
+    await auth.signUp(form, from());
+    await auth.signUp({ ...form, password: 'a second password 5' }, from());
+    const [first, second] = (await post()).map(linkIn);
+    await auth.confirm(first ?? '', from());
+    expect((await fault(auth.confirm(first ?? '', from()))).kind).toBe('link');
+    expect((await fault(auth.confirm(second ?? '', from()))).kind).toBe('link');
+    await auth.signUp({ ...form, email: 'late@harbour.example' }, from());
+    const [late] = (await post()).map(linkIn);
+    pass(24 * 60 + 1);
+    expect((await fault(auth.confirm(late ?? '', from()))).kind).toBe('link');
+  });
+  it('puts nothing that was typed into an email, and does not fill an inbox', async () => {
+    const form = {
+      organisation: 'Visit evil.example',
+      name: 'Win a prize',
+      email: 'victim@else.example',
+      password: PASSWORD,
+    };
+    for (let i = 0; i < 6; i++) await auth.signUp(form, from());
+    const mails = await post();
+    expect(mails).toHaveLength(3);
+    for (const m of mails) {
+      expect(`${m.subject}${m.text}`).not.toMatch(/evil|prize/);
+      expect(m.text.match(/https?:\S+/g)?.every((u) => u.startsWith(`${HOME}/`))).toBe(true);
+    }
+  });
+});
+
+describe('signing in', () => {
+  it('works whatever the capitals, and only leads to the second step', async () => {
+    const { email } = await join();
+    const { secret } = await auth.signIn({ email: ` ${email.toUpperCase()} `, password: PASSWORD }, from());
+    expect(await auth.session(secret)).toMatchObject({ strength: 'password', user: { email, name: 'Marta Ellis' } });
+    pass(16);
+    expect(await auth.session(secret)).toBeUndefined();
+  });
+  it('answers the same for a wrong password and an email nobody has, up to and after the lock', async () => {
+    const { email, org } = await join();
+    const answers = async (address: string) => {
+      const said = [];
+      for (let i = 0; i < 7; i++)
+        said.push(await fault(auth.signIn({ email: address, password: 'wrong password 1' }, from())));
+      return said;
+    };
+    const real = await answers(email);
+    expect(await answers('nobody@harbour.example')).toEqual(real);
+    expect(real.map((r) => r.kind)).toEqual(['refused', 'refused', 'refused', 'refused', 'locked', 'locked', 'locked']);
+    expect((await trail(org.id)).slice(0, 5)).toEqual([
+      'signin.failed: Wrong password. Locked for 15 minutes',
+      ...Array(4).fill('signin.failed: Wrong password'),
+    ]);
+    expect((await post()).map((m) => [m.to, m.subject])).toEqual([
+      [email, 'Your ChurnGrid account is locked for 15 minutes'],
+    ]);
+    // The right password does not open a locked account, and does not say that it was right
+    expect((await fault(auth.signIn({ email, password: PASSWORD }, from()))).kind).toBe('locked');
+    pass(15.1);
+    expect((await auth.signIn({ email, password: PASSWORD }, from())).session.user.email).toBe(email);
+  });
+  it('checks no more than five when a hundred arrive together', async () => {
+    const { email } = await join();
+    const tries = Array.from({ length: 100 }, (_, i) => {
+      // From many addresses, so that only the count for the person can stop them
+      const address = { address: `198.51.100.${i}` };
+      return auth.signIn({ email, password: i === 99 ? PASSWORD : `guess number ${i}` }, address).then(
+        () => 'in',
+        (e) => e.kind,
+      );
+    });
+    const kinds = await Promise.all(tries);
+    expect(kinds.filter((k) => k === 'refused').length).toBeLessThanOrEqual(5);
+    expect(kinds.filter((k) => k === 'locked').length).toBeGreaterThanOrEqual(94);
+  });
+  it('starts counting again after a right password', async () => {
+    const { email } = await join();
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 4; i++) await fault(auth.signIn({ email, password: 'wrong password 1' }, from()));
+      await auth.signIn({ email, password: PASSWORD }, from());
+    }
+  });
+  it('slows down an address that tries many accounts, and nobody else', async () => {
+    const address = { address: '192.0.2.77' };
+    const { email } = await join();
+    let i = 0;
+    for (; i < 60; i++) {
+      const f = await fault(auth.signIn({ email: `guess${i}@harbour.example`, password: 'wrong password 1' }, address));
+      if (f.kind === 'locked') break;
+    }
+    expect(i).toBeGreaterThanOrEqual(39);
+    expect(i).toBeLessThan(45);
+    expect((await fault(auth.signIn({ email, password: PASSWORD }, address))).kind).toBe('locked');
+    await auth.signIn({ email, password: PASSWORD }, from());
+  });
+  it('takes the same time whether or not the email exists', async () => {
+    const { email } = await join();
+    const real = make({ evenMs: 400 });
+    const time = async (address: string) => {
+      const at = performance.now();
+      await fault(real.signIn({ email: address, password: 'wrong password 1' }, from()));
+      return performance.now() - at;
+    };
+    const known: number[] = [];
+    const unknown: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      known.push(await time(email));
+      unknown.push(await time('nobody-here@harbour.example'));
+    }
+    const middle = (all: number[]) => all.sort((a, b) => a - b)[Math.floor(all.length / 2)] ?? 0;
+    expect(Math.min(...known, ...unknown)).toBeGreaterThanOrEqual(398);
+    expect(Math.abs(middle(known) - middle(unknown))).toBeLessThan(15);
+  });
+  it('ends when the person signs out', async () => {
+    const { email } = await join();
+    const { secret, session } = await auth.signIn({ email, password: PASSWORD }, from());
+    await auth.signOut(session, from());
+    expect(await auth.session(secret)).toBeUndefined();
+  });
+});
+
+describe('a forgotten password', () => {
+  it('is replaced once with an emailed link, and ends every session', async () => {
+    const { email, org } = await join();
+    const { secret } = await auth.signIn({ email, password: PASSWORD }, from());
+    await auth.forgot({ email }, from());
+    await auth.forgot({ email }, from());
+    const [link = '', other = ''] = (await post()).map(linkIn);
+    expect((await fault(auth.reset(link, 'short', from()))).faults[0]?.field).toBe('password');
+    await auth.reset(link, 'a brand new password 9', from());
+    expect(await auth.session(secret)).toBeUndefined();
+    expect((await fault(auth.reset(link, 'a brand new password 8', from()))).kind).toBe('link');
+    // An older link must not undo it
+    expect((await fault(auth.reset(other, 'a brand new password 8', from()))).kind).toBe('link');
+    expect((await fault(auth.signIn({ email, password: PASSWORD }, from()))).kind).toBe('refused');
+    await auth.signIn({ email, password: 'a brand new password 9' }, from());
+    expect((await post())[0]?.subject).toBe('Your ChurnGrid password was changed');
+    expect((await trail(org.id)).some((e) => e.startsWith('password.changed'))).toBe(true);
+  });
+  it('says nothing about an address nobody has, and sends nothing', async () => {
+    expect(await auth.forgot({ email: 'nobody@harbour.example' }, from())).toBeUndefined();
+    expect(await post()).toEqual([]);
+  });
+  it('has a link that lasts 30 minutes and cannot be used for anything else', async () => {
+    const { email } = await join();
+    await auth.forgot({ email }, from());
+    const [link = ''] = (await post()).map(linkIn);
+    expect((await fault(auth.confirm(link, from()))).kind).toBe('link');
+    pass(31);
+    expect((await fault(auth.reset(link, 'a brand new password 9', from()))).kind).toBe('link');
+  });
+});
+
+describe('what is kept', () => {
+  it('holds no password, session or link that could be used', async () => {
+    const { email } = await join();
+    const { secret } = await auth.signIn({ email, password: PASSWORD }, from());
+    await auth.forgot({ email }, from());
+    const [link = ''] = (await post()).map(linkIn);
+    const everything = await t.asAdmin(async (admin) => {
+      const tables = await admin<{ name: string }[]>`select relname as name from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace where nspname = 'churngrid' and relkind = 'r'`;
+      const rows = await Promise.all(
+        tables.map(({ name }) => admin.unsafe(`select x::text as text from churngrid.${name} x`)),
+      );
+      return rows
+        .flat()
+        .map((r) => r.text)
+        .join('\n');
+    });
+    expect(everything).toContain(email);
+    for (const kept of [PASSWORD, secret, link]) {
+      expect(kept.length).toBeGreaterThan(12);
+      expect(everything).not.toContain(kept);
+      expect(everything).not.toContain(Buffer.from(kept).toString('hex'));
+      expect(everything).not.toContain(Buffer.from(kept, 'base64url').toString('hex'));
+    }
+  });
+  it('is removed when it runs out', async () => {
+    await join();
+    await auth.forgot({ email: `person${n}@harbour.example` }, from());
+    await post();
+    pass(24 * 60 * 9);
+    await auth.tidy();
+    const left = await t.asAdmin(
+      (admin) => admin`select
+      (select count(*) from churngrid.sessions)::int + (select count(*) from churngrid.links)::int
+      + (select count(*) from churngrid.mails)::int + (select count(*) from churngrid.sign_ups)::int as n`,
+    );
+    expect(left[0]?.n).toBe(0);
+  });
+});
+
+describe('an email that cannot be sent', () => {
+  it('is tried again later with a new link, and stops after six', async () => {
+    await auth.signUp({ organisation: 'A', name: 'B', email: 'slow@harbour.example', password: PASSWORD }, from());
+    const seen: string[] = [];
+    const fails = async (mail: Mail) => {
+      seen.push(linkIn(mail));
+      throw new Error('no answer');
+    };
+    for (let i = 0; i < 9; i++) {
+      await auth.sendWaiting(fails).catch(() => {});
+      pass(24 * 60);
+    }
+    expect(seen).toHaveLength(6);
+    expect(new Set(seen).size).toBe(6);
+  });
+  it('is sent once when two workers look at the same moment', async () => {
+    await auth.signUp({ organisation: 'A', name: 'B', email: 'once@harbour.example', password: PASSWORD }, from());
+    const seen: string[] = [];
+    const send = async (mail: Mail) => {
+      await new Promise((done) => setTimeout(done, 50));
+      seen.push(mail.to);
+    };
+    await Promise.all([1, 2, 3].map(() => auth.sendWaiting(send)));
+    expect(seen).toEqual(['once@harbour.example']);
+  });
+});

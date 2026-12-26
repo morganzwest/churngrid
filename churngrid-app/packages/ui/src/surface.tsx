@@ -63,7 +63,9 @@ export function Message(props: { tone: Tone; title?: ReactNode; children?: React
       <Icon className="ic" aria-hidden />
       <div>
         <p>
-          {props.title && <strong>{props.title}</strong>} {props.children}
+          {props.title && <strong>{props.title}</strong>}
+          {props.title && ' '}
+          {props.children}
         </p>
       </div>
       {props.actions}

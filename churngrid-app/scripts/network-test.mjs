@@ -1,14 +1,29 @@
 // Starts a whole installation with throwaway secrets, then tries to break out of its networks from the inside.
 // Everything it makes has its own name, and is removed at the end.
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { request as http } from 'node:http';
+import { request as https } from 'node:https';
+import { createServer } from 'node:net';
 import { makeTokenKeys, TokenMaker } from '../packages/tokens/src/index.ts';
 
 const name = `churngrid-nettest-${process.pid}`;
 const secret = () => randomBytes(24).toString('base64url');
 const keys = makeTokenKeys();
+const freePort = () =>
+  new Promise((done) => {
+    const server = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+const [httpsPort, httpPort] = [await freePort(), await freePort()];
+const SITE = 'churngrid.localhost';
 const env = {
   ...process.env,
+  CHURNGRID_ADDRESS: `https://${SITE}`,
+  CHURNGRID_HTTPS_PORT: String(httpsPort),
+  CHURNGRID_HTTP_PORT: String(httpPort),
   CHURNGRID_NAME: name,
   CHURNGRID_ADMIN_PASSWORD: secret(),
   CHURNGRID_OWNER_PASSWORD: secret(),
@@ -50,9 +65,121 @@ const throughGuard = async (host, port, pass) => {
   return output;
 };
 
+/** As a person's browser would, from outside. The certificate is the front door's own, because the name is made up. */
+const visit = (path, { method = 'GET', body, headers = {}, secure = true } = {}) =>
+  new Promise((done) => {
+    const asked = (secure ? https : http)(
+      {
+        host: '127.0.0.1',
+        port: secure ? httpsPort : httpPort,
+        servername: SITE,
+        rejectUnauthorized: false,
+        method,
+        path,
+        headers: { host: SITE, ...headers },
+      },
+      (answer) => {
+        let text = '';
+        answer.on('data', (d) => {
+          text += d;
+        });
+        answer.on('end', () => done({ status: answer.statusCode, headers: answer.headers, text }));
+      },
+    );
+    asked.on('error', (e) => done({ status: 0, headers: {}, text: String(e) }));
+    asked.end(body);
+  });
+const change = (path, body, headers = {}) =>
+  visit(path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { origin: `https://${SITE}`, 'content-type': 'application/json', ...headers },
+  });
+const psql = async (query) =>
+  (await run(['exec', '-T', 'postgres', 'psql', '-U', 'postgres', '-d', 'churngrid', '-Atc', query])).output;
+const reachFromNode = async (service, host, port) =>
+  (
+    await run([
+      'exec',
+      '-T',
+      service,
+      'node',
+      '-e',
+      `const s=require('net').connect(${port},'${host}');s.setTimeout(3000,()=>{console.log('silent');process.exit()});s.on('connect',()=>{console.log('open');process.exit()});s.on('error',e=>{console.log(e.code);process.exit()})`,
+    ])
+  ).output;
+
 const closed = (got) => got !== 'open' && !got.includes('Traceback');
 const open = (got) => got === 'open';
 const tests = {
+  'a person sees the sign-in page over TLS, with every protection': [
+    async () => {
+      const { status, headers, text } = await visit('/sign-in');
+      const policy = headers['content-security-policy'] ?? '';
+      return [
+        status,
+        text.includes('Sign in'),
+        /script-src 'self' 'nonce-/.test(policy),
+        policy.includes("frame-ancestors 'none'"),
+        Boolean(headers['strict-transport-security']),
+        'x-powered-by' in headers || 'x-middleware-rewrite' in headers,
+      ].join(' ');
+    },
+    (got) => got === '200 true true true true false',
+  ],
+  'a page asked for without TLS is sent to TLS': [
+    async () => {
+      const { status, headers } = await visit('/sign-in', { secure: false });
+      return `${status} ${headers.location}`;
+    },
+    (got) => got === `308 https://${SITE}/sign-in`,
+  ],
+  'somebody can ask for an account, and a made-up address for themselves is not believed': [
+    async () => {
+      const account = {
+        organisation: 'Harbour',
+        name: 'Marta',
+        email: 'marta@harbour.example',
+        password: 'otter bridge 42',
+      };
+      const { status } = await change('/api/auth/sign-up', account, { 'x-forwarded-for': '6.6.6.6' });
+      const key = createHash('sha256').update('address:6.6.6.6').digest('hex');
+      return `${status} ${await psql(`select count(*) > 0, count(*) filter (where encode(key, 'hex') = '${key}') from churngrid.tries`)}`;
+    },
+    (got) => got === '202 t|0',
+  ],
+  'another site cannot ask for a change': [
+    async () => (await change('/api/auth/forgot', { email: 'a@b.example' }, { origin: 'https://evil.example' })).status,
+    (got) => got === 403,
+  ],
+  'only the front door can be reached from outside': [
+    async () =>
+      (await run(['ps', '--format', '{{.Service}}={{range .Publishers}}{{if .PublishedPort}}x{{end}}{{end}}'])).output
+        .split('\n')
+        .filter((l) => /=x/.test(l))
+        .map((l) => l.split('=')[0])
+        .join(' '),
+    (got) => got === 'front',
+  ],
+  'the console sees only the API and the front door': [
+    async () =>
+      (
+        await Promise.all(
+          [
+            ['postgres', 5432],
+            ['storage', 8333],
+            ['engine', 8000],
+            ['guard', 8080],
+            ['1.1.1.1', 443],
+            ['api', 8000],
+          ].map(([host, port]) => reachFromNode('console', host, port)),
+        )
+      )
+        .map((r) => (r === 'open' ? 'open' : 'closed'))
+        .join(' '),
+    (got) => got === 'closed closed closed closed closed open',
+  ],
+  'the API cannot reach the internet directly': [() => reachFromNode('api', '1.1.1.1', 443), closed],
   'the engine cannot reach the internet by address': [() => reach('engine', '1.1.1.1', 443), closed],
   'the engine cannot reach the internet by IPv6': [() => reach('engine', '2606:4700:4700::1111', 443), closed],
   'the engine cannot look up a name outside': [() => reach('engine', 'example.com', 443), closed],
@@ -124,24 +251,13 @@ const tests = {
   'the worker anchored the audit chains': [
     async () => {
       for (let i = 0; i < 20; i++) {
-        const { output } = await run([
-          'exec',
-          '-T',
-          'postgres',
-          'psql',
-          '-U',
-          'postgres',
-          '-d',
-          'churngrid',
-          '-Atc',
-          'select name from churngrid.schedules where last_ok_at is not null order by name',
-        ]);
-        if (output.split('\n').length === 2) return output.replace('\n', ' ');
+        const output = await psql('select name from churngrid.schedules where last_ok_at is not null order by name');
+        if (output.split('\n').length === 3) return output.replaceAll('\n', ' ');
         await new Promise((r) => setTimeout(r, 500));
       }
       return (await run(['logs', 'worker'])).output.slice(-1500);
     },
-    (got) => got === 'anchor-audit wrap-keys',
+    (got) => got === 'anchor-audit tidy-people wrap-keys',
   ],
 };
 
@@ -151,7 +267,20 @@ try {
   const built = await run(['build', '--quiet']);
   if (!built.ok) throw new Error(built.output.slice(-4000));
   console.log(`Images built in ${((Date.now() - started) / 1000).toFixed(0)}s`);
-  const up = await run(['up', '-d', '--wait', 'worker', 'engine', 'reader', 'guard', 'postgres', 'storage']);
+  const up = await run([
+    'up',
+    '-d',
+    '--wait',
+    'front',
+    'api',
+    'console',
+    'worker',
+    'engine',
+    'reader',
+    'guard',
+    'postgres',
+    'storage',
+  ]);
   // `--wait` also reports the one that is meant to finish
   const state = await run(['ps', '-a', '--format', '{{.Service}} {{.State}} {{.ExitCode}}']);
   if (/exited [^0]|restarting/.test(state.output))

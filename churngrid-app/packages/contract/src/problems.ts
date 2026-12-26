@@ -14,10 +14,13 @@ export type Problem = z.infer<typeof Problem>;
 
 export const PROBLEMS = {
   'bad-key': { status: 401, title: 'The key was not accepted' },
+  'sign-in-refused': { status: 401, title: 'You are not signed in' },
   'not-allowed': { status: 403, title: 'This is not allowed' },
   'not-found': { status: 404, title: 'Nothing here' },
   'no-live-version': { status: 409, title: 'No version is live' },
   'key-reused': { status: 409, title: 'This request was already used for something else' },
+  'link-not-valid': { status: 410, title: 'This link no longer works' },
+  'the-form-has-problems': { status: 422, title: 'Something needs changing' },
   'the-record-has-problems': { status: 422, title: 'The record has problems' },
   'too-many-requests': { status: 429, title: 'Too many requests' },
   unexpected: { status: 500, title: 'Something went wrong' },

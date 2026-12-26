@@ -13,6 +13,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 | T0.7 Outbound guard and networks         | Done         | `pnpm check:network` starts a whole installation and tries to break out of it. It is not in CI, because it needs the engine repository beside this one |
 | T0.8 Queue, reader and engine skeleton   | Done         | A killed worker's job carries on elsewhere. Memory limits do not apply on Windows, only on Linux                                                       |
 | T0.9 Design system and shell             | Done         | Measured against the prototype at 360 and 1440 px in both themes. Tried in Chromium only                                                               |
+| T1.1 Accounts and passwords              | Done         | Sign up, confirm, sign in, forgotten password and locks. No real mail service has been tried, only a stand-in server over TLS                          |
 
 ## Differences from the plan
 
@@ -26,3 +27,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **"Type or pick" chooses nothing until the down arrow is pressed.** Otherwise Enter would replace a new value with the first suggestion.
 - **Azure RSA keys** can wrap a value for anyone who has the public half. Database permissions, and not the wrapping, are what stop a planted key.
 - **Vault Transit** only over https.
+- **Our own sign-in code on Node's cryptography, not Better Auth.** Better Auth 1.7 saves session tokens as they are, with no setting to save only their fingerprint (SEC-11), and does not remember that a six-digit code was used (FR-14). Both would have meant replacing its core. Passkeys and company sign-on will still use known libraries.
+- **An organisation is made when the email is confirmed,** not when the form is sent, so nobody can claim an address that is not theirs. Two organisations may have the same name.
+- **Tries are counted by email, whether or not anybody has it.** An unknown address therefore locks in the same way, and the answer gives nothing away.
+- **A front door (Caddy) stands before the console and the API.** It writes down who is asking. The console's own way to the API is for development and tests only.

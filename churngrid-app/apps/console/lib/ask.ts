@@ -1,0 +1,67 @@
+'use client';
+import { type RefObject, useRef, useState } from 'react';
+
+interface Problem {
+  status: number;
+  detail: string;
+  errors?: { field: string; message: string }[];
+}
+/** What the API refused, in words for the person. */
+export class Refused extends Error {
+  readonly problem: Problem;
+  constructor(problem: Problem) {
+    super(problem.detail);
+    this.problem = problem;
+  }
+}
+
+/** The one way the console talks to the API. */
+export async function ask<T = unknown>(path: string, body?: object, token?: string): Promise<T> {
+  const headers = { 'content-type': 'application/json', ...(token ? { 'x-churngrid-token': token } : {}) };
+  let answer: Response;
+  try {
+    // biome-ignore lint/style/noRestrictedGlobals: in a browser, and only ever to our own address
+    answer = await fetch(`/api${path}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : {});
+  } catch {
+    throw new Refused({ status: 0, detail: 'ChurnGrid cannot be reached. Check your connection and try again.' });
+  }
+  const said = await answer.json().catch(() => undefined);
+  if (answer.ok && said !== undefined) return said as T;
+  throw new Refused(
+    said?.detail ? said : { status: answer.status, detail: 'Something went wrong. Try again in a minute.' },
+  );
+}
+
+/** Runs one form: busy while it waits, each fault beside its field, and the focus on the first of them. */
+export function useForm(form: RefObject<HTMLFormElement | null>) {
+  const [busy, setBusy] = useState(false);
+  const [faults, setFaults] = useState<Record<string, string>>({});
+  const [message, setMessage] = useState('');
+  const running = useRef(false);
+  const show = (next: Record<string, string>, text = '') => {
+    setFaults(next);
+    setMessage(text);
+    const first = [...(form.current?.elements ?? [])].find((e) => (e as HTMLInputElement).name in next);
+    (first as HTMLElement | undefined)?.focus();
+  };
+  const run = async (work: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      await work();
+      show({});
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      const errors = error.problem.errors ?? [];
+      show(Object.fromEntries(errors.map((e) => [e.field, e.message])), errors.length ? '' : error.problem.detail);
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  return { busy, faults, message, run };
+}
+/** What a form holds, as text. */
+export const valuesOf = (form: HTMLFormElement | null) =>
+  Object.fromEntries([...new FormData(form ?? undefined)].map(([name, value]) => [name, String(value)]));
