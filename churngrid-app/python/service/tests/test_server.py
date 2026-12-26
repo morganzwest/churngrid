@@ -1,0 +1,122 @@
+"""The server over real HTTP, because hanging up is how a job is cancelled."""
+
+import json
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+from test_tokens import CLAIMS, PUBLIC, make
+
+from churngrid_service.server import Limits, make_app
+
+SMALL = Limits(memory=512 * 1024**2, seconds=20)
+
+
+def app(target: str, limits: Limits = SMALL, at_once: int = 2):
+    return make_app("engine", PUBLIC, {"train": (f"sample_work:{target}", limits)}, at_once=at_once, beat=0.1)
+
+
+@pytest.fixture
+def serve(monkeypatch: pytest.MonkeyPatch) -> Iterator:
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parent))
+    monkeypatch.setenv("A_SECRET", "x")
+    servers = []
+
+    def start(application) -> str:
+        server = uvicorn.Server(uvicorn.Config(application, port=0, log_level="error"))
+        thread = threading.Thread(target=server.run)
+        thread.start()
+        while not server.started:
+            time.sleep(0.01)
+        servers.append((server, thread))
+        return f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+
+    yield start
+    for server, thread in servers:
+        server.should_exit = True
+        thread.join(10)
+
+
+def headers(**claims: object) -> dict[str, str]:
+    return {"authorization": f"Bearer {make({**CLAIMS, 'expires': int(time.time()) + 60, **claims})}"}
+
+
+def ask(url: str, body: object = None, **claims: object) -> list[dict]:
+    answer = httpx.post(f"{url}/jobs", headers=headers(**claims), json=body or {}, timeout=30)
+    return [event for line in answer.text.splitlines() if (event := json.loads(line))["type"] != "alive"]
+
+
+def test_runs_a_job_in_a_new_process_each_time(serve) -> None:
+    url = serve(app("add"))
+    first, second = ask(url, {"a": 1, "b": 2}), ask(url, {"a": 1, "b": 2})
+    assert first[0] == {"type": "progress", "percent": 50}
+    assert (first[1]["type"], first[1]["result"]["sum"]) == ("done", 3)
+    assert first[1]["result"]["pid"] != second[1]["result"]["pid"]
+
+
+def test_needs_the_right_token(serve) -> None:
+    url = serve(app("add"))
+    body = {"a": 1, "b": 2}
+    assert httpx.post(f"{url}/jobs", json=body).status_code == 401
+    assert httpx.post(f"{url}/jobs", json=body, headers=headers(expires=1)).status_code == 401
+    assert httpx.post(f"{url}/jobs", json=body, headers=headers(**{"for": "reader"})).status_code == 401
+    assert httpx.post(f"{url}/jobs", json=body, headers=headers(kind="drift")).status_code == 501
+    assert httpx.post(f"{url}/jobs", content="[1]", headers=headers()).status_code == 400
+    assert httpx.get(f"{url}/health").json() == {"service": "engine"}
+    assert httpx.get(f"{url}/docs").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("target", "says", "again"),
+    [
+        ("refuse", "The table has no dates.", False),
+        ("crash", "Something went wrong on our side", True),
+        ("die", "too much memory or time", False),
+        ("missing", "Something went wrong on our side", True),
+    ],
+)
+def test_says_how_a_job_failed_and_never_quotes_a_row(serve, target: str, says: str, again: bool) -> None:
+    [event] = ask(serve(app(target)))
+    assert (event["type"], event["again"]) == ("failed", again)
+    assert says in event["problem"]
+    assert "Harbour" not in json.dumps(event)
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no such limits. Run in a container by the network test"
+)
+def test_stops_a_job_that_wants_too_much_memory(serve) -> None:
+    [event] = ask(serve(app("greedy")))
+    assert event["type"] == "failed"
+    assert "memory" in event["problem"]
+
+
+def test_stops_a_job_that_takes_too_long(serve, tmp_path: Path) -> None:
+    [event] = ask(serve(app("slow", Limits(seconds=2))), {"note": str(tmp_path / "note")})
+    assert "longer than one job" in event["problem"]
+
+
+def test_hanging_up_stops_the_job_and_frees_its_place(serve, tmp_path: Path) -> None:
+    url, note = serve(app("slow", at_once=1)), tmp_path / "note"
+    with httpx.stream("POST", f"{url}/jobs", headers=headers(), json={"note": str(note)}) as answer:
+        lines = answer.iter_lines()
+        while not note.exists():
+            next(lines)
+        busy = httpx.post(f"{url}/jobs", headers=headers(), json={"note": str(note)})
+        assert (busy.status_code, busy.json()["again"]) == (503, True)
+    deadline = time.time() + 10
+    # A place comes free only once the process has really ended
+    while httpx.post(f"{url}/jobs", headers=headers(), content="{}", timeout=0.5).status_code == 503:
+        assert time.time() < deadline
+        time.sleep(0.05)
+    assert note.read_text() != "finished"
+
+
+def test_a_job_does_not_see_our_settings(serve) -> None:
+    [event] = ask(serve(app("environment")))
+    assert "A_SECRET" not in event["result"]

@@ -1,35 +1,43 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
 import {
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
+  PutObjectCommand,
   type S3Client,
   S3ServiceException,
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import type { FilePass } from '@churngrid/contract';
 import type { Db, Tenant } from '@churngrid/db';
 import type { Vault } from '@churngrid/vault';
-import { DamagedFile, decrypt, encrypt, HEADER, locate, PIECE, readHeader, unlock } from './format.ts';
+import {
+  DamagedFile,
+  decrypt,
+  encrypt,
+  type FileKey,
+  HEADER,
+  header,
+  locate,
+  PIECE,
+  readHeader,
+  unlock,
+} from './format.ts';
 import { folderOf, type Item, pathOf } from './path.ts';
 
-export { S3Client } from '@aws-sdk/client-s3';
 export { LockedAnchors } from './anchors.ts';
+export { connectStorage } from './connect.ts';
 export { DamagedFile } from './format.ts';
 export { type Item, PARTS } from './path.ts';
+export { prepareBuckets } from './prepare.ts';
 
 export class NoSuchFile extends Error {
   override readonly name = 'NoSuchFile';
 }
 export class AlreadyThere extends Error {
   override readonly name = 'AlreadyThere';
-}
-
-/** What a job needs to open one file: an address that ends in minutes, and a key that opens nothing else. */
-export interface Pass {
-  url: string;
-  key: string;
-  size: number;
 }
 
 /** Files, encrypted with the organisation's own key before they leave this process. */
@@ -52,12 +60,8 @@ export class Store {
     source: Uint8Array | AsyncIterable<Uint8Array>,
   ): Promise<{ fingerprint: string; size: number }> {
     const path = pathOf(tenant, item);
-    const salt = Uint8Array.from(randomBytes(32));
-    // The keys are fetched first, so that no transaction stays open during a long upload
-    const file = await this.#db.withTenant(tenant, async (tx) => {
-      const version = await this.#vault.currentVersion(tx, tenant.orgId);
-      return { version, salt, key: await this.#vault.fileKey(tx, tenant.orgId, version, path, salt) };
-    });
+    // The key is fetched first, so that no transaction stays open during a long upload
+    const file = await this.#newKey(tenant, path);
     const hash = createHash('sha256');
     let size = 0;
     async function* counted() {
@@ -67,7 +71,6 @@ export class Store {
         yield chunk;
       }
     }
-    const { Readable } = await import('node:stream');
     // Anything that fails on the way, including the source, removes the parts already sent
     const upload = new Upload({
       client: this.#s3,
@@ -136,13 +139,36 @@ export class Store {
   }
 
   /** Lets a job read this one file for a few minutes, and nothing else. */
-  async pass(tenant: Tenant, item: Item, seconds = 900): Promise<Pass> {
+  async pass(tenant: Tenant, item: Item, seconds = 900): Promise<FilePass> {
     const path = pathOf(tenant, item);
     const { key, encryptedSize } = await this.#open(tenant, path);
     const url = await getSignedUrl(this.#s3, new GetObjectCommand({ Bucket: this.#bucket, Key: path }), {
       expiresIn: seconds,
     });
-    return { url, key: Buffer.from(key).toString('base64'), size: locate(encryptedSize, 0, 0).size };
+    const { size } = locate(encryptedSize, 0, 0);
+    return { url, key: Buffer.from(key).toString('base64'), size, headers: {} };
+  }
+
+  /** Lets a job write this one file, once. It cannot read it back, or replace one that is there. */
+  async passToWrite(tenant: Tenant, item: Item, seconds = 3600): Promise<FilePass> {
+    const path = pathOf(tenant, item);
+    const file = await this.#newKey(tenant, path);
+    const url = await getSignedUrl(
+      this.#s3,
+      new PutObjectCommand({ Bucket: this.#bucket, Key: path, IfNoneMatch: '*' }),
+      { expiresIn: seconds, unhoistableHeaders: new Set(['if-none-match']) },
+    );
+    return {
+      url,
+      key: Buffer.from(file.key).toString('base64'),
+      start: header(file).toString('base64'),
+      headers: { 'if-none-match': '*' },
+    };
+  }
+
+  /** Whether storage answers, for a health check. */
+  async ready(): Promise<void> {
+    await this.#s3.send(new ListObjectsV2Command({ Bucket: this.#bucket, MaxKeys: 1 }));
   }
 
   async remove(tenant: Tenant, item: Item): Promise<void> {
@@ -173,6 +199,14 @@ export class Store {
     const chunks: Uint8Array[] = [];
     for await (const chunk of body) chunks.push(chunk);
     return { key: await this.#key(tenant, path, Buffer.concat(chunks)), encryptedSize };
+  }
+
+  #newKey(tenant: Tenant, path: string): Promise<FileKey> {
+    const salt = Uint8Array.from(randomBytes(32));
+    return this.#db.withTenant(tenant, async (tx) => {
+      const version = await this.#vault.currentVersion(tx, tenant.orgId);
+      return { version, salt, key: await this.#vault.fileKey(tx, tenant.orgId, version, path, salt) };
+    });
   }
 
   #key(tenant: Tenant, path: string, start: Buffer): Promise<Uint8Array> {

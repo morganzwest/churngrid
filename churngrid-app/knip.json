@@ -6,6 +6,14 @@
       "entry": ["scripts/*.mjs"],
       "ignoreDependencies": ["@secretlint/secretlint-rule-preset-recommend", "dependency-cruiser", "secretlint"]
     },
-    "packages/*": { "entry": ["test/**/*.test.ts"] }
+    "packages/*": {
+      "entry": ["test/**/*.test.ts", "test/dies.ts"]
+    },
+    "apps/api": {
+      "entry": ["src/worker.ts", "src/prepare.ts"]
+    },
+    "apps/guard": {
+      "entry": ["src/main.ts"]
+    }
   }
 }

@@ -1,0 +1,16 @@
+{
+  "name": "@churngrid/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@churngrid/db": "workspace:*",
+    "@churngrid/egress": "workspace:*",
+    "@churngrid/ledger": "workspace:*",
+    "@churngrid/queue": "workspace:*",
+    "@churngrid/storage": "workspace:*",
+    "@churngrid/tokens": "workspace:*",
+    "@churngrid/vault": "workspace:*",
+    "zod": "^4.0.0"
+  }
+}

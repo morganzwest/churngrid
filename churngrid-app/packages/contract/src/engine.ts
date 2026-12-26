@@ -53,6 +53,34 @@ export const PassageClaims = z
   .meta({ id: 'PassageClaims' });
 export type PassageClaims = z.infer<typeof PassageClaims>;
 
+/** A file that a service may read, or write once, for a few minutes. `key` opens this file and nothing else. */
+export const FilePass = z
+  .strictObject({
+    url: z.url().max(4000),
+    key: z.base64().length(44),
+    // Only when reading
+    size: z.int().min(0).optional(),
+    // Only when writing: how an encrypted file starts, and what to send with it
+    start: z.base64().length(56).optional(),
+    headers: z.record(z.string(), z.string()),
+  })
+  .meta({ id: 'FilePass' });
+export type FilePass = z.infer<typeof FilePass>;
+
+/** What a service says while it works, one JSON object on each line. The last is always `done` or `failed`. */
+export const JobEvent = z
+  .strictObject({
+    type: z.enum(['alive', 'progress', 'done', 'failed']),
+    percent: z.int().min(0).max(100).optional(),
+    result: z.json().optional(),
+    // In words for the person who asked. Never quotes a row
+    problem: z.string().min(1).max(500).optional(),
+    // Whether trying again could help
+    again: z.boolean().optional(),
+  })
+  .meta({ id: 'JobEvent' });
+export type JobEvent = z.infer<typeof JobEvent>;
+
 export const Row = z.record(z.string(), Value);
 export const ScoreRequest = z
   .strictObject({

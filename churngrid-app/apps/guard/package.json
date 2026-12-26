@@ -1,0 +1,10 @@
+{
+  "name": "@churngrid/guard",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@churngrid/egress": "workspace:*",
+    "@churngrid/tokens": "workspace:*"
+  }
+}

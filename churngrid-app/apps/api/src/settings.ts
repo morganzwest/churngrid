@@ -1,0 +1,110 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { connect } from '@churngrid/db';
+import { Inside, Outside } from '@churngrid/egress';
+import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
+import { TokenMaker } from '@churngrid/tokens';
+import {
+  AwsKms,
+  AzureKeyVault,
+  azureToken,
+  GoogleKms,
+  googleToken,
+  type KeyProvider,
+  LocalKey,
+  type Send,
+  Vault,
+  VaultTransit,
+} from '@churngrid/vault';
+import { z } from 'zod';
+
+const secret = z.string().min(1);
+/** Every setting of an installation. A secret may be given as a file instead, by adding _FILE to its name. */
+const Settings = z.object({
+  CHURNGRID_DATABASE_URL: secret,
+  CHURNGRID_TOKEN_PRIVATE_KEY: secret,
+  CHURNGRID_GUARD: z.url(),
+  CHURNGRID_ENGINE: z.url(),
+  CHURNGRID_READER: z.url(),
+  CHURNGRID_S3_ENDPOINT: z.url().optional(),
+  CHURNGRID_S3_REGION: z.string().default('local'),
+  CHURNGRID_S3_KEY_ID: secret,
+  CHURNGRID_S3_SECRET: secret,
+  CHURNGRID_S3_FILES: z.string().default('churngrid-files'),
+  CHURNGRID_S3_ANCHORS: z.string().default('churngrid-anchors'),
+  CHURNGRID_ANCHOR_DAYS: z.coerce.number().int().min(1).max(3650).default(400),
+  CHURNGRID_KEYS: z.enum(['local', 'aws-kms', 'google-kms', 'azure-key-vault', 'vault-transit']).default('local'),
+  CHURNGRID_KEY: secret,
+  // JSON, in the shape each provider hands out. Not used for a local key
+  CHURNGRID_KEY_ACCESS: secret.optional(),
+  // The key that wrapped older data, while it is being replaced. Local keys only
+  CHURNGRID_EARLIER_KEY: secret.optional(),
+});
+export type Settings = z.infer<typeof Settings>;
+
+export function readSettings(env: Record<string, string | undefined> = process.env): Settings {
+  const given = { ...env };
+  for (const name of Object.keys(Settings.shape)) {
+    const file = env[`${name}_FILE`];
+    if (given[name] === undefined && file && existsSync(file)) given[name] = readFileSync(file, 'utf8').trim();
+  }
+  const read = Settings.safeParse(given);
+  // Names only. A value may be a secret
+  if (!read.success)
+    throw new Error(
+      `These settings are missing or not valid: ${[...new Set(read.error.issues.map((i) => i.path.join('.')))].join(', ')}`,
+    );
+  return read.data;
+}
+
+const local = (key: string) => new LocalKey(Buffer.from(key, 'base64'));
+function keyProvider(s: Settings, send: Send): KeyProvider {
+  if (s.CHURNGRID_KEYS === 'local') return local(s.CHURNGRID_KEY);
+  if (!s.CHURNGRID_KEY_ACCESS) throw new Error('These settings are missing or not valid: CHURNGRID_KEY_ACCESS');
+  const access = JSON.parse(s.CHURNGRID_KEY_ACCESS);
+  const key = s.CHURNGRID_KEY;
+  switch (s.CHURNGRID_KEYS) {
+    case 'aws-kms':
+      return new AwsKms({ keyArn: key, credentials: async () => access, send });
+    case 'google-kms':
+      return new GoogleKms({ key, token: googleToken(access, send), send });
+    case 'azure-key-vault':
+      return new AzureKeyVault({ key, token: azureToken(access, send), send });
+    case 'vault-transit':
+      return new VaultTransit({
+        address: access.address,
+        mount: access.mount,
+        key,
+        token: async () => access.token,
+        send,
+      });
+  }
+}
+
+export const makeS3 = (s: Settings) =>
+  connectStorage({
+    region: s.CHURNGRID_S3_REGION,
+    keyId: s.CHURNGRID_S3_KEY_ID,
+    secret: s.CHURNGRID_S3_SECRET,
+    ...(s.CHURNGRID_S3_ENDPOINT ? { endpoint: s.CHURNGRID_S3_ENDPOINT } : {}),
+  });
+
+/** Everything the API and the worker are made of. */
+export function makeParts(s: Settings) {
+  const db = connect(s.CHURNGRID_DATABASE_URL);
+  const tokens = new TokenMaker(s.CHURNGRID_TOKEN_PRIVATE_KEY);
+  const outside = new Outside({ guard: s.CHURNGRID_GUARD, tokens });
+  // The installation's own key service is asked on nobody's behalf
+  const provider = keyProvider(s, (request) => outside.send({ org: null, job: null }, request));
+  const vault = new Vault(provider, s.CHURNGRID_EARLIER_KEY ? [local(s.CHURNGRID_EARLIER_KEY)] : []);
+  const s3 = makeS3(s);
+  return {
+    db,
+    tokens,
+    outside,
+    vault,
+    store: new Store({ s3, bucket: s.CHURNGRID_S3_FILES, vault, db }),
+    anchors: new LockedAnchors({ s3, bucket: s.CHURNGRID_S3_ANCHORS, days: s.CHURNGRID_ANCHOR_DAYS }),
+    engine: new Inside(s.CHURNGRID_ENGINE),
+    reader: new Inside(s.CHURNGRID_READER),
+  };
+}

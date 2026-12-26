@@ -27,6 +27,8 @@ export class LockedAnchors implements AnchorStore {
         Key: `anchors/${at.toISOString()}.json`,
         Body: JSON.stringify({ at, heads }),
         ContentType: 'application/json',
+        // Amazon asks for one with every locked file
+        ChecksumAlgorithm: 'SHA256',
         ObjectLockMode: 'COMPLIANCE',
         ObjectLockRetainUntilDate: new Date(at.getTime() + this.#days * 86_400_000),
       }),

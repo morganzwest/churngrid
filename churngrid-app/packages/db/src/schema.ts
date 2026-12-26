@@ -1,4 +1,4 @@
-import { bigint, boolean, customType, integer, jsonb, pgSchema, text, timestamp } from 'drizzle-orm/pg-core';
+import { bigint, boolean, customType, integer, jsonb, pgSchema, smallint, text, timestamp } from 'drizzle-orm/pg-core';
 
 /** The tables as TypeScript sees them. The SQL in ../migrations is what makes them. A test keeps the two the same. */
 const churngrid = pgSchema('churngrid');
@@ -54,4 +54,39 @@ export const sealedValues = churngrid.table('sealed_values', {
   tag: bytes('tag').notNull(),
   ciphertext: bytes('ciphertext').notNull(),
   createdAt: when('created_at').defaultNow(),
+});
+
+export const jobs = churngrid.table('jobs', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id').notNull(),
+  workspaceId: text('workspace_id').notNull(),
+  kind: text('kind').notNull(),
+  refs: jsonb('refs').notNull().default({}),
+  requestKey: text('request_key'),
+  actor: jsonb('actor').notNull(),
+  status: text('status', { enum: ['waiting', 'running', 'done', 'failed', 'cancelled'] })
+    .notNull()
+    .default('waiting'),
+  stage: text('stage'),
+  progress: smallint('progress').notNull().default(0),
+  stages: jsonb('stages').notNull().default({}),
+  result: jsonb('result'),
+  problem: text('problem'),
+  tries: integer('tries').notNull().default(0),
+  mostTries: integer('most_tries').notNull().default(3),
+  cancelAsked: boolean('cancel_asked').notNull().default(false),
+  runAfter: when('run_after').defaultNow(),
+  lease: text('lease'),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+  createdAt: when('created_at').defaultNow(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+});
+
+export const schedules = churngrid.table('schedules', {
+  name: text('name').primaryKey(),
+  dueAt: when('due_at').defaultNow(),
+  lease: text('lease'),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+  lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
 });

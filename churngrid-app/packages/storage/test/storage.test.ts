@@ -1,14 +1,15 @@
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CopyObjectCommand,
-  CreateBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   ListObjectVersionsCommand,
   PutObjectCommand,
+  type S3Client,
 } from '@aws-sdk/client-s3';
 import { newId } from '@churngrid/contract';
 import type { Tenant } from '@churngrid/db';
@@ -18,7 +19,7 @@ import { LocalKey, Vault } from '@churngrid/vault';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decrypt, encrypt, type FileKey, HEADER, PIECE } from '../src/format.ts';
-import { type Item, LockedAnchors, S3Client, Store } from '../src/index.ts';
+import { connectStorage, type Item, LockedAnchors, prepareBuckets, Store } from '../src/index.ts';
 import { pathOf } from '../src/path.ts';
 
 const file = (key = randomBytes(32)): FileKey => ({ version: 1, salt: randomBytes(32), key });
@@ -109,14 +110,13 @@ beforeAll(async () => {
       )
       .start(),
   ]);
-  s3 = new S3Client({
+  s3 = connectStorage({
     endpoint: `http://${server.getHost()}:${server.getMappedPort(8333)}`,
     region: 'local',
-    forcePathStyle: true,
-    credentials: { accessKeyId: 'made-up', secretAccessKey: 'made-up' },
+    keyId: 'made-up',
+    secret: 'made-up',
   });
-  await s3.send(new CreateBucketCommand({ Bucket }));
-  await s3.send(new CreateBucketCommand({ Bucket: 'anchors', ObjectLockEnabledForBucket: true }));
+  for (let i = 0; i < 2; i++) await prepareBuckets(s3, { files: Bucket, anchors: 'anchors' });
   store = new Store({ s3, bucket: Bucket, vault: new Vault(new LocalKey(randomBytes(32))), db: t.db });
   harbour = await makeTenant(t.db, 'Harbour IT Support');
   tidewell = await makeTenant(t.db, 'Tidewell Payroll');
@@ -226,6 +226,27 @@ describe('stored files', () => {
     const otherRaw = await s3.send(new GetObjectCommand({ Bucket, Key: pathOf(harbour, other) }));
     const bytes = Buffer.from((await otherRaw.Body?.transformToByteArray()) ?? []);
     await expect(open(bytes, Buffer.from(pass.key, 'base64'))).rejects.toThrow('damaged');
+  });
+  it('can be written by a job once, and by Python', async () => {
+    const [from, to] = [dataset(), dataset()];
+    const bytes = randomBytes(PIECE * 3 + 9);
+    await store.write(harbour, from, bytes);
+    const passes = [await store.pass(harbour, from), await store.passToWrite(harbour, to)];
+    const run = () =>
+      spawnSync(
+        process.execPath,
+        ['scripts/uv.mjs', 'run', '--project', 'python/service', 'python', 'python/service/tests/copy_file.py'],
+        { input: JSON.stringify(passes), encoding: 'utf8' },
+      );
+    const first = run();
+    expect(first.stderr).toBe('');
+    expect(JSON.parse(first.stdout)).toEqual({
+      size: bytes.length,
+      fingerprint: createHash('sha256').update(bytes).digest('hex'),
+    });
+    expect((await store.readAll(harbour, to)).equals(bytes)).toBe(true);
+    // The same pass does not replace what is there
+    expect(run().status).not.toBe(0);
   });
   it('all go with their workspace, and nobody else’s do', async () => {
     const tenant = await makeTenant(t.db, 'Fernhill Gyms');

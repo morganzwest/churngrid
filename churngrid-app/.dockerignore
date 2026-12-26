@@ -1,0 +1,14 @@
+**
+!apps
+!packages
+!python
+!scripts
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+**/node_modules
+**/.venv
+**/__pycache__
+**/dist
+**/test
+**/tests

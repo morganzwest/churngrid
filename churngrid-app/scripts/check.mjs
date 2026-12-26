@@ -3,23 +3,28 @@ import { spawn } from 'node:child_process';
 import { delimiter, resolve } from 'node:path';
 
 const fast = process.argv.includes('--fast');
-const uv = (...args) => ['node', 'scripts/uv.mjs', 'run', '--project', 'python/contract', ...args];
+const uv = (project, ...args) => ['node', 'scripts/uv.mjs', 'run', '--project', `python/${project}`, ...args];
+const python = ['contract', 'service', 'reader'];
+const each = (what, make) => Object.fromEntries(python.map((p) => [`${what}: ${p}`, uv(p, ...make(p))]));
 const checks = {
   'Formatting and lint': ['biome', 'ci', '--error-on-warnings', '.'],
   Types: ['tsc', '-p', '.'],
-  Boundaries: ['depcruise', 'packages', '--config', '.dependency-cruiser.cjs', '--output-type', 'err'],
+  Boundaries: ['depcruise', 'packages', 'apps', '--config', '.dependency-cruiser.cjs', '--output-type', 'err'],
   'Unused code': ['knip'],
   'No personal details': ['node', 'scripts/check-public.mjs'],
   'Planted secrets': ['secretlint', '"**/*"'],
   'Generated contract': ['node', 'packages/contract/generate.ts', '--check'],
-  'Python formatting': uv('ruff', 'format', '--check', 'python'),
-  'Python lint, and no pickle': uv('ruff', 'check', 'python'),
-  'Python tests': uv('pytest', 'python/contract'),
+  'Programs build': ['node', 'scripts/build.mjs'],
+  ...each('Python formatting', (p) => ['ruff', 'format', '--check', `python/${p}`]),
+  ...each('Python lint, and no pickle', (p) => ['ruff', 'check', `python/${p}`]),
+  'Python tests: contract': uv('contract', 'pytest', 'python/contract'),
+  'Python tests: service': uv('service', 'pytest', 'python/service'),
   'Contract, token and guard tests': ['vitest', 'run', 'packages/contract', 'packages/tokens', 'packages/egress'],
   ...(fast
     ? {}
     : {
         'Database, audit and vault tests': ['vitest', 'run', 'packages/db', 'packages/ledger', 'packages/vault'],
+        'Queue tests': ['vitest', 'run', 'packages/queue'],
         'Storage tests': ['vitest', 'run', 'packages/storage'],
         'Known faults in packages': ['pnpm', 'audit', '--audit-level', 'moderate'],
       }),

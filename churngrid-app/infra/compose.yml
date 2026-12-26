@@ -1,0 +1,129 @@
+# A whole installation. `scripts/network-test.mjs` starts it and tries to break out of it.
+#
+# Four networks. Only `internet` leads outside, and only the guard is on it.
+#   data      the database and the programs that hold a password for it
+#   engine    the app, the engine and storage
+#   reader    the app, the reader, storage and the guard
+#   internet  the guard
+name: ${CHURNGRID_NAME:-churngrid}
+
+x-locked: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+x-settings: &settings
+  CHURNGRID_DATABASE_URL: postgres://churngrid_app:${CHURNGRID_APP_PASSWORD:?}@postgres:5432/churngrid
+  CHURNGRID_TOKEN_PRIVATE_KEY: ${CHURNGRID_TOKEN_PRIVATE_KEY:?}
+  CHURNGRID_GUARD: http://guard:8080
+  CHURNGRID_ENGINE: http://engine:8000
+  CHURNGRID_READER: http://reader:8000
+  CHURNGRID_S3_ENDPOINT: http://storage:8333
+  CHURNGRID_S3_KEY_ID: churngrid
+  CHURNGRID_S3_SECRET: ${CHURNGRID_S3_SECRET:?}
+  CHURNGRID_KEY: ${CHURNGRID_KEY:?}
+
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment: { POSTGRES_DB: churngrid, POSTGRES_PASSWORD: "${CHURNGRID_ADMIN_PASSWORD:?}" }
+    networks: [data]
+    volumes: ["postgres:/var/lib/postgresql"]
+    restart: unless-stopped
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d churngrid"], interval: 2s, timeout: 3s, retries: 60 }
+
+  storage:
+    image: chrislusf/seaweedfs@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    # Its other parts listen only to itself. Without a key nobody can read or list anything
+    command:
+      [
+        "server",
+        "-dir=/data",
+        "-ip=127.0.0.1",
+        "-ip.bind=127.0.0.1",
+        "-s3",
+        "-s3.port=8333",
+        "-s3.ip.bind=0.0.0.0",
+        "-volume.max=100",
+        "-master.telemetry=false",
+      ]
+    environment: { AWS_ACCESS_KEY_ID: churngrid, AWS_SECRET_ACCESS_KEY: "${CHURNGRID_S3_SECRET:?}" }
+    networks: [engine, reader]
+    volumes: ["storage:/data"]
+    restart: unless-stopped
+    healthcheck:
+      {
+        test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/healthz"],
+        interval: 2s,
+        timeout: 3s,
+        retries: 60,
+      }
+
+  prepare:
+    <<: *locked
+    build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { PROGRAM: prepare } }
+    environment:
+      <<: *settings
+      CHURNGRID_ADMIN_PASSWORD: ${CHURNGRID_ADMIN_PASSWORD:?}
+      CHURNGRID_OWNER_PASSWORD: ${CHURNGRID_OWNER_PASSWORD:?}
+      CHURNGRID_PRIVACY_PASSWORD: ${CHURNGRID_PRIVACY_PASSWORD:?}
+    networks: [data, engine]
+    restart: "no"
+    depends_on: { postgres: { condition: service_healthy }, storage: { condition: service_healthy } }
+
+  worker:
+    <<: *locked
+    build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { PROGRAM: worker } }
+    environment: *settings
+    networks: [data, engine, reader]
+    mem_limit: 1g
+    pids_limit: 200
+    depends_on: { prepare: { condition: service_completed_successfully } }
+
+  engine:
+    <<: *locked
+    build:
+      context: images
+      dockerfile: python.Dockerfile
+      additional_contexts: { project: "${CHURNGRID_ENGINE_FOLDER:-../../churngrid-engine}", shared: ../python }
+      args: { HOME_FOLDER: churngrid-engine, MODULE: churngrid_engine }
+    environment: { CHURNGRID_TOKEN_PUBLIC_KEY: "${CHURNGRID_TOKEN_PUBLIC_KEY:?}" }
+    networks: [engine]
+    tmpfs: ["/tmp:size=8g,mode=1777,noexec,nosuid,nodev"]
+    mem_limit: 10g
+    pids_limit: 500
+
+  reader:
+    <<: *locked
+    build:
+      context: images
+      dockerfile: python.Dockerfile
+      additional_contexts: { project: ../python/reader, shared: ../python }
+      args: { HOME_FOLDER: churngrid-app/python/reader, MODULE: churngrid_reader }
+    environment: { CHURNGRID_TOKEN_PUBLIC_KEY: "${CHURNGRID_TOKEN_PUBLIC_KEY:?}" }
+    networks: [reader]
+    tmpfs: ["/tmp:size=8g,mode=1777,noexec,nosuid,nodev"]
+    mem_limit: 4g
+    pids_limit: 200
+
+  guard:
+    <<: *locked
+    build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { PROGRAM: guard } }
+    environment:
+      CHURNGRID_TOKEN_PUBLIC_KEY: ${CHURNGRID_TOKEN_PUBLIC_KEY:?}
+      CHURNGRID_ALLOW_PRIVATE: ${CHURNGRID_ALLOW_PRIVATE:-}
+    networks: [reader, internet]
+    mem_limit: 512m
+    pids_limit: 100
+
+networks:
+  data: { internal: true }
+  engine: { internal: true }
+  reader: { internal: true }
+  internet: {}
+
+volumes:
+  postgres:
+  storage:

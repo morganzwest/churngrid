@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Optional, Union
 
 from churngrid_contract.base import Message
 from pydantic import AnyUrl, ConfigDict, Field, RootModel
@@ -12,6 +12,30 @@ from typing_extensions import TypeAliasType
 
 class ChurngridContract(RootModel[Any]):
     root: Annotated[Any, Field(title="ChurnGrid contract")]
+
+
+class FieldSchema0(
+    RootModel[
+        Optional[
+            Union[
+                str,
+                float,
+                bool,
+                list[Optional["FieldSchema0"]],
+                dict[str, Optional["FieldSchema0"]],
+            ]
+        ]
+    ]
+):
+    root: Optional[
+        Union[
+            str,
+            float,
+            bool,
+            list[Optional["FieldSchema0"]],
+            dict[str, Optional["FieldSchema0"]],
+        ]
+    ]
 
 
 class Chances(Message):
@@ -34,6 +58,33 @@ class EngineAbout(Message):
     can: list[Literal["windows", "forecast", "compare_methods", "impact", "drift"]]
 
 
+class FilePass(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    url: AnyUrl
+    key: Annotated[
+        str,
+        Field(
+            json_schema_extra={"contentEncoding": "base64"},
+            max_length=44,
+            min_length=44,
+            pattern="^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+        ),
+    ]
+    size: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
+    start: Annotated[
+        str | None,
+        Field(
+            json_schema_extra={"contentEncoding": "base64"},
+            max_length=56,
+            min_length=56,
+            pattern="^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+        ),
+    ] = None
+    headers: dict[str, str]
+
+
 class JobClaims(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -44,6 +95,17 @@ class JobClaims(Message):
     workspace: Annotated[str, Field(pattern="^ws_[0-9A-HJKMNP-TV-Z]{26}$")]
     kind: Literal["read", "train", "score", "drift"]
     expires: Annotated[int, Field(gt=0, le=9007199254740991)]
+
+
+class JobEvent(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["alive", "progress", "done", "failed"]
+    percent: Annotated[int | None, Field(ge=0, le=100)] = None
+    result: FieldSchema0 | None = None
+    problem: Annotated[str | None, Field(max_length=500, min_length=1)] = None
+    again: bool | None = None
 
 
 class Org(RootModel[str]):
@@ -139,3 +201,6 @@ class ScoreResult(Message):
     chances: Chances | None = None
     reasons: Annotated[list[Reason], Field(max_length=2000)]
     warnings: Annotated[list[Warning], Field(max_length=200)]
+
+
+FieldSchema0.model_rebuild()
