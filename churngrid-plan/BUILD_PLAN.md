@@ -1,0 +1,1732 @@
+# ChurnGrid specification and build plan
+
+ChurnGrid tells a business with recurring revenue which clients are likely to leave, why, and what they are worth, early enough to do something about it.
+
+This document is both the specification (what ChurnGrid does and the rules it follows) and the plan for building it (in what order, in tasks small enough to review). It is a new start. The earlier ChurnGrid was read for ideas only, and no code, data or settings come from it.
+
+| | |
+|---|---|
+| **Prototype** | In [`prototype/`](prototype/) |
+| **Status** | Specification complete for version 1. No production code exists yet |
+| **Agreement** | Names, screens, limits and rules here match the prototype. Section 4.3 lists every place where the product goes further |
+| **Example figures** | Every company, person and number is made up |
+
+**How to read it.** Sections 1 to 4 are for anyone. Sections 5 to 9 are the rules to build against. Sections 10 to 15 are for engineers. Sections 16 to 19 are the work itself.
+
+1. [What ChurnGrid does for a business](#1-what-churngrid-does-for-a-business)
+2. [Decisions](#2-decisions)
+3. [Words we use](#3-words-we-use)
+4. [Screens](#4-screens)
+5. [People and access](#5-people-and-access)
+6. [Bringing data in](#6-bringing-data-in)
+7. [Map, recipe and dataset](#7-map-recipe-and-dataset)
+8. [Models](#8-models)
+9. [Scoring, reasons and action](#9-scoring-reasons-and-action)
+10. [Versions, history and audit](#10-versions-history-and-audit)
+11. [Architecture](#11-architecture)
+12. [Data model](#12-data-model)
+13. [API](#13-api)
+14. [Security and threat model](#14-security-and-threat-model)
+15. [Privacy, quality targets and running it](#15-privacy-quality-targets-and-running-it)
+16. [Working method](#16-working-method)
+17. [Reference implementations](#17-reference-implementations)
+18. [Phases and tasks](#18-phases-and-tasks)
+19. [Milestones, risks and release gate](#19-milestones-risks-and-release-gate)
+
+---
+
+## 1. What ChurnGrid does for a business
+
+### 1.1 The outcome
+
+A client who leaves usually shows signs first: tickets go quiet, invoices are paid later, a renewal comes closer with no conversation. The signs sit in different systems and nobody has time to read them for every client.
+
+ChurnGrid reads them all, learns from the clients who left before, and gives an account manager a short list in order of money at risk, with the reason beside each name.
+
+In the prototype's example company, looking at the riskiest tenth of clients finds 49 of the 116 cases where a client went on to leave. Picking a tenth at random would find about 12. The same amount of attention finds four times as many clients worth calling.
+
+### 1.2 Who uses it
+
+| Person | Wants | Spends time in |
+|---|---|---|
+| Account manager | To know who to call today, and what to say | Overview, Clients, Actions |
+| Analyst or operations lead | A model they can trust and explain | Sources, Data map, Recipe, Train, Versions |
+| Owner or director | Proof that it works, and control over it | Overview, Versions, Audit trail |
+| Developer | A score inside another system | Developers, HubSpot |
+
+### 1.3 The journey
+
+1. Sign in with a second step.
+2. Create or choose a workspace.
+3. Say what you want to know.
+4. Connect a source, or drop in a spreadsheet.
+5. Confirm what the columns mean.
+6. Confirm how the data is cleaned and what is worked out from it.
+7. See whether the data is good enough. If it is not, see what is missing.
+8. Train, and see how good the result is compared with guessing and with one simple rule.
+9. Put a version live, with a written reason.
+10. Score everyone, or one record at any time, on screen, by API or from a HubSpot workflow.
+11. See why, act on it and record what happened.
+12. Be told when the model needs renewing. Compare, replace or go back.
+
+### 1.4 What went wrong before, and the rule that prevents it
+
+The earlier product looked very accurate because it was partly marking its own homework. These are the most important rules in the document.
+
+| Fault | What it does | Rule now | Where |
+|---|---|---|---|
+| Facts included things only known after a client left | The model "predicts" what it has been told | Every fact is worked out as it stood on a reference date. Nothing dated on or after that date is used | FR-60 |
+| Columns such as a cancellation reason were used | Near-perfect results that fail in real use | Leak checks stop training until the column is left out | FR-67 |
+| Copies of rare rows were added before splitting | The same client sat in both training and test | No rows are copied or invented. Rare outcomes get more weight instead | FR-71 |
+| The test mixed past and future | Results better than reality | Test on the latest months only, with a gap as long as the prediction window | FR-69 |
+| Preparation was written twice, for training and for scoring | The live model saw different numbers from the ones it learned from | One versioned function prepares data for training, for everyone and for one record | FR-60 |
+| Models were saved as pickle files | Opening one can run any code hidden inside it | Models are plain data (JSON), checked by fingerprint, never pickle | SEC-30 |
+
+---
+
+## 2. Decisions
+
+### 2.1 Decision record
+
+| # | Decision | Choice | Consequence |
+|---|---|---|---|
+| D1 | What it predicts | Leaving clients first, but any yes-or-no outcome | Nothing in the code may assume "client" or "leave". Words come from the question |
+| D2 | Questions per workspace | Several. Each has its own data map, recipe, versions, live model and risk bands | Sources are shared by the workspace. Everything after them belongs to a question |
+| D3 | How it is run | Hosted for many organisations, and possible to self-host | One set of container images. No dependency on one cloud |
+| D4 | Data location | A set-up choice for each installation. No code assumes a provider or region | The hosted service picks a region before launch (O2) |
+| D5 | Shape of the system | Next.js console and a small TypeScript API in front. A private Python engine behind for all data work | Weir's proven security code is reused where people and tokens arrive. Python is used where its data tools are strongest. The engine has no public address |
+| D6 | One contract | Shapes are defined once, in TypeScript, and generated as JSON Schema and Python classes | The two languages cannot drift apart. CI fails if generated files are stale |
+| D7 | Security baseline | Match Weir's methods: forced row-level security, sealed credentials, hash-chained audit, outbound guard, isolated networks | Known patterns, and a known test suite to copy |
+| D8 | Database | PostgreSQL for records about the work. Encrypted Parquet files in object storage for the data itself | Customer rows are never in the same store as accounts and keys |
+| D9 | Background work | pg-boss on PostgreSQL | No second system to run and secure |
+| D10 | Data tools | Polars for preparation, DuckDB for reading large files | Fast on one machine, and one engine process can be given a hard memory limit |
+| D11 | Methods | Gradient boosted trees, random forest, logistic regression | All three explain themselves exactly. No neural networks in version 1 |
+| D12 | Model files | XGBoost's own JSON for trees, a small JSON document for logistic regression | No pickle, joblib or cloudpickle anywhere. A lint rule and a CI check enforce it |
+| D13 | Explanations | Exact Shapley values (SHAP) wherever a rating appears | Every score adds up from the average to the answer. Stored with the score |
+| D14 | Going live | One person with a written reason. A workspace can ask for a second person to approve | Both names are in the audit trail. Nobody approves their own request |
+| D15 | Retraining | ChurnGrid may train and suggest. Only a person puts a version live | No silent changes to scores |
+| D16 | Jev | Offered as a step that turns text into facts. The organisation's own key, off by default | It never predicts leaving. ChurnGrid works fully without it |
+| D17 | HubSpot | A native HubSpot app with a workflow action, "Send record for evaluation" | HubSpot sends a record type and ID. ChurnGrid pulls every field it needs |
+| D18 | Outside data | UK Companies House only, off by default | Company numbers leave ChurnGrid only when someone allows it |
+| D19 | Sources in version 1 | PostgreSQL, MySQL and MariaDB, SQL Server, Amazon S3 and compatible (R2, MinIO), file upload (XLSX, CSV, TSV, Parquet, JSON Lines), HubSpot | Warehouses and Google Sheets come in 1.1 |
+| D20 | Sign-in | Better Auth, self-hosted, with a required second step, passkeys, SAML, OpenID Connect and our own SCIM 2.0 endpoints | Identities stay in our database |
+
+### 2.2 Why a TypeScript front and a Python engine
+
+The alternative was one language throughout. All-Python would mean writing sign-in, SSO, SCIM, tenancy, sealed credentials and the audit chain again, when Weir already has them tested in TypeScript. All-TypeScript would mean giving up the mature Python tools for tables and models. Splitting at the engine keeps both strengths.
+
+The cost is a boundary to look after. Three rules keep it cheap:
+
+- The engine holds no accounts, no sessions and no long-lived secrets. It receives a job, reads and writes files, and answers.
+- Only the API talks to it, over a private network, with a short-lived signed job token.
+- Every message across the boundary is a generated contract type (D6).
+
+### 2.3 Open decisions
+
+| # | Question | Default until decided | Needed by |
+|---|---|---|---|
+| O1 | Licence: private, source available or open source | Private. No licence file, no public repository | Before any code is shared |
+| O2 | Provider and region for the hosted service | None. Everything runs on containers and S3-compatible storage | Milestone M5 |
+| O3 | Prices and plan limits | None shown. Limits are settings, not constants | Milestone M5 |
+| O4 | Product name check (trade mark and domain) | "ChurnGrid" as a working name. All addresses use `.example` | Before launch |
+| O5 | Whether to list the HubSpot app publicly | Private app installed by link | After M4 |
+
+### 2.4 Facts to confirm before relying on them
+
+These could not be confirmed from public documentation. Each has a task that settles it, and the design works either way.
+
+| Fact | Why it matters | Safe design until known | Task |
+|---|---|---|---|
+| How long HubSpot waits for a workflow action to answer | A slow answer could be treated as a failure | Answer within 2 seconds, otherwise reply "blocked" and finish by callback | T8.1 |
+| Which permission HubSpot's callback needs | The workflow could wait for ever | Expiry of one hour on every blocked action, after which the workflow carries on | T8.1 |
+| HubSpot refresh token lifetime and batch read size | Lost connections, refused calls | Store a replaced refresh token whenever one arrives. Read 100 records at a time | T8.1 |
+| Jev's retention period, processing agreement, and any UK or EU region | Whether personal text may be sent at all | Off by default. Text is masked. The switch says plainly where text goes | T8.6 |
+| How well Jev's stated confidence matches reality | Whether it can be used as a fact | Use the chosen option's probability, and let the leak and value checks judge the result | T8.6 |
+
+### 2.5 Not in version 1
+
+Warehouses (Snowflake, BigQuery, Redshift), Google Sheets, streaming, writing SQL by hand, outcomes with more than two answers, predicting an amount or a date, custom Python steps, neural networks, bank holidays and other outside data, a mobile app, billing, several currencies in one question, and languages other than British English.
+
+---
+
+## 3. Words we use
+
+One word for each thing, in the console, the API, the code and this plan.
+
+| Word | Meaning | In code |
+|---|---|---|
+| **Organisation** | A customer of ChurnGrid. Holds people, sign-in rules and workspaces | `org` |
+| **Workspace** | A separate set of sources, questions, keys and history inside an organisation | `workspace` |
+| **Question** | What is being predicted, for whom and how far ahead, such as "Which clients are likely to leave in the next 90 days?" | `goal` |
+| **Record** | One thing being scored: a client, an account, a deal. Each question chooses its own word | `record` |
+| **Outcome** | The yes-or-no answer being predicted. "Yes" is the thing you want to know about, such as leaving | `outcome` |
+| **Source** | A place data comes from: a database, a bucket, a file, HubSpot | `source` |
+| **Copy** | A dated, unchangeable copy of a source's rows | `snapshot` |
+| **Shape** | The columns and types a source had at a moment | `schema_version` |
+| **Data map** | What the columns mean: the main table, the ID, the outcome, the money, the dates, the joins | `map` |
+| **Recipe** | The ordered steps that turn raw tables into facts | `recipe` |
+| **Fact** | One thing the model may look at, such as "Days since last ticket". Elsewhere called a feature | `fact` |
+| **Reference date** | The day a fact is worked out as of. Nothing on or after it is used | `as_of` |
+| **Dataset** | A frozen copy of the exact rows a version learned from | `dataset` |
+| **Version** | A trained model. It never changes once made | `model_version` |
+| **Live** | The one version that answers new scores for a question | `stage = live` |
+| **Score** | The chance of the outcome for one record, with its reasons | `score` |
+| **Scoring run** | Scoring every active record at once | `run` |
+| **Reason** | How far one fact moved this score up or down, in points out of 100 | `reason` |
+| **Risk bands** | Where high and medium begin | `bands` |
+| **Value at risk** | Chance × monthly fee × contract length | `value_at_risk` |
+| **Action** | A thing a person will do about a score, with an owner, a due date and what happened | `action` |
+
+Avoid in the console: feature, inference, endpoint, artefact, AUC, precision, recall, hyperparameter. The Technical detail tab on a version may use the statistical names, each beside its plain meaning.
+
+---
+
+## 4. Screens
+
+### 4.1 The list
+
+The prototype is the reference for layout, wording and behaviour. A screen is finished when it matches the prototype and its rules here.
+
+| Group | Screen | Address | What a person does there |
+|---|---|---|---|
+| Before sign-in | Sign in | `signin` | Email and password, passkey or company sign-on |
+| | Second step, set-up of the second step, recovery codes, forgotten password | `code`, `enrol`, `forgot` | Enter a six-digit code or a recovery code. First time: scan a QR code and save eight codes |
+| | Create an organisation | `signup` | Become its Owner |
+| | Choose a workspace | `workspaces` | Open, or create |
+| Setup | Setup guide | `setup` | Seven steps: Purpose, Connect, Map, Prepare, Check, Train, Result. Can be left and resumed |
+| Work | Overview | `overview` | See value at risk, every active record as a grid coloured by risk, and who to contact first |
+| | Clients (named by the question) | `clients`, `client` | Search, filter and sort. Open one for its score, reasons, source data, related rows and actions |
+| | Score one | `score` | An existing record, a new record, or "what if" |
+| | Actions | `actions` | Follow up, and record what happened |
+| Data | Sources | `sources`, `source` | Connect, sync, see copies and shape history, settle a changed shape |
+| | Data map | `map` | Say what columns mean |
+| | Recipe | `recipe` | Turn steps on and off, see each step's effect, add a Jev question |
+| Models | Train | `train` | See whether the data is good enough, choose methods, train |
+| | Versions | `versions`, `version`, `compare` | How good is it, What drives it, Where it came from, Technical detail. Put live, go back, compare |
+| | Scoring runs | `runs` | Score everyone, score a file, open a past run |
+| | Monitoring | `monitor` | Did past scores come true, has the data changed, retraining rules |
+| Record | History | `history` | Every saved version of every setting. Compare and restore |
+| | Audit trail | `audit` | Who did what. Filter, open, check the chain, export |
+| Manage | HubSpot | `hubspot` | Connect, match record types to questions, try the workflow action |
+| | Developers | `developers` | API keys, Guide, Try it, Webhooks |
+| | Settings | `settings` | Question and bands, Workspace, Team, Sign-on and SCIM, Connections, Privacy |
+| | Your account | `account` | Second step, recovery codes, passkeys, trusted devices, sessions |
+
+Everywhere: the workspace and question switchers, Find (Ctrl K), notifications, light and dark, your menu.
+
+### 4.2 Rules for every screen
+
+- **FR-1** Business result first. Technical detail sits behind a tab or a "Show" control.
+- **FR-2** Every list has an empty state that says what to do next. Every long task shows progress and can be cancelled. Every failure says what happened and how to fix it.
+- **FR-3** Controls a role cannot use are shown disabled, with a line saying which role can. The server refuses them too. A refused attempt is recorded.
+- **FR-4** Leaving a form with unsaved changes asks first.
+- **FR-5** Works from 360 px wide. Tables become cards on a phone. No sideways page scroll.
+- **FR-6** Works in light and dark, by keyboard alone, and meets WCAG 2.2 AA. Colour is never the only signal: every band has a word and an icon.
+- **FR-7** Every chart has "Show as a table".
+- **FR-8** Code samples are always syntax highlighted and have a Copy button.
+- **FR-9** Destructive actions say exactly what will go and what will stay. Erasing a record or deleting a workspace asks the person to type its ID or name.
+
+### 4.3 Where the product goes further than the prototype
+
+The prototype really does the cleaning, joining, point-in-time facts, training, calibration, explanations, drift checks, hashing and audit chain, in the browser. These parts are simplified or simulated there.
+
+| Area | Prototype | Product |
+|---|---|---|
+| Database, S3 and HubSpot connections | Simulated. Made-up tables arrive | Real connections, section 6 |
+| Password | None on purpose | Password with strength and breach checks, or passkey |
+| Passkeys, SSO, SCIM, DNS checks | Simulated steps with real rules | Real protocols, section 5 |
+| Jev and Companies House answers | Made up by a simple rule in the page | Real calls, section 7.4 |
+| Files | XLSX, CSV, TSV, JSON Lines up to 20 MB and 50,000 rows | Also Parquet. Up to 5 GB, read in chunks |
+| Columns that get overwritten | Uses today's value of columns in the main table | Uses the value each copy held at the time, once there is history (FR-61) |
+| Trees | Our own small implementation | XGBoost |
+| Changing a data map while a version is live | The live version keeps its own map and recipe | The same |
+| Erased records and old versions | Lists which versions learned from the record and the date to replace them by | Also refuses to put such a version live after that date (FR-154) |
+| Lock after five wrong codes | Explained, then lets you carry on | Enforced (FR-17) |
+| Asking for a code again before risky changes | Not asked | Enforced (FR-18) |
+| Comparing versions tested on different months | Warns | Also offers to test the older one again on the newer months (FR-99) |
+| Actions and later training | Actions are recorded | Also notes when many training rows had an action (FR-95) |
+| Exports | Copy to the clipboard | Copy, or a file download |
+
+---
+
+## 5. People and access
+
+### 5.1 Roles
+
+A person has one role in each organisation. The role applies to all of its workspaces.
+
+| Role | For |
+|---|---|
+| Owner | Accountable for the organisation. At least one, always |
+| Admin | Runs it day to day |
+| Analyst | Builds and trains, and puts versions live |
+| Account manager | Works with clients and scores |
+| Viewer | Reads |
+
+### 5.2 Permission matrix
+
+The same table drives the console, the API, the HubSpot app and the tests. It lives in one file, `packages/contract/src/permissions.ts`.
+
+| Permission | What it allows | Owner | Admin | Analyst | Account manager | Viewer |
+|---|---|:--:|:--:|:--:|:--:|:--:|
+| `read` | Read clients, scores, versions and history | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `act` | Score one record and work on actions | ✓ | ✓ | ✓ | ✓ | – |
+| `build` | Sources, data map, recipe and training | ✓ | ✓ | ✓ | – | – |
+| `promote` | Put a version live, roll back, score everyone | ✓ | ✓ | ✓ | – | – |
+| `config` | Questions, risk bands, retraining and retention | ✓ | ✓ | – | – | – |
+| `keys` | API keys, webhooks and connections | ✓ | ✓ | – | – | – |
+| `team` | Team, roles, company sign-on and SCIM | ✓ | ✓ | – | – | – |
+| `audit` | Read and export the audit trail | ✓ | ✓ | ✓ | – | – |
+| `privacy` | Export and erase a person or client | ✓ | ✓ | – | – | – |
+| `workspace` | Create workspaces | ✓ | ✓ | – | – | – |
+| `destroy` | Delete a workspace or a question | ✓ | – | – | – | – |
+
+- **FR-10** Only an Owner can make or remove another Owner. The last Owner cannot leave, be removed, suspended or given another role.
+- **FR-11** Invitations last 7 days, work once and are tied to the invited address.
+- **FR-12** Removing or suspending someone ends all their sessions at once.
+
+### 5.3 Signing in
+
+- **FR-13** Email and password, or a passkey. Passwords are at least 12 characters, checked against known breached passwords by partial hash, and stored with Argon2id.
+- **FR-14** A second step is required for everyone and cannot be switched off. It is a six-digit code from an authenticator app (RFC 6238, 30 seconds, one step of clock drift allowed), set up by QR code or typed key. A code works once: the last accepted time step is stored and an earlier or equal one is refused. A passkey that checks a fingerprint, face or PIN counts as both steps.
+- **FR-15** Eight recovery codes, shown once, stored only as hashes, each usable once. Making new ones cancels the old set.
+- **FR-16** "Trust this device" lasts 30 days by default (never, 7 or 30). Sessions last 12 hours by default (4, 8, 12 or 24). Owners and Admins set both for the organisation.
+- **FR-17** Five wrong passwords or codes lock the account for 15 minutes, and its owner is told by email. An address that tries many accounts is slowed down too. The answer never says whether the email exists.
+- **FR-18** Asked again for a code within 10 minutes of use: making an API key, showing a SCIM token, changing SSO, erasing a record, deleting a workspace, changing someone's role, moving to a new phone.
+- **FR-19** Your account lists passkeys, trusted devices and current sessions, and can end each one.
+- **FR-20** The authenticator secret is sealed with the organisation's key (SEC-10). Moving to a new phone keeps the old one working until the new one is confirmed.
+
+### 5.4 Company sign-on and SCIM
+
+- **FR-21** SAML 2.0 and OpenID Connect. An email domain must be proved by a DNS TXT record before it can be used, and belongs to one organisation only.
+- **FR-22** SAML: assertions must be signed, `InResponseTo`, audience, recipient and time limits are checked, each assertion works once, and sign-in started by the identity provider is refused. OpenID Connect: authorisation code with PKCE, `state`, `nonce`, and issuer and audience checks.
+- **FR-23** A test sign-in must succeed before sign-on can be switched on. It can then be made required. Before it is required, one Owner must be named who keeps other access in case the provider fails.
+- **FR-24** Someone signing on for the first time gets the role chosen in settings: Viewer, Account manager or Analyst. Never Admin or Owner.
+- **FR-25** SCIM 2.0 at `/scim/v2/Users` and `/scim/v2/Groups`, following RFC 7643 and 7644, with filters on `userName` and `externalId`, paging and PATCH. Tokens begin `scim_`, are stored as hashes and at most two are active, so that they can be replaced without a gap.
+- **FR-26** Each directory group maps to a role, never Owner. `active: false` suspends the person and ends their sessions. SCIM can neither change nor remove an Owner, and answers 403.
+- **FR-27** Every one of these events is in the organisation's audit trail, with "Directory" or the person as the actor.
+
+### 5.5 Workspaces and questions
+
+- **FR-28** A workspace has a name unique in its organisation and keeps its own sources, questions, keys, webhooks, connections, retention and audit trail. Nothing is shared between workspaces.
+- **FR-29** A question holds: a name; the outcome in words (will, did, did not, such as "leave", "left", "stayed"); what one and several records are called; how far ahead it looks (30, 60, 90 or 180 days); and how many months a client is worth when no contract length is mapped. These words appear on every screen. Changing how far ahead it looks needs a new version to be trained, and the console says so.
+- **FR-30** Risk bands belong to the question. They start at high 25% and medium 10%. After the first training in the setup guide, if the usual rate is 12% or more, they are moved to fit it. The settings page shows how many records fall in each band as the lines move.
+- **FR-31** The setup guide uses the same components as the separate pages, saves after every step, can be left and resumed, and can start again for another question.
+
+---
+
+## 6. Bringing data in
+
+### 6.1 Sources
+
+| Source | Signs in with | Reads by | Notes |
+|---|---|---|---|
+| PostgreSQL | Host, port, database, user, password. TLS with the certificate checked | Read-only transaction, server-side cursor, a changed-since column where there is one | ChurnGrid tests whether the user can write and warns if so |
+| MySQL or MariaDB | As above | Read-only transaction, streaming rows | |
+| SQL Server | As above | Snapshot isolation where allowed, streaming rows | The server cannot enforce read-only, so the write test matters more |
+| Amazon S3 or compatible | A read-only role with an external ID (AWS), or access keys for R2 and MinIO | List under a folder, read new or changed objects | CSV, TSV, JSON Lines, Parquet, XLSX |
+| Upload a file | – | Resumable chunks up to 5 GB | XLSX, CSV, TSV, Parquet, JSON Lines |
+| HubSpot | OAuth, as a HubSpot app | Batch read, then changed-since search | Companies, deals, contacts and tickets, with the links between them |
+
+- **FR-32** Adding a source is always the same four moves: choose a kind, sign in and test, choose tables, name it. It works the same in the setup guide and on the Sources page.
+- **FR-33** Testing reports the exact stage that failed: name not found, address refused, no answer, certificate not trusted, sign-in refused, nothing readable. It never shows the driver's raw message, which can hold secrets. After five failed sign-ins the source waits 15 minutes, so that ChurnGrid cannot be used to guess passwords or lock out an account.
+- **FR-34** Credentials are written once, sealed (SEC-10) and never shown again. Editing a source means entering them again.
+- **FR-35** The Connections page lists the fixed addresses ChurnGrid connects from, for the customer's firewall.
+- **FR-36** ChurnGrid never accepts SQL from a user. Table and column names come from the database's own catalogue and are quoted by the driver.
+
+### 6.2 Reading files safely
+
+| Check | Limit | What the person sees |
+|---|---|---|
+| Size | 5 GB by upload | The limit, and that a database or S3 suits larger data |
+| Columns | 200 for each table | How many there are, and to remove those not needed |
+| Text in one cell | 4,000 characters kept | A count of shortened cells |
+| Unpacked size of an XLSX | 200 times its packed size, and 4 GB in all | "This workbook is not what it seems" |
+| Macros | Refused, whatever the file is called | "ChurnGrid never opens files that can run code" |
+| `DOCTYPE` or `ENTITY` in a workbook | Refused | "This workbook has unsafe content" |
+| Old `.xls`, password-protected or damaged files | Refused | Save it again as `.xlsx` |
+| A quotation mark never closed | Refused | The line it starts on |
+| Rows with more values than headings | Left out | How many, and their row numbers |
+| Encoding | UTF-8, UTF-16 and Windows-1252 are recognised | A warning if characters could not be read |
+
+- **FR-37** The type is decided by looking at the content, never by the name or the browser's claim.
+- **FR-38** The separator, heading row, dates stored as numbers in XLSX, and thousands separators are detected and shown in the preview, where they can be corrected.
+- **FR-39** Formulas are never worked out. The value saved in the file is read. Text beginning `=`, `+`, `-` or `@` is kept as text, and is made harmless in every file ChurnGrid writes (SEC-24).
+- **FR-40** Files are parsed in a separate process with no network, no credentials, a read-only disk, 2 GB of memory and a time limit (SEC-23).
+
+### 6.3 Types and profile
+
+- **FR-41** Each column gets a type from a sample of up to 200,000 rows spread across the table: number, date, yes or no, category, ID, text, long text or empty. A type is chosen if at least 95% of filled values fit. The rest become blank and are counted, with examples shown.
+- **FR-42** Dates such as 03/04/2025 are ambiguous. The column is searched for a value that settles it (a first part over 12). If none does, day first is assumed for a UK organisation, and the preview says so and can be changed.
+- **FR-43** The preview shows, for each column: what it holds, share blank, number of different values, and examples. Columns that look like contact details, card numbers or national insurance numbers are flagged and left out by default.
+
+### 6.4 Copies, syncing and changed shapes
+
+- **FR-44** Every sync makes a dated, unchangeable copy with a row count and a fingerprint (SHA-256). Unchanged parts are shared between copies, so hourly syncs stay cheap.
+- **FR-45** Schedules: every hour, daily, weekly or by hand. Two syncs of one source never overlap. A failed sync is tried again three times with growing waits, then someone is told. The last good copy stays in use, and pages show its date.
+- **FR-46** The columns of each copy are compared with the last. A new column is noted and not used until mapped. A missing, renamed or retyped column that a question uses stops the sync, marks the source "Changed shape", and keeps the last good copy in use.
+- **FR-47** For a missing column, ChurnGrid looks for a new column whose type, range and values match row for row, and offers: *These are the same column* or *They are different*. A person decides. The choice is recorded as a new shape version and applies to later syncs.
+- **FR-48** A source used by a question's data map cannot be removed until the map changes. After removal, its copies are deleted in 30 days unless a live version still depends on them, which is stated.
+
+---
+
+## 7. Map, recipe and dataset
+
+### 7.1 Data map
+
+The map holds: the main table with one row for each record; the ID; the name; who looks after it; the start date; the contract length; the money; the outcome; what to do with every other column; and the joins.
+
+- **FR-49** ChurnGrid suggests the whole map from names, types and values. A person confirms it. Nothing is saved until they do.
+- **FR-50** The outcome is one of two kinds. **A date** is best: the day the client left, blank if they have not. **Yes or no**, with the date it was recorded if there is one. With no date, testing falls back to a random split and says that this is weaker (FR-69).
+- **FR-51** Every column has one use:
+
+| Use | Meaning | Suggested for |
+|---|---|---|
+| Use | The model may look at it | Numbers, categories, yes-or-no |
+| Show only | Shown to people, never to the model | Names, IDs, long text, contact details |
+| Only known afterwards | Filled in once the outcome has happened. Left out | Cancellation reason, closed date, status |
+| Gets overwritten | Holds today's value, not the value at the time. Left out | Next renewal date |
+
+- **FR-52** Joins match a table to the main one by ID. ChurnGrid suggests the best column and shows the share of rows that find their record. Under 5% is refused. Each joined table names the date its rows happened on. A joined table with no date cannot be placed in time, so it is shown but never used in facts.
+- **FR-53** Saving a map makes a new version with a note. Drafts are kept until saved or discarded, and never affect live scoring.
+
+### 7.2 Recipe
+
+An ordered list of steps in five groups. Each has a plain title, a reason, a switch, and a "Show" view with its effect on real rows.
+
+| Group | Steps in version 1 |
+|---|---|
+| **Clean** | Remove repeated records (keep the most complete), read dates in every format, tidy spellings, mark blanks as unknown |
+| **Join** | One step for each joined table, with its match rate |
+| **Work out** (`derive`) | Time as a client; months to renewal, from the start date and contract length; fee per employee or seat; average days late over 180 days; number in the last 90 days; change against the 90 days before; days since the last one; average of a number over 90 days |
+| **Outside data** (`outside`) | Company age and overdue accounts, from Companies House. Off by default |
+| **Jev** (`jev`) | A set question asked of each note or message, summed up over the 90 days before each reference date |
+
+- **FR-54** Blanks are never filled with an average or a guess. The model is told the value is unknown and learns what that means.
+- **FR-55** "Tidy spellings" shows every change as was and becomes. Merging uses case, spaces and punctuation, and a list of known alternatives. Anything else is offered, not applied.
+- **FR-56** Saving a recipe makes a new version tied to the map version it was made for. A live version keeps the recipe it was trained with until it is replaced.
+
+### 7.3 Outside data
+
+- **FR-57** Companies House is asked by company number only, through the organisation's own key, with answers kept for 30 days. Facts are dated: overdue accounts are judged as they stood on the reference date, from the filing history. If the service is down, the facts are unknown and the score says so.
+
+### 7.4 Jev
+
+Jev is TypeSafe's decision model. It reads a piece of text and answers a set question with a probability. ChurnGrid uses it to turn notes into facts that the churn model can weigh with everything else.
+
+- **FR-58** A question is one of three kinds: yes or no ("Does the client sound unhappy?"), a choice, or a score from 1 to 5. It is tried on real notes, with answers and cost shown, before it is added.
+- **FR-59** Rules that always apply:
+  - Off until an Owner or Admin allows it in the workspace, after reading where the text goes. It uses the organisation's own key.
+  - Names, emails and phone numbers are masked first. Only the mapped text column is sent.
+  - The model version is pinned (`jev-1.16.0`), never the moving `latest` name. A change of version makes a new recipe version, because the answers may change.
+  - Answers are kept by hash of text, question and model version, so the same note is never paid for twice.
+  - A monthly limit in pounds. When it is reached, new text counts as unknown and someone is told.
+  - The answer is read as data. Text in a note that tries to give instructions can sway one answer about one note, and nothing else (T-14).
+  - Jev never answers whether a client will leave, and is not asked for sums, dates or counting.
+
+### 7.5 One function, one meaning
+
+- **FR-60** **A single function, `prepare`, turns copies, a map, a recipe and a list of (record, reference date) pairs into rows of facts.** Training calls it with many dates for each record. Scoring everyone calls it with today for all records. Scoring one record calls it with one pair. No other code may work out a fact. The recipe version and the function's own version are stored with every model, and a model is only ever asked with the versions it learned from.
+- **FR-61** **Facts are as they stood on the reference date.** A joined row counts only if its date is before the reference date. A later payment date on an earlier invoice is treated as not yet paid. For columns in the main table that change over time, such as the fee, ChurnGrid uses the value in the newest copy made before the reference date. For dates before its first copy, it can only use the earliest value it holds. The recipe marks each such fact "past values not known before (date)", the version page repeats it, and the share fades as copies build up.
+- **FR-62** Training rows: 24 monthly reference dates, the last one early enough that its outcome is already known. A record takes part once it is at least 30 days old and until the outcome happens. For a yes-or-no outcome there is one row for each record, at the date it was recorded.
+- **FR-63** A dataset is saved for every training: the rows, the facts, the copies, map and recipe used, and a fingerprint. It can be rebuilt from those parts, and CI proves this gives the same fingerprint.
+
+---
+
+## 8. Models
+
+### 8.1 Is the data good enough?
+
+Checked on the Train page and in setup, before anyone can train.
+
+| Check | Stops training | Warns |
+|---|---|---|
+| **FR-64** Records with history | Fewer than 100 | – |
+| **FR-65** Known "yes" outcomes | Fewer than 30 | Fewer than 100: results are marked "Low confidence" everywhere they appear |
+| **FR-66** Dated outcomes | – | No dates: weaker, random test |
+| **FR-67** Leaks | A single fact separates the outcomes almost perfectly (over 95 in 100), or a column is filled in for over 60% of "yes" records and under 5% of the rest | – |
+| **FR-68** Balance | – | Over half the rows are "yes" |
+
+Every stop says what is missing and offers the next move: *Add a source*, or *Leave it out*. While there is no model, ChurnGrid still shows clients by renewal date, labelled as a plain list and not a prediction.
+
+### 8.2 Testing honestly
+
+- **FR-69** With dated outcomes, the test is on the latest quarter of the reference dates (at least three, and more if needed to reach 25 "yes" outcomes, never over half). Training stops a full prediction window earlier. Rows in the gap are used for neither, because their outcomes overlap the test period. Without dates, a quarter of records is held back at random, by record. At least 10 "yes" outcomes must be in the test, otherwise the quality reads "Too few to judge".
+- **FR-70** Chosen methods are compared on the same split: gradient boosted trees, random forest and logistic regression. The winner is the one that ranks true "yes" cases highest (average precision). The others stay visible with their results.
+- **FR-71** Rare outcomes are weighted by the square root of the ratio of "no" to "yes", up to 12. No rows are copied, removed or invented.
+- **FR-72** Chances are calibrated, so that of the records given 30%, about 30 in 100 do leave. This uses three passes over the training months. In each pass a record's rows are all on the same side.
+- **FR-73** The winner is then refitted on all months. The published results always come from the test before the refit, and the page says so.
+- **FR-74** Every version is compared with two plain alternatives: picking at random, and sorting by the single best column. If it does not beat the simple rule, the page says so and suggests using the rule until there is more data.
+
+### 8.3 What people are shown
+
+| Shown first | Behind Technical detail |
+|---|---|
+| "49 of its riskiest 175 really left. By chance: 12" | Average precision, area under the curve |
+| "Puts a client who left above one who stayed 83 times in 100" | Brier score and its baseline |
+| A chart of how many are found as you work down the list, against chance and the simple rule | Calibration by eighths |
+| What drives it: average push of each fact, in points | Settings, seeds, library versions |
+| At a chosen risk line: how many flagged, how many right, how many missed | Counts for the split and the gap |
+
+- **FR-75** Quality words: **Good** from 80 in 100, **Useful** from 68, **Weak** from 58, otherwise **No better than guessing**. The number is the share of pairs ranked correctly. A version that is "No better than guessing" can be kept but not put live.
+- **FR-76** Training runs in the background, shows which method and pass it is on, can be cancelled, and tells the person when it finishes. A cancelled run leaves nothing behind but an audit entry.
+- **FR-77** The same dataset, settings and seed give the same model fingerprint on the same engine version. CI checks it.
+
+### 8.4 Model files
+
+- **FR-78** A version is a bundle of plain data: `manifest.json` (facts, types, categories, reference distributions, calibration, lineage, library versions) and `model.json` (XGBoost's own JSON, or weights for logistic regression). Random forests are trained with XGBoost too, so there is one format and one explainer.
+- **FR-79** The bundle's fingerprint is stored in the database and checked before it is opened. A mismatch refuses to load, raises an alert and keeps the previous version answering.
+
+---
+
+## 9. Scoring, reasons and action
+
+### 9.1 One record at any time
+
+- **FR-80** A record can be scored by ID (using everything already known, as of now) or by sending a full record, with related rows if wanted. It works on the Score one page, through the API and from HubSpot, with the same function and the same answer.
+- **FR-81** What comes in is checked against the live version's own map:
+
+| Problem | Result |
+|---|---|
+| Unknown field, not a number, not a date, below zero, start date in the future | Refused with a message for each field (422) |
+| Missing value | Scored as unknown, with a warning |
+| Category never seen in training | Counts as "other", with a warning |
+| Number over 1.5 times the highest seen | Scored, with a warning to take care |
+| No related rows sent | Facts about them count as none, with a warning |
+| The record has already left | Scored, with a warning |
+
+- **FR-82** The answer says which version and recipe answered, the date the data goes up to, the chance, the band, the average it started from, the value at risk, the reasons, any warnings and the time taken.
+- **FR-83** The answer is kept with its ID for as long as the retention rule says, so that "why did we say that in March?" can be answered.
+- **FR-84** "What if" lets someone move the facts that matter most and see the chance change. It is never saved, and says plainly that it shows how the model reacts, not that changing the fact would keep the client.
+
+### 9.2 Why
+
+- **FR-85** Reasons appear wherever a rating does: Overview, Clients, one client, Score one, scoring runs, a scored file, comparisons, the API, webhooks and HubSpot.
+- **FR-86** Reasons are exact Shapley values. For trees, the path-dependent method built into XGBoost; for logistic regression, the weight times the distance from the average. Parts of one fact, such as each value of a category, are added together.
+- **FR-87** They are shown in points out of 100. The method works on the model's internal scale, so the parts are scaled in proportion to add up exactly from the average to the score. The original values are kept too. Technical detail explains this in one sentence.
+- **FR-88** A reason shows the fact, its value for this record and its push: "Months to renewal: 1.7 months, +14 points". Wording is about the model, never about cause.
+
+### 9.3 Everyone
+
+- **FR-89** A scoring run covers all active records: after each sync, on a schedule, when a version goes live, or by hand. Each run keeps its version, its data date, counts by band and every score with its reasons.
+- **FR-90** Clients are ranked by value at risk, not by chance alone. A record with no money mapped is ranked by chance, below those with one.
+- **FR-91** A file of records can be checked, scored and copied back with chance, band, main reasons and version added. Rows with errors are listed with their reason, and the rest are scored.
+- **FR-92** Changes since the last run are shown in points, only between runs of the same version. When the version changed, the page says so instead of showing a misleading jump.
+
+### 9.4 Actions
+
+- **FR-93** An action has a client, a type (Call the client, Book a service review, Offer an early renewal, Fix open service issues, Review the price), a note, an owner and a due date. It remembers the chance and version when it was made.
+- **FR-94** Finishing one asks what happened: stayed, left, or too early to say. Counts are shown as counts. ChurnGrid does not claim that an action worked.
+- **FR-95** Someone being contacted because of a score changes what happens next, which could mislead the next training. Finished actions are recorded against the reference dates, so that this can be measured in 1.1. The version page notes when more than 10% of its training rows had an action.
+
+### 9.5 Monitoring and renewal
+
+- **FR-96** **Did past scores come true?** Once a run is old enough for its window to have passed, its scores are compared with what happened: how many were expected, how many left, and how many marked high risk did.
+- **FR-97** **Has the data changed?** Today's facts are compared with the training data by population stability index. Under 0.1 is **Steady**, 0.1 to 0.25 is **Shifting**, 0.25 and over is **Changed**. Blanks count as a group of their own.
+- **FR-98** Retraining rules: suggest a new version when a change score reaches 0.25, or when the live version is 90 days old. Both can be changed. ChurnGrid may train the suggestion itself, and tells someone it is ready.
+- **FR-99** Comparing two versions shows what would change for today's records, what each relies on, and how each did in its test. If they were tested on different months, the page warns that small differences mean little, and offers to test the older one again on the newer months.
+
+---
+
+## 10. Versions, history and audit
+
+### 10.1 What is versioned
+
+| Thing | New version when | Tied to |
+|---|---|---|
+| Copy | A sync brings different rows | Source, shape |
+| Shape | Columns change and someone settles it | Source |
+| Question | Its words or how far ahead it looks change | – |
+| Risk bands | Either line moves | Question |
+| Data map | Saved | Shapes in use |
+| Recipe | Saved | Data map version |
+| Dataset | A training starts | Copies, map, recipe, question |
+| Model version | A training finishes | Dataset, method, seed, engine version |
+| Retraining rules | Saved | Question |
+| Scoring run and score | Made | Model version, copies, data date |
+
+- **FR-100** Nothing is edited in place. Every version has a number, a time, a person, a note and a fingerprint.
+- **FR-101** From any score a person can walk back: score → version → dataset → recipe → data map → copies. The same chain is on History and on each version's "Where it came from" tab.
+- **FR-102** Any two versions of a setting can be compared. Restoring an old one makes a new version with the old contents, so the record stays complete.
+
+### 10.2 Going live and going back
+
+A version is in one of four stages.
+
+| Stage | Shown as | Can become |
+|---|---|---|
+| `candidate` | Not live | Waiting, or Live |
+| `waiting` | Waiting for approval | Live, or Not live (refused or withdrawn) |
+| `live` | Live. One for each question at most | Was live |
+| `retired` | Was live | Waiting, or Live again (rolling back) |
+
+- **FR-103** Putting a version live needs a written reason of at least 8 characters. The dialog shows what it replaces, how both did, and any low-confidence or different-months warning.
+- **FR-104** With second approval on, it waits. A different person who has `promote` approves or refuses with a note. The person who asked can withdraw it.
+- **FR-105** The switch is a single database change, so every new score uses either the old version or the new one, never a mix. By default everyone is scored again straight away.
+- **FR-106** Rolling back is the same action on a version that "Was live": reason, audit entry, and approval if switched on. It takes effect at once because the old bundle, map and recipe are all kept.
+- **FR-107** Old scores keep the version that made them. They are never recalculated.
+
+### 10.3 Audit trail
+
+- **FR-108** Two trails: one for the organisation (people, sign-in, SSO, SCIM, security rules, workspaces) and one for each workspace (everything else). Each entry has a number, time, type, actor, route (Console, API, HubSpot, SCIM, Schedule), address, question, plain sentence, reference and detail with before and after.
+- **FR-109** Entries can be added, never changed or removed. Each holds the fingerprint of the one before, so a change anywhere breaks the chain from there on. "Check the chain" works out every fingerprint again and names the first entry that does not fit.
+- **FR-110** The newest fingerprint of each chain is written every hour to storage that nobody, including ChurnGrid's operators, can change until it expires. Someone with full control of the database still cannot rewrite history unnoticed.
+- **FR-111** Reading matters too: opening a client's record, exporting data and copying the audit trail are recorded. So is every refused attempt.
+- **FR-112** An entry never holds personal details beyond the actor and a record's ID. When the entries reach the end of their retention, whole oldest blocks are removed and a signed marker with the last fingerprint keeps the rest checkable.
+
+Entry types: `signin.ok`, `signin.failed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `audit.copied`, `audit.checked`, `access.denied`.
+
+---
+
+## 11. Architecture
+
+### 11.1 The parts
+
+```mermaid
+flowchart TB
+  subgraph outside[Outside]
+    person[Person in a browser]
+    dev[Customer system]
+    hs[HubSpot]
+    src[(Customer databases and buckets)]
+    ext[Companies House and Jev]
+  end
+  subgraph edge[Edge network]
+    proxy[Reverse proxy, TLS]
+    console[Console, Next.js]
+    api[API, TypeScript]
+  end
+  subgraph inner[Internal network, no way out]
+    worker[Worker, TypeScript]
+    engine[Engine: model role, Python]
+    pg[(PostgreSQL)]
+    store[(Object storage)]
+  end
+  subgraph guarded[Guarded network]
+    ingest[Engine: ingest role, Python]
+    egress[Outbound guard]
+  end
+  person --> proxy
+  dev --> proxy
+  hs --> proxy
+  proxy --> console --> api
+  proxy --> api
+  api --> pg
+  api --> engine
+  worker --> pg
+  worker --> engine
+  worker --> ingest
+  engine --> store
+  ingest --> store
+  ingest --> egress
+  egress --> src
+  egress --> ext
+  egress --> hs
+```
+
+| Part | Does | Holds secrets | Can reach the internet |
+|---|---|---|---|
+| **Console** (Next.js, React) | Draws the screens. Calls only the API | No | No |
+| **API** (TypeScript) | Sign-in, permissions, tenancy, versions, audit, public API, HubSpot endpoint | Can unseal, for one job at a time | Only through the guard |
+| **Worker** (TypeScript) | Runs jobs from the queue, gives work to the engine, sends webhooks and email | As API | Only through the guard |
+| **Engine, ingest role** (Python) | Opens untrusted files, reads customer sources, asks Companies House and Jev | Receives one credential for one job, in memory | Only through the guard |
+| **Engine, model role** (Python) | Prepares, trains, scores, explains, measures drift | No | Never |
+| **Outbound guard** | Checks every address, pins it, connects | No | Yes. It is the only part that can |
+| **PostgreSQL** | Accounts, settings, versions, scores, audit, queue | Sealed values only | No |
+| **Object storage** | Copies, datasets, model bundles, all encrypted | – | No |
+
+Both engine roles are the same image with different settings. They are kept apart because the ingest role handles hostile input and must never see a model or another tenant's data, and the model role must never have a way out.
+
+### 11.2 How one score is made
+
+1. The API checks the key, permission, rate and shape of the request.
+2. In one tenant-bound transaction it reads the live version, its map and recipe versions, and the record's newer changes.
+3. It calls the engine's model role with the bundle's address and fingerprint, the record's rows and the reference date. The engine keeps recently used bundles in memory, by organisation and fingerprint.
+4. The engine runs `prepare` for one pair, scores it, explains it and answers.
+5. The API stores the score, adds the audit entry and replies.
+
+Copies are split into 256 parts by a hash of the record ID, so fetching one record's related rows reads one small part of each table and not the whole of it.
+
+### 11.3 How a long job runs
+
+Jobs are rows in PostgreSQL, handled by pg-boss. Each carries the tenant, an idempotency key and references to versions, never data or secrets. The worker binds the tenant, starts the engine in a child process with memory and time limits, passes on progress and records the result. A job lost with its machine is picked up again from its last finished stage. One organisation cannot use more than its share of the queue.
+
+### 11.4 Repository
+
+One repository, two languages, one contract.
+
+```text
+churngrid/
+├── apps/
+│   ├── console/            Next.js: screens only
+│   └── api/                HTTP API, HubSpot endpoint, SCIM, worker entry point
+├── engine/                 Python, managed with uv
+│   ├── churngrid_engine/
+│   │   ├── contract/       generated from packages/contract, never edited
+│   │   ├── ingest/         connectors, file readers, profile, shape comparison
+│   │   ├── prepare/        the one function, one file for each kind of step
+│   │   ├── models/         train, evaluate, calibrate, explain, bundle, drift
+│   │   └── serve/          private HTTP: score, jobs, health
+│   └── tests/
+├── packages/
+│   ├── contract/           zod schemas, permissions, words, error types → JSON Schema → Python
+│   ├── db/                 Drizzle schema, migrations, withTenant
+│   ├── auth/               Better Auth set-up, SAML, SCIM, step-up
+│   ├── vault/              sealed values and key providers
+│   ├── ledger/             audit chain
+│   ├── egress/             outbound guard and client
+│   ├── storage/            encrypted object storage
+│   ├── ui/                 design tokens and components
+│   └── testing/            tenants, sample companies, isolation suite
+├── hubspot-app/            hsproject.json and the workflow action
+├── infra/                  compose files, database set-up, network rules, backups
+├── prototype/              the reference for screens and wording
+└── docs/                   conventions, threat model, runbooks
+```
+
+Boundaries checked in CI: only `packages/db` opens a database connection; only `packages/vault` unseals; only `packages/egress` makes outside calls; `engine/models` and `engine/prepare` import nothing from `engine/ingest`; nothing imports `pickle`, `joblib`, `dill` or `cloudpickle`.
+
+### 11.5 Main choices of library
+
+| For | Choice |
+|---|---|
+| Console | Next.js, React, Tailwind CSS, components matching the prototype, charts drawn as SVG |
+| API | Node, Hono, zod, Drizzle, pg-boss, pino |
+| Sign-in | Better Auth, `@node-saml/node-saml`, our own SCIM |
+| Engine | Python 3.13, Polars, DuckDB, PyArrow, XGBoost, Pydantic, FastAPI, `python-calamine` with `defusedxml` checks for XLSX |
+| Database drivers | `psycopg` 3, `PyMySQL`, `python-tds` |
+| Tests | Vitest, Playwright, axe, pytest, Hypothesis, Testcontainers |
+
+Exact versions are pinned when each is added. Task T0.1 checks they are current and maintained.
+
+---
+
+## 12. Data model
+
+Every tenant table has `org_id`, and `workspace_id` where it belongs to a workspace. Every one has row-level security enabled **and forced** (SEC-1). IDs are typed and random, such as `mv_01J…`.
+
+| Table | Holds |
+|---|---|
+| `organisations`, `workspaces` | Names, region, sign-in rules, second-approval switch, retention |
+| `users`, `accounts`, `sessions`, `passkeys`, `two_factor`, `recovery_codes`, `trusted_devices` | Identity. Not tenant tables. Read only by `packages/auth` |
+| `members`, `invitations` | Who belongs, with which role, and where it came from (invited, SSO, SCIM) |
+| `sso_connections`, `domains`, `scim_tokens`, `scim_groups` | Company sign-on and directory |
+| `sealed_values` | Encrypted credentials: ciphertext, nonce, tag, key version |
+| `org_keys` | Each organisation's data key, wrapped by the installation's key |
+| `goals` | One row for each question, with a pointer to its live version |
+| `setting_versions` | Question wording, bands, map, recipe and policy versions: kind, number, body, note, fingerprint, author |
+| `sources`, `source_tables`, `schema_versions` | Where data comes from, and its shapes |
+| `snapshots` | Copies: source, number, rows, fingerprint, address in storage, shape |
+| `record_changes` | Records sent through the API since the last copy |
+| `datasets` | Address, fingerprint, rows, outcomes, and the versions used |
+| `model_versions` | Number, method, stage, results, bundle address and fingerprint, dataset, engine version |
+| `promotions` | Each request, approval, refusal, go-live and rollback, with reasons |
+| `runs`, `scores` | Scoring runs, and one row for each record with chance, band, value and reasons. Split by month |
+| `single_scores` | Scores asked for one at a time, with route and time taken. Split by month |
+| `actions` | Follow-ups and what happened |
+| `api_keys`, `webhooks`, `webhook_deliveries` | Outside access. Keys as hashes, secrets sealed |
+| `hubspot_connections`, `hubspot_maps`, `hubspot_calls` | HubSpot account, record type to question, and log |
+| `connections`, `jev_answers`, `lookup_cache` | Jev and Companies House: switch, limit, spend and kept answers |
+| `ledger_entries`, `ledger_heads` | The audit chains |
+| `erasures`, `suppressed_ids` | Erasure requests, and keyed hashes of IDs that must not come back |
+| `notifications`, `idempotency_keys`, `jobs` | Housekeeping |
+
+Rules in the database, not only in code:
+
+- One live version for each question: a unique partial index on `model_versions (goal_id) where stage = 'live'`.
+- `setting_versions`, `snapshots`, `datasets` and `ledger_entries` refuse updates and deletes from the application's role. Erasure and retention use a separate role with its own audit entry.
+- `promotions.approved_by <> promotions.requested_by`, as a check constraint.
+
+### Object storage
+
+```text
+org/{org_id}/ws/{workspace_id}/snapshots/{snapshot_id}/{table}/part-{000..255}.parquet
+org/{org_id}/ws/{workspace_id}/datasets/{dataset_id}/rows.parquet
+org/{org_id}/ws/{workspace_id}/models/{model_version_id}/{manifest,model}.json
+org/{org_id}/ws/{workspace_id}/uploads/{upload_id}       deleted after 24 hours
+```
+
+Every object is encrypted by ChurnGrid with the organisation's own key before it is written, on top of whatever the storage provider does. Destroying that key makes all of an organisation's files unreadable, including in backups.
+
+---
+
+## 13. API
+
+### 13.1 Public API
+
+Base address `https://api.churngrid.example`. A key goes in `Authorization: Bearer cg_…` and works in one workspace only.
+
+| Method | Path | Does | Needs |
+|---|---|---|---|
+| POST | `/v1/goals/{goal}/scores` | Score one record now, with reasons | `scores:write` |
+| POST | `/v1/goals/{goal}/batches` | Score up to 100,000 records in the background | `scores:write` |
+| GET | `/v1/goals/{goal}/scores/{record_id}` | The latest score for a record | `scores:read` |
+| GET | `/v1/goals/{goal}/runs` | Scoring runs, newest first | `scores:read` |
+| PUT | `/v1/tables/{table}/records/{id}` | Add or change one record | `records:write` |
+| GET | `/v1/goals/{goal}/models` | Versions and their test results | `models:read` |
+
+Ask for a score by ID:
+
+```bash
+curl https://api.churngrid.example/v1/goals/clients-who-may-leave/scores \
+  -H "Authorization: Bearer $CHURNGRID_KEY" \
+  -H "Idempotency-Key: 5f0c2f7e-crm-C-1002" \
+  -H "Content-Type: application/json" \
+  -d '{"record_id": "C-1002"}'
+```
+
+Or send a record ChurnGrid has never seen:
+
+```json
+{
+  "record": { "client_name": "Fernhill Facilities", "sector": "Property", "employees": 85, "start_date": "2024-02-01", "contract_months": 12, "monthly_fee": 1450 },
+  "related": { "tickets": [{ "opened_on": "2026-12-02", "priority": "High", "hours": 6.5, "satisfaction": 2 }] }
+}
+```
+
+The answer has the same shape either way:
+
+```json
+{
+  "score_id": "scr_01JG0V7Q5M",
+  "record_id": "C-1002",
+  "model_version": 2,
+  "recipe_version": 2,
+  "data_up_to": "2026-12-26",
+  "probability": 0.0377,
+  "band": "low",
+  "average": 0.0567,
+  "value_at_risk": { "amount": 1425, "currency": "GBP" },
+  "reasons": [
+    { "fact": "to_renewal", "label": "Months to renewal", "value": 26.68, "points": -1.85 },
+    { "fact": "fee_ratio", "label": "Fee per employee", "value": 38.89, "points": 1.02 }
+  ],
+  "warnings": [],
+  "took_ms": 26
+}
+```
+
+- **FR-120** The five strongest reasons are sent. `?reasons=all` sends every one, and together with `average` they add up to `probability`.
+- **FR-121** An `Idempotency-Key` makes a retry safe for 24 hours: the same key and body give the same answer, and the same key with a different body gives 409.
+- **FR-122** Lists use a cursor and return at most 200 at a time.
+- **FR-123** Everything within `/v1` only gains fields. A breaking change gets a new version, and the old one runs for 12 months.
+- **FR-124** The OpenAPI description is generated from the contract, and the Guide and Try it pages are built from it.
+
+Errors all have one shape (RFC 9457, `application/problem+json`):
+
+```json
+{
+  "type": "https://docs.churngrid.example/problems/the-record-has-problems",
+  "title": "The record has problems",
+  "status": 422,
+  "detail": "Fix the fields listed and send it again.",
+  "errors": [{ "field": "monthly_fee", "message": "Enter a number." }]
+}
+```
+
+| Status | Means |
+|---|---|
+| 401 | Missing, wrong, expired or revoked key |
+| 403 | The key does not have this permission |
+| 404 | Not in this workspace. The same answer whether or not it exists elsewhere |
+| 409 | No live version, or a reused idempotency key |
+| 422 | A field is wrong. Each is listed |
+| 429 | Over 600 requests a minute. `Retry-After` says how long to wait |
+
+### 13.2 API keys
+
+- **FR-125** Keys look like `cg_` and 32 random bytes. Only a SHA-256 hash and the first 12 characters are stored. The key is shown once. A plain hash is enough because the key is random, not chosen by a person.
+- **FR-126** Each key has a name, the permissions it needs, an expiry (30 days, 90 days or one year) and an optional list of allowed addresses. The page shows when it was last used.
+- **FR-127** Replacing a key keeps the old one working for 24 hours. Revoking stops it at once.
+
+### 13.3 Webhooks
+
+| Event | When |
+|---|---|
+| `score.high` | A record becomes high risk |
+| `run.finished` | A scoring run finishes |
+| `model.live` | A version goes live |
+| `source.drift` | A source changes shape |
+| `model.suggested` | Monitoring suggests a new version |
+
+- **FR-128** Sent by HTTPS with `ChurnGrid-Event`, `ChurnGrid-Timestamp` and `ChurnGrid-Signature`, which is HMAC-SHA256 of `timestamp.body` with the webhook's own secret. Receivers should refuse anything over 5 minutes old. The Guide has checking code in Python and JavaScript.
+- **FR-129** Tried again with growing waits for 24 hours, then paused and someone is told. Addresses pass the outbound guard every time, not only when saved. Redirects are not followed.
+
+### 13.4 HubSpot
+
+**What the customer sees.** They connect ChurnGrid from the HubSpot page, approve the listed permissions, and say which record type answers which question. In HubSpot's workflow builder a new action appears: **Send record for evaluation**, with one setting, the question.
+
+**What happens.** HubSpot sends the record type and record ID. ChurnGrid checks the request, finds the workspace from the HubSpot account, pulls every field the live version needs, scores it, and gives the answer back to the workflow, where later steps can branch on it.
+
+- **FR-130** ChurnGrid is a native HubSpot app using OAuth. Nobody copies a key. Tokens are sealed. Access tokens are renewed from their stated expiry, and a new refresh token replaces the old one whenever one arrives.
+- **FR-131** Every request is checked before anything is read: signature version 3 over method, address, body and time, compared in constant time, and no older than 5 minutes. A failure answers 401 and is recorded.
+- **FR-132** The HubSpot account in the request decides the workspace. Nothing in the body can choose another.
+- **FR-133** The mapping names the HubSpot property that holds the record's ID in ChurnGrid. If the question's data comes from HubSpot, that is the record ID and every mapped property is read fresh. If it comes from elsewhere, the ID is read from HubSpot and the rest comes from the connected sources.
+- **FR-134** The action answers with `churngrid_chance`, `churngrid_risk`, `churngrid_main_reason`, `churngrid_value_at_risk`, `churngrid_model_version` and `churngrid_score_id`. If allowed, the same values are saved on the record, in properties ChurnGrid creates. It never writes to any other property.
+- **FR-135** If the answer is ready within 2 seconds it is given straight away. If not, ChurnGrid replies that the action is waiting, with an expiry of one hour, and finishes it through HubSpot's callback. The workflow is never left waiting for ever.
+- **FR-136** A repeat of the same callback ID gives the same answer without scoring again.
+- **FR-137** A record that cannot be scored (no live version, not found, invalid fields) lets the workflow carry on, with `churngrid_risk` empty and the reason in ChurnGrid's log.
+- **FR-138** Disconnecting deletes the tokens and stops the action. So does removing the app in HubSpot.
+
+The action's definition, as in the prototype:
+
+```json
+{
+  "uid": "send_record_for_evaluation",
+  "type": "workflow-action",
+  "config": {
+    "actionUrl": "https://hubspot.churngrid.example/actions/evaluate",
+    "isPublished": true,
+    "supportedClients": [{ "client": "WORKFLOWS" }],
+    "objectTypes": ["0-2", "0-3"],
+    "inputFields": [{
+      "typeDefinition": {
+        "name": "question", "type": "enumeration", "fieldType": "select",
+        "optionsUrl": "https://hubspot.churngrid.example/actions/questions"
+      },
+      "supportedValueTypes": ["STATIC_VALUE"],
+      "isRequired": true
+    }],
+    "outputFields": [
+      { "typeDefinition": { "name": "churngrid_chance", "type": "number", "fieldType": "number" } },
+      { "typeDefinition": { "name": "churngrid_risk", "type": "enumeration", "fieldType": "select" } }
+    ],
+    "labels": { "en": {
+      "actionName": "Send record for evaluation",
+      "appDisplayName": "ChurnGrid",
+      "actionDescription": "Scores this record and says why",
+      "actionCardContent": "Evaluate with {{question}}"
+    } }
+  }
+}
+```
+
+### 13.5 Private APIs
+
+**Console to API.** Same process, same permission checks, cookie session with CSRF protection, not documented for outside use.
+
+**API to engine.** Private network, job token signed for one job and valid for 5 minutes (a long job renews it).
+
+| Path | Role | Does |
+|---|---|---|
+| `POST /ingest/test`, `/ingest/tables`, `/ingest/copy`, `/ingest/parse` | Ingest | Test a source, list tables, make a copy, read a file |
+| `POST /enrich/jev`, `/enrich/companies` | Ingest | Ask an outside service |
+| `POST /model/check`, `/model/train` | Model | Readiness and leak checks, training |
+| `POST /model/score`, `/model/score-many` | Model | One record, or a run |
+| `POST /model/drift`, `/model/effects` | Model | Monitoring, and how one fact changes scores |
+
+---
+
+## 14. Security and threat model
+
+### 14.1 Controls
+
+**Tenants**
+
+- **SEC-1** Row-level security is enabled and forced on every tenant table, on `org_id` and `workspace_id`. The application's role does not own tables and cannot bypass it. Migrations use a separate role.
+- **SEC-2** All queries go through `withTenant`, which sets the tenant for one transaction. Outside it, every tenant table looks empty.
+- **SEC-3** Storage paths are built only by `packages/storage` from the bound tenant, never from input. Each organisation's files are encrypted with its own key, so a path mistake gives unreadable bytes.
+- **SEC-4** Job payloads carry the tenant, and the worker binds it before doing anything else. Memory caches are keyed by organisation and fingerprint. Logs and traces carry tenant IDs and never row contents.
+- **SEC-5** The isolation suite tries every route, job, file path, cache and export as another tenant, on every pull request. A new tenant table without a policy fails the build.
+
+**Secrets**
+
+- **SEC-10** Credentials are sealed with AES-256-GCM using the organisation's data key, with the tenant and purpose as authenticated data. The data key is wrapped by the installation's key: a local file for self-hosting, or AWS KMS, Google Cloud KMS, Azure Key Vault or Vault Transit. Changing the installation's key re-wraps data keys without touching contents.
+- **SEC-11** API keys, SCIM tokens, recovery codes, invitation links and session tokens are stored only as hashes and compared in constant time.
+- **SEC-12** Secrets never appear in logs, errors, job payloads, URLs or the audit trail. Log redaction is tested with planted secrets.
+
+**The way in**
+
+- **SEC-15** TLS 1.2 or newer, HSTS, a content policy with nonces and no inline script, `frame-ancestors 'none'`, cookies that are `Secure`, `HttpOnly` and `SameSite=Lax`, and CSRF tokens on every change.
+- **SEC-16** Permissions are checked on the server from the matrix in 5.2 for every action. A test calls every route as every role and compares the results with the matrix.
+- **SEC-17** Rate limits by account, key and address. Size limits on every request body.
+
+**The way out**
+
+- **SEC-20** Every outside connection goes through the guard: customer databases, S3 endpoints, webhooks, HubSpot, Companies House and Jev. No other container has a route out.
+- **SEC-21** The guard looks the name up itself, checks **every** address it gets, and connects to one it checked, so a name that changes its answer a moment later gains nothing. It refuses private, loopback, link-local, shared, multicast, reserved and cloud metadata ranges in IPv4 and IPv6, including IPv4 written inside IPv6. Redirects are refused. Self-hosted installations can allow named private ranges in their own configuration, never through the console.
+- **SEC-22** A database port must be 1024 or higher. Web, mail and remote-login ports are refused.
+
+**Untrusted content**
+
+- **SEC-23** Files are parsed in the ingest role, in a fresh process with no network, read-only disk, dropped privileges, a system-call filter, and memory and time limits. The limits in 6.2 are checked before unpacking.
+- **SEC-24** Cells beginning `=`, `+`, `-`, `@`, tab or carriage return get a leading apostrophe in every CSV or XLSX that ChurnGrid writes. Plain negative numbers are left alone.
+- **SEC-25** Customer text is always written to pages as text, never as HTML.
+
+**Models**
+
+- **SEC-30** Model files are JSON. The engine has no code that can open a pickle, and CI refuses one in any form, including inside a dependency's cache.
+- **SEC-31** Only bundles written by ChurnGrid can be loaded. There is no way to upload a model. The fingerprint is checked before the bundle is parsed, and the manifest is validated against a strict schema with limits on tree count, depth and size.
+- **SEC-32** Training runs in a child process with memory and time limits, in a container with no network.
+
+**Supply and operation**
+
+- **SEC-35** Pinned dependencies with hashes, automatic updates reviewed by a person, vulnerability and secret scanning on every pull request, a software bill of materials, signed images, and containers that run without root on a read-only disk.
+- **SEC-36** The hosted service gives operators no standing access to customer data. Emergency access needs a reason and a second person, ends by itself, and appears in the customer's own audit trail.
+
+### 14.2 Threat model
+
+What is worth protecting: customer rows, source credentials, model bundles, the audit chain, and the scores people act on. Each threat has a test that shows the control works.
+
+| # | Threat | Control | Test | What is left |
+|---|---|---|---|---|
+| **T-1** | Someone enters an internal address as a database host to reach ChurnGrid's own servers (SSRF) | SEC-20 to 22. Networks give the engine no other route | Unsafe-address table of over 100 forms, including names whose answer changes | A public address that belongs to a third party. Limited by five tries and the connection log |
+| **T-2** | A customer database that answers with hostile data to attack the driver | Ingest role has no other tenant's data, no model and no long-lived secret. Limits on row and field size | Fake server that sends oversized and malformed replies | A fault in a driver, contained to one job |
+| **T-3** | A malicious spreadsheet: zip bomb, entity attack, macro, endless formula | SEC-23, 6.2. Formulas are never worked out | A set of hostile files in CI | A new parser fault, contained by the sandbox |
+| **T-4** | A cell that becomes a formula when an export is opened | SEC-24 | Round trip through every export | – |
+| **T-5** | One tenant reads another's rows through a missed filter | SEC-1, 2, 5 | Isolation suite, plus queries with the filter removed on purpose | A fault in PostgreSQL itself |
+| **T-6** | One tenant's files, cached model or queue job reaches another | SEC-3, 4. Per-organisation encryption | Swap paths, fingerprints and job tenants | – |
+| **T-7** | Credentials stolen from the database or a backup | SEC-10. The wrapping key is kept elsewhere | Restore a backup without the key and show nothing opens | Someone with both. Limited by separate access |
+| **T-8** | Credentials leak through logs or error text | SEC-12, FR-33 | Planted secrets searched for in all output | – |
+| **T-9** | A swapped or altered model file runs code or gives false scores | SEC-30, 31, FR-79 | Pickle, altered JSON and oversized trees are all refused | Someone who can change both the database and storage. The audit chain shows the change |
+| **T-10** | Poisoned data trains a biased model | Leak and drift checks, the simple-rule comparison, a person's decision to go live, one-step rollback | Planted columns | Slow, careful poisoning by someone trusted. Lineage shows where it came from |
+| **T-11** | A forged or repeated HubSpot request | FR-131, 132, 136 | Forged, old, altered and repeated requests | HubSpot's own account being taken over |
+| **T-12** | A stolen API key | Hash only, one workspace, least permission, expiry, allowed addresses, last-used date, quick replacement | Each limit tested | Use until noticed. `score.single` entries show it |
+| **T-13** | Guessing passwords or codes, or using a stolen session | FR-13 to 18. Sessions tied to a device, ended on role change | Automated attempts | Passkeys remove most of it |
+| **T-14** | Text in a note tells Jev what to answer | Fixed question, typed answer, no tools, one note at a time. The answer is one fact among many | Notes with planted instructions | One client's fact can be nudged. Averages over many notes dampen it |
+| **T-15** | Personal text sent to an outside service without agreement | Off by default, masking, organisation's own key, a plain notice, an audit entry | Masking tested on a planted set | Masking is not perfect, and the notice says so |
+| **T-16** | SAML wrapping, replay or a response meant for someone else | FR-22 | Known attack documents | Provider being taken over |
+| **T-17** | A directory token used to gain control | FR-25, 26. Never Owner, never touches Owners | Every SCIM call as an attacker | Suspending ordinary people, which is visible and reversible |
+| **T-18** | An insider rewrites history | FR-109, 110 | Change a row directly, then check the chain | Up to an hour of newest entries |
+| **T-19** | Someone works out personal facts from the model or many scores | Leaves of at least 12 rows, categories only with 10 or more records, rate limits, no raw rows in a bundle | Bundle searched for raw values | Low. Covered by erasure rules |
+| **T-20** | One tenant uses up the machine | Limits by job, fair queue, rate limits | Two tenants under load | Slower jobs at peak |
+| **T-21** | A compromised dependency | SEC-35. No way out from the model role | Planted package that calls home | Zero-day in the outer layer |
+
+---
+
+## 15. Privacy, quality targets and running it
+
+### 15.1 Privacy
+
+The customer decides why and how data is used (the controller). ChurnGrid acts for them (the processor). Many records are companies, but sole traders, named contacts and free-text notes are personal data, so everything is treated as if it were. This section is a design, not legal advice. It needs checking by a data protection adviser before launch.
+
+- **FR-150** **As little as possible.** Contact details are flagged and left out by default (FR-43). Names are shown to people and never used by a model.
+- **FR-151** **Retention**, set for each workspace and applied every night:
+
+| Data | Default | Range | Note |
+|---|---|---|---|
+| Single scores | 365 days | 30 to 1,095 days | |
+| Source copies | 24 months | 3 to 84 months | A copy behind a live version is kept until it is replaced |
+| Audit trail | 84 months | 12 to 120 months | |
+| Uploaded files | 24 hours | Fixed | Only the resulting copy stays |
+| Backups | 35 days | Set for each installation | Erased records leave backups when they expire |
+
+- **FR-152** **Export.** Everything held about one record: rows, related rows, scores, reasons and actions, as JSON.
+- **FR-153** **Erasure.** Someone types the ID to confirm. ChurnGrid then:
+  1. removes the record and its related rows from every copy, writing new files and new fingerprints, and marking those copies "1 record erased";
+  2. removes it from every dataset, and deletes its scores, single scores, names in actions, kept Jev answers and lookups;
+  3. adds a keyed hash of its ID to a blocked list, so that the next sync does not bring it back;
+  4. lists the versions that learned from it;
+  5. records the request with a reference and counts, and no name.
+
+  It finishes within 24 hours, well inside the usual limit of one month.
+
+- **FR-154** **What erasure means for a trained model.** A version holds patterns, not rows: split points, weights and totals over at least 12 rows, and category names only where 10 or more records share them. It is unlikely that anyone could be picked out. ChurnGrid still does not rely on that argument alone:
+  - each affected version is marked, with a date 30 days ahead;
+  - someone is told to train a replacement from the cleaned data, and ChurnGrid can prepare it;
+  - after that date the version cannot be put live or rolled back to, and if it is still live its owners are reminded daily and the page says so;
+  - its results and lineage stay, because they are counts.
+- **FR-155** The audit trail keeps the record's ID, which no longer points to anyone.
+- **FR-156** **Decisions about people.** ChurnGrid suggests who to contact. It must not be used alone for decisions with a legal or similarly serious effect on a person. The terms say so, every score has its reasons, and a person always acts.
+- **FR-157** **Leaving.** Deleting a workspace or organisation removes its data within 30 days and destroys its key. Until then an Owner can cancel.
+- **FR-158** A list of outside services, a processing agreement and a data protection impact assessment template come with the product. Jev and Companies House are listed as optional.
+
+### 15.2 Quality targets
+
+| # | Target | Measured by |
+|---|---|---|
+| **NFR-1** | One score by ID: 95 in 100 within 300 ms, 99 in 100 within 800 ms, at the API | Load test, and live |
+| **NFR-2** | A scoring run of 100,000 records with reasons: under 5 minutes | Benchmark |
+| **NFR-3** | Training on 10,000 records with 24 dates and three methods: under 10 minutes on 4 cores and 8 GB | Benchmark |
+| **NFR-4** | A 1 GB CSV read, typed and stored: under 5 minutes, never over 2 GB of memory | Benchmark |
+| **NFR-5** | Console pages usable within 1.5 seconds on an ordinary laptop, 3 seconds on a mid-range phone | Browser tests |
+| **NFR-6** | Tables to 20 million rows, 200 columns. 250 sources and 50 questions in a workspace | Load test |
+| **NFR-7** | Scoring API available 99.9% of each month. It keeps answering while a sync, a training or the queue is down | Uptime checks, failure tests |
+| **NFR-8** | At most 5 minutes of data lost and 2 hours to recover | Restore drill each month |
+| **NFR-9** | WCAG 2.2 AA in light and dark, 360 px to 1920 px | axe and hand checks |
+| **NFR-10** | Same input, same version, same answer to 4 decimal places (what the API returns), on screen, by API, in a run and from HubSpot | Shared test set |
+
+These are targets to be proved, not results.
+
+### 15.3 Running it
+
+- **Installing.** One compose file for a single machine, with the same images for larger installations. A first-run command makes keys, the database roles and the first Owner, and refuses to start with default secrets.
+- **Backups.** Continuous database backup to separate storage, versioned object storage, and the wrapping key kept apart from both. A restore drill runs each month and its result is recorded.
+- **Seeing what is happening.** OpenTelemetry for traces, measures and logs. Alerts on: failed logins rising, audit chain mismatch, bundle fingerprint mismatch, refused addresses, queue age, scoring speed, sync failures, backup age.
+- **Runbooks.** Lost key, suspected break-in, restore, stuck queue, provider sign-on failure, a wrong version live, a request from a regulator.
+- **Upgrades.** Database changes work with the old and new code at once, so that either can be rolled back. A new engine version must give the same answers for every live version on the shared test set, or those versions stay on the old engine until replaced.
+
+---
+
+## 16. Working method
+
+### 16.1 One task, one branch, one pull request
+
+1. Open a Claude Code session in the repository root.
+2. Paste the prompt in 16.3 with the task number.
+3. Claude restates the acceptance list, writes tests first for rules, builds, and runs every check.
+4. Morgan reviews the change against the task card and the definition of done, tries the demo step, and merges.
+5. The main branch is always releasable.
+
+### 16.2 Definition of done
+
+- [ ] Everything under **Accept** is met and shown.
+- [ ] Tests exist at the levels the card lists, and all checks pass.
+- [ ] New tenant tables have a forced policy and an isolation test.
+- [ ] Every change of state writes an audit entry, and refusals do too.
+- [ ] Permissions come from the matrix, on the server.
+- [ ] No row contents, names or secrets in logs.
+- [ ] Screens match the prototype in light and dark at 360 and 1440 px, work by keyboard, and pass axe.
+- [ ] Words match section 3.
+- [ ] Database changes were read by a person and can be undone.
+- [ ] This plan is updated if a rule changed.
+
+### 16.3 Prompt for each task
+
+```text
+Task <number>: <title>
+Read CLAUDE.md, then BUILD_PLAN.md sections <list> and task <number>, then the matching prototype screen.
+1. Restate the acceptance criteria as a checklist.
+2. List the files you will create or change. Ask before going outside the task's list.
+3. Write failing tests first for the rules. Then build.
+4. Run every check and fix what fails.
+5. Say what changed, how to try it, and anything you were unsure about.
+Do not start another task.
+```
+
+### 16.4 Task cards
+
+`ID · Title · Size`, then **Goal**, **Build**, **Accept**, **Tests**, **Deps**. Size is how much there is to review: **S** is one module, **M** is several files in one area, **L** crosses areas and is the largest allowed.
+
+---
+
+## 17. Reference implementations
+
+Copy these shapes. They fix the parts where a small slip would matter most. The SQL was run on PostgreSQL 16, and the splitting, window, model-loading and reasons code on current Polars and XGBoost. The TypeScript was only checked for syntax.
+
+### 17.1 Tenant tables and access
+
+```sql
+create table model_versions (
+  id           text primary key,
+  org_id       text not null references organisations(id),
+  workspace_id text not null references workspaces(id),
+  goal_id      text not null references goals(id),
+  number       int  not null,
+  stage        text not null check (stage in ('candidate', 'waiting', 'live', 'retired')),
+  bundle_key   text not null,
+  bundle_hash  text not null check (bundle_hash ~ '^[0-9a-f]{64}$'),
+  dataset_id   text not null references datasets(id),
+  created_at   timestamptz not null default now(),
+  created_by   text not null,
+  unique (goal_id, number)
+);
+
+-- Never two live versions for one question
+create unique index one_live_version on model_versions (goal_id) where stage = 'live';
+
+alter table model_versions enable row level security;
+alter table model_versions force  row level security;
+
+create policy tenant on model_versions
+  using (
+    org_id = current_setting('app.org_id', true)
+    and workspace_id = current_setting('app.workspace_id', true)
+  )
+  with check (
+    org_id = current_setting('app.org_id', true)
+    and workspace_id = current_setting('app.workspace_id', true)
+  );
+```
+
+```ts
+// packages/db/src/tenant.ts: the only way to reach tenant tables
+export interface Tenant { orgId: string; workspaceId: string; actor: Actor }
+
+export async function withTenant<T>(tenant: Tenant, work: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    // The third argument limits each setting to this transaction, so a pooled connection cannot leak it
+    await tx.execute(sql`select
+      set_config('app.org_id', ${tenant.orgId}, true),
+      set_config('app.workspace_id', ${tenant.workspaceId}, true)`);
+    return work(tx);
+  });
+}
+```
+
+### 17.2 The audit chain
+
+```sql
+create function ledger_append(
+  p_type text, p_actor jsonb, p_goal text, p_text text, p_ref text, p_detail jsonb
+) returns bigint
+language plpgsql security definer set search_path = pg_catalog, public as $$
+declare
+  v_org   text := current_setting('app.org_id');
+  v_chain text := coalesce(nullif(current_setting('app.workspace_id', true), ''), v_org);
+  v_seq   bigint;
+  v_prev  bytea;
+  v_at    timestamptz := clock_timestamp();
+  v_detail_hash bytea := sha256(convert_to(coalesce(p_detail, '{}'::jsonb)::text, 'UTF8'));
+  v_hash  bytea;
+begin
+  -- One writer at a time for each chain
+  perform pg_advisory_xact_lock(hashtextextended(v_chain, 0));
+  select seq, hash into v_seq, v_prev from ledger_entries
+   where chain = v_chain order by seq desc limit 1;
+  v_seq  := coalesce(v_seq, 0) + 1;
+  v_prev := coalesce(v_prev, decode(repeat('00', 32), 'hex'));
+
+  -- A JSON array keeps the parts apart, so two different entries can never look the same
+  v_hash := sha256(convert_to(jsonb_build_array(
+    encode(v_prev, 'hex'), v_chain, v_seq, extract(epoch from v_at), p_type, p_actor,
+    p_goal, p_text, p_ref, encode(v_detail_hash, 'hex'))::text, 'UTF8'));
+
+  insert into ledger_entries
+    (org_id, chain, seq, at, type, actor, goal, text, ref, detail, detail_hash, prev, hash)
+  values
+    (v_org, v_chain, v_seq, v_at, p_type, p_actor, p_goal, p_text, p_ref, p_detail, v_detail_hash, v_prev, v_hash);
+  return v_seq;
+end $$;
+
+revoke insert, update, delete, truncate on ledger_entries from churngrid_app;
+revoke execute on function ledger_append from public;
+grant  execute on function ledger_append to churngrid_app;
+```
+
+The function runs as a role that owns nothing else. Detail has its own hash, so it can be removed for a legal reason without breaking the chain.
+
+### 17.3 Connecting out safely
+
+```ts
+// packages/egress/src/dial.ts: look up, check every answer, connect to the one that was checked
+export async function dial(host: string, port: number): Promise<net.Socket> {
+  const answers = await dns.lookup(host, { all: true, verbatim: true });
+  if (answers.length === 0) throw new EgressError("name-not-found");
+  for (const { address } of answers) {
+    if (!isPublicAddress(address)) throw new EgressError("address-refused");
+  }
+  // Use the checked address, not the name, so a second lookup cannot change it.
+  // TLS still checks the certificate against the original host name.
+  const socket = net.connect({ host: answers[0].address, port, timeout: 10_000 });
+  await once(socket, "connect");
+  return socket;
+}
+```
+
+`isPublicAddress` works from a list of what is allowed (global unicast), unpacks IPv4 inside IPv6 first, and refuses anything it cannot read.
+
+### 17.4 One preparation function
+
+```python
+# churngrid_engine/prepare/__init__.py
+PREPARE_VERSION = 1  # part of every dataset and model. Raise it when any step changes its answer
+
+
+def prepare(tables: Tables, data_map: DataMap, recipe: Recipe, refs: pl.DataFrame) -> pl.DataFrame:
+    """Facts for each (record_id, as_of) pair, using only what was known before as_of.
+
+    Training passes many dates for each record. A run passes today for everyone.
+    A single score passes one row. There is no other way to work out a fact.
+    """
+    rows = main_rows_as_known(tables, data_map, recipe, refs)
+    for step in recipe.steps:
+        if step.on:
+            rows = STEPS[step.kind](rows, tables, data_map, step)
+    return rows.select("record_id", "as_of", *fact_names(data_map, recipe))
+```
+
+```python
+# churngrid_engine/prepare/windows.py
+def rows_before(child: pl.DataFrame, refs: pl.DataFrame, when: str, days: int) -> pl.DataFrame:
+    """Joined rows dated in the `days` before each reference date. The date itself is excluded."""
+    return refs.select("record_id", "as_of").join(child, on="record_id", how="inner").filter(
+        pl.col(when) < pl.col("as_of"),
+        pl.col(when) >= pl.col("as_of").dt.offset_by(f"-{days}d"),
+    )
+
+
+def count_step(rows: pl.DataFrame, tables: Tables, data_map: DataMap, step: Step) -> pl.DataFrame:
+    seen = rows_before(tables[step.table], rows, step.params.date, step.params.days)
+    counts = seen.group_by("record_id", "as_of").agg(pl.len().alias(step.params.key))
+    return rows.join(counts, on=["record_id", "as_of"], how="left").with_columns(
+        pl.col(step.params.key).fill_null(0)
+    )
+```
+
+The test that matters most:
+
+```python
+@given(companies(), dates())
+def test_the_future_never_changes_the_past(company, as_of):
+    refs = one_ref(company.record_id, as_of)
+    before = prepare(company.tables, company.map, company.recipe, refs)
+    later = company.with_rows_added_on_or_after(as_of)
+    after = prepare(later.tables, company.map, company.recipe, refs)
+    assert_frame_equal(before, after)
+```
+
+### 17.5 Splitting by time
+
+```python
+def split_by_time(rows: pl.DataFrame, horizon_days: int) -> Split:
+    dates = rows["as_of"].unique().sort()
+    n = max(3, round(len(dates) * 0.25))
+    while n < len(dates) / 2 and rows.filter(pl.col("as_of") >= dates[-n])["y"].sum() < 25:
+        n += 1
+    test_from = dates[-n]
+    # A training row's outcome must be settled before the test starts
+    settled = pl.col("as_of").dt.offset_by(f"{horizon_days}d") <= test_from
+    return Split(
+        train=rows.filter(settled),
+        test=rows.filter(pl.col("as_of") >= test_from),
+        gap=rows.filter(~settled & (pl.col("as_of") < test_from)).height,
+    )
+```
+
+### 17.6 Opening a model
+
+```python
+def open_bundle(files: dict[str, bytes], expected: str) -> Model:
+    if set(files) != {"manifest.json", "model.json"}:
+        raise BundleRefused("unexpected files")
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        digest.update(name.encode() + b"\0" + hashlib.sha256(files[name]).digest())
+    if not hmac.compare_digest(digest.hexdigest(), expected):
+        raise BundleRefused("fingerprint does not match")
+
+    manifest = Manifest.model_validate_json(files["manifest.json"], strict=True)
+    if manifest.method == "logistic_regression":
+        return LogisticModel(manifest, Weights.model_validate_json(files["model.json"], strict=True))
+
+    check_tree_limits(files["model.json"], trees=2_000, depth=12)
+    booster = xgb.Booster()
+    booster.load_model(bytearray(files["model.json"]))  # JSON only: data, never code
+    return TreeModel(manifest, booster)
+```
+
+### 17.7 Reasons that add up
+
+```python
+def explain(model: TreeModel, row: xgb.DMatrix) -> Explanation:
+    # Exact Shapley values on the model's own scale. The last column is the average
+    parts = model.booster.predict(row, pred_contribs=True, strict_shape=True)[0, 0]
+    raw = model.sum_by_fact(parts[:-1])
+    average = model.calibrate(parts[-1])
+    chance = model.calibrate(parts.sum())
+
+    total = sum(raw.values())
+    scale = (chance - average) / total if abs(total) > 1e-9 else 0.0
+    points = {fact: value * scale for fact, value in raw.items()}
+    assert abs(average + sum(points.values()) - chance) < 1e-6 or scale == 0.0
+    return Explanation(chance=chance, average=average, points=points, raw=raw)
+```
+
+### 17.8 Checking a HubSpot request
+
+```ts
+const MAX_AGE_MS = 5 * 60_000;
+
+export function isGenuine(req: SignedRequest, clientSecret: string, now = Date.now()): boolean {
+  const sent = Number(req.headers["x-hubspot-request-timestamp"]);
+  if (!Number.isFinite(sent) || Math.abs(now - sent) > MAX_AGE_MS) return false;
+
+  // The raw body, exactly as received: parsing first would change it
+  const text = req.method + decodeSignedUri(req.url) + req.rawBody + String(sent);
+  const want = createHmac("sha256", clientSecret).update(text, "utf8").digest();
+  const got = Buffer.from(req.headers["x-hubspot-signature-v3"] ?? "", "base64");
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+```
+
+### 17.9 Going live
+
+```ts
+export async function goLive(tenant: Tenant, versionId: string, reason: string) {
+  requirePermission(tenant.actor, "promote");
+  return withTenant(tenant, async (tx) => {
+    // Locking the question makes two people pressing at once take turns
+    const version = await lockGoalAndVersion(tx, versionId);
+    if (version.quality === "none") throw new Problem(409, "This version is no better than guessing");
+    if (version.replaceBy && version.replaceBy < today()) throw new Problem(409, "It learned from an erased record");
+
+    const workspace = await getWorkspace(tx);
+    if (workspace.secondApproval && version.stage !== "waiting") {
+      await setStage(tx, versionId, "waiting");
+      await addPromotion(tx, { versionId, requestedBy: tenant.actor.id, reason });
+      return ledger(tx, "model.requested", `Approval asked for version ${version.number}: ${reason}`);
+    }
+    if (version.stage === "waiting" && version.requestedBy === tenant.actor.id) {
+      throw new Problem(403, "A different person has to approve it");
+    }
+    await retireLive(tx, version.goalId);
+    await setStage(tx, versionId, "live");
+    await enqueue(tx, "score-everyone", { goalId: version.goalId, versionId });
+    return ledger(tx, "model.live", `Version ${version.number} is live: ${reason}`);
+  });
+}
+```
+
+---
+
+## 18. Phases and tasks
+
+Eleven phases. Each ends with something that can be opened and tried. The order puts tenancy and audit first, because they are hard to add later, then the shortest path to one honest score, then everything around it.
+
+### Phase 0: Foundations
+
+**T0.1 · Repository and checks · M**
+Goal: the structure in 11.4 with every check running.
+Build: pnpm and uv workspaces, TypeScript and Python settings, linting, boundary rules, secret and dependency scanning, CI.
+Accept: one command runs every check. A deliberate boundary break, a planted secret and an `import pickle` each fail the build.
+Tests: a sample in each package. Deps: none.
+
+**T0.2 · Local set-up · S**
+Goal: one command starts PostgreSQL, object storage, all services and a trace viewer.
+Accept: works from a clean clone on Windows, macOS and Linux with made-up data and no real credentials.
+Tests: smoke test in CI. Deps: T0.1.
+
+**T0.3 · Shared contract · M**
+Goal: `packages/contract` with words, permissions, errors and first messages, producing JSON Schema and Pydantic classes.
+Accept: a changed schema without regenerated files fails CI. A round trip TypeScript → Python → TypeScript keeps every value, including dates and unknowns.
+Tests: property tests on both sides. Deps: T0.1.
+
+**T0.4 · Database and tenancy · M**
+Goal: roles, migrations, `withTenant`, organisations and workspaces (17.1).
+Accept: the application role sees nothing without a tenant and cannot switch off a policy. A tenant table without a forced policy fails the build.
+Tests: isolation suite, first part. Deps: T0.2.
+
+**T0.5 · Audit chain · M**
+Goal: `packages/ledger` with both chains, checking and hourly anchoring (17.2).
+Accept: a row changed by hand is named by the check. Two hundred writes at once give one unbroken chain.
+Tests: tamper, concurrency, removed detail. Deps: T0.4.
+
+**T0.6 · Sealed values and encrypted storage · M**
+Goal: `packages/vault` and `packages/storage` with all five key providers behind one interface.
+Accept: a value sealed for one organisation or purpose will not open for another. Changing the wrapping key needs no change to contents.
+Tests: known vectors, wrong tenant, truncated and altered files. Deps: T0.4.
+
+**T0.7 · Outbound guard and networks · L**
+Goal: `packages/egress`, the guard service and separated networks (17.3).
+Accept: from the engine, every direct connection out fails. Every unsafe address in the table is refused, including a name whose answer changes.
+Tests: unsafe-address table, changing DNS server, redirects. Deps: T0.2.
+
+**T0.8 · Queue and engine skeleton · M**
+Goal: jobs with tenant, progress, cancel and retry. The engine in both roles with job tokens.
+Accept: killing a worker mid-job loses nothing. An expired or altered token is refused. The model role has no route out.
+Tests: failure injection. Deps: T0.3, T0.4.
+
+**T0.9 · Design system and shell · M**
+Goal: `packages/ui` from the prototype: colours, type, buttons, tables that become cards, dialogs, charts, navigation, light and dark.
+Accept: a sample page matches the prototype at 360 and 1440 px in both themes, by keyboard, with no axe findings.
+Tests: visual and accessibility. Deps: T0.1.
+
+### Phase 1: People
+
+**T1.1 · Accounts and passwords · M**
+Goal: sign up, sign in, email check, forgotten password, locks (FR-13, FR-17).
+Accept: answers never show whether an email exists. Five wrong tries lock for 15 minutes.
+Tests: end to end, timing. Deps: T0.4, T0.9.
+
+**T1.2 · Second step · M**
+Goal: authenticator set-up with QR, codes, recovery codes, trusted devices (FR-14 to FR-16).
+Accept: a code cannot be used twice. No page opens before the second step is set up.
+Tests: RFC 6238 vectors, replay, drift. Deps: T1.1.
+
+**T1.3 · Passkeys and asking again · M**
+Goal: passkeys, and a fresh code before risky changes (FR-14, FR-18).
+Accept: every action listed in FR-18 asks again after 10 minutes.
+Tests: virtual authenticator. Deps: T1.2.
+
+**T1.4 · Organisations, workspaces and team · M**
+Goal: create, switch, invite, change roles, remove (FR-10 to FR-12, FR-28).
+Accept: the last Owner is safe. Removing someone ends their sessions within a second.
+Tests: every route as every role against the matrix. Deps: T1.1, T0.5.
+
+**T1.5 · Audit trail and account pages · M**
+Goal: both trails with filters, detail, checking and export. Your account.
+Accept: every action so far appears in plain words. Refusals appear too.
+Tests: end to end. Deps: T1.4.
+
+### Phase 2: Data in
+
+**T2.1 · Safe file reading · L**
+Goal: the sandboxed reader and every limit in 6.2, for all five formats.
+Accept: every hostile file is refused with the message in 6.2. A 1 GB file stays under 2 GB of memory.
+Tests: hostile file set, fuzzing, broken encodings. Deps: T0.8.
+
+**T2.2 · Types and profile · M**
+Goal: FR-41 to FR-43.
+Accept: the messy sample gives the same types as the prototype. Contact details are flagged.
+Tests: property tests on dates, numbers and mixed columns. Deps: T2.1.
+
+**T2.3 · Copies · M**
+Goal: dated copies in 256 parts, fingerprints, shared unchanged parts, reading one record quickly (FR-44, 11.2).
+Accept: one record's related rows from a 20-million-row table in under 50 ms once warm.
+Tests: benchmark, same rows give the same fingerprint. Deps: T0.6, T2.2.
+
+**T2.4 · Upload and Sources pages · M**
+Goal: resumable upload, preview, choose tables, source list and source page.
+Accept: a lost connection picks up where it stopped. Matches the prototype.
+Tests: end to end. Deps: T2.3, T0.9.
+
+**T2.5 · PostgreSQL · L**
+Goal: the first live source: test, list tables, copy, changed-since, write check (FR-32 to FR-36).
+Accept: each failure names its stage without the driver's words. Unsafe addresses are refused.
+Tests: real servers in containers, hostile server. Deps: T2.3, T0.7.
+
+**T2.6 · Schedules and changed shapes · L**
+Goal: FR-45 to FR-48.
+Accept: a renamed column stops the sync, keeps scores running on the last good copy, and is settled in one step.
+Tests: every kind of change. Deps: T2.5.
+
+### Phase 3: Map and recipe
+
+**T3.1 · Data map · L**
+Goal: suggest, edit, save and compare (FR-49 to FR-53).
+Accept: suggestions match the prototype on all four sample companies. A refused join leaves no draft.
+Tests: golden suggestions, end to end. Deps: T2.4.
+
+**T3.2 · `prepare` · L**
+Goal: the one function and every clean, join and work-out step (17.4, FR-60, FR-61).
+Accept: adding rows dated on or after a reference date never changes its facts. One pair gives the same answer as the same pair among thousands.
+Tests: the property test in 17.4 for every step, golden facts from the prototype. Deps: T2.3, T0.3.
+
+**T3.3 · Recipe page · M**
+Goal: steps, switches, Show views, facts preview, versions (FR-54 to FR-56).
+Accept: every Show view uses real rows. Drafts never touch scoring.
+Tests: end to end. Deps: T3.1, T3.2.
+
+**T3.4 · Datasets · M**
+Goal: training rows, frozen datasets and rebuilding (FR-62, FR-63).
+Accept: a rebuilt dataset has the same fingerprint.
+Tests: rebuild in CI. Deps: T3.2.
+
+### Phase 4: Train and judge
+
+**T4.1 · Is the data good enough? · M**
+Goal: FR-64 to FR-68.
+Accept: a planted cancellation reason stops training and "Leave it out" fixes it. The small sample company is refused with the right numbers.
+Tests: planted leaks of both kinds, limits either side. Deps: T3.4.
+
+**T4.2 · Training · L**
+Goal: split, three methods, weights, calibration, refit (17.5, FR-69 to FR-73).
+Accept: random outcomes give "No better than guessing". No record is on both sides of a calibration pass. Same seed, same fingerprint.
+Tests: made-up data with a known answer, leakage tests. Deps: T4.1.
+
+**T4.3 · Bundles · M**
+Goal: write and open plain-data bundles (17.6, FR-78, FR-79).
+Accept: a pickle, an altered byte and an oversized tree are each refused.
+Tests: hostile bundles. Deps: T4.2.
+
+**T4.4 · Reasons · M**
+Goal: exact values for all methods, in points (17.7, FR-86, FR-87).
+Accept: parts add up to the score within one millionth on 10,000 rows, and match the reference SHAP library on the model's own scale.
+Tests: comparison and property tests. Deps: T4.3.
+
+**T4.5 · Train, Versions and version pages · L**
+Goal: progress, cancel, results in plain words, technical detail (8.3, FR-74 to FR-76).
+Accept: matches the prototype. The simple-rule message appears when it should.
+Tests: end to end. Deps: T4.4.
+
+### Phase 5: Live scores
+
+**T5.1 · Going live and going back · M**
+Goal: stages, reasons, second approval, rollback (17.9, FR-103 to FR-107).
+Accept: two people pressing at once leave one live version. Nobody approves their own request.
+Tests: concurrency, every stage change. Deps: T4.5.
+
+**T5.2 · One score · L**
+Goal: the scoring service behind every route (FR-80 to FR-83, 11.2).
+Accept: meets NFR-1. Every row of the table in 9.1 behaves as listed.
+Tests: load, contract, wrong bundle. Deps: T5.1, T2.3.
+
+**T5.3 · Score one page and what-if · M**
+Goal: existing, new and what-if, with reasons (FR-84 to FR-88).
+Accept: same answer as T5.2. What-if is never saved.
+Tests: end to end. Deps: T5.2.
+
+**T5.4 · Scoring runs, Overview and Clients · L**
+Goal: FR-89, FR-90, FR-92 and the three pages.
+Accept: meets NFR-2. A change of version never shows as a jump in risk.
+Tests: benchmark, end to end. Deps: T5.2.
+
+**T5.5 · Actions · S**
+Goal: FR-93, FR-94.
+Accept: an action keeps the score that prompted it.
+Tests: end to end. Deps: T5.4.
+
+### Phase 6: The guided journey
+
+**T6.1 · Setup guide · L**
+Goal: seven steps using the finished components (FR-31).
+Accept: a new organisation goes from sign-up to a live score with the sample workbook and no help. Closing the browser at any step loses nothing.
+Tests: end to end at phone and desktop width. Deps: T5.4, T3.3.
+
+**T6.2 · Questions and bands · M**
+Goal: several questions, their words, switching, bands (FR-29, FR-30).
+Accept: "Accounts that may pay late" works from end to end with its own words on every screen.
+Tests: a search of every page for words that belong to another question. Deps: T6.1.
+
+**T6.3 · History, comparing and restoring · M**
+Goal: FR-100 to FR-102, and comparing versions (FR-99).
+Accept: from any score, five steps back reach the exact copies.
+Tests: lineage walk for every score in the sample. Deps: T6.2.
+
+### Phase 7: Developers
+
+**T7.1 · API keys · M**
+Goal: FR-125 to FR-127.
+Accept: only a hash is stored. Replacing overlaps for 24 hours. Revoking is immediate.
+Tests: each permission, expiry, address list. Deps: T5.2.
+
+**T7.2 · Public API and Guide · L**
+Goal: every path in 13.1, errors, limits, idempotency, generated documentation, Try it.
+Accept: the Guide's samples run unchanged in CI in all three languages.
+Tests: contract, fuzzing, limits. Deps: T7.1.
+
+**T7.3 · Batches and scoring a file · M**
+Goal: 100,000 records in the background, and FR-91.
+Accept: bad rows are listed and the rest are scored. Exports are safe to open in a spreadsheet.
+Tests: formula round trip. Deps: T7.2.
+
+**T7.4 · Webhooks · M**
+Goal: 13.3.
+Accept: samples check a real signature. An address that turns private after saving is refused.
+Tests: retries, changing DNS. Deps: T7.2, T0.7.
+
+### Phase 8: HubSpot, more sources and Jev
+
+**T8.1 · HubSpot questions settled · S**
+Goal: answer the first three rows of 2.4 in a developer test account with made-up records.
+Accept: a written note with evidence, and any change to 13.4.
+Tests: none. Deps: none. Needs Morgan to create the test account.
+
+**T8.2 · HubSpot app and connection · M**
+Goal: OAuth, sealed tokens, renewal, mapping page, disconnecting (FR-130, FR-133, FR-138).
+Accept: tokens never appear in logs. Removing the app in HubSpot is noticed.
+Tests: a stand-in HubSpot server. Deps: T8.1, T0.7.
+
+**T8.3 · Send record for evaluation · L**
+Goal: the workflow action from request to answer (17.8, FR-131 to FR-137).
+Accept: a real workflow in the test account branches on the answer. Forged, old and repeated requests behave as in the prototype.
+Tests: signature vectors, slow answers, callback repeats. Deps: T8.2, T5.2.
+
+**T8.4 · HubSpot as a source · M**
+Goal: companies, deals, contacts and tickets with their links, first copy then changes.
+Accept: keeps within HubSpot's limits with other apps running. Removed records are noticed.
+Tests: stand-in server with limits and paging. Deps: T8.2, T2.6.
+
+**T8.5 · S3, MySQL and SQL Server · L**
+Goal: the remaining sources. Split into three pull requests.
+Accept: each passes the same shared connector tests as PostgreSQL. S3 uses short-lived role access with an external ID.
+Tests: containers, MinIO. Deps: T2.6.
+
+**T8.6 · Jev · M**
+Goal: 7.4, after settling the last two rows of 2.4.
+Accept: switched off, no request can leave. The same note is never sent twice. At the limit, scoring carries on with the fact unknown.
+Tests: masking set, planted instructions, stand-in service. Deps: T3.3, T0.7.
+
+**T8.7 · Companies House · S**
+Goal: FR-57.
+Accept: facts are right for a past date, not only today.
+Tests: stand-in service. Deps: T3.3, T0.7.
+
+### Phase 9: Company sign-on, watching and privacy
+
+**T9.1 · Domains and SSO · L**
+Goal: FR-21 to FR-24 for SAML and OpenID Connect.
+Accept: works with two real identity providers in test accounts. Every known attack document is refused. The named Owner can still get in when the provider is down.
+Tests: attack set, end to end. Deps: T1.3.
+
+**T9.2 · SCIM · M**
+Goal: FR-25 to FR-27.
+Accept: passes a public SCIM conformance suite. Owners cannot be touched. Suspending ends sessions.
+Tests: conformance, attacker set. Deps: T9.1.
+
+**T9.3 · Monitoring · M**
+Goal: FR-96 to FR-98.
+Accept: a planted change is noticed, an ordinary month is not. Suggestions are never put live by ChurnGrid.
+Tests: made-up drift. Deps: T5.4.
+
+**T9.4 · Retention, export and erasure · L**
+Goal: 15.1.
+Accept: after erasure, a search of the database, storage and caches finds the ID only in the audit trail. The next sync does not bring it back. An affected version is refused after 30 days.
+Tests: search of everything, time travel. Deps: T6.3.
+
+**T9.5 · Notifications and email · S**
+Goal: in the console and by email, with choices.
+Accept: emails hold no client details, only a link.
+Tests: end to end. Deps: T9.3.
+
+### Phase 10: Ready for customers
+
+**T10.1 · Threat model tests · L**
+Goal: one automated test for each row of 14.2.
+Accept: all 21 pass and are listed with their evidence in `docs/THREAT_MODEL.md`.
+Deps: all earlier phases.
+
+**T10.2 · Speed and failure · M**
+Goal: prove NFR-1 to NFR-8.
+Accept: a published table of results, including any target missed.
+Deps: T9.4.
+
+**T10.3 · Installing, backup and recovery · M**
+Goal: 15.3.
+Accept: someone who has not seen it installs from the guide. A restore drill meets NFR-8.
+Deps: T10.2.
+
+**T10.4 · Accessibility and words · S**
+Goal: every screen checked by hand with a keyboard and a screen reader, and every word against section 3.
+Deps: T9.5.
+
+**T10.5 · Outside review · M**
+Goal: an independent security test and a data protection review, with findings fixed.
+Accept: nothing high or critical left open.
+Deps: T10.1.
+
+---
+
+## 19. Milestones, risks and release gate
+
+### 19.1 Milestones
+
+| # | After | What can be shown | What it proves |
+|---|---|---|---|
+| **M1** | Phase 2 | Sign in with a second step, drop in a spreadsheet, connect PostgreSQL, see it in the audit trail | Data arrives safely and tenants are apart |
+| **M2** | Phase 4 | An honest result on real history, beside chance and a simple rule | The idea works. **Decide here whether to go on** |
+| **M3** | Phase 6 | The whole journey from sign-up to a call list | A customer could use it alone |
+| **M4** | Phase 8 | Scores inside HubSpot workflows and other systems | It fits where people already work |
+| **M5** | Phase 10 | The release gate below | It is safe to sell |
+
+M2 matters most. If a real company's history gives a result no better than sorting by renewal date, the product should offer that simple list and say so, and later phases should wait.
+
+### 19.2 Risks
+
+| # | Risk | Sign | Answer |
+|---|---|---|---|
+| R1 | Smaller companies have too few leavers to learn from | Training is often refused | The plain list by renewal date is useful on its own. Say how much more history is needed. Never combine customers' data |
+| R2 | Results are good in testing and poor in use | "Did past scores come true?" falls short | Point-in-time facts, gap, leak checks, monitoring from the first run |
+| R3 | Columns with no known past values flatter the result | Many facts marked "past values not known" | FR-61 marks them. The version page tests with and without them |
+| R4 | Two languages drift apart | Contract tests fail | Generated types, one shared test set |
+| R5 | Building company sign-on and SCIM takes longer than hoped | T9.1 grows | Placed late, reuses Weir's tested approach, nothing else waits for it |
+| R6 | HubSpot changes its rules or refuses the app | T8.1 finds a surprise | Settle it early. The API and webhooks do the same job without the app |
+| R7 | Jev changes its price, answers or terms | Pinned version withdrawn | Optional, behind one interface, answers kept |
+| R8 | People treat a score as a fact about a client | Actions with no thought | Reasons beside every score, wording about the model and not cause |
+| R9 | Contacting clients changes the outcome being learned | Scores fall for clients who were contacted | Record actions against dates, measure in 1.1 |
+| R10 | One person holds all the knowledge | – | This plan, small tasks, runbooks, monthly restore drill |
+
+### 19.3 Release gate
+
+Version 1 is ready when all of these are true:
+
+- [ ] Every task is done to 16.2, and every rule here has a test that names it.
+- [ ] The isolation suite, the permission matrix and all 21 threat tests pass.
+- [ ] No fact can see its own future, shown by the property tests for every kind of step.
+- [ ] NFR-1 to NFR-10 are measured, and any miss is written down and accepted.
+- [ ] The outside security and data protection reviews have nothing serious open.
+- [ ] A restore from backup has been done by someone following the runbook.
+- [ ] A new person has gone from sign-up to a live score without help.
+- [ ] Every open decision in 2.3 is closed.
+- [ ] The prototype and this plan still agree, or the difference is listed in 4.3.

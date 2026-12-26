@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChurnGrid prototype</title>
+<meta name="claude:search" content="A clickable prototype of ChurnGrid, a product that predicts which clients are about to leave. Sign in, connect simulated sources or drop in a table, map and prepare the data, train a model in the browser, check it, put it live, score one client and see why, then follow versions, audit, API keys and team settings. A calm business console with a grid of clients coloured by risk. All data is made up.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%2316181d'/%3E%3Cg fill='%23e8eaed'%3E%3Crect x='5' y='5' width='4' height='4' rx='1'/%3E%3Crect x='10' y='5' width='4' height='4' rx='1'/%3E%3Crect x='5' y='10' width='4' height='4' rx='1'/%3E%3Crect x='10' y='10' width='4' height='4' rx='1'/%3E%3Crect x='15' y='10' width='4' height='4' rx='1'/%3E%3Crect x='5' y='15' width='4' height='4' rx='1'/%3E%3Crect x='10' y='15' width='4' height='4' rx='1'/%3E%3Crect x='15' y='15' width='4' height='4' rx='1'/%3E%3C/g%3E%3Crect x='17' y='3' width='4' height='4' rx='1' fill='%23ff7a59'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app"><p class="boot">Opening ChurnGrid…</p></div>
+<div id="layer"></div>
+<div id="tip" role="tooltip" hidden></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<noscript>ChurnGrid's prototype needs JavaScript.</noscript>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
+<script src="js/icons.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/mock.js"></script>
+<script src="js/files.js"></script>
+<script src="js/security.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/store.js"></script>
+<script src="js/pages-auth.js"></script>
+<script src="js/pages-work.js"></script>
+<script src="js/pages-data.js"></script>
+<script src="js/pages-models.js"></script>
+<script src="js/pages-govern.js"></script>
+<script src="js/pages-setup.js"></script>
+<script src="js/pages-hubspot.js"></script>
+<script src="js/pages-settings.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
