@@ -7,7 +7,7 @@ export const newEmail = () => `person-${randomUUID().slice(0, 8)}@harbour.exampl
 export const mailsTo = async (page: Page, to: string): Promise<{ subject: string; text: string }[]> =>
   (await page.request.get(`http://127.0.0.1:53012/?to=${encodeURIComponent(to)}`)).json();
 /** The link to one page. Waits for it, because another test may be collecting the emails at this moment. */
-export const linkTo = async (page: Page, where: 'confirm' | 'reset', to: string) => {
+export const linkTo = async (page: Page, where: 'confirm' | 'reset' | 'invite', to: string) => {
   const find = async () =>
     (await mailsTo(page, to))
       .map((m) => m.text.match(/https?:\S+#\S+/)?.[0])

@@ -12,7 +12,7 @@ beforeEach(() => on.pass(1));
 describe('setting up', () => {
   it('comes before anything else, and ends with a full session and eight recovery codes', async () => {
     const { email, session, orgId } = await on.join();
-    expect(await on.auth.second.next(session)).toEqual({ next: 'set-up', trustDays: 30 });
+    expect(await on.auth.second.next(session)).toEqual({ next: 'set-up', trustDays: 30, hasPasskey: false });
     const { key, link } = await on.auth.second.begin(session, on.from());
     expect(key).toMatch(/^[A-Z2-7]{32}$/);
     expect(new URL(link).searchParams.get('secret')).toBe(key);

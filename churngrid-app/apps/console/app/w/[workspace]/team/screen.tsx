@@ -1,0 +1,357 @@
+'use client';
+import { can, PERMISSIONS, ROLE_NAMES, ROLES, type Role, whoCan } from '@churngrid/contract';
+import {
+  Badge,
+  Button,
+  Card,
+  Dialog,
+  Dropdown,
+  Field,
+  Head,
+  Message,
+  Table,
+  TextField,
+  type Tone,
+  useToast,
+} from '@churngrid/ui';
+import { Check, Plus } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAgain } from '../../../../lib/again.tsx';
+import { ask, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
+import { Moment } from '../../../../lib/frame.tsx';
+import { useHere } from '../../../../lib/inside.tsx';
+import { aRole } from '../../../../lib/organisations.tsx';
+import { ago, day } from '../../../../lib/time.ts';
+
+interface Person {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+interface Member extends Person {
+  status: 'active' | 'suspended';
+  twoStep: boolean;
+  seenAt: string | null;
+}
+interface Invitation extends Person {
+  expiresAt: string;
+  expired: boolean;
+}
+type Row = ({ is: 'member' } & Member) | ({ is: 'invitation' } & Invitation);
+interface Question {
+  title: string;
+  about: string;
+  yes: string;
+  work: () => void;
+}
+const status = (r: Row): [Tone, string] => {
+  if (r.is === 'invitation') return r.expired ? ['warn', 'Invitation expired'] : ['info', 'Invited'];
+  return r.status === 'active' ? ['ok', 'Active'] : ['warn', 'Suspended'];
+};
+
+export function Screen() {
+  const { me, organisation, read: readHere } = useHere();
+  const router = useRouter();
+  const say = useToast();
+  const [team, setTeam] = useState<{ members: Member[]; invitations: Invitation[] }>();
+  const [problem, setProblem] = useState('');
+  const [inviting, setInviting] = useState(false);
+  const [question, setQuestion] = useState<Question>();
+  const { guard, dialog } = useAgain(me);
+  const at = `/organisations/${organisation.id}`;
+  const read = useCallback(
+    () => ask<NonNullable<typeof team>>(`${at}/team`).then(setTeam, (e: Refused) => setProblem(e.message)),
+    [at],
+  );
+  useEffect(() => {
+    read();
+  }, [read]);
+  /** One change: asks for a code when it has to, then says how it went and reads the team again. */
+  const change = async (path: string, body: object, done: string) => {
+    try {
+      if (!(await guard(() => ask(`${at}${path}`, body, me.token)))) return false;
+      say(done);
+      return true;
+    } catch (e) {
+      say((e as Refused).message, 'bad');
+      return false;
+    } finally {
+      await read();
+    }
+  };
+
+  const isMe = (r: Row) => r.is === 'member' && r.email === me.email;
+  const owners = team?.members.filter((m) => m.role === 'owner' && m.status === 'active').length ?? 0;
+  const mayTeam = can(organisation.role, 'team');
+  /** Why this person's place cannot be changed, if it cannot (FR-10). The API checks the same again. */
+  const fixed = (r: Row) => {
+    if (!mayTeam) return whoCan('team');
+    if (r.role === 'owner' && organisation.role !== 'owner') return 'Only an Owner can change an Owner.';
+    if (r.is === 'member' && r.role === 'owner' && owners < 2) return 'An organisation needs at least one Owner.';
+    return undefined;
+  };
+  const roles = ROLES.filter((r) => r !== 'owner' || organisation.role === 'owner').map((r) => ({
+    value: r,
+    label: ROLE_NAMES[r],
+  }));
+
+  const setRole = async (r: Row, role: Role) => {
+    if (role === r.role) return;
+    const done = await change('/members/role', { id: r.id, role }, `${r.name} is now ${aRole(role)}`);
+    if (done && isMe(r)) await readHere();
+  };
+  const leave = () =>
+    setQuestion({
+      title: `Leave ${organisation.name}?`,
+      about: 'You lose access to its workspaces at once. Only an invitation brings you back.',
+      yes: 'Leave',
+      work: async () => {
+        try {
+          await ask(`${at}/leave`, {}, me.token);
+          say(`You have left ${organisation.name}`);
+          router.push('/workspaces');
+        } catch (e) {
+          say((e as Refused).message, 'bad');
+        }
+      },
+    });
+  const remove = (r: Row) =>
+    setQuestion(
+      r.is === 'member'
+        ? {
+            title: `Remove ${r.name}?`,
+            about: 'They are signed out everywhere at once. What they did stays in the audit trail.',
+            yes: 'Remove',
+            work: () => change('/members/remove', { id: r.id }, `${r.name} removed`),
+          }
+        : {
+            title: `Withdraw the invitation to ${r.name}?`,
+            about: 'The link in the email stops working at once.',
+            yes: 'Withdraw',
+            work: () => change('/invitations/withdraw', { id: r.id }, 'Invitation withdrawn'),
+          },
+    );
+  const rows: Row[] = [
+    ...(team?.members.map((m) => ({ is: 'member' as const, ...m })) ?? []),
+    ...(team?.invitations.map((i) => ({ is: 'invitation' as const, ...i })) ?? []),
+  ];
+  return (
+    <>
+      <Head
+        title="Team"
+        actions={
+          <Button
+            kind="primary"
+            icon={Plus}
+            why={mayTeam ? undefined : whoCan('team')}
+            onClick={() => setInviting(true)}
+          >
+            Invite someone
+          </Button>
+        }
+      >
+        Everyone in {organisation.name}. A role applies in all its workspaces.
+      </Head>
+      {problem && <Message tone="bad">{problem}</Message>}
+      {!team && !problem && <Moment />}
+      {team && (
+        <Card title={organisation.name} about={`${rows.length} ${rows.length === 1 ? 'person' : 'people'}`} flush>
+          <Table<Row>
+            label="People"
+            rows={rows}
+            rowKey={(r) => r.id}
+            columns={[
+              {
+                title: 'Name',
+                cell: (r) => (
+                  <>
+                    <strong>{r.name}</strong> {isMe(r) && <span className="muted">(you)</span>}
+                    <div className="muted small wrap">{r.email}</div>
+                  </>
+                ),
+              },
+              {
+                title: 'Role',
+                cell: (r) =>
+                  r.is === 'invitation' || fixed(r) ? (
+                    <span title={r.is === 'member' ? fixed(r) : undefined}>{ROLE_NAMES[r.role]}</span>
+                  ) : (
+                    <Dropdown
+                      label={`Role of ${r.name}`}
+                      options={roles}
+                      value={r.role}
+                      onChange={(role) => setRole(r, role as Role)}
+                    />
+                  ),
+              },
+              {
+                title: 'Status',
+                cell: (r) => {
+                  const [tone, words] = status(r);
+                  return <Badge tone={tone}>{words}</Badge>;
+                },
+              },
+              {
+                title: 'Two-step',
+                cell: (r) => (r.is === 'invitation' ? 'At first sign-in' : r.twoStep ? 'On' : 'Not yet'),
+              },
+              {
+                title: 'Last seen',
+                cell: (r) =>
+                  r.is === 'invitation'
+                    ? `Link ${r.expired ? 'ended' : 'works until'} ${day(r.expiresAt)}`
+                    : r.seenAt
+                      ? ago(r.seenAt)
+                      : 'Never',
+              },
+              {
+                title: 'Change',
+                cell: (r) => (
+                  <span className="row">
+                    {r.is === 'invitation' && !fixed(r) && (
+                      <Button
+                        small
+                        onClick={() => change('/invitations/again', { id: r.id }, 'Sent. The earlier link has stopped')}
+                      >
+                        Send again
+                        <span className="sr"> to {r.name}</span>
+                      </Button>
+                    )}
+                    {isMe(r) ? (
+                      <Button
+                        small
+                        why={r.role === 'owner' && owners < 2 ? 'An organisation needs at least one Owner.' : undefined}
+                        onClick={leave}
+                      >
+                        Leave
+                      </Button>
+                    ) : (
+                      !fixed(r) && (
+                        <Button small onClick={() => remove(r)}>
+                          {r.is === 'member' ? 'Remove' : 'Withdraw'}
+                          <span className="sr"> {r.name}</span>
+                        </Button>
+                      )
+                    )}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
+      <Card
+        title="What each role can do"
+        about="The API checks the same rules at every request, whatever the screen shows."
+        flush
+      >
+        <Table
+          label="Permissions by role"
+          dense
+          rows={Object.values(PERMISSIONS)}
+          rowKey={(p) => p.allows}
+          columns={[
+            { title: 'Permission', cell: (p) => p.allows },
+            ...ROLES.map((role) => ({
+              title: ROLE_NAMES[role],
+              cell: (p: { roles: readonly Role[] }) =>
+                p.roles.includes(role) ? (
+                  <>
+                    <Check className="ic" aria-hidden />
+                    <span className="sr">Yes</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="muted" aria-hidden>
+                      –
+                    </span>
+                    <span className="sr">No</span>
+                  </>
+                ),
+            })),
+          ]}
+        />
+      </Card>
+      <Invite open={inviting} roles={roles} onClose={() => setInviting(false)} done={read} />
+      <Dialog
+        open={Boolean(question)}
+        onClose={() => setQuestion(undefined)}
+        title={question?.title ?? ''}
+        about={question?.about}
+        footer={
+          <>
+            <Button onClick={() => setQuestion(undefined)}>Cancel</Button>
+            <Button
+              kind="danger"
+              onClick={() => {
+                question?.work();
+                setQuestion(undefined);
+              }}
+            >
+              {question?.yes}
+            </Button>
+          </>
+        }
+      />
+      {dialog}
+    </>
+  );
+}
+
+function Invite(props: {
+  open: boolean;
+  roles: { value: Role; label: string }[];
+  onClose: () => void;
+  done: () => Promise<void>;
+}) {
+  const { me, organisation } = useHere();
+  const say = useToast();
+  const form = useRef<HTMLFormElement>(null);
+  const { busy, faults, message, run } = useForm(form);
+  return (
+    <Dialog
+      open={props.open}
+      onClose={props.onClose}
+      title="Invite someone"
+      about="We email them a link that works once and lasts 7 days. They set up two-step sign-in the first time they come in."
+      footer={
+        <>
+          <Button onClick={props.onClose}>Cancel</Button>
+          <Button kind="primary" type="submit" form="invite" busy={busy}>
+            {busy ? 'Sending' : 'Send the invitation'}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="invite"
+        ref={form}
+        className="stack"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          const values = valuesOf(form.current);
+          run(async () => {
+            await ask(`/organisations/${organisation.id}/invitations`, values, me.token);
+            props.onClose();
+            say(`Invitation sent to ${values.email}`);
+            await props.done();
+          });
+        }}
+      >
+        {message && <Message tone="bad">{message}</Message>}
+        <Field label="Name" error={faults.name}>
+          <TextField name="name" placeholder="Robin Hale" autoComplete="off" maxLength={120} data-first />
+        </Field>
+        <Field label="Work email" error={faults.email}>
+          <TextField name="email" type="email" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+        </Field>
+        <Field label="Role">
+          <Dropdown name="role" options={props.roles} defaultValue="viewer" />
+        </Field>
+      </form>
+    </Dialog>
+  );
+}

@@ -8,6 +8,7 @@ export interface Me {
   email: string;
   next: 'set-up' | 'code' | 'ready';
   trustDays: number;
+  hasPasskey: boolean;
   /** Goes with every change, and only fits this session. */
   token: string;
 }

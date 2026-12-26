@@ -8,7 +8,14 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 8,
   reporter: 'line',
   forbidOnly: Boolean(process.env.CI),
-  use: { baseURL: 'http://localhost:53010', locale: 'en-GB', timezoneId: 'Europe/London', trace: 'off' },
+  use: {
+    baseURL: 'http://localhost:53010',
+    locale: 'en-GB',
+    timezoneId: 'Europe/London',
+    trace: 'off',
+    // Otherwise a check of contrast can fall in the middle of a fade
+    contextOptions: { reducedMotion: 'reduce' },
+  },
   projects: Object.entries(sizes).flatMap(([size, viewport]) =>
     (['light', 'dark'] as const).map((colorScheme) => ({
       name: `${size} ${colorScheme}`,

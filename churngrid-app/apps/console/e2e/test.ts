@@ -33,7 +33,12 @@ export const faults = async (page: Page) => {
 };
 /** Nothing sticks out of the screen, and nothing is hard to use with a screen reader. */
 export const looksRight = async (page: Page) => {
+  // Between two pages there is no title for a moment
+  await expect(page).toHaveTitle(/ChurnGrid/);
   expect(await faults(page)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  // Inside a workspace only the main part scrolls. Anything that slips out of it makes a blank page underneath
+  const under = () => (document.querySelector('.shell') ? document.documentElement.scrollHeight - innerHeight : 0);
+  expect(await page.evaluate(under)).toBeLessThanOrEqual(0);
 };
 export const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 820;

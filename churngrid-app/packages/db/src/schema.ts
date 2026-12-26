@@ -19,6 +19,7 @@ export const workspaces = churngrid.table('workspaces', {
   orgId: text('org_id').notNull(),
   name: text('name').notNull(),
   createdAt: when('created_at').defaultNow(),
+  about: text('about').notNull().default(''),
 });
 
 export const memberships = churngrid.table('memberships', {
@@ -29,6 +30,17 @@ export const memberships = churngrid.table('memberships', {
     .notNull()
     .default('active'),
   createdAt: when('created_at').defaultNow(),
+});
+
+export const invitations = churngrid.table('invitations', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id').notNull(),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
+  role: text('role', { enum: ROLES }).notNull(),
+  invitedBy: text('invited_by').notNull(),
+  createdAt: when('created_at').defaultNow(),
+  expiresAt: when('expires_at'),
 });
 
 export const ledgerEntries = churngrid.table('ledger_entries', {

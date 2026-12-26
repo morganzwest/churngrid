@@ -1,0 +1,87 @@
+'use client';
+import { ROLE_NAMES, type Role } from '@churngrid/contract';
+import { Button, Dialog, Field, Message, TextField } from '@churngrid/ui';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ask, type Refused, useForm, valuesOf } from './ask.ts';
+import type { Me } from './me.ts';
+
+export interface Workspace {
+  id: string;
+  name: string;
+  about: string;
+}
+export interface Organisation {
+  id: string;
+  name: string;
+  role: Role;
+  workspaces: Workspace[];
+}
+/** "an Owner", "a Viewer". */
+export const aRole = (role: Role) => `${/^[AO]/.test(ROLE_NAMES[role]) ? 'an' : 'a'} ${ROLE_NAMES[role]}`;
+
+/** The organisations of the person who is signed in. Gone ones disappear at the next read. */
+export function useOrganisations(me: Me | undefined) {
+  const [organisations, setOrganisations] = useState<Organisation[]>();
+  const [problem, setProblem] = useState('');
+  const read = useCallback(
+    () =>
+      ask<{ organisations: Organisation[] }>('/organisations').then(
+        (a) => setOrganisations(a.organisations),
+        (e: Refused) => setProblem(e.message),
+      ),
+    [],
+  );
+  useEffect(() => {
+    if (me) read();
+  }, [me, read]);
+  return { organisations, problem, read };
+}
+
+/** Makes a workspace and goes there. */
+export function NewWorkspace(props: { me: Me; organisation: Organisation | undefined; onClose: () => void }) {
+  const { me, organisation } = props;
+  const router = useRouter();
+  const form = useRef<HTMLFormElement>(null);
+  const { busy, faults, message, run } = useForm(form);
+  return (
+    <Dialog
+      open={Boolean(organisation)}
+      onClose={props.onClose}
+      title="New workspace"
+      about={`In ${organisation?.name}. It starts empty, and everyone in the organisation can open it.`}
+      footer={
+        <>
+          <Button onClick={props.onClose}>Cancel</Button>
+          <Button kind="primary" type="submit" form="new-workspace" busy={busy}>
+            {busy ? 'Creating' : 'Create'}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="new-workspace"
+        ref={form}
+        className="stack"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(async () => {
+            const to = `/organisations/${organisation?.id}/workspaces`;
+            const { id } = await ask<{ id: string }>(to, valuesOf(form.current), me.token);
+            props.onClose();
+            router.push(`/w/${id}/overview`);
+          });
+        }}
+      >
+        {message && <Message tone="bad">{message}</Message>}
+        <Field label="Name" error={faults.name}>
+          <TextField name="name" placeholder="UK clients" maxLength={120} data-first />
+        </Field>
+        <Field label="What it covers" hint="Optional. Helps people pick the right one." error={faults.about}>
+          <TextField name="about" placeholder="Support contracts" maxLength={200} />
+        </Field>
+      </form>
+    </Dialog>
+  );
+}

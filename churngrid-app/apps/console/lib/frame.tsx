@@ -7,15 +7,19 @@ import { type ReactNode, useState } from 'react';
 import { ask, type Refused } from './ask.ts';
 import type { Me } from './me.ts';
 
+export function useSignOut(me: Me | undefined, failed: (message: string) => void) {
+  const router = useRouter();
+  return () =>
+    ask('/auth/sign-out', {}, me?.token).then(
+      () => router.push('/sign-in'),
+      (e: Refused) => failed(e.message),
+    );
+}
+
 /** Around the pages that belong to a person and not to a workspace. */
 export function Frame(props: { me: Me | undefined; fault: string; link: [string, string]; children: ReactNode }) {
-  const router = useRouter();
   const [problem, setProblem] = useState('');
-  const signOut = () =>
-    ask('/auth/sign-out', {}, props.me?.token).then(
-      () => router.push('/sign-in'),
-      (e: Refused) => setProblem(e.message),
-    );
+  const signOut = useSignOut(props.me, setProblem);
   const wrong = props.fault || problem;
   return (
     <main className="page narrow">

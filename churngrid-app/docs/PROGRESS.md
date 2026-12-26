@@ -16,6 +16,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 | T1.1 Accounts and passwords              | Done         | Sign up, confirm, sign in, forgotten password and locks. No real mail service has been tried, only a stand-in server over TLS                                                                                                                                              |
 | T1.2 Second step                         | Done         | QR code, six-digit codes, recovery codes and trusted devices. Tested against the RFC's own examples. No real phone has been tried yet                                                                                                                                      |
 | T1.3 Passkeys and asking again           | Done         | Passkeys, the ten-minute rule, moving to a new phone, and the security half of Your account. Asked again today: a new phone, new recovery codes and a new passkey. The other changes in FR-18 join as they are built. Tried with Chromium's virtual device, not a real one |
+| T1.4 Organisations, workspaces and team  | Done         | Make and switch workspaces, invite, change roles, remove and leave. Every route is called as every role and compared with the matrix. Suspending comes with SCIM (Phase 10). Workspace settings and deletion are not built                                                 |
 
 ## Differences from the plan
 
@@ -38,3 +39,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **Moving to a new phone also ends every other session and trusted device,** and makes new recovery codes, because the old phone may be lost.
 - **Five wrong codes send a different email from five wrong passwords,** because by then the password is known to somebody.
 - **A front door (Caddy) stands before the console and the API.** It writes down who is asking. The console's own way to the API is for development and tests only.
+- **Invitations are counted in the audit trail**, at most 100 a day for each organisation. Counting the invitations themselves would let somebody withdraw each one and send another.
+- **Removing somebody or changing their role signs them out of every organisation**, not only that one. A session belongs to a person. It is the simpler and safer of the two.
+- **The email of an invitation names nobody**, neither the organisation nor who sent it. Otherwise anybody could have ChurnGrid send words of their own to a stranger. The page behind the link shows both the organisation and the role.
+- **Team is a page of its own for now.** It moves into Settings when the other settings are built.

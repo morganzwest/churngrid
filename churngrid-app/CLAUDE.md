@@ -15,6 +15,7 @@ Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matchin
 - Permissions come from `packages/contract/src/permissions.ts`, checked on the server.
 - Screens are built from `packages/ui`. A browser's own `select`, `input`, `dialog` or `button` anywhere else fails the lint. A new control goes on the Components page.
 - A risky change (FR-18) starts with `auth.recentlyProved(session)`. In the console it runs inside `guard` from `lib/again.tsx`.
+- A route inside an organisation goes in `ROUTES` in `apps/api/src/organisations.ts` with the permission it needs, and in the list in its test. Never check a role by hand.
 - Who people are is read only by `packages/auth`, through its own database role. An answer never shows whether an email has an account.
 - Only `packages/egress` connects to the outside. Only `packages/db` opens a database connection.
 - Models are plain JSON. No pickle, joblib, dill or cloudpickle.

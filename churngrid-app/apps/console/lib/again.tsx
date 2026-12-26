@@ -11,7 +11,7 @@ import { useCode } from './second-step.tsx';
  * Risky changes ask for a code or a passkey if none was given in the last 10 minutes (FR-18). The API decides when.
  * `guard` runs the change, asks if it is told to, and runs it again. It gives undefined if the person thinks better of it.
  */
-export function useAgain(me: Me | undefined, hasPasskey: boolean) {
+export function useAgain(me: Me | undefined, hasPasskey = me?.hasPasskey ?? false) {
   const [answer, setAnswer] = useState<{ give: (confirmed: boolean) => void }>();
   const guard = async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
     try {

@@ -22,7 +22,7 @@ export function Dialog(props: {
   about?: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const id = useId();
   const box = useRef<HTMLDialogElement>(null);
@@ -63,7 +63,7 @@ export function Dialog(props: {
             </div>
             <Button kind="plain" small icon={X} label="Close" onClick={props.onClose} />
           </header>
-          <div className="body">{props.children}</div>
+          {props.children && <div className="body">{props.children}</div>}
           {props.footer && <footer>{props.footer}</footer>}
         </>
       )}

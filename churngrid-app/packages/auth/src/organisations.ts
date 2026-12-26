@@ -1,0 +1,369 @@
+import { newId, ROLE_NAMES, type Role } from '@churngrid/contract';
+import { and, asc, eq, gt, inArray, ne, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { asPeople, authenticators, links, mails, sessions, users } from '@churngrid/db/people';
+import { append } from '@churngrid/ledger';
+import {
+  AuthFault,
+  badLink,
+  type Core,
+  type FieldFault,
+  FORM,
+  type From,
+  HOUR,
+  LASTS,
+  person,
+  type Session,
+  stillGood,
+} from './core.ts';
+import { passwordFault } from './password.ts';
+import { looksLikeEmail, normalEmail } from './secrets.ts';
+
+const { invitations, ledgerEntries, memberships, organisations, workspaces } = schema;
+/** Somebody in one of their organisations. Everything below happens there and nowhere else. */
+export interface Place {
+  tenant: Tenant;
+  role: Role;
+  session: Session;
+  from: From;
+}
+/** So that nobody can use ChurnGrid to send a lot of email (SEC-26). */
+const INVITATIONS_A_DAY = 100;
+
+const fields = (faults: FieldFault[]) => new AuthFault('form', FORM, { faults });
+const LAST_OWNER = 'An organisation needs at least one Owner. Make someone else an Owner first.';
+const isLastOwner = (error: unknown) => {
+  const e = error as { code?: string; cause?: { code?: string } };
+  return (e.cause?.code ?? e.code) === 'CG001';
+};
+
+export class Organisations {
+  readonly #core: Core;
+  constructor(core: Core) {
+    this.#core = core;
+  }
+
+  /** Undefined for an organisation the person is not in, exactly as for one that does not exist. Asked at every request. */
+  async enter(session: Session, orgId: string, from: From): Promise<Place | undefined> {
+    const mine = (await this.#core.organisationsOf(session.user.id)).find((o) => o.id === orgId);
+    return mine && { tenant: { orgId, actor: person(session.user.id, from) }, role: mine.role, session, from };
+  }
+  async denied(place: Place, what: string): Promise<void> {
+    await this.#in(place, (tx) => append(tx, place.tenant, { type: 'access.denied', text: `Refused: ${what}` }));
+  }
+
+  /** Every organisation of a person, with its workspaces. */
+  async list(session: Session, from: From) {
+    const mine = await this.#core.organisationsOf(session.user.id);
+    return Promise.all(
+      mine.map(async ({ id, name, role }) => {
+        const tenant: Tenant = { orgId: id, actor: person(session.user.id, from) };
+        const rows = await this.#core.o.db.withTenant(tenant, (tx) =>
+          tx
+            .select({ id: workspaces.id, name: workspaces.name, about: workspaces.about })
+            .from(workspaces)
+            .orderBy(asc(workspaces.name)),
+        );
+        return { id, name, role, workspaces: rows };
+      }),
+    );
+  }
+
+  async addWorkspace(place: Place, form: { name: string; about: string }): Promise<{ id: string }> {
+    const [name, about] = [form.name.trim(), form.about.trim()];
+    const faults: FieldFault[] = [];
+    if (!name) faults.push({ field: 'name', message: 'Enter a name.' });
+    if (name.length > 120) faults.push({ field: 'name', message: 'Use at most 120 characters.' });
+    if (about.length > 200) faults.push({ field: 'about', message: 'Use at most 200 characters.' });
+    if (faults.length) throw fields(faults);
+    const id = newId('workspace');
+    return this.#in(place, async (tx) => {
+      const made = await tx
+        .insert(workspaces)
+        .values({ id, orgId: place.tenant.orgId, name, about })
+        .onConflictDoNothing()
+        .returning({ id: workspaces.id });
+      if (!made[0])
+        throw fields([{ field: 'name', message: 'This organisation already has a workspace with that name.' }]);
+      await append(tx, place.tenant, { type: 'workspace.created', text: 'Workspace created', ref: id });
+      return { id };
+    });
+  }
+
+  /** Who is in, and who has been asked. */
+  async team(place: Place) {
+    return this.#in(place, async (tx) => {
+      const members = await tx.select().from(memberships);
+      const asked = await tx.select().from(invitations).orderBy(asc(invitations.createdAt));
+      const ids = members.map((m) => m.userId);
+      // The list of members was read under the organisation's own policy. Only those people are looked up
+      const people = await asPeople(tx, async () => ({
+        users: await tx
+          .select({ id: users.id, name: users.name, email: users.email, seenAt: users.seenAt })
+          .from(users)
+          .where(inArray(users.id, ids)),
+        ready: await tx
+          .select({ id: authenticators.userId })
+          .from(authenticators)
+          .where(and(inArray(authenticators.userId, ids), eq(authenticators.state, 'active'))),
+      }));
+      const known = new Map(people.users.map((u) => [u.id, u]));
+      const ready = new Set(people.ready.map((r) => r.id));
+      return {
+        members: members
+          .flatMap((m) => {
+            const user = known.get(m.userId);
+            if (!user) return [];
+            const { id, name, email, seenAt } = user;
+            return [{ id, name, email, seenAt, role: m.role, status: m.status, twoStep: ready.has(id) }];
+          })
+          .sort((a, b) => a.name.localeCompare(b.name, 'en-GB')),
+        invitations: asked.map(({ id, name, email, role, expiresAt }) => ({
+          id,
+          name,
+          email,
+          role,
+          expiresAt,
+          expired: expiresAt <= this.#core.o.now(),
+        })),
+      };
+    });
+  }
+
+  /** The answer says nothing about whether the address already has an account somewhere else. */
+  async invite(place: Place, form: { name: string; email: string; role: Role }): Promise<void> {
+    const now = this.#core.o.now();
+    const [name, email] = [form.name.trim(), normalEmail(form.email)];
+    const faults: FieldFault[] = [];
+    if (!name) faults.push({ field: 'name', message: 'Enter their name.' });
+    if (name.length > 120) faults.push({ field: 'name', message: 'Use at most 120 characters.' });
+    if (!looksLikeEmail(email)) faults.push({ field: 'email', message: 'Enter a full email address.' });
+    if (faults.length) throw fields(faults);
+    this.#mayHandle(place, form.role);
+    const id = newId('invitation');
+    const { orgId } = place.tenant;
+    await this.#in(place, async (tx) => {
+      await this.#maySend(tx);
+      const ids = (await tx.select({ id: memberships.userId }).from(memberships)).map((m) => m.id);
+      const [member] = await asPeople(tx, () =>
+        tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.email, email), inArray(users.id, ids))),
+      );
+      if (member) throw fields([{ field: 'email', message: 'This person is already in the team.' }]);
+      const made = await tx
+        .insert(invitations)
+        .values({
+          id,
+          orgId,
+          email,
+          name,
+          role: form.role,
+          invitedBy: place.session.user.id,
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + LASTS.invite),
+        })
+        .onConflictDoNothing()
+        .returning({ id: invitations.id });
+      if (!made[0])
+        throw fields([
+          { field: 'email', message: 'This person is already invited. Send the invitation again instead.' },
+        ]);
+      await this.#sendInvitation(tx, { id, orgId, email }, now);
+      const text = `Invited someone as ${ROLE_NAMES[form.role]}`;
+      await append(tx, place.tenant, { type: 'member.invited', text, ref: id });
+    });
+  }
+
+  async inviteAgain(place: Place, id: string): Promise<void> {
+    const now = this.#core.o.now();
+    await this.#in(place, async (tx) => {
+      const row = await this.#invitation(tx, place, id);
+      await this.#maySend(tx);
+      const [recent] = await asPeople(tx, () =>
+        tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(mails)
+          .where(and(eq(mails.invitationId, id), gt(mails.createdAt, new Date(now.getTime() - HOUR)))),
+      );
+      if ((recent?.n ?? 0) >= 3)
+        throw new AuthFault('refused', 'This was sent three times in the last hour. Wait a while.');
+      const expiresAt = new Date(now.getTime() + LASTS.invite);
+      await tx.update(invitations).set({ expiresAt }).where(eq(invitations.id, id));
+      await this.#sendInvitation(tx, row, now);
+      await append(tx, place.tenant, { type: 'member.invited', text: 'Sent an invitation again', ref: id });
+    });
+  }
+  async withdraw(place: Place, id: string): Promise<void> {
+    await this.#in(place, async (tx) => {
+      await this.#invitation(tx, place, id);
+      // Its emails and links go with it
+      await tx.delete(invitations).where(eq(invitations.id, id));
+      await append(tx, place.tenant, { type: 'member.removed', text: 'Withdrew an invitation', ref: id });
+    });
+  }
+
+  async setRole(place: Place, userId: string, role: Role): Promise<void> {
+    this.#core.recentlyProved(place.session);
+    await this.#change(place, userId, async (tx, was) => {
+      this.#mayHandle(place, was, role);
+      if (was === role) return false;
+      await tx.update(memberships).set({ role }).where(eq(memberships.userId, userId));
+      const text = `Changed a role from ${ROLE_NAMES[was]} to ${ROLE_NAMES[role]}`;
+      const detail = { before: was, after: role };
+      await append(tx, place.tenant, { type: 'member.changed', text, ref: userId, detail });
+      return true;
+    });
+  }
+  async remove(place: Place, userId: string): Promise<void> {
+    await this.#change(place, userId, async (tx, was) => {
+      this.#mayHandle(place, was);
+      await tx.delete(memberships).where(eq(memberships.userId, userId));
+      await append(tx, place.tenant, { type: 'member.removed', text: 'Removed someone from the team', ref: userId });
+      return true;
+    });
+  }
+  /** Anybody may leave, except the last Owner (FR-10). */
+  async leave(place: Place): Promise<void> {
+    const { id } = place.session.user;
+    await this.#change(place, id, async (tx) => {
+      await append(tx, place.tenant, { type: 'member.removed', text: 'Left the organisation', ref: id });
+      await tx.delete(memberships).where(eq(memberships.userId, id));
+      return true;
+    });
+  }
+
+  /** What an invitation is for, for whoever holds its link. The link is not used up. */
+  async look(secret: string) {
+    const now = this.#core.o.now();
+    const link = await this.#link(secret, now);
+    const seen = await this.#core.o.db.withTenant(this.#outsider(link.orgId), async (tx) => {
+      const [row] = await tx
+        .select({
+          email: invitations.email,
+          name: invitations.name,
+          role: invitations.role,
+          organisation: organisations.name,
+        })
+        .from(invitations)
+        .innerJoin(organisations, eq(organisations.id, invitations.orgId))
+        .where(and(eq(invitations.id, link.invitationId), gt(invitations.expiresAt, now)));
+      const [known] = row
+        ? await asPeople(tx, () => tx.select({ id: users.id }).from(users).where(eq(users.email, row.email)))
+        : [];
+      return row && { ...row, hasAccount: Boolean(known) };
+    });
+    if (!seen) throw badLink();
+    return seen;
+  }
+
+  /** Joins. Somebody without an account makes one here: the link has shown already that the address is theirs (FR-11). */
+  async accept(secret: string, form: { name: string; password: string } | undefined, from: From): Promise<void> {
+    const now = this.#core.o.now();
+    const { hasAccount, email } = await this.look(secret);
+    const link = await this.#link(secret, now);
+    let account: { name: string; password: string } | undefined;
+    if (!hasAccount) {
+      const name = form?.name.trim() ?? '';
+      const faults: FieldFault[] = [];
+      if (!name || name.length > 120)
+        faults.push({ field: 'name', message: name ? 'Use at most 120 characters.' : 'Enter your name.' });
+      const fault = await passwordFault(form?.password ?? '', email, this.#core.o.breached);
+      if (fault) faults.push({ field: 'password', message: fault });
+      if (faults.length) throw fields(faults);
+      account = { name, password: await this.#core.passwords.hash(form?.password ?? '') };
+    }
+    const newcomer = newId('user');
+    await this.#core.o.db.withTenant(this.#outsider(link.orgId), async (tx) => {
+      const [row] = await tx.select().from(invitations).where(eq(invitations.id, link.invitationId)).for('update');
+      if (!row || row.expiresAt <= now) throw badLink();
+      const userId = await asPeople(tx, async () => {
+        const [used] = await tx
+          .update(links)
+          .set({ usedAt: now })
+          .where(stillGood('invite', secret, now))
+          .returning({ hash: links.hash });
+        if (!used) throw badLink();
+        if (account)
+          await tx
+            .insert(users)
+            .values({ id: newcomer, email: row.email, passwordAt: now, ...account })
+            .onConflictDoNothing({ target: users.email });
+        const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.email, row.email));
+        return user?.id;
+      });
+      if (!userId) throw badLink();
+      await tx.insert(memberships).values({ orgId: row.orgId, userId, role: row.role }).onConflictDoNothing();
+      await tx.delete(invitations).where(eq(invitations.id, row.id));
+      const actor = person(userId, from);
+      const text = `Accepted an invitation as ${ROLE_NAMES[row.role]}`;
+      await append(tx, { orgId: row.orgId, actor }, { type: 'member.changed', text, ref: userId });
+    });
+  }
+
+  #in<T>(place: Place, work: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.#core.o.db.withTenant(place.tenant, work);
+  }
+  /** Reading before anybody is known. The link has named the organisation. */
+  #outsider(orgId: string): Tenant {
+    return { orgId, actor: { kind: 'system', id: 'invitation', route: 'Console', address: null } };
+  }
+  /** Only an Owner makes, changes or removes an Owner (FR-10). */
+  #mayHandle(place: Place, ...roles: Role[]): void {
+    if (roles.includes('owner') && place.role !== 'owner')
+      throw new AuthFault('refused', 'Only an Owner can make, change or remove an Owner.');
+  }
+  async #invitation(tx: Tx, place: Place, id: string) {
+    const [row] = await tx.select().from(invitations).where(eq(invitations.id, id));
+    if (!row) throw new AuthFault('refused', 'That invitation was accepted or withdrawn already.');
+    this.#mayHandle(place, row.role);
+    return row;
+  }
+  /** Counted in the audit trail, which stays when an invitation is withdrawn. Otherwise that would start the count again. */
+  async #maySend(tx: Tx): Promise<void> {
+    const today = and(eq(ledgerEntries.type, 'member.invited'), gt(ledgerEntries.at, sql`now() - interval '24 hours'`));
+    if ((await tx.$count(ledgerEntries, today)) >= INVITATIONS_A_DAY)
+      throw new AuthFault('refused', `At most ${INVITATIONS_A_DAY} invitations can be sent in a day.`);
+  }
+  async #sendInvitation(tx: Tx, to: { id: string; orgId: string; email: string }, now: Date): Promise<void> {
+    await asPeople(tx, async () => {
+      await tx.delete(links).where(eq(links.invitationId, to.id));
+      await tx.insert(mails).values({
+        id: newId('mail'),
+        kind: 'invite',
+        orgId: to.orgId,
+        invitationId: to.id,
+        address: to.email,
+        createdAt: now,
+        runAfter: now,
+      });
+    });
+  }
+  async #link(secret: string, now: Date): Promise<{ orgId: string; invitationId: string }> {
+    const [row] = await this.#core.people((tx) =>
+      tx
+        .select()
+        .from(links)
+        .where(stillGood('invite', secret, now)),
+    );
+    if (!row?.orgId || !row.invitationId) throw badLink();
+    return { orgId: row.orgId, invitationId: row.invitationId };
+  }
+
+  /** Changes one member, and ends all their sessions in the same moment (FR-12). The one who asked stays signed in. */
+  async #change(place: Place, userId: string, work: (tx: Tx, was: Role) => Promise<boolean>): Promise<void> {
+    try {
+      await this.#in(place, async (tx) => {
+        const [member] = await tx.select().from(memberships).where(eq(memberships.userId, userId)).for('update');
+        if (!member) throw new AuthFault('refused', 'That person is not in the team any more.');
+        if (await work(tx, member.role))
+          await asPeople(tx, () =>
+            tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, place.session.id))),
+          );
+      });
+    } catch (error) {
+      if (isLastOwner(error)) throw new AuthFault('refused', LAST_OWNER);
+      throw error;
+    }
+  }
+}

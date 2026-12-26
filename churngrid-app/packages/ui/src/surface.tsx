@@ -79,7 +79,7 @@ export function Empty(props: { icon: LucideIcon; title: string; children: ReactN
   return (
     <div className="empty">
       <Icon className="ic" aria-hidden />
-      <h3>{props.title}</h3>
+      <p className="title">{props.title}</p>
       <p>{props.children}</p>
       {props.actions && <div className="row centre">{props.actions}</div>}
     </div>

@@ -323,6 +323,7 @@ h1:focus,
   line-height: 19px;
 }
 .main {
+  position: relative; /* holds the words for screen readers, which would otherwise make the document longer */
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1129,15 +1130,18 @@ input[type="range"]:disabled {
   height: 26px;
   color: var(--muted);
 }
-.empty h3 {
-  margin-top: 8px;
-}
 .empty p {
   color: var(--muted);
   margin: 4px auto 14px;
   max-width: 52ch;
 }
+.empty .title {
+  margin: 8px auto 0;
+  color: var(--ink);
+  font-weight: 600;
+}
 .scroll {
+  position: relative;
   overflow-x: auto;
 }
 table {

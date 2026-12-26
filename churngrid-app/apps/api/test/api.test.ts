@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
+import { can, newId, ROLES } from '@churngrid/contract';
 import { QUICK, SoftKey, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeApi } from '../src/app.ts';
+import { ROUTES } from '../src/organisations.ts';
 
 const HOME = 'https://churngrid.example';
 const PASSWORD = 'otter candle bridge 42';
@@ -214,6 +216,94 @@ describe('your account', () => {
     expect((await post('/api/auth/passkey', { answer: key.answer(options) })).status).toBe(401);
     for (const answer of [null, 'x', {}, { id: 'x', type: 'public-key', response: {} }])
       expect([401, 422]).toContain((await post('/api/auth/passkey', { answer })).status);
+  });
+});
+
+describe('every route in an organisation', () => {
+  /** Somebody signed in with both steps. */
+  const person = async () => {
+    const cookie = (await signIn(await account())).set.split(';')[0] ?? '';
+    const ask = async (c: string) => json(await app.request('/api/me', { headers: { cookie: c } }));
+    const first = { cookie, 'x-churngrid-token': (await ask(cookie)).token };
+    const { key } = await json(await post('/api/auth/second-step/begin', {}, first));
+    const done = await post('/api/auth/second-step/confirm', { code: codeNow(key) }, first);
+    const full = done.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+    const headers = { cookie: full, 'x-churngrid-token': (await ask(full)).token };
+    const { organisations } = await json(await app.request('/api/organisations', { headers }));
+    return { headers, org: organisations[0].id as string };
+  };
+  const call = (route: string, org: string, headers: Record<string, string>, body: object = {}) => {
+    const [method, path] = route.split(' ');
+    const url = `/api/organisations/${org}${path}`;
+    return method === 'GET' ? app.request(url, { headers }) : post(url, body, headers);
+  };
+
+  it('is in the list with the right permission, and there is no other', () => {
+    const there = app.routes
+      .filter((r) => r.path.startsWith('/api/organisations/') && r.method !== 'ALL')
+      .map((r) => `${r.method} ${r.path.replace('/api/organisations/:org', '')}`);
+    expect([...new Set(there)].sort()).toEqual(Object.keys(ROUTES).sort());
+    // Written out a second time on purpose. A route with the wrong permission has to be wrong in both places
+    expect(Object.fromEntries(Object.entries(ROUTES).map(([route, { needs }]) => [route, needs]))).toEqual({
+      'GET /team': 'read',
+      'POST /leave': 'read',
+      'POST /workspaces': 'workspace',
+      'POST /invitations': 'team',
+      'POST /invitations/again': 'team',
+      'POST /invitations/withdraw': 'team',
+      'POST /members/role': 'team',
+      'POST /members/remove': 'team',
+    });
+  });
+  it('lets each role do exactly what the matrix says', async () => {
+    const { headers, org } = await person();
+    // The database keeps an Owner in place, so a second one stands behind while the roles change
+    await t.asAdmin(async (admin) => {
+      const id = newId('user');
+      await admin`insert into churngrid.users (id, email, name) values (${id}, ${`stand-in${n}@harbour.example`}, 'Stand In')`;
+      await admin`insert into churngrid.memberships (org_id, user_id, role) values (${org}, ${id}, 'owner')`;
+    });
+    for (const role of ROLES) {
+      await t.asAdmin(
+        (admin) => admin`update churngrid.memberships m set role = ${role} from churngrid.users u
+                          where u.id = m.user_id and m.org_id = ${org} and u.name = 'Marta Ellis'`,
+      );
+      // Asked with a form that is not valid, so nothing really happens. Leaving takes an empty one, so it comes last
+      for (const [route, { needs }] of Object.entries(ROUTES).filter(([r]) => r !== 'POST /leave')) {
+        const { status } = await call(route, org, headers, { wrong: true });
+        expect(status, `${role} ${route}`).toBe(can(role, needs) ? (route.startsWith('GET') ? 200 : 422) : 403);
+      }
+    }
+    const refused = await t.asAdmin(
+      (admin) =>
+        admin`select distinct text from churngrid.ledger_entries where org_id = ${org} and type = 'access.denied'`,
+    );
+    expect(refused.map((r) => r.text)).toContain('Refused: Team, roles, company sign-on and SCIM');
+    expect((await call('POST /leave', org, headers)).status).toBe(200);
+    expect((await call('GET /team', org, headers)).status).toBe(404);
+  });
+  it('looks the same for somebody else’s organisation as for one that does not exist', async () => {
+    const mine = await person();
+    n++;
+    const theirs = await person();
+    for (const route of Object.keys(ROUTES)) {
+      const answers = await Promise.all(
+        [mine.org, newId('organisation'), 'x'].map(async (org) => {
+          const a = await call(route, org, theirs.headers);
+          return `${a.status} ${await a.text()}`;
+        }),
+      );
+      expect(new Set(answers).size, route).toBe(1);
+      expect(answers[0], route).toMatch(/^404/);
+    }
+  });
+  it('needs a full session', async () => {
+    const cookie = (await signIn(await account())).set.split(';')[0] ?? '';
+    const { token } = await json(await app.request('/api/me', { headers: { cookie } }));
+    for (const route of Object.keys(ROUTES)) {
+      expect((await call(route, 'x', {})).status, route).toBe(401);
+      expect((await call(route, 'x', { cookie, 'x-churngrid-token': token })).status, route).toBe(403);
+    }
   });
 });
 

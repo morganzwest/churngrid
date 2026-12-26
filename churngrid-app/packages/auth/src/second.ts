@@ -1,6 +1,14 @@
 import { newId } from '@churngrid/contract';
 import { and, eq, isNull, lt, sql, type Tenant, type Tx } from '@churngrid/db';
-import { asPeople, authenticators, recoveryCodes, sessions, trustedDevices, type users } from '@churngrid/db/people';
+import {
+  asPeople,
+  authenticators,
+  passkeys,
+  recoveryCodes,
+  sessions,
+  trustedDevices,
+  type users,
+} from '@churngrid/db/people';
 import { AuthFault, type Core, FORM, type From, lockedFor, person, type Session, type SignedIn } from './core.ts';
 import { deviceName, fingerprint, newSecret } from './secrets.ts';
 import { newKey, newRecoveryCode, plainRecoveryCode, setUpLink, stepOf } from './totp.ts';
@@ -35,12 +43,14 @@ export class SecondStep {
     this.#core = core;
   }
 
-  /** What a person does next, and for how many days they may trust their device. */
-  async next(session: Session): Promise<{ next: 'set-up' | 'code' | 'ready'; trustDays: number }> {
+  /** What a person does next, for how many days they may trust their device, and whether they have a passkey to offer. */
+  async next(session: Session): Promise<{ next: 'set-up' | 'code' | 'ready'; trustDays: number; hasPasskey: boolean }> {
     const { trustDays } = await this.#core.limits(session.user.id);
-    if (session.strength === 'full') return { next: 'ready', trustDays };
+    const mine = eq(passkeys.userId, session.user.id);
+    const hasPasskey = (await this.#core.people((tx) => tx.$count(passkeys, mine))) > 0;
+    if (session.strength === 'full') return { next: 'ready', trustDays, hasPasskey };
     const active = await this.#core.people((tx) => find(tx, session.user.id, 'active'));
-    return { next: active ? 'code' : 'set-up', trustDays };
+    return { next: active ? 'code' : 'set-up', trustDays, hasPasskey };
   }
 
   /** Makes a key for an authenticator app. Asking again in the same sign-in gives the same one, so a page can be reloaded. */

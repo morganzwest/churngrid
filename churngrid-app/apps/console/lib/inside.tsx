@@ -1,0 +1,108 @@
+'use client';
+import { can } from '@churngrid/contract';
+import { Card, Empty, Head, Menu, Message, Shell, Switcher, useToast } from '@churngrid/ui';
+import { Box, Check, CircleUser, Compass, LayoutDashboard, LogOut, Plus, Users } from 'lucide-react';
+import Link from 'next/link';
+import { useParams, usePathname, useRouter } from 'next/navigation';
+import { createContext, type ReactNode, useContext, useState } from 'react';
+import { Frame, Moment, useSignOut } from './frame.tsx';
+import { type Me, useMe } from './me.ts';
+import { NewWorkspace, type Organisation, useOrganisations, type Workspace } from './organisations.tsx';
+
+interface Here {
+  me: Me;
+  organisation: Organisation;
+  workspace: Workspace;
+  /** After something that changes who may do what. */
+  read: () => Promise<void>;
+}
+const HereContext = createContext<Here | undefined>(undefined);
+export function useHere(): Here {
+  const here = useContext(HereContext);
+  if (!here) throw new Error('This belongs inside a workspace');
+  return here;
+}
+
+/** Around every page of a workspace. It stays while the pages change, so moving about reads nothing twice. */
+export function Inside({ children }: { children: ReactNode }) {
+  const { me, fault } = useMe('inside');
+  const { organisations, problem, read } = useOrganisations(me);
+  const { workspace: id } = useParams<{ workspace: string }>();
+  const path = usePathname();
+  const router = useRouter();
+  const say = useToast();
+  const signOut = useSignOut(me, (message) => say(message, 'bad'));
+  const [adding, setAdding] = useState<Organisation>();
+  const organisation = organisations?.find((o) => o.workspaces.some((w) => w.id === id));
+  const workspace = organisation?.workspaces.find((w) => w.id === id);
+  if (!me || !organisation || !workspace)
+    return (
+      <Frame me={me} fault={fault || problem} link={['Workspaces', '/workspaces']}>
+        {!organisations && !fault && !problem && <Moment />}
+        {organisations && (
+          <>
+            <Head title="Workspace not found" />
+            <Card>
+              <Empty
+                icon={Compass}
+                title="There is nothing at this address"
+                actions={
+                  <Link className="btn primary" href="/workspaces">
+                    See your workspaces
+                  </Link>
+                }
+              >
+                The workspace may be gone, or you may no longer be in its organisation.
+              </Empty>
+            </Card>
+          </>
+        )}
+      </Frame>
+    );
+  const at = `/w/${workspace.id}`;
+  return (
+    <HereContext value={{ me, organisation, workspace, read }}>
+      <Shell
+        link={Link}
+        current={path}
+        groups={[
+          { title: 'Work', places: [{ title: 'Overview', href: `${at}/overview`, icon: LayoutDashboard }] },
+          { title: 'Organisation', places: [{ title: 'Team', href: `${at}/team`, icon: Users }] },
+        ]}
+        notice={problem && <Message tone="bad">{problem}</Message>}
+        switchers={
+          <Switcher
+            name={workspace.name}
+            note={organisation.name}
+            items={[
+              { heading: organisation.name },
+              ...organisation.workspaces.map((w) => ({
+                label: w.name,
+                icon: w.id === id ? Check : Box,
+                onSelect: () => router.push(`/w/${w.id}/overview`),
+              })),
+              'line' as const,
+              ...(can(organisation.role, 'workspace')
+                ? [{ label: 'New workspace', icon: Plus, onSelect: () => setAdding(organisation) }]
+                : []),
+              { label: 'All workspaces', icon: LayoutDashboard, onSelect: () => router.push('/workspaces') },
+            ]}
+          />
+        }
+        tools={
+          <Menu
+            button={{ kind: 'plain', icon: CircleUser, label: 'Your account' }}
+            items={[
+              { heading: me.name },
+              { label: 'Your account', icon: CircleUser, onSelect: () => router.push('/account') },
+              { label: 'Sign out', icon: LogOut, onSelect: signOut },
+            ]}
+          />
+        }
+      >
+        {children}
+      </Shell>
+      <NewWorkspace me={me} organisation={adding} onClose={() => setAdding(undefined)} />
+    </HereContext>
+  );
+}

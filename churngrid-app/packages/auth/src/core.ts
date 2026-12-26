@@ -1,6 +1,6 @@
 import { type Actor, type AuditType, newId, type Role } from '@churngrid/contract';
-import { and, type Db, eq, gt, ne, sql, type Tenant, type Tx } from '@churngrid/db';
-import { asPeople, mails, sessions, tries } from '@churngrid/db/people';
+import { and, type Db, eq, gt, isNull, ne, sql, type Tenant, type Tx } from '@churngrid/db';
+import { asPeople, links, mails, sessions, tries, users } from '@churngrid/db/people';
 import { append } from '@churngrid/ledger';
 import type { Vault } from '@churngrid/vault';
 import { type PasswordCost, Passwords } from './password.ts';
@@ -10,7 +10,7 @@ import { ADDRESS, count } from './tries.ts';
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 
-export const LASTS = { confirm: 24 * HOUR, reset: 30 * MINUTE, password: 15 * MINUTE };
+export const LASTS = { confirm: 24 * HOUR, reset: 30 * MINUTE, password: 15 * MINUTE, invite: 7 * 24 * HOUR };
 /** How long a code or a passkey stands for risky changes (FR-18). */
 const PROOF_LASTS = 10 * MINUTE;
 export const FORM = 'Check the marked fields.';
@@ -86,6 +86,10 @@ export const lockedFor = (until: Date, now: Date) => {
     wait,
   });
 };
+
+export const badLink = () => new AuthFault('link', 'This link has been used or is too old. Ask for a new one.');
+export const stillGood = (kind: 'confirm' | 'reset' | 'invite', secret: string, now: Date) =>
+  and(eq(links.hash, fingerprint(secret)), eq(links.kind, kind), isNull(links.usedAt), gt(links.expiresAt, now));
 
 export const person = (id: string, from: From): Actor => ({
   kind: 'person',
@@ -175,6 +179,7 @@ export class Core {
       expiresAt,
       provedAt,
     });
+    if (strength === 'full') await tx.update(users).set({ seenAt: now }).where(eq(users.id, user.id));
     // One half-finished sign-in at a time is enough
     await tx
       .delete(sessions)

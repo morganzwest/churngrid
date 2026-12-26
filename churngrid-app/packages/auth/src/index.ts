@@ -17,6 +17,7 @@ import {
   AuthFault,
   type AuthOptions,
   type Belongs,
+  badLink,
   Core,
   type FieldFault,
   FORM,
@@ -29,7 +30,9 @@ import {
   person,
   type Session,
   type SignedIn,
+  stillGood,
 } from './core.ts';
+import { Organisations } from './organisations.ts';
 import { Passkeys } from './passkeys.ts';
 import { passwordFault } from './password.ts';
 import { SecondStep } from './second.ts';
@@ -48,6 +51,7 @@ export {
   type Session,
   type SignedIn,
 } from './core.ts';
+export type { Place } from './organisations.ts';
 export { TooBusy } from './password.ts';
 
 const REFUSED = 'The email or password is not right.';
@@ -56,12 +60,15 @@ export class Auth {
   /** Authenticator apps, recovery codes and trusted devices. */
   readonly second: SecondStep;
   readonly passkeys: Passkeys;
+  /** Workspaces, teams and invitations. */
+  readonly organisations: Organisations;
   /** What a person sees and can end under Your account. */
   readonly account: Account;
   constructor(options: AuthOptions) {
     this.#core = new Core(options);
     this.second = new SecondStep(this.#core);
     this.passkeys = new Passkeys(this.#core);
+    this.organisations = new Organisations(this.#core);
     this.account = new Account(this.#core);
   }
 
@@ -236,8 +243,10 @@ export class Auth {
         .innerJoin(users, eq(users.id, sessions.userId))
         .where(and(eq(sessions.hash, fingerprint(secret)), gt(sessions.expiresAt, now)));
       if (!row) return undefined;
-      if (now.getTime() - row.s.seenAt.getTime() > MINUTE)
+      if (now.getTime() - row.s.seenAt.getTime() > MINUTE) {
         await tx.update(sessions).set({ seenAt: now }).where(eq(sessions.id, row.s.id));
+        await tx.update(users).set({ seenAt: now }).where(eq(users.id, row.s.userId));
+      }
       const { id, strength, expiresAt, provedAt, userId } = row.s;
       return { id, strength, expiresAt, provedAt, user: { id: userId, name: row.name, email: row.email } };
     });
@@ -269,18 +278,22 @@ export class Auth {
           )
           .returning();
         if (!mail) return undefined;
-        const [to] = mail.userId
-          ? await tx.select({ email: users.email }).from(users).where(eq(users.id, mail.userId))
-          : await tx
-              .select({ email: signUps.email })
-              .from(signUps)
-              .where(eq(signUps.id, mail.signUpId ?? ''));
+        const [to] = mail.address
+          ? [{ email: mail.address }]
+          : mail.userId
+            ? await tx.select({ email: users.email }).from(users).where(eq(users.id, mail.userId))
+            : await tx
+                .select({ email: signUps.email })
+                .from(signUps)
+                .where(eq(signUps.id, mail.signUpId ?? ''));
         let secret = '';
-        if (mail.kind === 'confirm' || mail.kind === 'reset') {
+        if (mail.kind === 'confirm' || mail.kind === 'reset' || mail.kind === 'invite') {
           secret = newSecret();
-          const { userId, signUpId, kind } = mail;
+          const { userId, signUpId, orgId, invitationId, kind } = mail;
           const expiresAt = new Date(now.getTime() + LASTS[kind]);
-          await tx.insert(links).values({ hash: fingerprint(secret), kind, userId, signUpId, expiresAt });
+          await tx
+            .insert(links)
+            .values({ hash: fingerprint(secret), kind, userId, signUpId, orgId, invitationId, expiresAt });
         }
         return { mail, to: to?.email ?? '', secret };
       });
@@ -323,10 +336,6 @@ export class Auth {
   }
 }
 
-const badLink = () => new AuthFault('link', 'This link has been used or is too old. Ask for a new one.');
-const stillGood = (kind: 'confirm' | 'reset', secret: string, now: Date) =>
-  and(eq(links.hash, fingerprint(secret)), eq(links.kind, kind), isNull(links.usedAt), gt(links.expiresAt, now));
-
 /** The words of each email. Nothing that somebody typed is in them, so nobody can use ChurnGrid to send a message (SEC-26). */
 function write(kind: (typeof mails.$inferSelect)['kind'], address: string, secret: string): Omit<Mail, 'to'> {
   // After a #, a browser keeps the secret to itself and it reaches no server's log
@@ -338,6 +347,14 @@ function write(kind: (typeof mails.$inferSelect)['kind'], address: string, secre
         'Open this link to finish making your ChurnGrid account:',
         link('confirm'),
         'It works once and lasts 24 hours. If you did not ask for it, ignore this message and nothing will be made.',
+      ],
+    },
+    invite: {
+      subject: 'You are invited to an organisation on ChurnGrid',
+      text: [
+        'Someone you may work with has invited you to their organisation on ChurnGrid. Open this link to see who and to join:',
+        link('invite'),
+        'It works once and lasts 7 days. If you were not expecting it, ignore this message and nothing will happen.',
       ],
     },
     known: {

@@ -1,11 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { type Auth, AuthFault, type From, type Session, type SignedIn, TooBusy } from '@churngrid/auth';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@churngrid/auth/passkeys';
-import { type ProblemKind, problem } from '@churngrid/contract';
+import { can, PERMISSIONS, type ProblemKind, problem, whoCan } from '@churngrid/contract';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
+import { ROUTES } from './organisations.ts';
 
 export interface ApiOptions {
   auth: Auth;
@@ -46,6 +47,7 @@ const FORMS = {
   ]),
   email: z.strictObject({ email: short }),
   link: z.strictObject({ link: short }),
+  join: z.strictObject({ link: short, name: short.optional(), password: z.string().max(1000).optional() }),
   reset: z.strictObject({ link: short, password: z.string().max(1000) }),
 };
 const SAFE = { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' } as const;
@@ -152,6 +154,14 @@ export function makeApi(options: ApiOptions) {
     return c.json({ sent: true }, 202);
   });
   app.post('/api/auth/confirm', async (c) => c.json(await auth.confirm((await read(c, FORMS.link)).link, from(c))));
+  app.post('/api/auth/invitation', async (c) =>
+    c.json(await auth.organisations.look((await read(c, FORMS.link)).link)),
+  );
+  app.post('/api/auth/invitation/accept', async (c) => {
+    const { link, name = '', password = '' } = await read(c, FORMS.join);
+    await auth.organisations.accept(link, { name, password }, from(c));
+    return c.json({ joined: true });
+  });
   app.post('/api/auth/sign-in', async (c) => {
     const signedIn = await auth.signIn(await read(c, FORMS.signIn), from(c), getCookie(c, DEVICE));
     keep(c, signedIn);
@@ -237,10 +247,21 @@ export function makeApi(options: ApiOptions) {
     const next = await auth.second.next(c.get('session'));
     return c.json({ name: user.name, email: user.email, ...next, token: tokenFor(c.get('secret')) });
   });
-  app.get('/api/organisations', signedIn('full'), async (c) => {
-    const all = await auth.organisationsOf(c.get('session').user.id);
-    return c.json({ organisations: all.map(({ id, name, role }) => ({ id, name, role })) });
-  });
+  app.get('/api/organisations', signedIn('full'), async (c) =>
+    c.json({ organisations: await auth.organisations.list(c.get('session'), from(c)) }),
+  );
+  for (const [name, { needs, form, run }] of Object.entries(ROUTES)) {
+    const [method = '', path = ''] = name.split(' ');
+    app.on(method, `/api/organisations/:org${path}`, signedIn('full'), async (c) => {
+      const place = await auth.organisations.enter(c.get('session'), c.req.param('org') ?? '', from(c));
+      if (!place) return refuse(c, 'not-found', 'There is nothing at this address.');
+      if (!can(place.role, needs)) {
+        await auth.organisations.denied(place, PERMISSIONS[needs].allows);
+        return refuse(c, 'not-allowed', whoCan(needs));
+      }
+      return c.json(await run(auth, place, method === 'GET' ? {} : await read(c, form)));
+    });
+  }
   app.post('/api/auth/sign-out', signedIn('password'), async (c) => {
     await auth.signOut(c.get('session'), from(c));
     deleteCookie(c, COOKIE, { path: '/', secure: true });

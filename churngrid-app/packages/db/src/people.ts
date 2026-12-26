@@ -11,6 +11,7 @@ export const users = churngrid.table('users', {
   password: text('password'),
   passwordAt: timestamp('password_at', { withTimezone: true }),
   createdAt: when('created_at').defaultNow(),
+  seenAt: timestamp('seen_at', { withTimezone: true }),
 });
 export const signUps = churngrid.table('sign_ups', {
   id: text('id').primaryKey(),
@@ -32,12 +33,16 @@ export const MAIL_KINDS = [
   'moved',
   'new-codes',
   'passkey',
+  'invite',
 ] as const;
 export const mails = churngrid.table('mails', {
   id: text('id').primaryKey(),
   kind: text('kind', { enum: MAIL_KINDS }).notNull(),
   userId: text('user_id'),
   signUpId: text('sign_up_id'),
+  orgId: text('org_id'),
+  invitationId: text('invitation_id'),
+  address: text('address'),
   createdAt: when('created_at').defaultNow(),
   runAfter: when('run_after').defaultNow(),
   tries: integer('tries').notNull().default(0),
@@ -46,9 +51,11 @@ export const mails = churngrid.table('mails', {
 });
 export const links = churngrid.table('links', {
   hash: bytes('hash').primaryKey(),
-  kind: text('kind', { enum: ['confirm', 'reset'] }).notNull(),
+  kind: text('kind', { enum: ['confirm', 'reset', 'invite'] }).notNull(),
   userId: text('user_id'),
   signUpId: text('sign_up_id'),
+  orgId: text('org_id'),
+  invitationId: text('invitation_id'),
   expiresAt: when('expires_at'),
   usedAt: timestamp('used_at', { withTimezone: true }),
 });
