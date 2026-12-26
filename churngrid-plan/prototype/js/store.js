@@ -1,6 +1,6 @@
 /* State, tenancy, versions, permissions, the audit chain, and the simulated history of each workspace. */
 'use strict';
-const DAY = 864e5, VERSION = 7;
+const DAY = 864e5, VERSION = 8;
 const ROLES = ['Owner', 'Admin', 'Analyst', 'Account manager', 'Viewer'];
 /* The same matrix as BUILD_PLAN section 5.2 */
 const PERMS = {
@@ -23,7 +23,8 @@ const PEOPLE = {
 };
 const SOURCE_TYPES = {
   postgres: { name: 'PostgreSQL', kind: 'db', port: 5432, icon: 'database', sub: 'Read-only database sign-in' }, mysql: { name: 'MySQL or MariaDB', kind: 'db', port: 3306, icon: 'database', sub: 'Read-only database sign-in' }, sqlserver: { name: 'SQL Server', kind: 'db', port: 1433, icon: 'database', sub: 'Read-only database sign-in' },
-  s3: { name: 'Amazon S3 or compatible', kind: 's3', icon: 'cloud', sub: 'S3, R2 or MinIO: CSV, Parquet, JSON Lines, XLSX' }, file: { name: 'Upload a file', kind: 'file', icon: 'file-up', sub: 'XLSX, CSV, TSV, Parquet or JSON Lines' }, hubspot: { name: 'HubSpot', kind: 'hubspot', icon: 'users', sub: 'Companies, deals, contacts and tickets' }
+  s3: { name: 'Amazon S3 or compatible', kind: 's3', icon: 'cloud', sub: 'S3, R2 or MinIO: CSV, Parquet, JSON Lines, XLSX' }, file: { name: 'Upload a file', kind: 'file', icon: 'file-up', sub: 'XLSX, CSV, TSV, Parquet or JSON Lines' }, hubspot: { name: 'HubSpot', kind: 'hubspot', icon: 'users', sub: 'Companies, deals, contacts and tickets' },
+  xero: { name: 'Xero', kind: 'books', icon: 'receipt', sub: 'Sales invoices and when they were paid' }, quickbooks: { name: 'QuickBooks Online', kind: 'books', icon: 'receipt', sub: 'Sales invoices and when they were paid' }, sage: { name: 'Sage Accounting', kind: 'books', icon: 'receipt', sub: 'Sales invoices and when they were paid' }
 };
 const PLAYS = ['Call the client', 'Book a service review', 'Offer an early renewal', 'Fix open service issues', 'Review the price'];
 
@@ -64,8 +65,10 @@ let _u = 0; const uid = p => p + '-' + Date.now().toString(36) + (++_u).toString
 
 /* ---------- workspaces ---------- */
 const CHURN = { noun: 'client', nouns: 'clients', will: 'leave', past: 'left', stay: 'stayed', horizon: 90, valueMonths: 12, question: 'Which clients are likely to leave in the next 90 days?' };
-const GOAL_KEYS = ['versions', 'draft', 'datasets', 'models', 'runs', 'scores', 'history', 'singles', 'actions', 'setup'];
-const newGoal = (name, o = {}) => ({ id: uid('goal'), slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40), name, versions: { goal: [], map: [], recipe: [], bands: [], policy: [] }, draft: {}, datasets: [], models: [], runs: [], scores: {}, history: {}, singles: [], actions: [], setup: o.setup ? { step: 0, max: 0 } : null });
+const GOAL_KEYS = ['versions', 'draft', 'datasets', 'models', 'runs', 'scores', 'history', 'singles', 'actions', 'setup', 'digest', 'reports', 'board'];
+const newGoal = (name, o = {}) => ({ id: uid('goal'), slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40), name, versions: { goal: [], map: [], recipe: [], bands: [], policy: [] }, draft: {}, datasets: [], models: [], runs: [], scores: {}, history: {}, singles: [], actions: [], setup: o.setup ? { step: 0, max: 0 } : null, digest: { on: false, day: 'Monday', time: '08:00', n: 5, band: 'medium', skip: true, names: true, assign: {}, sent: [] }, reports: [], board: { auto: false, names: true, to: [] } });
+/* The chance within 30, 60, 90 and 180 days, when the version learned them */
+const whenOf = (w, m, x, p) => E.chances(m.tr, ver(w, 'goal', m.goalV).data.horizon, x, p);
 /* A workspace holds several goals (questions). Reading w.models, w.scores and so on means "of the goal that is open". */
 const WS = { get g() { return this.goals.find(g => g.id === this.gid); } };
 GOAL_KEYS.forEach(k => Object.defineProperty(WS, k, { get() { return this.g[k]; }, set(v) { this.g[k] = v; } }));
@@ -109,7 +112,7 @@ function recordModel(w, tr, set, o) {
 const TOP = (parts) => parts.slice(0, 5);
 function scoreAll(w, m, asOf, o = {}) {
   const { map, recipe } = pipeline(w, m), b = E.buildRows(w.tables, map, recipe, { asOf }), at = o.at || Date.now(), latest = o.latest !== false, main = w.tables.find(t => t.key === map.main), mi = map.money ? main.cols.indexOf(map.money) : -1, ti = map.term ? main.cols.indexOf(map.term) : -1, next = {}; let high = 0;
-  for (const r of b.rows) { const p = E.score(m.tr.model, r.x), row = b.idx.byId.get(r.id), money = mi < 0 ? NaN : E.toNum(row[mi]), term = ti < 0 ? NaN : E.toNum(row[ti]), worth = Number.isNaN(money) ? null : money * (term > 0 ? term : goal(w).valueMonths); if (bandOf(p, w) === 'high') high++; (w.history[r.id] = w.history[r.id] || []).push({ asOf, p, v: m.v }); if (latest) next[r.id] = { p, v: m.v, at, asOf, worth, risk: worth === null ? null : worth * p }; }
+  for (const r of b.rows) { const p = E.score(m.tr.model, r.x), row = b.idx.byId.get(r.id), money = mi < 0 ? NaN : E.toNum(row[mi]), term = ti < 0 ? NaN : E.toNum(row[ti]), worth = Number.isNaN(money) ? null : money * (term > 0 ? term : goal(w).valueMonths); if (bandOf(p, w) === 'high') high++; (w.history[r.id] = w.history[r.id] || []).push({ asOf, p, v: m.v }); if (latest) next[r.id] = { p, v: m.v, at, asOf, t: whenOf(w, m, r.x, p), worth, risk: worth === null ? null : worth * p }; }
   if (latest) { const old = w.scores; w.scores = next; for (const id in next) { const ex = E.explain(m.tr.model, b.rows.find(r => r.id === id).x); next[id].base = ex.base; next[id].parts = ex.parts; if (old[id]) next[id].was = { p: old[id].p, parts: old[id].parts, asOf: old[id].asOf, v: old[id].v }; } Object.entries(next).sort((a, c) => (c[1].risk ?? c[1].p) - (a[1].risk ?? a[1].p)).forEach(([, s], i) => s.rank = i + 1); }
   const run = { id: 'RUN-' + String(w.runs.length + 1).padStart(4, '0'), at, asOf, v: m.v, n: b.rows.length, high, value: latest ? Object.values(next).reduce((s, x) => s + (x.risk || 0), 0) : null, kind: o.kind || 'Scheduled', by: o.by || 'Schedule', status: 'Finished' }; w.runs.push(run); audit('scores.run', `${plural(run.n, 'record')} scored with version ${m.v}, ${high} high risk`, { at, by: run.by, ref: run.id }, w); return run;
 }
@@ -139,12 +142,13 @@ const SEEDS = {
     addSource(w, { type: 'postgres', name: 'Operations database', detail: 'db.harbour.example:5432 / operations', schedule: 'Daily at 02:00' }, [{ name: 'clients', cols: C.clients, rows: u.clients }], T(262), 'Jon Feld');
     addSource(w, { type: 's3', name: 'Invoice archive', detail: 's3://harbour-finance/invoices/', schedule: 'Daily at 02:15' }, [{ name: 'invoices', cols: C.invoices, rows: u.invoices }], T(261), 'Jon Feld');
     saveVersion('map', E.suggestMap(w.tables), 'Clients and invoices', { at: T(261), by: 'Jon Feld' }, w); saveVersion('recipe', { steps: E.suggestRecipe(w.tables, cur('map', w).data) }, 'Suggested steps', { at: T(261), by: 'Jon Feld', mapV: 1 }, w);
-    const fitOne = async (days, algos, note, by) => { const set = buildSet(w, now - days), tr = await E.train(set, { algos, horizon: 90, seed: 7, refit: false, onProgress: (f, s) => say(s) }); return recordModel(w, tr, set, { at: T(days), by, note }); };
+    const fitOne = async (days, algos, note, by) => { const set = buildSet(w, now - days), tr = await E.train(set, { algos, horizon: 90, seed: 7, refit: false, timing: algos[0] !== 'logit', onProgress: (f, s) => say(s) }); return recordModel(w, tr, set, { at: T(days), by, note }); };
     say('Rebuilding version 1'); const m1 = await fitOne(210, ['logit'], 'First model, from clients and invoices', 'Jon Feld'); goLive(w, m1, 'First live version', { at: T(209), by: 'Alex Marlow' }); for (const d of [184, 153, 123]) scoreAll(w, m1, now - d, { at: T(d), latest: false });
     const s3 = addSource(w, { type: 'file', name: 'Support desk export', detail: 'support-tickets.xlsx, weekly upload', schedule: 'When a new file arrives' }, [{ name: 'tickets', cols: C.tickets, rows: u.tickets }], T(118), 'Jon Feld');
     saveVersion('map', E.suggestMap(w.tables), 'Added support tickets', { at: T(118), by: 'Jon Feld' }, w); saveVersion('recipe', { steps: E.suggestRecipe(w.tables, cur('map', w).data) }, 'Added ticket facts', { at: T(118), by: 'Jon Feld', mapV: 2 }, w);
     say('Rebuilding version 2'); const m2 = await fitOne(112, ['forest'], 'Added support tickets', 'Jon Feld'); goLive(w, m2, 'Finds more leavers than version 1 in the same months', { at: T(110), by: 'Alex Marlow' });
     for (const d of [92, 61, 31]) scoreAll(w, m2, now - d, { at: T(d), latest: d === 31 });
+    const past = pastActions(w, now, [184, 153, 123, 92, 61, 31]);
     w.conn.jev.on = true; audit('connection.on', 'Jev switched on, monthly limit £5', { at: T(9), by: 'Alex Marlow', ref: 'Jev' }, w);
     const steps = structuredClone(cur('recipe', w).data.steps); steps.push(jevStep(E.JEV_TEMPLATES[0], 'tickets', 'note')); saveVersion('recipe', { steps }, 'Added Jev: client sounds unhappy', { at: T(8), by: 'Jon Feld', mapV: 2 }, w); w.conn.jev.spent = 0.02;
     say('Rebuilding version 3'); await fitOne(3, ['boost'], 'Reads ticket notes with Jev', 'Jon Feld');
@@ -153,6 +157,8 @@ const SEEDS = {
     s3.status = 'drift'; s3.drift = { table: 'tickets', from: 'satisfaction', to: 'csat_score', at: T(0.3) }; s3.log.push({ at: T(0.3), text: 'Stopped: the column “satisfaction” is missing and “csat_score” is new', ok: false }); audit('source.drift', 'Support desk export changed shape. The last good snapshot stays in use', { at: T(0.3), by: 'Schedule', ref: 'Support desk export' }, w);
     const top = Object.entries(w.scores).sort((a, b) => a[1].rank - b[1].rank).map(x => x[0]), act = (i, o) => w.actions.push({ id: 'ACT-' + (101 + w.actions.length), client: top[i], play: PLAYS[i % PLAYS.length], owner: 'Priya Nand', due: now + 4, status: 'todo', note: '', at: T(2), by: 'Priya Nand', p: w.scores[top[i]].p, v: 2, outcome: null, ...o });
     act(0, { play: 'Book a service review', due: now + 2, note: 'Three slow fixes in a row. Bring the service lead.' }); act(2, { owner: 'Marta Ilves', status: 'doing', due: now + 1 }); act(5, { owner: 'Tom Ashdown', due: now - 3, at: T(12) }); act(40, { status: 'done', outcome: 'stayed', due: now - 20, at: T(34), note: 'Renewed for 12 months.' }); act(52, { status: 'done', outcome: 'stayed', owner: 'Marta Ilves', due: now - 18, at: T(30) });
+    for (const a of past) w.actions.push({ id: 'ACT-' + (101 + w.actions.length), ...a });
+    const monday = now - (new Date(now * DAY).getUTCDay() + 6) % 7; Object.assign(w.digest, { on: true, sent: [21, 14, 7, 0].map(d => ({ at: (monday - d) * DAY + 8 * 36e5, n: 2, kind: 'Weekly' })).filter(x => x.at < Date.now()).reverse() }); audit('digest.on', 'Weekly digest switched on, Mondays at 08:00', { at: T(26), by: 'Alex Marlow' }, w);
     w.keys.push({ id: uid('key'), name: 'CRM nightly job', prefix: 'cg_demo_7Kq2', scopes: ['scores:write', 'scores:read'], at: T(100), by: 'Alex Marlow', used: T(0.4), status: 'Active', expires: now + 265 }); w.hooks.push({ id: uid('wh'), url: 'https://crm.harbour.example/hooks/churngrid', event: 'score.high', status: 'Active', sent: 14 });
     notify('source', 'Support desk export has stopped syncing', 'A column was renamed. Scores still use the last good copy.', 'source:' + s3.id, { at: T(0.3) }, w); notify('model', 'Version 3 is ready to check', 'Trained by Jon Feld. It reads ticket notes with Jev.', 'version:3', { at: T(3) }, w); notify('scores', 'Clients scored', `${last(w.runs).high} are high risk.`, 'overview', { at: Date.now() - 5 * 36e5, read: true }, w);
     w.hooks.length && await SEEDS.deals(w, say);
@@ -183,9 +189,16 @@ const SEEDS = {
     const now = E.today(), T = d => Date.now() - d * DAY, u = MOCK.universe(w.seed, w.n), C = MOCK.COLS, by = 'Noor Calder'; firstVersions(w, CHURN, { at: T(130), by });
     addSource(w, { type: 'mysql', name: 'Practice system', detail: 'mysql.calderfinch.example:3306 / practice', schedule: 'Daily at 03:00' }, [{ name: 'clients', cols: C.clients, rows: u.clients }, { name: 'invoices', cols: C.invoices, rows: u.invoices }, { name: 'tickets', cols: C.tickets, rows: u.tickets }], T(130), by);
     saveVersion('map', E.suggestMap(w.tables), 'First map', { at: T(130), by }, w); saveVersion('recipe', { steps: E.suggestRecipe(w.tables, cur('map', w).data) }, 'Suggested steps', { at: T(130), by, mapV: 1 }, w);
-    say('Rebuilding version 1'); const set = buildSet(w, now - 40), tr = await E.train(set, { algos: ['boost'], horizon: 90, seed: 5, refit: false }), m = recordModel(w, tr, set, { at: T(40), by, note: 'First model' }); goLive(w, m, 'First live version', { at: T(39), by }); for (const d of [31, 0]) scoreAll(w, m, now - d, { at: T(d) - 36e5 * 4, latest: true });
+    say('Rebuilding version 1'); const set = buildSet(w, now - 40), tr = await E.train(set, { algos: ['boost'], horizon: 90, seed: 5, refit: false, timing: true }), m = recordModel(w, tr, set, { at: T(40), by, note: 'First model' }); goLive(w, m, 'First live version', { at: T(39), by }); for (const d of [31, 0]) scoreAll(w, m, now - d, { at: T(d) - 36e5 * 4, latest: true });
   }
 };
+/* Made-up history of who was contacted. It has an effect built in, so “Did it work?” has something real to find: some of the clients
+   who would have left are not on the contacted list, as if the contact had kept them. Calls were given almost none. */
+function pastActions(w, now, days) {
+  const L = new Map(clientList(w).map(c => [c.id, c])), done = {}, out = [], kept = { 'Book a service review': 0.6, 'Offer an early renewal': 0.5, 'Call the client': 0.1 }, K = Object.keys(kept);
+  for (const d of days) { const run = now - d; for (const id in w.history) { const h = w.history[id].find(h => h.asOf === run), c = L.get(id); if (!h || h.p < 0.03 || !c || (done[id] !== undefined && run - done[id] < 104)) continue; const k = E.hash32(id + '/' + run), play = K[[0, 0, 0, 1, 1, 1, 2, 2][k % 8]], at = run + (d === 92 ? 1 : 1 + (k >>> 4) % 5); if ((k >>> 8) % 100 >= 45 || at > now - 25 || (c.gone !== null && c.gone <= at)) continue; if (c.gone !== null && c.gone <= at + 104 && (k >>> 16) % 100 < kept[play] * 100) continue; done[id] = at; out.push({ client: id, play, owner: c.owner || 'Priya Nand', due: at + 7, status: 'done', note: '', at: at * DAY + 10 * 36e5, doneAt: at * DAY + 15 * 36e5, by: c.owner || 'Priya Nand', p: h.p, v: h.v, outcome: c.gone !== null && c.gone <= at + 90 ? 'left' : at + 90 > now ? 'early' : 'stayed' }); } }
+  return out;
+}
 const jevStep = (q, table, col) => ({ id: 'jev_' + q.key + '_' + table, group: 'jev', kind: 'jev', table, title: `Jev: ${q.name.toLowerCase()}`, why: `Asked of every ${col}, then summed up over the 90 days before each reference date.`, params: { q: structuredClone(q), col }, on: true });
 
 /* ---------- saved in this browser only (IndexedDB), so a refresh keeps your place ---------- */

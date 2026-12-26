@@ -58,6 +58,7 @@
     const u = uni(seed, n), t = (name, cols, rows, label) => ({ name, cols, rows, label: label || name });
     const clients = t('clients', COLS.clients, u.clients), invoices = t('invoices', COLS.invoices, u.invoices), tickets = t('tickets', COLS.tickets, u.tickets), staff = t('staff', COLS.staff, PEOPLE.map((p, i) => [`S-${i + 1}`, p, i % 2 ? 'Leeds' : 'Bristol', '2021-0' + (i + 1) + '-04']));
     if (type === 'hubspot') { const d = deals(seed); return [t('companies', COLS.companies, u.clients, 'Companies'), t('deals', d.cols, d.rows, 'Deals')]; }
+    if (['xero', 'quickbooks', 'sage'].includes(type)) { const b = books(type, seed, n); return [t(type + '_invoices', b.cols, b.rows, 'Sales invoices')]; }
     if (type === 's3') return [t('invoices', COLS.invoices, u.invoices, 'invoices/*.parquet'), t('tickets', COLS.tickets, u.tickets, 'tickets/2026.csv'), t('clients', COLS.clients, u.clients, 'exports/clients.csv')];
     return [clients, invoices, tickets, staff];
   }
@@ -77,5 +78,16 @@
     for (const o of OTHERS) add(o, now - 400, now); rows.sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0);
     return { cols: ['call_id', 'company', 'called_on', 'minutes', 'result'], rows };
   }
-  root.MOCK = { details, calls, universe: uni, reviews, deals, catalogue, COLS, PEOPLE };
+  /* Sales invoices as each accounting service hands them over, with the customer copied on to every invoice. They bill the same
+     made-up companies, but name them in their own way: Xero by account number, Sage by a reference, QuickBooks only by name. */
+  function books(type, seed, n) {
+    const u = uni(seed, n), r = rng(seed + 1303), who = new Map(u.clients.map(c => [c[0], c[1]])), blank = new Set(), how = {}, seen = new Set();
+    for (const c of u.clients) { if (seen.has(c[0])) continue; seen.add(c[0]); if (r() < 0.02) blank.add(c[0]); const q = r(); how[c[0]] = q < 0.6 ? c[1] : q < 0.85 ? c[1] + ' Ltd' : c[1] + ' Limited'; }
+    const rows = u.invoices.map((i, k) => { const id = i[1], owed = i[4] === null ? i[5] : 0, no = i[0].slice(4);
+      if (type === 'xero') return [`demo-${(k + 4096).toString(16)}`, 'INV-' + no, how[id], blank.has(id) ? null : id.replace('-', ''), i[2], i[3], i[4], i[5], owed, owed ? 'AUTHORISED' : 'PAID'];
+      if (type === 'sage') return ['SI-' + no, how[id], blank.has(id) ? null : id.toLowerCase(), i[2], i[3], i[4], i[5], owed, owed ? 'Unpaid' : 'Paid'];
+      return [no, how[id], i[2], i[3], i[4], i[5], owed]; });
+    return { xero: { cols: ['invoice_id', 'invoice_number', 'contact_name', 'account_number', 'issued_on', 'due_on', 'paid_on', 'total', 'amount_due', 'status'], rows }, sage: { cols: ['invoice_id', 'contact_name', 'customer_reference', 'issued_on', 'due_on', 'paid_on', 'total', 'outstanding', 'status'], rows }, quickbooks: { cols: ['doc_number', 'customer_name', 'issued_on', 'due_on', 'paid_on', 'total', 'balance'], rows } }[type];
+  }
+  root.MOCK = { books, details, calls, universe: uni, reviews, deals, catalogue, COLS, PEOPLE };
 })(typeof window === 'undefined' ? globalThis : window);

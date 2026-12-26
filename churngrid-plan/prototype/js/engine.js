@@ -290,9 +290,9 @@
     for (const c of cutoffs) for (const id of idx.ids) {
       const r = idx.byId.get(id), s = start(r), l = toDay(r[oj]);
       if ((s !== null && s > c - 30) || (l !== null && l <= c)) continue;
-      rows.push({ id, asOf: c, y: l !== null && l <= c + opts.horizon ? 1 : 0, x: factsFor(idx, map, feats, id, r, c) });
+      rows.push({ id, asOf: c, y: l !== null && l <= c + opts.horizon ? 1 : 0, left: l, x: factsFor(idx, map, feats, id, r, c) });
     }
-    return { idx, feats, rows, dated: true, cutoffs };
+    return { idx, feats, rows, dated: true, cutoffs, now: opts.now };
   }
 
   /* ---------- number matrix: bins for trees, one column per category value ---------- */
@@ -442,7 +442,7 @@
   }
   /* Train: earlier months, 3-fold calibration by record, test on later months, then refit on everything. */
   async function train(set, opts) {
-    const { feats } = set, say = opts.onProgress || (() => { }), split = splitRows(set, opts.horizon), algos = opts.algos, results = {}, total = algos.length * 4 + 1; let done = 0;
+    const { feats } = set, say = opts.onProgress || (() => { }), split = splitRows(set, opts.horizon), algos = opts.algos, results = {}, total = algos.length * 4 + 1 + (opts.timing ? 3 : 0); let done = 0;
     for (const a of algos) {
       const z = [], y = [];
       for (let k = 0; k < 3; k++) { const inn = split.train.filter(r => hash32(r.id) % 3 !== k), out = split.train.filter(r => hash32(r.id) % 3 === k); const m = await fit(a, feats, inn, opts.seed + k, s => say((done + s) / total, `${ALGOS[a]}: calibration pass ${k + 1} of 3`)); for (const r of out) { z.push(raw(m, r.x)); y.push(r.y); } done++; if (opts.cancelled && opts.cancelled()) return null; }
@@ -453,11 +453,70 @@
     const best = algos.slice().sort((a, b) => results[b].eval.ap - results[a].eval.ap)[0], w = results[best];
     const rule = bestRule(feats, split); let final = w.model;
     if (opts.refit !== false) { final = await fit(best, feats, set.rows, opts.seed, s => say((done + s) / total, 'Refitting the winner on every month')); final.cal = w.model.cal; const zz = set.rows.map(r => raw(final, r.x)); final.cal = shift(final.cal, zz, mean(set.rows.map(r => r.y))); }
+    const timing = opts.timing ? await trainTiming(set, best, opts, (s, t) => say((done + 1 + s * 3) / total, t)) : null; if (opts.cancelled && opts.cancelled()) return null;
     say(1, 'Checking the result');
     const samp = split.test.filter((_, i) => i % Math.max(1, Math.floor(split.test.length / 90)) === 0), imp = {}; for (const r of samp) for (const q of explain(final, r.x).parts) imp[q.key] = (imp[q.key] || 0) + Math.abs(q.pts) / samp.length;
     const ref = {}; for (const f of feats) if (f.kind !== 'cat') { const c = final.cols.find(c => c.f === f.key); ref[f.key] = { cuts: c ? c.cuts : [], h: hist(c, set.rows.map(r => r.x[f.key])) }; } else { const g = {}; set.rows.forEach(r => g[r.x[f.key]] = (g[r.x[f.key]] || 0) + 1 / set.rows.length); ref[f.key] = { cat: g }; }
-    return { algo: best, model: final, eval: w.eval, all: algos.map(a => ({ algo: a, auc: results[a].eval.auc, ap: results[a].eval.ap, brier: results[a].eval.brier, lift: results[a].eval.lift, topHit: results[a].eval.topHit })), rule, split: { kind: split.kind, from: split.from, to: split.to, train: split.train.length, test: split.test.length, gap: split.gap }, importance: Object.entries(imp).map(([key, v]) => ({ key, v })).sort((a, b) => b.v - a.v), ref, feats, rows: set.rows.length, outcomes: new Set(set.rows.filter(r => r.y).map(r => r.id)).size, records: new Set(set.rows.map(r => r.id)).size };
+    return { algo: best, model: final, timing, eval: w.eval, all: algos.map(a => ({ algo: a, auc: results[a].eval.auc, ap: results[a].eval.ap, brier: results[a].eval.brier, lift: results[a].eval.lift, topHit: results[a].eval.topHit })), rule, split: { kind: split.kind, from: split.from, to: split.to, train: split.train.length, test: split.test.length, gap: split.gap }, importance: Object.entries(imp).map(([key, v]) => ({ key, v })).sort((a, b) => b.v - a.v), ref, feats, rows: set.rows.length, outcomes: new Set(set.rows.filter(r => r.y).map(r => r.id)).size, records: new Set(set.rows.map(r => r.id)).size };
   }
+  /* ---------- when: the same method asked about other windows, each tested on later months of its own ---------- */
+  const TIMES = [30, 60, 90, 180];
+  async function trainTiming(set, algo, opts, say) {
+    if (!set.now || !set.rows.length || set.rows[0].left === undefined) return null;
+    const out = {}, todo = TIMES.filter(h => h !== opts.horizon); let k = 0;
+    for (const h of todo) {
+      say(k / todo.length, `Learning when: within ${h} days`);
+      const rows = set.rows.filter(r => r.asOf + h <= set.now).map(r => ({ ...r, y: r.left !== null && r.left <= r.asOf + h ? 1 : 0 })), sp = splitRows({ rows, cutoffs: [...new Set(rows.map(r => r.asOf))].sort((a, b) => a - b), dated: true }, h), who = new Set(sp.train.filter(r => r.y).map(r => r.id)).size; k++;
+      if (sp.kind !== 'time' || who < LIMITS.minOutcomes || sp.test.filter(r => r.y).length < LIMITS.minTestOutcomes) continue;
+      const inn = sp.train.filter(r => hash32(r.id) % 3), held = sp.train.filter(r => hash32(r.id) % 3 === 0), c = await fit(algo, set.feats, inn, opts.seed + h), m = await fit(algo, set.feats, sp.train, opts.seed + h); m.cal = platt(held.map(r => raw(c, r.x)), held.map(r => r.y));
+      const p = sp.test.map(r => score(m, r.x)), y = sp.test.map(r => r.y), cuts = byDate(p, y, sp.test.map(r => r.asOf)), final = await fit(algo, set.feats, rows, opts.seed + h); final.cal = shift(m.cal, rows.map(r => raw(final, r.x)), mean(rows.map(r => r.y)));
+      out[h] = { model: final, n: p.length, pos: y.reduce((a, b) => a + b, 0), exp: p.reduce((a, b) => a + b, 0), auc: auc(p, y), cuts }; if (opts.cancelled && opts.cancelled()) return null;
+    }
+    return out;
+  }
+  const byDate = (p, y, d) => [...new Set(d)].sort((a, b) => a - b).map(t => { let n = 0, exp = 0, act = 0; d.forEach((x, i) => { if (x === t) { n++; exp += p[i]; act += y[i]; } }); return { asOf: t, n, exp, act }; });
+  /* Chance of leaving within each window. The question's own window is always the main score, and a longer window can never be less likely than a shorter one. */
+  function chances(tr, horizon, x, p) {
+    if (!tr.timing) return null; const has = TIMES.filter(h => h === horizon || tr.timing[h]), at = has.indexOf(horizon), o = {}; if (has.length < 2 || at < 0) return null; o[horizon] = p;
+    for (let i = at - 1; i >= 0; i--) o[has[i]] = Math.min(score(tr.timing[has[i]].model, x), o[has[i + 1]]); for (let i = at + 1; i < has.length; i++) o[has[i]] = Math.max(score(tr.timing[has[i]].model, x), o[has[i - 1]]); return o;
+  }
+  /* Chance of having left by any day, joining the windows up smoothly */
+  function by(t, ch) { const K = Object.keys(ch).map(Number).sort((a, b) => a - b), H = v => -Math.log(1 - Math.min(0.9999, v)); let d0 = 0, h0 = 0; for (const k of K) { const h1 = H(ch[k]); if (t <= k) return 1 - Math.exp(-(h0 + (h1 - h0) * (t - d0) / (k - d0))); d0 = k; h0 = h1; } return 1 - Math.exp(-h0); }
+  /* How far past forecasts missed, beyond plain luck, as a share of the number expected. Never under 10%. */
+  const missBy = cuts => { const c = cuts.filter(c => c.exp >= 3); return Math.max(0.1, Math.sqrt(Math.max(0, mean(c.map(c => ((c.act - c.exp) ** 2 - c.exp) / c.exp ** 2)) || 0))); };
+  /* list: [{money, ch}]. The range covers luck and past misses, and holds 8 times in 10. */
+  function forecast(list, cuts, months = 6) {
+    const total = list.reduce((s, c) => s + c.money, 0), k = missBy(cuts), out = [{ m: 0, exp: total, lo: total, hi: total, lost: 0, n: 0 }];
+    for (let m = 1; m <= months; m++) { let lost = 0, v = 0, n = 0; for (const c of list) { const p = by(m * 30, c.ch); lost += c.money * p; v += c.money ** 2 * p * (1 - p); n += p; } const e = 1.28 * Math.sqrt(v + (k * lost) ** 2); out.push({ m, exp: total - lost, lo: Math.max(0, total - lost - e), hi: Math.min(total, total - lost + e), lost, n }); }
+    return { months: out, total, miss: k };
+  }
+
+  /* ---------- did contact help? each contacted record against similar ones nobody contacted ----------
+     Both are checked on the same day, two weeks after the contact, and followed from there. Everyone compared was still a client on that day,
+     and whoever had not been contacted by then counts as not contacted, even if somebody called them later. Leaving out the ones called later
+     would quietly remove clients who had stayed, and make the contact look better than it was. */
+  const IMPACT = { minContacted: 30, minLeft: 10, near: 0.35, each: 3, stale: 45, settle: 14 }, lg = p => Math.log(Math.max(1e-4, p) / (1 - Math.min(0.9999, p)));
+  function impact(acts, hist, left, horizon, now) {
+    const skip = { early: 0, unscored: 0, gone: 0, alone: 0, repeat: 0 }, by = new Map(), runs = new Map(), used = {}, out = [];
+    for (const a of acts) (by.get(a.id) || by.set(a.id, []).get(a.id)).push(a.at);
+    for (const id in hist) for (const h of hist[id]) (runs.get(h.asOf) || runs.set(h.asOf, []).get(h.asOf)).push({ id, p: h.p, v: h.v });
+    const dates = [...runs.keys()].sort((a, b) => b - a), gone = (id, d) => { const l = left.get(id); return l !== null && l !== undefined && l <= d; };
+    for (const a of [...acts].sort((x, y) => x.at - y.at)) {
+      if (used[a.id] !== undefined && a.at - used[a.id] < horizon) { skip.repeat++; continue; } used[a.id] = a.at;
+      if (a.at + IMPACT.settle + horizon > now) { skip.early++; continue; }
+      const from = a.at + IMPACT.settle, run = dates.find(d => d <= a.at && a.at - d <= IMPACT.stale), pool = run === undefined ? [] : runs.get(run), me = pool.find(x => x.id === a.id); if (!me) { skip.unscored++; continue; } if (gone(a.id, from)) { skip.gone++; continue; }
+      // scored in the same run by the same version, still a client on the check day, and not contacted by then
+      const sim = pool.filter(x => x.id !== a.id && x.v === me.v && !gone(x.id, from) && Math.abs(lg(x.p) - lg(me.p)) <= IMPACT.near && !(by.get(x.id) || []).some(d => d > a.at - horizon && d <= from)).sort((x, y) => Math.abs(lg(x.p) - lg(me.p)) - Math.abs(lg(y.p) - lg(me.p))).slice(0, IMPACT.each);
+      if (!sim.length) { skip.alone++; continue; }
+      out.push({ ...a, p: me.p, y: +gone(a.id, from + horizon), cp: mean(sim.map(x => x.p)), cy: mean(sim.map(x => +gone(x.id, from + horizon))), sim: sim.map(x => x.id) });
+    }
+    return { rows: out, skip };
+  }
+  function effect(rows) {
+    const n = rows.length; if (!n) return { n: 0, verdict: 'few' }; const t = mean(rows.map(r => r.y)), c = mean(rows.map(r => r.cy)), r = rng(17 + n), b = []; for (let i = 0; i < 600; i++) { let s = 0; for (let k = 0; k < n; k++) { const q = rows[Math.floor(r() * n)]; s += q.cy - q.y; } b.push(s / n); } b.sort((x, y) => x - y);
+    const lo = b[15], hi = b[584], few = n < IMPACT.minContacted || (t + c) * n < IMPACT.minLeft; return { n, left: rows.reduce((s, r) => s + r.y, 0), t, c, before: mean(rows.map(r => r.p)), cBefore: mean(rows.map(r => r.cp)), diff: c - t, lo, hi, verdict: few ? 'few' : lo > 0 ? 'helped' : hi < 0 ? 'worse' : 'unclear' };
+  }
+
   const shift = (c, z, rate) => { let lo = -8, hi = 8; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; mean(z.map(v => sig(c.a * v + c.b + m))) > rate ? hi = m : lo = m; } return { a: c.a, b: c.b + Math.max(-1.5, Math.min(1.5, lo)) }; };
   function bestRule(feats, split) { // the best "sort by one column" rule, chosen on training rows, judged on test rows
     let b = null; for (const f of feats) { if (f.kind === 'cat') continue; const g = r => Number.isNaN(r.x[f.key]) ? -1e6 : r.x[f.key]; let a = auc(split.train.map(g), split.train.map(r => r.y)), s = 1; if (a < 0.5) { a = 1 - a; s = -1; } if (!b || a > b.a) b = { a, f, s, g }; }
@@ -478,5 +537,5 @@
     return H.map(v => (v >>> 0).toString(16).padStart(8, '0')).join('');
   }
 
-  root.E = { isBlank, hash32, rng, sig, mean, median, toDay, iso, addMonths, monthStart, today, toNum, toYes, profile, suggestMap, suggestUse, suggestRecipe, suggestJoin, bestId, bestName, joinStats, linker, mainKeys, nameMatches, tidyId, tidyName, rawId, spellings, label, JEV_VERSION, JEV_GBP_PER_TOKEN, JEV_TEMPLATES, jevAnswer, jevTokens, indexTables, featureList, factsFor, buildRows, ALGOS, train, score, raw, explain, evaluate, atThreshold, readiness, findLeaks, splitRows, drift, LIMITS, sha256, auc, tick };
+  root.E = { isBlank, hash32, rng, sig, mean, median, toDay, iso, addMonths, monthStart, today, toNum, toYes, profile, suggestMap, suggestUse, suggestRecipe, suggestJoin, bestId, bestName, joinStats, linker, mainKeys, nameMatches, tidyId, tidyName, rawId, spellings, label, JEV_VERSION, JEV_GBP_PER_TOKEN, JEV_TEMPLATES, jevAnswer, jevTokens, indexTables, featureList, factsFor, buildRows, ALGOS, train, score, raw, explain, evaluate, atThreshold, TIMES, chances, by, byDate, missBy, forecast, IMPACT, impact, effect, readiness, findLeaks, splitRows, drift, LIMITS, sha256, auc, tick };
 })(typeof window === 'undefined' ? globalThis : window);
