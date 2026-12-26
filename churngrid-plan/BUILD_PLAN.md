@@ -672,7 +672,7 @@ A version is in one of four stages.
 
 - **FR-108** Two trails: one for the organisation (people, sign-in, SSO, SCIM, security rules, workspaces) and one for each workspace (everything else). Each entry has a number, time, type, actor, route (Console, API, HubSpot, SCIM, Schedule), address, question, plain sentence, reference and detail with before and after.
 - **FR-109** Entries can be added, never changed or removed. Each holds the fingerprint of the one before, so a change anywhere breaks the chain from there on. "Check the chain" works out every fingerprint again and names the first entry that does not fit.
-- **FR-110** The newest fingerprint of each chain is written every hour to storage that nobody, including ChurnGrid's operators, can change until it expires. Someone with full control of the database still cannot rewrite history unnoticed.
+- **FR-110** The newest fingerprint of each chain is written every hour to storage that nobody, including ChurnGrid's operators, can change until it expires. Each time, the chains are first compared with the copy before, and a difference raises an alert. "Check the chain" compares with the last two days of copies too. Someone with full control of the database still cannot rewrite history unnoticed.
 - **FR-111** Reading matters too: opening a client's record, exporting data and copying the audit trail are recorded. So is every refused attempt.
 - **FR-112** An entry never holds personal details beyond the actor and a record's ID. When the entries reach the end of their retention, whole oldest blocks are removed and a signed marker with the last fingerprint keeps the rest checkable.
 
