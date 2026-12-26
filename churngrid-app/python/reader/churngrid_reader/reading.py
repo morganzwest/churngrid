@@ -17,6 +17,8 @@ from .table import COLUMNS
 
 MEMORY = 2 * 1024**3
 SECONDS = 1800
+# To load the program, on a very busy machine
+START = 120
 LARGEST_FRAME = 512 * 1024 * 1024
 KEEP = ("PATH", "PYTHONPATH", "VIRTUAL_ENV", "LANG", "SYSTEMROOT", "SYSTEMDRIVE")
 
@@ -62,6 +64,12 @@ def _frames(pipe: IO[bytes]) -> Iterator[tuple[bytes, bytes]]:
         if len(contents) < length:
             return
         yield kind, contents
+
+
+def _stop_after(seconds: int, child: subprocess.Popen[bytes]) -> threading.Timer:
+    clock = threading.Timer(seconds, child.kill)
+    clock.start()
+    return clock
 
 
 def _message(contents: bytes) -> object:
@@ -123,8 +131,7 @@ def read(
             "MALLOC_ARENA_MAX": "1",
         },
     )
-    clock = threading.Timer(seconds, child.kill)
-    clock.start()
+    clock = _stop_after(START, child)
     assert child.stdout  # noqa: S101
     now: Found | None = None
     try:
@@ -141,6 +148,8 @@ def read(
                     if not done and sys.platform == "linux":
                         raise ReaderFaultError("The program was not shut in")
                     whole.shut_in, started = done, True
+                    clock.cancel()
+                    clock = _stop_after(seconds, child)
                 case {"kind": str(what)}:
                     whole.kind = what
                 case {"table": None | str() as name}:

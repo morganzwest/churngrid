@@ -48,6 +48,22 @@ class Chances(Message):
     field_180: Annotated[float | None, Field(alias="180", ge=0.0, le=1.0)] = None
 
 
+class MisfitExample(RootModel[str]):
+    root: Annotated[str, Field(max_length=80)]
+
+
+class Example(RootModel[str]):
+    root: Annotated[str, Field(max_length=80)]
+
+
+class Low(RootModel[str]):
+    root: Annotated[str, Field(max_length=80)]
+
+
+class High(RootModel[str]):
+    root: Annotated[str, Field(max_length=80)]
+
+
 class EngineAbout(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -56,6 +72,15 @@ class EngineAbout(Message):
     name: Annotated[str, Field(max_length=60, min_length=1)]
     version: Annotated[str, Field(max_length=60, min_length=1)]
     can: list[Literal["windows", "forecast", "compare_methods", "impact", "drift"]]
+
+
+class FileChoices(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    separator: Literal[",", ";", "\t", "|"] | None = None
+    encoding: Literal["utf-8", "utf-16-le", "utf-16-be", "windows-1252"] | None = None
+    heading_row: Annotated[int | None, Field(ge=1, le=1000)] = None
 
 
 class FilePass(Message):
@@ -85,6 +110,14 @@ class FilePass(Message):
     headers: dict[str, str]
 
 
+class LeftOutItem(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=200)]
+    why: Annotated[str, Field(max_length=200)]
+
+
 class JobClaims(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -106,6 +139,15 @@ class JobEvent(Message):
     result: FieldSchema0 | None = None
     problem: Annotated[str | None, Field(max_length=500, min_length=1)] = None
     again: bool | None = None
+
+
+class LookRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["look"]
+    file: FilePass
+    choices: FileChoices
 
 
 class Org(RootModel[str]):
@@ -158,6 +200,14 @@ class Reason(Message):
     points: Annotated[float, Field(ge=-100.0, le=100.0)]
 
 
+class Refusal(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: Annotated[str, Field(max_length=120, min_length=1)]
+    text: Annotated[str, Field(max_length=400, min_length=1)]
+
+
 class Bundle(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -183,12 +233,61 @@ class ScoreRequest(Message):
     related: dict[str, RelatedAdditionalProperty]
 
 
+class Name(RootModel[str]):
+    root: Annotated[str, Field(max_length=200, min_length=1)]
+
+
+class HeadingRow(RootModel[int]):
+    root: Annotated[int, Field(ge=1, le=9007199254740991)]
+
+
+class SkippedRow(RootModel[int]):
+    root: Annotated[int, Field(ge=1, le=9007199254740991)]
+
+
+class FirstRow1(RootModel[str]):
+    root: Annotated[str, Field(max_length=200)]
+
+
+class FirstRow(RootModel[list[FirstRow1 | None]]):
+    root: Annotated[list[FirstRow1 | None], Field(max_length=200)]
+
+
 class Warning(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
     field: str | None
     message: Annotated[str, Field(max_length=500, min_length=1)]
+
+
+class Writing(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    day_first: bool | None = None
+    comma_decimal: bool | None = None
+    serial: bool | None = None
+
+
+class ColumnProfile(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=80, min_length=1)]
+    type: Literal["number", "date", "yes_no", "category", "id", "text", "long_text", "empty"]
+    writing: Writing
+    assumed: bool
+    blank: Annotated[int, Field(ge=0, le=9007199254740991)]
+    distinct: Annotated[int, Field(ge=0, le=9007199254740991)]
+    more: bool
+    unique: bool
+    misfits: Annotated[int, Field(ge=0, le=9007199254740991)]
+    misfit_examples: Annotated[list[MisfitExample], Field(max_length=3)]
+    examples: Annotated[list[Example], Field(max_length=3)]
+    low: Low | None
+    high: High | None
+    flag: Literal["email", "phone", "person", "address", "birth", "card", "national_insurance"] | None
 
 
 class ScoreResult(Message):
@@ -201,6 +300,41 @@ class ScoreResult(Message):
     chances: Chances | None = None
     reasons: Annotated[list[Reason], Field(max_length=2000)]
     warnings: Annotated[list[Warning], Field(max_length=200)]
+
+
+class TableProfile(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Name | None
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    looked_at: Annotated[int, Field(ge=0, le=9007199254740991)]
+    heading_row: HeadingRow | None
+    skipped: Annotated[int, Field(ge=0, le=9007199254740991)]
+    skipped_rows: Annotated[list[SkippedRow], Field(max_length=20)]
+    shortened: Annotated[int, Field(ge=0, le=9007199254740991)]
+    columns: Annotated[list[ColumnProfile], Field(max_length=200, min_length=1)]
+    first_rows: Annotated[list[FirstRow], Field(max_length=10)]
+
+
+class FileProfile(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["csv", "json", "xlsx", "parquet"]
+    separator: Literal[",", ";", "\t", "|"] | None
+    encoding: Literal["utf-8", "utf-16-le", "utf-16-be", "windows-1252"] | None
+    unread: Annotated[int, Field(ge=0, le=9007199254740991)]
+    tables: Annotated[list[TableProfile], Field(max_length=200, min_length=1)]
+    left_out: Annotated[list[LeftOutItem], Field(max_length=200)]
+
+
+class LookResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    found: FileProfile | None = None
+    refused: Refusal | None = None
 
 
 FieldSchema0.model_rebuild()

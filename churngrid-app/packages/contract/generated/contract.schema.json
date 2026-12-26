@@ -59,6 +59,136 @@
       },
       "additionalProperties": false
     },
+    "ColumnFlag": {
+      "type": "string",
+      "enum": [
+        "email",
+        "phone",
+        "person",
+        "address",
+        "birth",
+        "card",
+        "national_insurance"
+      ]
+    },
+    "ColumnProfile": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "$ref": "#/$defs/ColumnType"
+        },
+        "writing": {
+          "$ref": "#/$defs/Writing"
+        },
+        "assumed": {
+          "type": "boolean"
+        },
+        "blank": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "distinct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "unique": {
+          "type": "boolean"
+        },
+        "misfits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "misfit_examples": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "examples": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "low": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 80
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "high": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 80
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "flag": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColumnFlag"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "writing",
+        "assumed",
+        "blank",
+        "distinct",
+        "more",
+        "unique",
+        "misfits",
+        "misfit_examples",
+        "examples",
+        "low",
+        "high",
+        "flag"
+      ],
+      "additionalProperties": false
+    },
+    "ColumnType": {
+      "type": "string",
+      "enum": [
+        "number",
+        "date",
+        "yes_no",
+        "category",
+        "id",
+        "text",
+        "long_text",
+        "empty"
+      ]
+    },
     "EngineAbout": {
       "type": "object",
       "properties": {
@@ -97,6 +227,35 @@
         "version",
         "can"
       ],
+      "additionalProperties": false
+    },
+    "FileChoices": {
+      "type": "object",
+      "properties": {
+        "separator": {
+          "type": "string",
+          "enum": [
+            ",",
+            ";",
+            "\t",
+            "|"
+          ]
+        },
+        "encoding": {
+          "type": "string",
+          "enum": [
+            "utf-8",
+            "utf-16-le",
+            "utf-16-be",
+            "windows-1252"
+          ]
+        },
+        "heading_row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
       "additionalProperties": false
     },
     "FilePass": {
@@ -142,6 +301,96 @@
         "url",
         "key",
         "headers"
+      ],
+      "additionalProperties": false
+    },
+    "FileProfile": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "csv",
+            "json",
+            "xlsx",
+            "parquet"
+          ]
+        },
+        "separator": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                ",",
+                ";",
+                "\t",
+                "|"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "encoding": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "utf-8",
+                "utf-16-le",
+                "utf-16-be",
+                "windows-1252"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tables": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableProfile"
+          }
+        },
+        "left_out": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "why": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "name",
+              "why"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "separator",
+        "encoding",
+        "unread",
+        "tables",
+        "left_out"
       ],
       "additionalProperties": false
     },
@@ -224,6 +473,39 @@
       "required": [
         "type"
       ],
+      "additionalProperties": false
+    },
+    "LookRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "look"
+        },
+        "file": {
+          "$ref": "#/$defs/FilePass"
+        },
+        "choices": {
+          "$ref": "#/$defs/FileChoices"
+        }
+      },
+      "required": [
+        "do",
+        "file",
+        "choices"
+      ],
+      "additionalProperties": false
+    },
+    "LookResult": {
+      "type": "object",
+      "properties": {
+        "found": {
+          "$ref": "#/$defs/FileProfile"
+        },
+        "refused": {
+          "$ref": "#/$defs/Refusal"
+        }
+      },
       "additionalProperties": false
     },
     "PassageClaims": {
@@ -375,6 +657,26 @@
       ],
       "additionalProperties": false
     },
+    "Refusal": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        }
+      },
+      "required": [
+        "title",
+        "text"
+      ],
+      "additionalProperties": false
+    },
     "ScoreRequest": {
       "type": "object",
       "properties": {
@@ -500,6 +802,103 @@
       ],
       "additionalProperties": false
     },
+    "TableProfile": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "looked_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "heading_row": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "skipped_rows": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "shortened": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "columns": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnProfile"
+          }
+        },
+        "first_rows": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "name",
+        "rows",
+        "looked_at",
+        "heading_row",
+        "skipped",
+        "skipped_rows",
+        "shortened",
+        "columns",
+        "first_rows"
+      ],
+      "additionalProperties": false
+    },
     "Warning": {
       "type": "object",
       "properties": {
@@ -519,6 +918,21 @@
         "field",
         "message"
       ],
+      "additionalProperties": false
+    },
+    "Writing": {
+      "type": "object",
+      "properties": {
+        "day_first": {
+          "type": "boolean"
+        },
+        "comma_decimal": {
+          "type": "boolean"
+        },
+        "serial": {
+          "type": "boolean"
+        }
+      },
       "additionalProperties": false
     }
   }

@@ -7,10 +7,23 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
 import { Problem } from './src/problems.ts';
+import { FileChoices, LookRequest, LookResult } from './src/reading.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const check = process.argv.includes('--check');
-const all = { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims, Problem, ScoreRequest, ScoreResult };
+const all = {
+  EngineAbout,
+  FileChoices,
+  FilePass,
+  JobClaims,
+  JobEvent,
+  LookRequest,
+  LookResult,
+  PassageClaims,
+  Problem,
+  ScoreRequest,
+  ScoreResult,
+};
 
 const $defs: Record<string, unknown> = {};
 for (const [name, schema] of Object.entries(all)) {

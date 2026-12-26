@@ -1,5 +1,6 @@
-// Runs every check at once and prints only what failed. `--fast` leaves out the ones that need Docker or the network.
+// Runs the checks side by side and prints only what failed. `--fast` leaves out the ones that need Docker or the network.
 import { spawn } from 'node:child_process';
+import { availableParallelism } from 'node:os';
 import { delimiter, resolve } from 'node:path';
 
 const fast = process.argv.includes('--fast');
@@ -53,13 +54,18 @@ const run = ([command, ...args]) =>
     child.on('close', (status) => done({ ok: status === 0, output, seconds: (Date.now() - at) / 1000 }));
   });
 
-const results = await Promise.all(
-  Object.entries(checks).map(async ([name, command]) => {
+// Some tests measure time, and would fail on a machine that is asked to do everything at once
+const waiting = Object.entries(checks).reverse();
+const results = [];
+const next = async () => {
+  for (let check = waiting.shift(); check; check = waiting.shift()) {
+    const [name, command] = check;
     const result = await run(command);
     console.log(`${result.ok ? 'ok    ' : 'FAILED'} ${name} (${result.seconds.toFixed(1)}s)`);
-    return { name, ...result };
-  }),
-);
+    results.push({ name, ...result });
+  }
+};
+await Promise.all(Array.from({ length: Math.max(3, Math.min(8, Math.floor(availableParallelism() / 2))) }, next));
 const failed = results.filter((r) => !r.ok);
 for (const r of failed) console.log(`\n--- ${r.name} ---\n${r.output.trim().slice(-6000)}`);
 console.log(
