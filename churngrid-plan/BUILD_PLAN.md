@@ -1232,7 +1232,7 @@ Do not start another task.
 
 ## 17. Reference implementations
 
-Copy these shapes. They fix the parts where a small slip would matter most. The SQL was run on PostgreSQL 16, and the splitting, window, model-loading and reasons code on current Polars and XGBoost. The TypeScript was only checked for syntax.
+Copy these shapes. They fix the parts where a small slip would matter most. The SQL was run on PostgreSQL 16, and the splitting, window, model-loading and reasons code on current Polars and XGBoost. The TypeScript was only checked for syntax. Where a part has since been built and tested in `churngrid-app`, the code there is the reference: that is now true of 17.1 and 17.2.
 
 ### 17.1 Tenant tables and access
 
@@ -1323,6 +1323,8 @@ revoke insert, update, delete, truncate on ledger_entries from churngrid_app;
 revoke execute on function ledger_append from public;
 grant  execute on function ledger_append to churngrid_app;
 ```
+
+The built version adds three things: it refuses a workspace that belongs to another organisation, it includes the organisation in each fingerprint, and it tells an entry with no detail from one with empty detail.
 
 The function runs as a role that owns nothing else. Detail has its own hash, so it can be removed for a legal reason without breaking the chain.
 
