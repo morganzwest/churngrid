@@ -112,7 +112,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D17 | HubSpot | A native HubSpot app with a workflow action, "Send record for evaluation" | HubSpot sends a record type and ID. ChurnGrid pulls every field it needs |
 | D18 | Outside data | UK Companies House only, off by default | Company numbers leave ChurnGrid only when someone allows it |
 | D19 | Sources in version 1 | PostgreSQL, MySQL and MariaDB, SQL Server, Amazon S3 and compatible (R2, MinIO), file upload (XLSX, CSV, TSV, Parquet, JSON Lines), HubSpot, Xero, QuickBooks Online, Sage Accounting | Warehouses and Google Sheets come in 1.1 |
-| D20 | Sign-in | Better Auth, self-hosted, with a required second step, passkeys, SAML, OpenID Connect and our own SCIM 2.0 endpoints | Identities stay in our database |
+| D20 | Sign-in | Our own code on Node's cryptography, with known libraries for passkeys, SAML and OpenID Connect. A required second step, passkeys, SAML, OpenID Connect and our own SCIM 2.0 endpoints | Identities stay in our database. Better Auth was the first choice, but it keeps session tokens readable and does not refuse a used code |
 | D21 | Matching tables | On any ID two tables share, tidied for case, zeros and punctuation. With no shared ID, on names, each match approved by a person | A wrong match gives one client another's history, so ChurnGrid never decides alone |
 | D22 | Written to be public | Every repository is written as if anyone can read it: this plan, the app and the engine. No secret, private name or personal detail goes in, not even in history. No protection depends on the code being hidden | Openness cannot be added later, because history cannot be taken back. Publishing itself still waits for O1 |
 | D23 | When, as well as whether | The same method also learns the outcome within 30, 60, 90 and 180 days. The question's own window stays the main score | A date is never predicted. A forecast can be built from the chances |
@@ -676,7 +676,7 @@ A version is in one of four stages.
 - **FR-111** Reading matters too: opening a client's record, exporting data and copying the audit trail are recorded. So is every refused attempt.
 - **FR-112** An entry never holds personal details beyond the actor and a record's ID. When the entries reach the end of their retention, whole oldest blocks are removed and a signed marker with the last fingerprint keeps the rest checkable.
 
-Entry types: `signin.ok`, `signin.failed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `digest.*`, `report.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `audit.copied`, `audit.checked`, `access.denied`.
+Entry types: `signin.ok`, `signin.failed`, `password.changed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `digest.*`, `report.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `audit.copied`, `audit.checked`, `access.denied`.
 
 ---
 
@@ -771,7 +771,7 @@ churngrid-app/
 ├── packages/
 │   ├── contract/           zod schemas, permissions, words, error types → JSON Schema → Python
 │   ├── db/                 Drizzle schema, migrations, withTenant
-│   ├── auth/               Better Auth set-up, SAML, SCIM, step-up
+│   ├── auth/               Accounts, sessions, second step, SAML, SCIM, step-up
 │   ├── vault/              sealed values and key providers
 │   ├── ledger/             audit chain
 │   ├── egress/             outbound guard and client
@@ -805,7 +805,7 @@ Boundaries checked in CI: only `packages/db` opens a database connection; only `
 |---|---|
 | Console | Next.js, React, the prototype's own style sheet, components matching the prototype, charts drawn as SVG |
 | API | Node, Hono, zod, Drizzle, pino |
-| Sign-in | Better Auth, `@node-saml/node-saml`, our own SCIM |
+| Sign-in | Our own accounts and sessions, `@simplewebauthn/server`, `@node-saml/node-saml`, our own SCIM |
 | Engine | Python 3.13, Polars, DuckDB, PyArrow, XGBoost, Pydantic, FastAPI, `python-calamine` with `defusedxml` checks for XLSX |
 | Database drivers | `psycopg` 3, `PyMySQL`, `python-tds` |
 | Tests | Vitest, Playwright, axe, pytest, Hypothesis, Testcontainers |
