@@ -97,11 +97,11 @@ The earlier product looked very accurate because it was partly marking its own h
 | D2 | Questions per workspace | Several. Each has its own data map, recipe, versions, live model and risk bands | Sources are shared by the workspace. Everything after them belongs to a question |
 | D3 | How it is run | Hosted for many organisations, and possible to self-host | One set of container images. No dependency on one cloud |
 | D4 | Data location | A set-up choice for each installation. No code assumes a provider or region | The hosted service picks a region before launch (O2) |
-| D5 | Shape of the system | Next.js console and a small TypeScript API in front. A private Python engine behind for all data work | Weir's proven security code is reused where people and tokens arrive. Python is used where its data tools are strongest. The engine has no public address |
+| D5 | Shape of the system | Next.js console and a small TypeScript API in front. A private Python engine behind for all data work | Strong libraries for people and tokens are in TypeScript. Python is used where its data tools are strongest. The engine has no public address |
 | D6 | One contract | Shapes are defined once, in TypeScript, and generated as JSON Schema and Python classes | The two languages cannot drift apart. CI fails if generated files are stale |
-| D7 | Security baseline | Match Weir's methods: forced row-level security, sealed credentials, hash-chained audit, outbound guard, isolated networks | Known patterns, and a known test suite to copy |
+| D7 | Security baseline | Forced row-level security, sealed credentials, hash-chained audit, outbound guard, isolated networks | Known patterns that hold even when everyone can read the code |
 | D8 | Database | PostgreSQL for records about the work. Encrypted Parquet files in object storage for the data itself | Customer rows are never in the same store as accounts and keys |
-| D9 | Background work | pg-boss on PostgreSQL | No second system to run and secure |
+| D9 | Background work | One jobs table in PostgreSQL, under the same row-level security as everything else | No second system to run and secure. A job and its audit entry are saved together |
 | D10 | Data tools | Polars for preparation, DuckDB for reading large files | Fast on one machine, and one engine process can be given a hard memory limit |
 | D11 | Methods | Gradient boosted trees, random forest, logistic regression | All three explain themselves exactly. No neural networks in version 1 |
 | D12 | Model files | XGBoost's own JSON for trees, a small JSON document for logistic regression | No pickle, joblib or cloudpickle anywhere. A lint rule and a CI check enforce it |
@@ -114,7 +114,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D19 | Sources in version 1 | PostgreSQL, MySQL and MariaDB, SQL Server, Amazon S3 and compatible (R2, MinIO), file upload (XLSX, CSV, TSV, Parquet, JSON Lines), HubSpot, Xero, QuickBooks Online, Sage Accounting | Warehouses and Google Sheets come in 1.1 |
 | D20 | Sign-in | Better Auth, self-hosted, with a required second step, passkeys, SAML, OpenID Connect and our own SCIM 2.0 endpoints | Identities stay in our database |
 | D21 | Matching tables | On any ID two tables share, tidied for case, zeros and punctuation. With no shared ID, on names, each match approved by a person | A wrong match gives one client another's history, so ChurnGrid never decides alone |
-| D22 | Two code repositories | `churngrid-app` holds everything people and connections touch. `churngrid-engine` holds the methods: preparation, training, timing, reasons and drift. They meet only at the contract | The app could be made public one day without the engine. Neither copies code or history from the other (11.4) |
+| D22 | Written to be public | Every repository is written as if anyone can read it: this plan, the app and the engine. No secret, private name or personal detail goes in, not even in history. No protection depends on the code being hidden | Openness cannot be added later, because history cannot be taken back. Publishing itself still waits for O1 |
 | D23 | When, as well as whether | The same method also learns the outcome within 30, 60, 90 and 180 days. The question's own window stays the main score | A date is never predicted. A forecast can be built from the chances |
 | D24 | "Did it work?" | Contacted clients are compared with similar ones nobody had contacted, on the same day, with a likely range | It is called a link and never proof, because people chose whom to contact |
 | D25 | Email and PDF | Email shows IDs instead of names if the workspace chooses. A finished report never changes | Both are outside ChurnGrid once sent, so they hold as little as is useful |
@@ -122,7 +122,7 @@ The earlier product looked very accurate because it was partly marking its own h
 
 ### 2.2 Why a TypeScript front and a Python engine
 
-The alternative was one language throughout. All-Python would mean writing sign-in, SSO, SCIM, tenancy, sealed credentials and the audit chain again, when Weir already has them tested in TypeScript. All-TypeScript would mean giving up the mature Python tools for tables and models. Splitting at the engine keeps both strengths.
+The alternative was one language throughout. All-Python would mean writing sign-in, SSO, SCIM, tenancy, sealed credentials and the audit chain in a language with fewer tested libraries for them. All-TypeScript would mean giving up the mature Python tools for tables and models. Splitting at the engine keeps both strengths.
 
 The cost is a boundary to look after. Three rules keep it cheap:
 
@@ -134,7 +134,7 @@ The cost is a boundary to look after. Three rules keep it cheap:
 
 | # | Question | Default until decided | Needed by |
 |---|---|---|---|
-| O1 | Licence, and whether to publish the app | Everything private. No licence file, no public repository. The split in D22 keeps the choice open. If the app is published, the suggestion is AGPL-3.0 for the app, Apache-2.0 for the API client and HubSpot parts, a basic engine so that it runs, a contributor agreement and a protected name. The engine, this plan and the prototype stay private, because all three describe the methods | Before any code is shared. Needs legal advice |
+| O1 | Licence, and when to publish | Written as public (D22), but nothing is published and there is no licence file. Without a licence, people may read the code but not use it. The suggestion is AGPL-3.0 for the app and the engine, Apache-2.0 for the contract, the API client and the HubSpot parts, a contributor agreement so that a commercial licence stays possible, and a protected name | Before any repository is made public. Needs legal advice |
 | O2 | Provider and region for the hosted service | None. Everything runs on containers and S3-compatible storage | Milestone M5 |
 | O3 | Prices and plan limits | None shown. Limits are settings, not constants | Milestone M5 |
 | O4 | Product name check (trade mark and domain) | "ChurnGrid" as a working name. All addresses use `.example` | Before launch |
@@ -751,17 +751,17 @@ Copies are split into 256 parts by a hash of the record ID, so fetching one reco
 
 ### 11.3 How a long job runs
 
-Jobs are rows in PostgreSQL, handled by pg-boss. Each carries the tenant, an idempotency key and references to versions, never data or secrets. The worker binds the tenant, starts the engine in a child process with memory and time limits, passes on progress and records the result. A job lost with its machine is picked up again from its last finished stage. One organisation cannot use more than its share of the queue.
+Jobs are rows in PostgreSQL, in a table of our own. Each carries the tenant, an idempotency key and references to versions, never data or secrets. The worker binds the tenant, starts the engine in a child process with memory and time limits, passes on progress and records the result. A job lost with its machine is picked up again from its last finished stage. One organisation cannot use more than its share of the queue.
 
 ### 11.4 Repository
 
-Three repositories, so that what may one day be public never shares history with what must stay private (D22).
+Three repositories, all written to be public (D22). The app and the engine stay apart because they use different languages, run in separate networks, and may have different licences.
 
-| Repository | Holds | Could be public |
-|---|---|---|
-| `churngrid` | This plan and the prototype | No. Both describe the methods |
-| `churngrid-app` | Console, API, worker, reader, connectors, contract, HubSpot app, and a basic engine | Yes, if Morgan decides (O1) |
-| `churngrid-engine` | The full engine: preparation, training, timing, forecast, reasons, drift | No |
+| Repository | Holds |
+|---|---|
+| `churngrid` | This plan and the prototype |
+| `churngrid-app` | Console, API, worker, outbound guard, reader, connectors, contract, HubSpot app |
+| `churngrid-engine` | Preparation, training, timing, forecast, reasons, drift |
 
 ```text
 churngrid-app/
@@ -781,8 +781,7 @@ churngrid-app/
 ├── python/
 │   ├── contract/           generated from packages/contract, never edited
 │   ├── reader/             connectors, file readers, profile, shape comparison
-│   └── basic-engine/       one simple method, so the app runs without the full engine
-├── conformance/            the tests any engine must pass, run against both
+│   └── service/            what the reader and the engine share: job tokens, encrypted files, private HTTP
 ├── hubspot-app/            hsproject.json and the workflow action
 ├── infra/                  compose files, database set-up, network rules, backups
 └── docs/                   conventions, threat model, runbooks
@@ -796,16 +795,16 @@ churngrid-engine/
 └── tests/
 ```
 
-The two meet at one place: the contract package, which `churngrid-engine` installs as a fixed version, and an engine address in the app's settings. The app works out what an engine can do by asking it. With the basic engine, screens for timing, the forecast and comparing methods say that this engine does not offer them.
+The two meet at one place: the contract package, which `churngrid-engine` installs as a fixed version, and an engine address in the app's settings. The app asks an engine what it can do, and a screen whose part is missing says so.
 
-Boundaries checked in CI: only `packages/db` opens a database connection; only `packages/vault` unseals; only `packages/egress` makes outside calls; the engine imports nothing from the reader; nothing in `churngrid-app` names or describes a method that only the full engine has; nothing imports `pickle`, `joblib`, `dill` or `cloudpickle`.
+Boundaries checked in CI: only `packages/db` opens a database connection; only `packages/vault` unseals; only `packages/egress` makes outside calls; the engine imports nothing from the reader; no repository holds a secret, a personal detail or a private address; nothing imports `pickle`, `joblib`, `dill` or `cloudpickle`.
 
 ### 11.5 Main choices of library
 
 | For | Choice |
 |---|---|
 | Console | Next.js, React, Tailwind CSS, components matching the prototype, charts drawn as SVG |
-| API | Node, Hono, zod, Drizzle, pg-boss, pino |
+| API | Node, Hono, zod, Drizzle, pino |
 | Sign-in | Better Auth, `@node-saml/node-saml`, our own SCIM |
 | Engine | Python 3.13, Polars, DuckDB, PyArrow, XGBoost, Pydantic, FastAPI, `python-calamine` with `defusedxml` checks for XLSX |
 | Database drivers | `psycopg` 3, `PyMySQL`, `python-tds` |
@@ -1195,7 +1194,7 @@ These are targets to be proved, not results.
 1. Open a Claude Code session in the repository the task belongs to. Preparing, training, scoring, forecasting and explaining belong in `churngrid-engine`. Everything else belongs in `churngrid-app`. A task that touches both gets one pull request in each, the contract first.
 2. Paste the prompt in 16.3 with the task number.
 3. Claude restates the acceptance list, writes tests first for rules, builds, and runs every check.
-4. Morgan reviews the change against the task card and the definition of done, tries the demo step, and merges.
+4. A person reviews the change against the task card and the definition of done, tries the demo step, and merges.
 5. The main branch is always releasable.
 
 ### 16.2 Definition of done
@@ -1758,7 +1757,7 @@ Tests: retries, changing DNS. Deps: T7.2, T0.7.
 **T8.1 · HubSpot questions settled · S**
 Goal: answer the first three rows of 2.4 in a developer test account with made-up records.
 Accept: a written note with evidence, and any change to 13.4.
-Tests: none. Deps: none. Needs Morgan to create the test account.
+Tests: none. Deps: none. A person has to create the test account.
 
 **T8.2 · HubSpot app and connection · M**
 Goal: OAuth, sealed tokens, renewal, mapping page, disconnecting (FR-130, FR-133, FR-138).
@@ -1793,7 +1792,7 @@ Tests: stand-in service. Deps: T3.5, T0.7.
 **T8.8 · Xero, QuickBooks and Sage · L**
 Goal: settle the accounting rows of 2.4 in test companies, then FR-139 and FR-140. Split into three pull requests.
 Accept: each passes the shared connector tests. A call that would write is refused by the guard. Withdrawing approval in the accounting system is noticed within a day. A first copy keeps within each system's limits.
-Tests: stand-in servers with limits, paging and expiring tokens. Deps: T2.6, T0.7. Needs Morgan to create the test companies.
+Tests: stand-in servers with limits, paging and expiring tokens. Deps: T2.6, T0.7. A person has to create the test companies.
 
 ### Phase 9: Company sign-on, watching and privacy
 
@@ -1892,7 +1891,7 @@ M2 matters most. If a real company's history gives a result no better than sorti
 | R2 | Results are good in testing and poor in use | "Did past scores come true?" falls short | Point-in-time facts, gap, leak checks, monitoring from the first run |
 | R3 | Columns with no known past values flatter the result | Many facts marked "past values not known" | FR-61 marks them. The version page tests with and without them |
 | R4 | Two languages drift apart | Contract tests fail | Generated types, one shared test set |
-| R5 | Building company sign-on and SCIM takes longer than hoped | T9.1 grows | Placed late, reuses Weir's tested approach, nothing else waits for it |
+| R5 | Building company sign-on and SCIM takes longer than hoped | T9.1 grows | Placed late, uses tested libraries for the protocols, nothing else waits for it |
 | R6 | HubSpot changes its rules or refuses the app | T8.1 finds a surprise | Settle it early. The API and webhooks do the same job without the app |
 | R7 | Jev changes its price, answers or terms | Pinned version withdrawn | Optional, behind one interface, answers kept |
 | R8 | People treat a score as a fact about a client | Actions with no thought | Reasons beside every score, wording about the model and not cause |
@@ -1901,7 +1900,7 @@ M2 matters most. If a real company's history gives a result no better than sorti
 | R11 | People approve name matches without looking | Hundreds approved within a minute | Only identical names can be approved together, and only after a warning. The rest are one by one |
 | R12 | "Did it work?" is read as proof | Bonuses or budgets based on it | "Linked to", a likely range, and one sentence on why. Planned hold-back groups would be the next step |
 | R13 | An accounting system changes its prices, limits or approval rules | A connection is refused, or costs more | One shared table and three small connectors. A spreadsheet export does the same job |
-| R14 | Private methods end up in the app repository | A method's name appears in `churngrid-app` | Separate history from the first day, and a check in CI that looks for them |
+| R14 | A secret or personal detail reaches a repository that is later made public | It cannot be taken back | A check in every repository on every change, a scan of the full history before publishing, and no protection that depends on hidden code (D22) |
 
 ### 19.3 Release gate
 

@@ -1,4 +1,4 @@
-/* ChurnGrid prototype. Neutrals, radii, type and status colours follow Weir's console (packages/ui tokens);
+/* ChurnGrid prototype. Neutrals, radii, type and status colours are plain and quiet;
    the accent is ChurnGrid's own blue, and one claret ramp means risk everywhere. */
 :root{
   --bg:#f1f2f4;--ink:#16181d;--card:#fff;--muted:#545a68;--line:#cdd1d8;--soft:#e8eaed;--hover:#e2e5e9;--field:#7e8491;

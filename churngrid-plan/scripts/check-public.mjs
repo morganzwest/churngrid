@@ -1,0 +1,60 @@
+// Every repository is written as if anyone can read it. This looks for personal details that do not belong in one.
+// With --before-publishing it also reads every past version of every file, and the addresses on the commits.
+import { spawnSync } from 'node:child_process';
+import { homedir } from 'node:os';
+import { basename } from 'node:path';
+
+const git = (...args) => spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30 }).stdout ?? '';
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The person's own details come from their machine, so that this file does not hold them either
+const own = [
+  git('config', 'user.name').trim(),
+  git('config', 'user.email').trim().split('@')[0],
+  basename(homedir()),
+].filter((text) => text.length > 3 && !/^(root|runner|ubuntu|admin|administrator|user|home)$/i.test(text));
+
+const LOOK_FOR = [
+  ['a home folder', /(?:[a-z]:[\\/]+users[\\/]+|\/(?:home|Users)\/)(?!runner\b|node\b|app\b|you\b)[\w.-]+/i],
+  ['an email address', /\b[\w.+-]+@(?!(?:[\w-]+\.)*(?:example|test|invalid|localhost)\b)(?:[\w-]+\.)+[a-z]{2,}\b/i],
+  ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----\s*\\?n?[A-Za-z0-9+/]{40}/],
+  ...(own.length ? [['your own name', new RegExp(`\\b(?:${own.map(literal).join('|')})\\b`, 'i')]] : []),
+];
+const ALLOWED = [/noreply@anthropic\.com/i, /git@github\.com/i, /\/v\d[\w.]*@sha256/i];
+const SKIP = /(^|\/)(pnpm-lock\.yaml|uv\.lock|icons\.js)$|\.(png|woff2?|ico|parquet)$/;
+
+let found = 0;
+const look = (where, text) => {
+  for (const [number, line] of text.split('\n').entries())
+    for (const [what, pattern] of LOOK_FOR) {
+      const match = line.match(pattern);
+      if (!match || ALLOWED.some((ok) => ok.test(match[0]))) continue;
+      // Says where, but never repeats what it found
+      console.log(`${where}:${number + 1} holds ${what}`);
+      found++;
+    }
+};
+
+const listed = git('ls-files', '-co', '--exclude-standard')
+  .split('\n')
+  .filter((f) => f && !SKIP.test(f));
+const { readFileSync, existsSync } = await import('node:fs');
+for (const file of listed) if (existsSync(file)) look(file, readFileSync(file, 'utf8'));
+
+if (process.argv.includes('--before-publishing')) {
+  const now = new Set(listed);
+  for (const line of git('rev-list', '--objects', '--all').split('\n')) {
+    const [id, ...rest] = line.split(' ');
+    const name = rest.join(' ');
+    if (!name || SKIP.test(name) || git('cat-file', '-t', id).trim() !== 'blob') continue;
+    if (now.has(name) && git('rev-parse', `HEAD:${name}`).trim() === id) continue;
+    look(`${name} in history (${id.slice(0, 8)})`, git('cat-file', 'blob', id));
+  }
+  const authors = new Set(git('log', '--all', '--format=%ae%n%ce').split('\n').filter(Boolean));
+  const open = [...authors].filter((a) => !/@users\.noreply\.github\.com$|@.*\.example$/.test(a));
+  if (open.length) {
+    console.log(`The commits carry ${open.length} personal email address${open.length > 1 ? 'es' : ''}`);
+    found += open.length;
+  }
+}
+console.log(found ? `${found} to look at` : 'No personal details found');
+process.exit(found ? 1 : 0);
