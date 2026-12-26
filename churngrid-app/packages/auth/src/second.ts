@@ -1,6 +1,6 @@
 import { newId } from '@churngrid/contract';
 import { and, eq, isNull, lt, sql, type Tenant, type Tx } from '@churngrid/db';
-import { asPeople, authenticators, recoveryCodes, trustedDevices, type users } from '@churngrid/db/people';
+import { asPeople, authenticators, recoveryCodes, sessions, trustedDevices, type users } from '@churngrid/db/people';
 import { AuthFault, type Core, FORM, type From, lockedFor, person, type Session, type SignedIn } from './core.ts';
 import { deviceName, fingerprint, newSecret } from './secrets.ts';
 import { newKey, newRecoveryCode, plainRecoveryCode, setUpLink, stepOf } from './totp.ts';
@@ -25,6 +25,9 @@ const find = async (tx: Tx, userId: string, state: State) => {
 };
 const setUpAlready = () => new AuthFault('refused', 'An authenticator app is set up already. Enter its code instead.');
 
+const startedElsewhere = () =>
+  new AuthFault('refused', 'This was started somewhere else. Reload the page to get a new QR code.');
+
 /** The second step of signing in (FR-14 to FR-16). Everyone has one, and nothing opens without it. */
 export class SecondStep {
   readonly #core: Core;
@@ -47,7 +50,7 @@ export class SecondStep {
     if (!org) throw new AuthFault('refused', 'You do not belong to an organisation. Ask an owner to invite you again.');
     const give = (key: string) => ({ key, link: setUpLink(key, email) });
     const waiting = await this.#core.people(async (tx) => {
-      if (await find(tx, userId, 'active')) throw setUpAlready();
+      if (await find(tx, userId, 'active')) this.#mayMove(session);
       return find(tx, userId, 'waiting');
     });
     if (waiting?.sessionId === session.id) return give(await this.#open(waiting, userId, from));
@@ -64,14 +67,14 @@ export class SecondStep {
           .onConflictDoUpdate({ target: [authenticators.userId, authenticators.state], set: values }),
       );
     });
-    if (waiting) {
-      const old: Tenant = { orgId: waiting.orgId, actor: person(userId, from) };
-      await this.#core.o.db.withTenant(old, (tx) => this.#core.o.vault.discard(tx, waiting.sealedId));
-    }
+    if (waiting) await this.#discard(waiting, userId, from);
     return give(key);
   }
 
-  /** The first code from a new app. Gives the recovery codes, which can never be shown again (FR-15). */
+  /**
+   * The first code from a new app. Gives the recovery codes, which can never be shown again (FR-15).
+   * On a move to a new phone, this is the moment the old one stops working (FR-20).
+   */
   async confirm(session: Session, code: string, from: From): Promise<SignedIn & { recoveryCodes: string[] }> {
     const { user } = session;
     const { now, last } = await this.#mayTry(session, from);
@@ -79,41 +82,65 @@ export class SecondStep {
       active: await find(tx, user.id, 'active'),
       waiting: await find(tx, user.id, 'waiting'),
     }));
-    if (active) throw setUpAlready();
-    if (waiting?.sessionId !== session.id)
-      throw new AuthFault('refused', 'This was started somewhere else. Reload the page to get a new QR code.');
+    if (active) this.#mayMove(session);
+    if (waiting?.sessionId !== session.id) throw startedElsewhere();
     const step = stepOf(await this.#open(waiting, user.id, from), code, now);
     if (step === undefined)
       throw await this.#wrong(session, from, now, last, 'code', 'Wrong code while setting up two steps');
 
-    const codes = Array.from({ length: RECOVERY_CODES }, newRecoveryCode);
     const { lasts } = await this.#core.limits(user.id);
-    const signedIn = await this.#core.people(async (tx) => {
+    const done = await this.#core.people(async (tx) => {
+      // Before the new one takes its place. Without one to remove, a first set-up that is overtaken fails below
+      if (active) await tx.delete(authenticators).where(eq(authenticators.sealedId, active.sealedId));
       // Only once, and only the key that was checked, in case another has just taken its place
-      const [done] = await tx
+      const [placed] = await tx
         .update(authenticators)
-        .set({ state: 'active', usedStep: step, sessionId: null })
-        .where(
-          and(
-            eq(authenticators.userId, user.id),
-            eq(authenticators.state, 'waiting'),
-            eq(authenticators.sealedId, waiting.sealedId),
-          ),
-        )
+        .set({ state: 'active', usedStep: step, sessionId: null, createdAt: now })
+        .where(and(eq(authenticators.state, 'waiting'), eq(authenticators.sealedId, waiting.sealedId)))
         .returning({ id: authenticators.userId });
-      if (!done)
-        throw new AuthFault('refused', 'This was started somewhere else. Reload the page to get a new QR code.');
-      await tx.delete(recoveryCodes).where(eq(recoveryCodes.userId, user.id));
-      await tx
-        .insert(recoveryCodes)
-        .values(codes.map((c) => ({ userId: user.id, hash: fingerprint(plainRecoveryCode(c)) })));
+      if (!placed) throw startedElsewhere();
+      if (active) {
+        // The old phone may be lost, so nothing that relied on it goes on
+        await tx.delete(trustedDevices).where(eq(trustedDevices.userId, user.id));
+        await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      }
+      const codes = await this.#makeCodes(tx, user.id);
       await forget(tx, 'code', user.id);
-      await this.#core.queue(tx, 'protected', { userId: user.id }, now);
-      return this.#core.begin(tx, user, 'full', from, now, { lasts, provedAt: now });
+      await this.#core.queue(tx, active ? 'moved' : 'protected', { userId: user.id }, now);
+      const signedIn = await this.#core.begin(tx, user, 'full', from, now, { lasts, provedAt: now });
+      return { ...signedIn, recoveryCodes: codes };
     });
-    await this.#core.tell(user.id, from, 'mfa.enrolled', 'Authenticator app set up, with eight recovery codes');
-    await this.#core.tell(user.id, from, 'signin.ok', 'Signed in and set up two steps');
-    return { ...signedIn, recoveryCodes: codes };
+    if (active) {
+      await this.#discard(active, user.id, from);
+      await this.#core.tell(user.id, from, 'mfa.changed', 'Moved two-step sign-in to a new phone');
+    } else {
+      await this.#core.tell(user.id, from, 'mfa.enrolled', 'Authenticator app set up, with eight recovery codes');
+      await this.#core.tell(user.id, from, 'signin.ok', 'Signed in and set up two steps');
+    }
+    return done;
+  }
+
+  /** A new set of recovery codes. The old set stops working (FR-15). */
+  async newCodes(session: Session, from: From): Promise<string[]> {
+    this.#core.recentlyProved(session);
+    const { id: userId } = session.user;
+    const codes = await this.#core.people(async (tx) => {
+      await this.#core.queue(tx, 'new-codes', { userId }, this.#core.o.now());
+      return this.#makeCodes(tx, userId);
+    });
+    await this.#core.tell(userId, from, 'mfa.codes', 'Made new recovery codes. The old ones stopped working');
+    return codes;
+  }
+
+  /** Asked of somebody who is signed in, before a risky change (FR-18). */
+  async again(session: Session, given: { kind: Kind; code: string }, from: From): Promise<void> {
+    const { now, last } = await this.#mayTry(session, from);
+    const used = await this.#use(session, given, from, now);
+    if ('wrong' in used) throw await this.#wrong(session, from, now, last, given.kind, used.wrong);
+    await this.#core.people(async (tx) => {
+      await forget(tx, 'code', session.user.id);
+      await this.#core.proved(tx, session.id);
+    });
   }
 
   /** A code from the app, or a recovery code. Gives a new session, because the old one was only worth a password. */
@@ -123,21 +150,16 @@ export class SecondStep {
     from: From,
   ): Promise<SignedIn & { device?: { secret: string; days: number } }> {
     const { user } = session;
+    if (session.strength === 'full') throw new AuthFault('refused', 'You are signed in already.');
     const { now, last } = await this.#mayTry(session, from);
-    const active = await this.#core.people((tx) => find(tx, user.id, 'active'));
-    if (!active) throw new AuthFault('refused', 'Set up an authenticator app first.');
-    const step = given.kind === 'code' ? stepOf(await this.#open(active, user.id, from), given.code, now) : undefined;
+    const used = await this.#use(session, given, from, now);
+    if ('wrong' in used) throw await this.#wrong(session, from, now, last, given.kind, used.wrong);
     const { lasts, trustDays } = await this.#core.limits(user.id);
-
+    const trust = given.trust && trustDays > 0;
     const done = await this.#core.people(async (tx) => {
-      const how =
-        given.kind === 'code'
-          ? await this.#useCode(tx, user.id, step)
-          : await this.#useRecovery(tx, user.id, given.code, now);
-      if (!how) return undefined;
       await forget(tx, 'code', user.id);
       const signedIn = await this.#core.begin(tx, user, 'full', from, now, { lasts, provedAt: now });
-      if (!given.trust || trustDays === 0) return { how, signedIn };
+      if (!trust) return signedIn;
       const secret = newSecret();
       await tx.insert(trustedDevices).values({
         id: newId('device'),
@@ -147,19 +169,15 @@ export class SecondStep {
         createdAt: now,
         seenAt: now,
       });
-      return { how: `${how}. Trusted this device`, signedIn: { ...signedIn, device: { secret, days: trustDays } } };
+      return { ...signedIn, device: { secret, days: trustDays } };
     });
-    if (!done) {
-      const why =
-        given.kind === 'recovery'
-          ? 'Wrong recovery code'
-          : step === undefined
-            ? 'Wrong authenticator code'
-            : 'Authenticator code used twice';
-      throw await this.#wrong(session, from, now, last, given.kind, why);
-    }
-    await this.#core.tell(user.id, from, 'signin.ok', done.how);
-    return done.signedIn;
+    await this.#core.tell(
+      user.id,
+      from,
+      'signin.ok',
+      `Signed in with a password and ${used.how}${trust ? '. Trusted this device' : ''}`,
+    );
+    return done;
   }
 
   /** Signs in without a code on a device that was trusted, for as long as every organisation of the person allows today. */
@@ -191,41 +209,67 @@ export class SecondStep {
     return this.#core.o.db.withTenant(tenant, (tx) => this.#core.o.vault.open(tx, tenant, PURPOSE, row.sealedId));
   }
 
-  /** Remembers the 30 seconds a code was for. The same code, and any before it, is refused from then on. */
-  async #useCode(tx: Tx, userId: string, step: number | undefined): Promise<string | undefined> {
-    if (step === undefined) return undefined;
-    const [used] = await tx
-      .update(authenticators)
-      .set({ usedStep: step })
-      .where(
-        and(eq(authenticators.userId, userId), eq(authenticators.state, 'active'), lt(authenticators.usedStep, step)),
-      )
-      .returning({ id: authenticators.userId });
-    return used && 'Signed in with a password and authenticator code';
+  async #discard(row: typeof authenticators.$inferSelect, userId: string, from: From): Promise<void> {
+    const tenant: Tenant = { orgId: row.orgId, actor: person(userId, from) };
+    await this.#core.o.db.withTenant(tenant, (tx) => this.#core.o.vault.discard(tx, row.sealedId));
   }
 
-  async #useRecovery(tx: Tx, userId: string, code: string, now: Date): Promise<string | undefined> {
+  #mayMove(session: Session): void {
+    // A password alone may set up the first one. Another needs a session that has just proved itself
+    if (session.strength !== 'full') throw setUpAlready();
+    this.#core.recentlyProved(session);
+  }
+
+  async #makeCodes(tx: Tx, userId: string): Promise<string[]> {
+    const codes = Array.from({ length: RECOVERY_CODES }, newRecoveryCode);
+    await tx.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId));
+    await tx.insert(recoveryCodes).values(codes.map((c) => ({ userId, hash: fingerprint(plainRecoveryCode(c)) })));
+    return codes;
+  }
+
+  /** Uses a code up. Says how it went in the words of the audit trail. */
+  async #use(
+    session: Session,
+    given: { kind: Kind; code: string },
+    from: From,
+    now: Date,
+  ): Promise<{ how: string } | { wrong: string }> {
+    const { id: userId } = session.user;
+    const active = await this.#core.people((tx) => find(tx, userId, 'active'));
+    if (!active) throw new AuthFault('refused', 'Set up an authenticator app first.');
+    if (given.kind === 'recovery') {
+      const left = await this.#core.people((tx) => this.#useRecovery(tx, userId, given.code, now));
+      return left === undefined ? { wrong: 'Wrong recovery code' } : { how: `a recovery code, ${left} left` };
+    }
+    const step = stepOf(await this.#open(active, userId, from), given.code, now);
+    if (step === undefined) return { wrong: 'Wrong authenticator code' };
+    // Remembers the 30 seconds it was for. The same code, and any before it, is refused from then on
+    const [used] = await this.#core.people((tx) =>
+      tx
+        .update(authenticators)
+        .set({ usedStep: step })
+        .where(and(eq(authenticators.sealedId, active.sealedId), lt(authenticators.usedStep, step)))
+        .returning({ id: authenticators.userId }),
+    );
+    return used ? { how: 'an authenticator code' } : { wrong: 'Authenticator code used twice' };
+  }
+
+  /** How many are left, or undefined when it was not one of them. */
+  async #useRecovery(tx: Tx, userId: string, code: string, now: Date): Promise<number | undefined> {
+    const mine = and(eq(recoveryCodes.userId, userId), isNull(recoveryCodes.usedAt));
     const [used] = await tx
       .update(recoveryCodes)
       .set({ usedAt: now })
-      .where(
-        and(
-          eq(recoveryCodes.userId, userId),
-          eq(recoveryCodes.hash, fingerprint(plainRecoveryCode(code))),
-          isNull(recoveryCodes.usedAt),
-        ),
-      )
+      .where(and(mine, eq(recoveryCodes.hash, fingerprint(plainRecoveryCode(code)))))
       .returning({ id: recoveryCodes.userId });
     if (!used) return undefined;
     await this.#core.queue(tx, 'recovery', { userId }, now);
-    const left = await tx.$count(recoveryCodes, and(eq(recoveryCodes.userId, userId), isNull(recoveryCodes.usedAt)));
-    return `Signed in with a password and a recovery code. ${left} left`;
+    return tx.$count(recoveryCodes, mine);
   }
 
   /** Counts a try before anything is looked at, and stops one that is over the limit (FR-17). */
   async #mayTry(session: Session, from: From): Promise<{ now: Date; last: boolean }> {
     const now = this.#core.o.now();
-    if (session.strength === 'full') throw new AuthFault('refused', 'You are signed in already.');
     await this.#core.addressMay(from, now);
     const { lockedUntil, last } = await this.#core.people((tx) => count(tx, 'code', session.user.id, PERSON, now));
     if (lockedUntil) throw lockedFor(lockedUntil, now);

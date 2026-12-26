@@ -91,7 +91,7 @@ describe('a tenant', () => {
 
 describe('without a tenant', () => {
   it('the tables about people cannot be read at all', async () => {
-    expect(identity).toHaveLength(9);
+    expect(identity).toHaveLength(11);
     for (const table of identity) {
       const name = getTableName(table);
       expect(await code(t.db.withTenant(harbour, (tx) => tx.select().from(table))), name).toBe('42501');
@@ -172,7 +172,8 @@ describe('migrations', () => {
   it('make the same tables that the code describes', async () => {
     const admin = postgres(t.urls.admin, { max: 1 });
     const rows = await admin<{ table: string; column: string; type: string; optional: boolean }[]>`
-      select table_name as table, column_name as column, data_type as type, is_nullable = 'YES' as optional
+      select table_name as table, column_name as column,
+             case data_type when 'ARRAY' then ltrim(udt_name, '_') || '[]' else data_type end as type, is_nullable = 'YES' as optional
         from information_schema.columns where table_schema = 'churngrid' and table_name <> 'migrations'`;
     await admin.end();
     const real = rows.map((r) => `${r.table}.${r.column} ${r.type}${r.optional ? '?' : ''}`).sort();

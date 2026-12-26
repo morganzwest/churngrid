@@ -22,6 +22,7 @@ export const ID_PREFIX = {
   signUp: 'sup',
   mail: 'mail',
   device: 'dev',
+  passkey: 'pky',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

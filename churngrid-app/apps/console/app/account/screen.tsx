@@ -1,0 +1,328 @@
+'use client';
+import {
+  Badge,
+  Button,
+  Card,
+  CodeBoxes,
+  Dialog,
+  Field,
+  Head,
+  Message,
+  Table,
+  TextField,
+  useToast,
+} from '@churngrid/ui';
+import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
+import { Smartphone } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAgain } from '../../lib/again.tsx';
+import { ask, type Refused, useForm } from '../../lib/ask.ts';
+import { Frame, Moment } from '../../lib/frame.tsx';
+import { type Me, useMe } from '../../lib/me.ts';
+import { makePasskey } from '../../lib/passkey.ts';
+import { type NewKey, RecoveryCodes, ScanThis, SHOWN_ONCE, useCode } from '../../lib/second-step.tsx';
+import { ago, day } from '../../lib/time.ts';
+
+interface Account {
+  authenticatorSince: string | null;
+  recoveryCodesLeft: number;
+  passkeys: { id: string; name: string; addedAt: string; usedAt: string | null }[];
+  devices: { id: string; device: string; trustedAt: string; usedAt: string }[];
+  sessions: Session[];
+}
+interface Session {
+  id: string;
+  device: string;
+  address: string | null;
+  startedAt: string;
+  seenAt: string;
+  here: boolean;
+}
+/** What the dialog shows: a key for the new phone, and then the codes that come with it. */
+type Step = { key: NewKey } | { codes: string[] };
+
+export function Screen() {
+  const { me, fault, reload } = useMe('inside');
+  const say = useToast();
+  const [account, setAccount] = useState<Account>();
+  const [problem, setProblem] = useState('');
+  const [step, setStep] = useState<Step>();
+  const { guard, dialog } = useAgain(me, Boolean(account?.passkeys.length));
+  const read = useCallback(() => ask<Account>('/account').then(setAccount, (e: Refused) => setProblem(e.message)), []);
+  useEffect(() => {
+    if (me) read();
+  }, [me, read]);
+  /** One change: asks for a code when it has to, then says how it went and reads the page again. */
+  const change = async (path: string, body: object, done: string) => {
+    try {
+      if (!(await guard(() => ask(path, body, me?.token)))) return;
+      say(done);
+      await read();
+    } catch (e) {
+      say((e as Refused).message, 'bad');
+    }
+  };
+  const open = async (work: () => Promise<Step>) => {
+    try {
+      const next = await guard(work);
+      if (next) setStep(next);
+      await read();
+    } catch (e) {
+      say((e as Refused).message, 'bad');
+    }
+  };
+  const left = account?.recoveryCodesLeft ?? 0;
+  const others = account?.sessions.filter((s) => !s.here).length ?? 0;
+  return (
+    <Frame me={me} fault={fault || problem} link={['Workspaces', '/workspaces']}>
+      <Head title="Your account">{me ? `${me.name}, ${me.email}. Applies wherever you sign in.` : 'One moment.'}</Head>
+      {!account && !fault && !problem && <Moment />}
+      {me && account && (
+        <>
+          <div className="cols">
+            <Card
+              title="Two-step sign-in"
+              about={
+                account.authenticatorSince && `On since ${day(account.authenticatorSince)}. It cannot be switched off.`
+              }
+            >
+              <div className="stack">
+                <div className="row">
+                  <Button
+                    icon={Smartphone}
+                    onClick={() =>
+                      open(async () => ({ key: await ask<NewKey>('/auth/second-step/begin', {}, me.token) }))
+                    }
+                  >
+                    Move to a new phone
+                  </Button>
+                </div>
+                <div>
+                  <h3>Recovery codes</h3>
+                  <p className={left < 3 ? 'small' : 'muted small'}>
+                    {left} of 8 left. {left < 3 ? 'Make new ones soon.' : 'Kept only as fingerprints.'}
+                  </p>
+                </div>
+                <div className="row">
+                  <Button
+                    onClick={() =>
+                      open(async () => ({
+                        codes: (await ask<{ recoveryCodes: string[] }>('/account/recovery-codes', {}, me.token))
+                          .recoveryCodes,
+                      }))
+                    }
+                  >
+                    Make new codes
+                  </Button>
+                </div>
+              </div>
+            </Card>
+            <Passkeys me={me} account={account} guard={guard} read={read} change={change} />
+          </div>
+          <Card
+            title="Where you are signed in"
+            flush
+            footer={
+              others > 0 && (
+                <Button onClick={() => change('/account/sessions/end', {}, 'Signed out everywhere else')}>
+                  Sign out everywhere else
+                </Button>
+              )
+            }
+          >
+            <Table<Session>
+              label="Your sessions"
+              rows={account.sessions}
+              rowKey={(s) => s.id}
+              columns={[
+                {
+                  title: 'Device',
+                  cell: (s) => (
+                    <span className="row">
+                      <strong>{s.device}</strong>
+                      {s.here && <Badge tone="ok">This one</Badge>}
+                    </span>
+                  ),
+                },
+                { title: 'Signed in', cell: (s) => ago(s.startedAt) },
+                { title: 'Last used', cell: (s) => ago(s.seenAt) },
+                { title: 'Address', cell: (s) => s.address ?? 'Not known' },
+                {
+                  title: 'Change',
+                  cell: (s) =>
+                    s.here ? (
+                      <span className="muted small">At the top of this page</span>
+                    ) : (
+                      <Button small onClick={() => change('/account/sessions/end', { id: s.id }, 'Signed out there')}>
+                        Sign out
+                      </Button>
+                    ),
+                },
+              ]}
+            />
+          </Card>
+          <Card title="Trusted devices" about="These sign in with your password alone, until the trust runs out.">
+            {account.devices.length === 0 && <p className="muted">None. You can trust one as you give a code.</p>}
+            <div className="stack sm">
+              {account.devices.map((d) => (
+                <div key={d.id} className="row apart">
+                  <span>
+                    <strong>{d.device}</strong>
+                    <br />
+                    <span className="muted small">
+                      trusted {ago(d.trustedAt)}, used {ago(d.usedAt)}
+                    </span>
+                  </span>
+                  <Button
+                    small
+                    onClick={() => change('/account/devices/remove', { id: d.id }, 'That device is no longer trusted')}
+                  >
+                    Stop trusting
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </>
+      )}
+      {dialog}
+      {me && (
+        <PhoneDialog
+          me={me}
+          step={step}
+          setStep={setStep}
+          moved={() => {
+            // The move ended every session and began a new one, so this page needs its new token
+            reload();
+          }}
+        />
+      )}
+    </Frame>
+  );
+}
+
+function PhoneDialog(props: { me: Me; step: Step | undefined; setStep: (s?: Step) => void; moved: () => void }) {
+  const { me, step, setStep } = props;
+  const { form, busy, faults, message, send } = useCode();
+  const close = () => setStep(undefined);
+  const codes = step && 'codes' in step ? step.codes : undefined;
+  return (
+    <Dialog
+      open={Boolean(step)}
+      onClose={close}
+      title={codes ? 'Save your recovery codes' : 'Set up your new phone'}
+      about={
+        codes ? SHOWN_ONCE : 'The old phone keeps working until you confirm. Then every other place is signed out.'
+      }
+      footer={
+        codes ? (
+          <Button kind="primary" onClick={close}>
+            I have saved them
+          </Button>
+        ) : (
+          <>
+            <Button onClick={close}>Cancel</Button>
+            <Button kind="primary" type="submit" form="new-phone" busy={busy}>
+              {busy ? 'Checking' : 'Confirm'}
+            </Button>
+          </>
+        )
+      }
+    >
+      {codes && (
+        <div className="stack">
+          <RecoveryCodes codes={codes} />
+        </div>
+      )}
+      {step && 'key' in step && (
+        <form
+          id="new-phone"
+          ref={form}
+          className="stack"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(async (code) => {
+              const done = await ask<{ recoveryCodes: string[] }>('/auth/second-step/confirm', { code }, me.token);
+              setStep({ codes: done.recoveryCodes });
+              props.moved();
+            });
+          }}
+        >
+          {message && <Message tone="bad">{message}</Message>}
+          <ScanThis value={step.key} />
+          <CodeBoxes name="code" label="Six-digit code from the new phone" error={faults.code} autoFocus />
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+function Passkeys(props: {
+  me: Me;
+  account: Account;
+  guard: <T>(work: () => Promise<T>) => Promise<T | undefined>;
+  read: () => Promise<void>;
+  change: (path: string, body: object, done: string) => Promise<void>;
+}) {
+  const { me, account } = props;
+  const say = useToast();
+  const form = useRef<HTMLFormElement>(null);
+  const { busy, faults, message, run } = useForm(form);
+  const add = () =>
+    run(async () => {
+      const name = String(new FormData(form.current ?? undefined).get('name') ?? '');
+      const options = await props.guard(() =>
+        ask<PublicKeyCredentialCreationOptionsJSON>('/account/passkeys/begin', { name }, me.token),
+      );
+      if (!options) return;
+      await ask('/account/passkeys', { name, answer: await makePasskey(options) }, me.token);
+      form.current?.reset();
+      say('Passkey added');
+      await props.read();
+    });
+  return (
+    <Card
+      title="Passkeys"
+      about="Sign in with a fingerprint, face or device PIN. Nothing to type, and nothing to give away on a false page."
+    >
+      <div className="stack">
+        {account.passkeys.length === 0 && <p className="muted">None yet.</p>}
+        {account.passkeys.map((p) => (
+          <div key={p.id} className="row apart">
+            <span>
+              <strong>{p.name}</strong>
+              <br />
+              <span className="muted small">
+                added {ago(p.addedAt)}
+                {p.usedAt && `, used ${ago(p.usedAt)}`}
+              </span>
+            </span>
+            <Button small onClick={() => props.change('/account/passkeys/remove', { id: p.id }, 'Passkey removed')}>
+              Remove
+            </Button>
+          </div>
+        ))}
+        {message && <Message tone="bad">{message}</Message>}
+        <form
+          ref={form}
+          className="stack sm"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            add();
+          }}
+        >
+          <Field label="Name for a new passkey" error={faults.name}>
+            <TextField name="name" placeholder="Work laptop" maxLength={60} />
+          </Field>
+          <div className="row">
+            <Button type="submit" busy={busy}>
+              Add a passkey
+            </Button>
+          </div>
+        </form>
+      </div>
+    </Card>
+  );
+}

@@ -15,6 +15,7 @@ export type Problem = z.infer<typeof Problem>;
 export const PROBLEMS = {
   'bad-key': { status: 401, title: 'The key was not accepted' },
   'sign-in-refused': { status: 401, title: 'You are not signed in' },
+  'confirm-it-is-you': { status: 403, title: 'Confirm that it is you' },
   'not-allowed': { status: 403, title: 'This is not allowed' },
   'not-found': { status: 404, title: 'Nothing here' },
   'no-live-version': { status: 409, title: 'No version is live' },

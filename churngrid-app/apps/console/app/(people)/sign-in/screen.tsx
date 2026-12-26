@@ -1,9 +1,11 @@
 'use client';
 import { Button, Field, Message, TextField } from '@churngrid/ui';
+import { Fingerprint } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef } from 'react';
 import { ask, useForm, valuesOf } from '../../../lib/ask.ts';
+import { withPasskey } from '../../../lib/passkey.ts';
 
 export function Screen() {
   const form = useRef<HTMLFormElement>(null);
@@ -38,6 +40,20 @@ export function Screen() {
           {busy ? 'Signing in' : 'Continue'}
         </Button>
       </form>
+      <div className="row">
+        <Button
+          icon={Fingerprint}
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              await withPasskey('/auth/passkey');
+              router.push('/workspaces');
+            })
+          }
+        >
+          Use a passkey
+        </Button>
+      </div>
       <div className="row apart small">
         <Link href="/forgot">Forgotten password</Link>
         <Link href="/sign-up">Create an organisation</Link>

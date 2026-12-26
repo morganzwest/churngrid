@@ -15,7 +15,7 @@ describe('recovery codes', () => {
     const done = await on.recover((await on.signIn(email)).session, first.toUpperCase());
     expect(done.session.strength).toBe('full');
     expect((await on.post()).map((m) => m.subject)).toEqual(['A recovery code was used for your ChurnGrid account']);
-    expect(await on.trail(orgId)).toContain('signin.ok: Signed in with a password and a recovery code. 7 left');
+    expect(await on.trail(orgId)).toContain('signin.ok: Signed in with a password and a recovery code, 7 left');
     const { session } = await on.signIn(email);
     expect((await on.fault(on.recover(session, first))).faults[0]?.field).toBe('recovery');
     await on.recover(session, second);

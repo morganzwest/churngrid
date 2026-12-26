@@ -1,7 +1,18 @@
 import { newId } from '@churngrid/contract';
 import { and, eq, gt, isNull, lt, schema, sql, type Tenant, type Tx } from '@churngrid/db';
-import { asPeople, links, mails, sessions, signUps, tries, trustedDevices, users } from '@churngrid/db/people';
+import {
+  asPeople,
+  challenges,
+  links,
+  mails,
+  sessions,
+  signUps,
+  tries,
+  trustedDevices,
+  users,
+} from '@churngrid/db/people';
 import { append } from '@churngrid/ledger';
+import { Account } from './account.ts';
 import {
   AuthFault,
   type AuthOptions,
@@ -19,6 +30,7 @@ import {
   type Session,
   type SignedIn,
 } from './core.ts';
+import { Passkeys } from './passkeys.ts';
 import { passwordFault } from './password.ts';
 import { SecondStep } from './second.ts';
 import { fingerprint, looksLikeEmail, newSecret, normalEmail } from './secrets.ts';
@@ -43,9 +55,14 @@ export class Auth {
   readonly #core: Core;
   /** Authenticator apps, recovery codes and trusted devices. */
   readonly second: SecondStep;
+  readonly passkeys: Passkeys;
+  /** What a person sees and can end under Your account. */
+  readonly account: Account;
   constructor(options: AuthOptions) {
     this.#core = new Core(options);
     this.second = new SecondStep(this.#core);
+    this.passkeys = new Passkeys(this.#core);
+    this.account = new Account(this.#core);
   }
 
   async #useLink(tx: Tx, kind: 'confirm' | 'reset', secret: string, now: Date) {
@@ -204,6 +221,11 @@ export class Auth {
     );
   }
 
+  /** Throws unless a code or a passkey was given in the last 10 minutes. Every risky change starts with this (FR-18). */
+  recentlyProved(session: Session): void {
+    this.#core.recentlyProved(session);
+  }
+
   /** Who is asking. Undefined when the session is unknown or over. */
   async session(secret: string): Promise<Session | undefined> {
     const now = this.#core.o.now();
@@ -216,8 +238,8 @@ export class Auth {
       if (!row) return undefined;
       if (now.getTime() - row.s.seenAt.getTime() > MINUTE)
         await tx.update(sessions).set({ seenAt: now }).where(eq(sessions.id, row.s.id));
-      const { id, strength, expiresAt, userId } = row.s;
-      return { id, strength, expiresAt, user: { id: userId, name: row.name, email: row.email } };
+      const { id, strength, expiresAt, provedAt, userId } = row.s;
+      return { id, strength, expiresAt, provedAt, user: { id: userId, name: row.name, email: row.email } };
     });
   }
 
@@ -289,6 +311,7 @@ export class Auth {
     await this.#core.people(async (tx) => {
       await tx.delete(sessions).where(lt(sessions.expiresAt, now));
       await tx.delete(links).where(lt(links.expiresAt, now));
+      await tx.delete(challenges).where(lt(challenges.expiresAt, now));
       // No organisation may trust a device for longer than 30 days
       await tx.delete(trustedDevices).where(lt(trustedDevices.createdAt, new Date(now.getTime() - 30 * 24 * HOUR)));
       await tx.delete(signUps).where(lt(signUps.createdAt, new Date(now.getTime() - 48 * HOUR)));
@@ -354,6 +377,27 @@ function write(kind: (typeof mails.$inferSelect)['kind'], address: string, secre
       text: [
         'An authenticator app was set up for your account. From now on you sign in with your password and a code.',
         `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
+      ],
+    },
+    moved: {
+      subject: 'Your ChurnGrid codes moved to a new phone',
+      text: [
+        'A new authenticator app was set up for your account. The old one and every trusted device stopped working.',
+        `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
+      ],
+    },
+    'new-codes': {
+      subject: 'New ChurnGrid recovery codes were made',
+      text: [
+        'Your account has a new set of recovery codes. The old set stopped working.',
+        `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
+      ],
+    },
+    passkey: {
+      subject: 'A passkey was added to your ChurnGrid account',
+      text: [
+        'Whoever holds that device can now sign in to your account with it.',
+        `If it was not you, remove it now under Your account at ${address}/account and choose a new password.`,
       ],
     },
     recovery: {

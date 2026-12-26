@@ -64,6 +64,7 @@ export function CodeBoxes(props: { name: string; label?: string; error?: string 
             aria-invalid={props.error ? true : undefined}
             // biome-ignore lint/a11y/noAutofocus: only asked for where the code is the one thing to do
             autoFocus={props.autoFocus && !at}
+            data-first={(props.autoFocus && !at) || undefined}
             onInput={(e) => typed(at, e.currentTarget)}
             onKeyDown={(e) => pressed(at, e)}
             onPaste={(e) => pasted(at, e)}

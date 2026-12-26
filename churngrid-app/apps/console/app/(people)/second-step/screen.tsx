@@ -1,11 +1,10 @@
 'use client';
-import { Button, Checkbox, CodeBoxes, Field, LinkButton, Message, TextField, useToast } from '@churngrid/ui';
-import { Copy, Download } from 'lucide-react';
+import { Button, Checkbox, CodeBoxes, Field, LinkButton, Message, TextField } from '@churngrid/ui';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { ask, Refused, useForm } from '../../../lib/ask.ts';
+import { ask, type Refused } from '../../../lib/ask.ts';
 import { type Me, useMe } from '../../../lib/me.ts';
-import { QrCode } from '../../../lib/qr.tsx';
+import { type NewKey, RecoveryCodes, ScanThis, SHOWN_ONCE, useCode } from '../../../lib/second-step.tsx';
 
 export function Screen() {
   const { me, fault } = useMe('second-step');
@@ -36,29 +35,6 @@ const Title = (props: { children: string; about: ReactNode; focus?: boolean }) =
   );
 };
 
-/** The code in the six boxes. They are emptied when it is refused, because the next one is different. */
-function useCode() {
-  const form = useRef<HTMLFormElement>(null);
-  const state = useForm(form);
-  const send = (work: (code: string) => Promise<void>) =>
-    state.run(async () => {
-      const code = new FormData(form.current ?? undefined).getAll('code').join('');
-      if (code.length !== 6)
-        throw new Refused({
-          status: 422,
-          detail: '',
-          errors: [{ field: 'code', message: 'Enter all six digits.' }],
-        });
-      try {
-        await work(code);
-      } catch (error) {
-        for (const box of form.current?.querySelectorAll<HTMLInputElement>('[name=code]') ?? []) box.value = '';
-        throw error;
-      }
-    });
-  return { form, ...state, send };
-}
-
 function SignOut({ me, children }: { me: Me; children: ReactNode }) {
   const router = useRouter();
   return (
@@ -76,34 +52,20 @@ function SignOut({ me, children }: { me: Me; children: ReactNode }) {
 
 function SetUp({ me }: { me: Me }) {
   const { form, busy, faults, message, send } = useCode();
-  const [key, setKey] = useState<{ key: string; link: string }>();
+  const [key, setKey] = useState<NewKey>();
   const [fault, setFault] = useState('');
   const [codes, setCodes] = useState<string[]>();
   useEffect(() => {
-    ask<{ key: string; link: string }>('/auth/second-step/begin', {}, me.token).then(setKey, (e: Refused) =>
-      setFault(e.message),
-    );
+    ask<NewKey>('/auth/second-step/begin', {}, me.token).then(setKey, (e: Refused) => setFault(e.message));
   }, [me.token]);
-  if (codes) return <RecoveryCodes codes={codes} />;
+  if (codes) return <SaveCodes codes={codes} />;
   return (
     <>
       <Title about="Everyone uses a second step. Scan this with an authenticator app, then enter the code it shows.">
         Protect your account
       </Title>
       {(fault || message) && <Message tone="bad">{fault || message}</Message>}
-      {key && (
-        <div className="row top">
-          <QrCode text={key.link} label="QR code for your authenticator app" />
-          <div className="grow beside">
-            <p className="small">
-              <strong>Cannot scan?</strong>
-              <br />
-              Type this key into the app:
-            </p>
-            <p className="mono wrap">{key.key.match(/.{4}/g)?.join(' ')}</p>
-          </div>
-        </div>
-      )}
+      {key && <ScanThis value={key} />}
       <form
         ref={form}
         className="stack"
@@ -128,42 +90,12 @@ function SetUp({ me }: { me: Me }) {
   );
 }
 
-function RecoveryCodes({ codes }: { codes: string[] }) {
+function SaveCodes({ codes }: { codes: string[] }) {
   const router = useRouter();
-  const say = useToast();
-  const copy = () =>
-    navigator.clipboard.writeText(codes.join('\n')).then(
-      () => say('Copied'),
-      () => say('Your browser blocked copying. Select the codes and copy them instead.', 'bad'),
-    );
-  const save = () => {
-    const url = URL.createObjectURL(
-      new Blob([`ChurnGrid recovery codes. Each one works once.\n\n${codes.join('\n')}\n`], { type: 'text/plain' }),
-    );
-    const link = Object.assign(document.createElement('a'), { href: url, download: 'churngrid-recovery-codes.txt' });
-    link.click();
-    URL.revokeObjectURL(url);
-  };
   return (
     <>
-      <Title about="Each one signs you in once if you lose your phone. They are shown only now, because ChurnGrid keeps a fingerprint and not the code.">
-        Save your recovery codes
-      </Title>
-      <div className="card">
-        <ul className="mono codes" aria-label="Recovery codes">
-          {codes.map((code) => (
-            <li key={code}>{code}</li>
-          ))}
-        </ul>
-      </div>
-      <div className="row">
-        <Button icon={Copy} onClick={copy}>
-          Copy codes
-        </Button>
-        <Button icon={Download} onClick={save}>
-          Download
-        </Button>
-      </div>
+      <Title about={SHOWN_ONCE}>Save your recovery codes</Title>
+      <RecoveryCodes codes={codes} />
       <Button kind="primary" onClick={() => router.push('/workspaces')}>
         I have saved them
       </Button>

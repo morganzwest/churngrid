@@ -8,6 +8,8 @@ export const AUDIT_TYPES = [
   'mfa.enrolled',
   'mfa.changed',
   'mfa.codes',
+  'passkey.added',
+  'passkey.removed',
   'session.ended',
   'security.changed',
   'sso.changed',

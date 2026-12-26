@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
-import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
+import { QUICK, SoftKey, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeApi } from '../src/app.ts';
@@ -151,6 +151,69 @@ describe('the second step', () => {
     const cookie = `__Host-churngrid-device=${cookies(trusted)['__Host-churngrid-device']}`;
     const again = await post('/api/auth/sign-in', { email, password: PASSWORD }, { cookie });
     expect(await json(again)).toEqual({ next: 'ready' });
+  });
+});
+
+describe('your account', () => {
+  const RISKY = ['/api/auth/second-step/begin', '/api/account/recovery-codes', '/api/account/passkeys/begin'];
+  const CHANGES = [
+    ...RISKY,
+    '/api/auth/again',
+    '/api/auth/again/passkey/begin',
+    '/api/auth/again/passkey',
+    '/api/account/passkeys',
+    '/api/account/passkeys/remove',
+    '/api/account/devices/remove',
+    '/api/account/sessions/end',
+  ];
+  it('opens only with both steps done, and changes only with the token as well', async () => {
+    const cookie = (await signIn(await account())).set.split(';')[0] ?? '';
+    const me = await json(await app.request('/api/me', { headers: { cookie } }));
+    expect((await app.request('/api/account', { headers: { cookie } })).status).toBe(403);
+    for (const path of CHANGES) {
+      expect((await post(path, {})).status, path).toBe(401);
+      expect((await post(path, {}, { cookie })).status, path).toBe(403);
+      // The first step alone may only set up the second
+      if (path !== RISKY[0])
+        expect((await post(path, {}, { cookie, 'x-churngrid-token': me.token })).status, path).toBe(403);
+    }
+  });
+  it('asks again when ten minutes have passed, and then lets the change through', async () => {
+    const email = await account();
+    const cookie = (await signIn(email)).set.split(';')[0] ?? '';
+    const me = await json(await app.request('/api/me', { headers: { cookie } }));
+    const { key } = await json(
+      await post('/api/auth/second-step/begin', {}, { cookie, 'x-churngrid-token': me.token }),
+    );
+    const done = await post(
+      '/api/auth/second-step/confirm',
+      { code: codeNow(key) },
+      { cookie, 'x-churngrid-token': me.token },
+    );
+    const { recoveryCodes } = await json(done);
+    const full = done.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+    const headers = {
+      cookie: full,
+      'x-churngrid-token': (await json(await app.request('/api/me', { headers: { cookie: full } }))).token,
+    };
+    await t.asAdmin((admin) => admin`update churngrid.sessions set proved_at = now() - interval '11 minutes'`);
+    for (const path of RISKY) {
+      const answer = await post(path, path.includes('passkeys') ? { name: 'Work laptop' } : {}, headers);
+      expect(answer.status, path).toBe(403);
+      expect((await json(answer)).type, path).toMatch(/confirm-it-is-you$/);
+    }
+    // Refused, but still signed in, so it is not a 401
+    expect((await post('/api/auth/second-step', { code: '123456', trust: false }, headers)).status).toBe(403);
+    expect((await post('/api/auth/again', { recovery: recoveryCodes[0] }, headers)).status).toBe(200);
+    expect((await post('/api/account/recovery-codes', {}, headers)).status).toBe(200);
+  });
+  it('takes a passkey only from a browser that answers for our own address', async () => {
+    const options = await json(await post('/api/auth/passkey/begin', {}));
+    expect(options).toMatchObject({ rpId: 'churngrid.example', userVerification: 'required' });
+    const key = new SoftKey(HOME);
+    expect((await post('/api/auth/passkey', { answer: key.answer(options) })).status).toBe(401);
+    for (const answer of [null, 'x', {}, { id: 'x', type: 'public-key', response: {} }])
+      expect([401, 422]).toContain((await post('/api/auth/passkey', { answer })).status);
   });
 });
 

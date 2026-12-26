@@ -4,6 +4,8 @@ import { connect, type Db, migrate, prepareRoles, schema, type Tenant } from '@c
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import postgres from 'postgres';
 
+export { SoftKey, type SoftKeyFaults } from './soft-key.ts';
+
 export const ACTOR: Actor = { kind: 'person', id: 'usr_test', route: 'Console', address: null };
 
 /** A password hash that takes a millisecond. The real one is tested by itself, at its full cost. */

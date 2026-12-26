@@ -5,13 +5,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./passkeys": "./src/passkeys.ts",
     "./totp": "./src/totp.ts"
   },
   "dependencies": {
     "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",
     "@churngrid/ledger": "workspace:*",
-    "@churngrid/vault": "workspace:*"
+    "@churngrid/vault": "workspace:*",
+    "@simplewebauthn/server": "^14.2.1"
   },
   "devDependencies": {
     "@churngrid/testing": "workspace:*"

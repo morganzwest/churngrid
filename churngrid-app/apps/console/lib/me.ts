@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ask, type Refused } from './ask.ts';
 
 export interface Me {
@@ -12,11 +12,16 @@ export interface Me {
   token: string;
 }
 /** Who is signed in. Anybody who is not that far yet, or is further, goes to the page that comes next for them. */
-export function useMe(here: 'second-step' | 'inside'): { me: Me | undefined; fault: string } {
+export function useMe(here: 'second-step' | 'inside'): {
+  me: Me | undefined;
+  fault: string;
+  /** After a change that began a new session, and so a new token. */
+  reload: () => void;
+} {
   const router = useRouter();
   const [me, setMe] = useState<Me>();
   const [fault, setFault] = useState('');
-  useEffect(() => {
+  const reload = useCallback(() => {
     ask<Me>('/me').then(
       (found) => {
         if ((found.next === 'ready') === (here === 'inside')) setMe(found);
@@ -25,5 +30,6 @@ export function useMe(here: 'second-step' | 'inside'): { me: Me | undefined; fau
       (e: Refused) => (e.problem.status === 401 ? router.replace('/sign-in') : setFault(e.message)),
     );
   }, [router, here]);
-  return { me, fault };
+  useEffect(reload, [reload]);
+  return { me, fault, reload };
 }

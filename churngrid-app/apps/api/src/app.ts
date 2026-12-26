@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { type Auth, AuthFault, type From, type Session, type SignedIn, TooBusy } from '@churngrid/auth';
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@churngrid/auth/passkeys';
 import { type ProblemKind, problem } from '@churngrid/contract';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -17,6 +18,13 @@ export interface ApiOptions {
 type Env = { Variables: { session: Session; secret: string } };
 type C = Context<Env>;
 
+/** What a browser says a passkey answered. The library looks inside, so this only checks the outline. */
+const passkeyAnswer = <T>() =>
+  z.looseObject({
+    id: z.string().max(1400),
+    type: z.literal('public-key'),
+    response: z.looseObject({}),
+  }) as unknown as z.ZodType<T>;
 /** `__Host-` makes a browser refuse the cookie unless it is Secure, for this host only and for every path (SEC-15). */
 const COOKIE = '__Host-churngrid';
 /** Given to a device that was trusted. It is worth nothing without the password (FR-16). */
@@ -26,6 +34,12 @@ const FORMS = {
   signUp: z.strictObject({ organisation: short, name: short, email: short, password: z.string().max(1000) }),
   signIn: z.strictObject({ email: short, password: z.string().max(1000) }),
   code: z.strictObject({ code: short }),
+  again: z.union([z.strictObject({ code: short }), z.strictObject({ recovery: short })]),
+  passkey: z.strictObject({ answer: passkeyAnswer<AuthenticationResponseJSON>() }),
+  newPasskey: z.strictObject({ name: short, answer: passkeyAnswer<RegistrationResponseJSON>() }),
+  name: z.strictObject({ name: short }),
+  id: z.strictObject({ id: short }),
+  nothing: z.strictObject({}),
   second: z.union([
     z.strictObject({ code: short, trust: z.boolean() }),
     z.strictObject({ recovery: short, trust: z.boolean() }),
@@ -41,6 +55,9 @@ const same = (a: string, b: string) => {
   const [x, y] = [Buffer.from(a), Buffer.from(b)];
   return x.length === y.length && timingSafeEqual(x, y);
 };
+
+const codeOf = (form: { code: string } | { recovery: string }) =>
+  'code' in form ? ({ kind: 'code', code: form.code } as const) : ({ kind: 'recovery', code: form.recovery } as const);
 
 export function makeApi(options: ApiOptions) {
   const { auth, log } = options;
@@ -73,9 +90,11 @@ export function makeApi(options: ApiOptions) {
       if (error.wait) c.header('retry-after', String(error.wait));
       const kind = {
         form: 'the-form-has-problems',
-        refused: 'sign-in-refused',
+        // Somebody who is signed in stays so, whatever was refused
+        refused: c.get('session')?.strength === 'full' ? 'not-allowed' : 'sign-in-refused',
         locked: 'too-many-requests',
         link: 'link-not-valid',
+        again: 'confirm-it-is-you',
       } as const;
       return refuse(c, kind[error.kind], error.message, error.faults.length ? error.faults : undefined);
     }
@@ -149,8 +168,7 @@ export function makeApi(options: ApiOptions) {
   });
   app.post('/api/auth/second-step', signedIn('password'), async (c) => {
     const form = await read(c, FORMS.second);
-    const given =
-      'code' in form ? { kind: 'code' as const, code: form.code } : { kind: 'recovery' as const, code: form.recovery };
+    const given = codeOf(form);
     const { device, ...signedIn } = await auth.second.finish(
       c.get('session'),
       { ...given, trust: form.trust },
@@ -160,6 +178,51 @@ export function makeApi(options: ApiOptions) {
     if (device) setCookie(c, DEVICE, device.secret, { ...SAFE, maxAge: device.days * 24 * 60 * 60 });
     return c.json({ next: 'ready' });
   });
+  app.post('/api/auth/passkey/begin', async (c) => c.json(await auth.passkeys.beginSignIn(from(c))));
+  app.post('/api/auth/passkey', async (c) => {
+    keep(c, await auth.passkeys.signIn((await read(c, FORMS.passkey)).answer, from(c)));
+    return c.json({ next: 'ready' });
+  });
+
+  // Before a risky change (FR-18). Whatever makes one calls `auth.recentlyProved`, and this answers it
+  app.post('/api/auth/again', signedIn('full'), async (c) => {
+    await auth.second.again(c.get('session'), codeOf(await read(c, FORMS.again)), from(c));
+    return c.json({ confirmed: true });
+  });
+  app.post('/api/auth/again/passkey/begin', signedIn('full'), async (c) =>
+    c.json(await auth.passkeys.beginAgain(c.get('session'))),
+  );
+  app.post('/api/auth/again/passkey', signedIn('full'), async (c) => {
+    await auth.passkeys.again(c.get('session'), (await read(c, FORMS.passkey)).answer, from(c));
+    return c.json({ confirmed: true });
+  });
+
+  app.get('/api/account', signedIn('full'), async (c) => c.json(await auth.account.read(c.get('session'))));
+  app.post('/api/account/passkeys/begin', signedIn('full'), async (c) =>
+    c.json(await auth.passkeys.beginAdd(c.get('session'), (await read(c, FORMS.name)).name)),
+  );
+  app.post('/api/account/passkeys', signedIn('full'), async (c) => {
+    await auth.passkeys.add(c.get('session'), await read(c, FORMS.newPasskey), from(c));
+    return c.json({ added: true });
+  });
+  app.post('/api/account/passkeys/remove', signedIn('full'), async (c) => {
+    await auth.passkeys.remove(c.get('session'), (await read(c, FORMS.id)).id, from(c));
+    return c.json({ removed: true });
+  });
+  app.post('/api/account/recovery-codes', signedIn('full'), async (c) => {
+    await read(c, FORMS.nothing);
+    return c.json({ recoveryCodes: await auth.second.newCodes(c.get('session'), from(c)) });
+  });
+  app.post('/api/account/devices/remove', signedIn('full'), async (c) => {
+    await auth.account.forgetDevice(c.get('session'), (await read(c, FORMS.id)).id, from(c));
+    return c.json({ removed: true });
+  });
+  app.post('/api/account/sessions/end', signedIn('full'), async (c) => {
+    // One of them, or every other one
+    const { id } = await read(c, FORMS.id.partial());
+    return c.json({ ended: await auth.account.endSessions(c.get('session'), from(c), id) });
+  });
+
   app.post('/api/auth/forgot', async (c) => {
     await auth.forgot(await read(c, FORMS.email), from(c));
     return c.json({ sent: true }, 202);

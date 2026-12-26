@@ -11,6 +11,8 @@ export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 
 export const LASTS = { confirm: 24 * HOUR, reset: 30 * MINUTE, password: 15 * MINUTE };
+/** How long a code or a passkey stands for risky changes (FR-18). */
+const PROOF_LASTS = 10 * MINUTE;
 export const FORM = 'Check the marked fields.';
 
 export interface FieldFault {
@@ -20,7 +22,7 @@ export interface FieldFault {
 /** Something the person can be told. Its words never say whether an email has an account. */
 export class AuthFault extends Error {
   override readonly name = 'AuthFault';
-  readonly kind: 'form' | 'refused' | 'locked' | 'link';
+  readonly kind: 'form' | 'refused' | 'locked' | 'link' | 'again';
   readonly faults: FieldFault[];
   /** Seconds until it is worth trying again. */
   readonly wait: number | undefined;
@@ -41,6 +43,8 @@ export interface Session {
   id: string;
   strength: 'password' | 'full';
   expiresAt: Date;
+  /** When a code or a passkey was last given here. Never, on a trusted device. */
+  provedAt: Date | null;
   user: { id: string; name: string; email: string };
 }
 /** The secret goes to the browser and is kept nowhere else. */
@@ -157,6 +161,7 @@ export class Core {
   ): Promise<SignedIn> {
     const secret = newSecret();
     const id = newId('session');
+    const provedAt = more.provedAt ?? null;
     const expiresAt = new Date(now.getTime() + (more.lasts ?? LASTS.password));
     await tx.insert(sessions).values({
       id,
@@ -168,13 +173,26 @@ export class Core {
       createdAt: now,
       seenAt: now,
       expiresAt,
-      provedAt: more.provedAt ?? null,
+      provedAt,
     });
     // One half-finished sign-in at a time is enough
     await tx
       .delete(sessions)
       .where(and(eq(sessions.userId, user.id), eq(sessions.strength, 'password'), ne(sessions.id, id)));
-    return { secret, session: { id, strength, expiresAt, user: { id: user.id, name: user.name, email: user.email } } };
+    return {
+      secret,
+      session: { id, strength, expiresAt, provedAt, user: { id: user.id, name: user.name, email: user.email } },
+    };
+  }
+
+  /** Stops a risky change until a code or a passkey was given in the last 10 minutes (FR-18). */
+  recentlyProved(session: Session): void {
+    const { provedAt, strength } = session;
+    if (strength !== 'full' || !provedAt || this.o.now().getTime() - provedAt.getTime() > PROOF_LASTS)
+      throw new AuthFault('again', 'Confirm that it is you before this change.');
+  }
+  async proved(tx: Tx, sessionId: string): Promise<void> {
+    await tx.update(sessions).set({ provedAt: this.o.now() }).where(eq(sessions.id, sessionId));
   }
 
   organisationsOf(userId: string): Promise<Belongs[]> {

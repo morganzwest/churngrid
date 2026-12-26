@@ -2,6 +2,7 @@
 import { type RefObject, useRef, useState } from 'react';
 
 interface Problem {
+  type?: string;
   status: number;
   detail: string;
   errors?: { field: string; message: string }[];
