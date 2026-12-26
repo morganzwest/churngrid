@@ -1,0 +1,127 @@
+import { CircleAlert, CircleCheck, Info, type LucideIcon, TriangleAlert } from 'lucide-react';
+import type { ReactNode } from 'react';
+
+export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'acc';
+
+/** The title of a screen, what it is for, and what can be done there. */
+export function Head(props: { title: string; children?: ReactNode; actions?: ReactNode; above?: ReactNode }) {
+  return (
+    <div className="head">
+      <div>
+        {props.above && <div className="crumb">{props.above}</div>}
+        <h1 tabIndex={-1}>{props.title}</h1>
+        {props.children && <p>{props.children}</p>}
+      </div>
+      {props.actions && <div className="row">{props.actions}</div>}
+    </div>
+  );
+}
+
+export function Card(props: {
+  title?: string;
+  about?: ReactNode;
+  actions?: ReactNode;
+  footer?: ReactNode;
+  /** For a table or a list that reaches the edges. */
+  flush?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section className={props.flush ? 'card flush' : 'card'} aria-label={props.title}>
+      {props.title && (
+        <header>
+          <div>
+            <h2>{props.title}</h2>
+            {props.about && <p>{props.about}</p>}
+          </div>
+          {props.actions && <div className="row">{props.actions}</div>}
+        </header>
+      )}
+      {props.children}
+      {props.footer && <footer>{props.footer}</footer>}
+    </section>
+  );
+}
+
+/** Colour never stands alone: a badge always has words, and usually an icon. */
+export function Badge(props: { tone?: Tone; icon?: LucideIcon; children: ReactNode }) {
+  const Icon = props.icon;
+  return (
+    <span className={props.tone ? `badge ${props.tone}` : 'badge'}>
+      {Icon && <Icon className="ic" aria-hidden />}
+      {props.children}
+    </span>
+  );
+}
+
+const ICONS = { ok: CircleCheck, warn: TriangleAlert, bad: CircleAlert, info: Info, acc: Info };
+/** Says what happened and what to do about it. */
+export function Message(props: { tone: Tone; title?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+  const Icon = ICONS[props.tone];
+  return (
+    <div className={`box ${props.tone}`} role={props.tone === 'bad' ? 'alert' : undefined}>
+      <Icon className="ic" aria-hidden />
+      <div>
+        <p>
+          {props.title && <strong>{props.title}</strong>} {props.children}
+        </p>
+      </div>
+      {props.actions}
+    </div>
+  );
+}
+
+/** A list with nothing in it says what to do next (FR-2). */
+export function Empty(props: { icon: LucideIcon; title: string; children: ReactNode; actions?: ReactNode }) {
+  const Icon = props.icon;
+  return (
+    <div className="empty">
+      <Icon className="ic" aria-hidden />
+      <h3>{props.title}</h3>
+      <p>{props.children}</p>
+      {props.actions && <div className="row centre">{props.actions}</div>}
+    </div>
+  );
+}
+
+export function KeyValues(props: { items: readonly (readonly [name: string, value: ReactNode])[] }) {
+  return (
+    <dl className="kv">
+      {props.items.map(([name, value]) => [<dt key={name}>{name}</dt>, <dd key={`${name} value`}>{value}</dd>])}
+    </dl>
+  );
+}
+
+/** The few figures at the top of a screen. */
+export function Figures(props: { items: readonly { name: string; value: ReactNode; note?: ReactNode }[] }) {
+  return (
+    <dl className="kpis">
+      {props.items.map((i) => (
+        <div key={i.name}>
+          <dt>{i.name}</dt>
+          <dd>
+            <div className="v">{i.value}</div>
+            {i.note && <div className="d">{i.note}</div>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** How far a long task has got. */
+export function Progress(props: { percent: number; label: string }) {
+  const percent = Math.min(100, Math.max(0, Math.round(props.percent)));
+  return (
+    <div
+      className="meter"
+      role="progressbar"
+      aria-label={props.label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+    >
+      <i style={{ width: `${percent}%` }} />
+    </div>
+  );
+}

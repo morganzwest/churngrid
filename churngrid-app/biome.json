@@ -1,13 +1,28 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
-  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["**", "!**/generated", "!pnpm-lock.yaml", "!python"] },
-  "formatter": { "indentStyle": "space", "lineWidth": 120 },
-  "javascript": { "formatter": { "quoteStyle": "single" } },
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["**", "!**/generated", "!pnpm-lock.yaml", "!python"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
   "linter": {
     "rules": {
       "preset": "recommended",
-      "suspicious": { "noConsole": "error" },
+      "suspicious": {
+        "noConsole": "error"
+      },
       "style": {
         "noRestrictedGlobals": {
           "level": "error",
@@ -24,7 +39,48 @@
   "overrides": [
     {
       "includes": ["scripts/**", "packages/contract/generate.ts", "packages/db/migrate.ts"],
-      "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/ui/src/styles.css"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          },
+          "complexity": {
+            "noImportantStyles": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/console/**/*.tsx"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noRestrictedElements": {
+              "level": "error",
+              "options": {
+                "elements": {
+                  "select": "Use Dropdown from @churngrid/ui (FR-163).",
+                  "datalist": "Use Suggest from @churngrid/ui (FR-163).",
+                  "input": "Use a field from @churngrid/ui, such as TextField, DateField or Checkbox (FR-164).",
+                  "textarea": "Use TextArea from @churngrid/ui.",
+                  "dialog": "Use Dialog from @churngrid/ui.",
+                  "button": "Use Button or Menu from @churngrid/ui (FR-162)."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

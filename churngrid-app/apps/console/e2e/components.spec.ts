@@ -1,0 +1,218 @@
+import AxeBuilder from '@axe-core/playwright';
+import { test as base, expect, type Page } from '@playwright/test';
+
+/** Any test fails if the page reports an error, which includes anything the content policy refused. */
+const test = base.extend<{ quiet: undefined }>({
+  quiet: [
+    async ({ page }, use) => {
+      const said: string[] = [];
+      page.on('console', (m) => {
+        if (m.type() === 'error' || m.type() === 'warning') said.push(m.text());
+      });
+      page.on('pageerror', (e) => said.push(String(e)));
+      await use(undefined);
+      expect(said).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+const faults = async (page: Page) => {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+};
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.textContent ?? '');
+const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 820;
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/components');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Components');
+});
+
+test('has no accessibility faults and nothing wider than the screen', async ({ page }, info) => {
+  expect(await faults(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: info.outputPath('page.png'), fullPage: true });
+});
+
+test('every control can be reached and is large enough to press', async ({ page }) => {
+  const small = await page.locator('button:not(.ddx), input, textarea, .side a').evaluateAll(
+    (all, least) => {
+      const seen = all.filter((e) => e.checkVisibility() && getComputedStyle(e).position !== 'fixed');
+      return seen
+        .map((e) => ({ e, box: (e.closest('label') ?? e).getBoundingClientRect() }))
+        .filter(({ box }) => box.width > 1 && box.height < least - 0.5)
+        .map(({ e, box }) => `${e.textContent || e.getAttribute('aria-label') || e.id}: ${Math.round(box.height)}`);
+    },
+    phone(page) ? 40 : 24,
+  );
+  expect(small).toEqual([]);
+});
+
+test('a dropdown with five options or fewer has no search, and works by keyboard', async ({ page }) => {
+  const plan = page.getByRole('combobox', { name: 'Plan' });
+  await plan.focus();
+  await page.keyboard.press('ArrowDown');
+  const list = page.getByRole('listbox');
+  await expect(list).toBeVisible();
+  await expect(page.getByRole('option')).toHaveCount(4);
+  await expect(page.locator('.ddp input')).toHaveCount(0);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(list).toBeHidden();
+  await expect(plan).toContainText('Enterprise');
+  await expect(plan).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Escape');
+  await expect(plan).toContainText('Enterprise');
+});
+
+test('a dropdown with more than five options is searched, without accents', async ({ page }) => {
+  const who = page.getByRole('combobox', { name: 'Account manager' });
+  await who.click();
+  await page.keyboard.type('zoe');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  expect(await faults(page)).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(who).toContainText('Zoë Hart');
+  await who.click();
+  await page.keyboard.type('nobody at all');
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await expect(page.locator('.ddp')).toContainText(/no match|nothing/i);
+  await page.keyboard.press('Escape');
+});
+
+test('type or pick suggests, and keeps anything typed', async ({ page }) => {
+  const box = page.getByRole('combobox', { name: 'Type or pick' });
+  await box.fill('fernhill');
+  await expect(page.getByRole('option').first()).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveValue('fernhill');
+  await box.fill('fernhil');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveValue('Fernhill Water');
+  await box.fill('Something new');
+  await page.keyboard.press('Tab');
+  await expect(box).toHaveValue('Something new');
+});
+
+test('a date can be typed or picked', async ({ page }) => {
+  const date = page.getByRole('textbox', { name: 'Date', exact: true });
+  await date.fill('3 feb 2026');
+  await page.keyboard.press('Tab');
+  await expect(date).toHaveValue('03/02/2026');
+  await page
+    .getByRole('button', { name: /choose a date|open the calendar|calendar/i })
+    .first()
+    .click();
+  const calendar = page.getByRole('dialog', { name: 'Choose a date' });
+  await expect(calendar).toContainText('February 2026');
+  expect(await faults(page)).toEqual([]);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('PageDown');
+  await expect(calendar).toContainText('March 2026');
+  await page.keyboard.press('Enter');
+  await expect(calendar).toBeHidden();
+  await expect(date).toHaveValue('04/03/2026');
+  await date.fill('31/02/2026');
+  await page.keyboard.press('Tab');
+  await expect(date).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('a list inside a dialog closes before the dialog does', async ({ page }) => {
+  const opener = page.getByRole('button', { name: 'Open in a dialog' });
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'An example dialog' });
+  await expect(dialog).toBeVisible();
+  expect(await faults(page)).toEqual([]);
+  await dialog.getByRole('combobox', { name: 'Who follows up' }).click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test('a menu opens, moves and closes by keyboard', async ({ page }) => {
+  const button = page.getByRole('button', { name: 'Actions' });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  expect(await focused(page)).toContain('Rename');
+  expect(await faults(page)).toEqual([]);
+  await page.keyboard.press('ArrowUp');
+  expect(await focused(page)).toContain('Remove');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toBeHidden();
+  await expect(button).toBeFocused();
+  await button.click();
+  await page.getByRole('menuitem', { name: 'Copy' }).click();
+  await expect(page.locator('.toast')).toContainText('only an example');
+});
+
+test('tabs, choices, toggles and the slider answer to the keyboard', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Over time' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Side by side' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('img', { name: 'Clients who left in each month' })).toBeVisible();
+  const toggle = page.getByRole('switch', { name: 'Weekly digest' });
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).not.toBeChecked();
+  await page.getByRole('radio', { name: 'Every client' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('radio', { name: 'Only mine' })).toBeChecked();
+  await page.getByRole('slider').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('slider')).toHaveValue('41');
+});
+
+test('a table sorts and turns its pages', async ({ page }) => {
+  const table = page.getByRole('region', { name: 'Clients', exact: true });
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.locator('.pager')).toContainText('9 to 16 of 137');
+  if (!phone(page)) {
+    await table.getByRole('button', { name: 'Client' }).click();
+    await expect(table.getByRole('columnheader', { name: 'Client' })).toHaveAttribute('aria-sort', 'ascending');
+    await expect(page.locator('.pager')).toContainText('1 to 8 of 137');
+    await expect(table.getByRole('row').nth(1)).toContainText('Brightmoor Dental');
+  }
+});
+
+test('the colours change and stay changed, with nothing unreadable', async ({ page }) => {
+  const html = page.locator('html');
+  const before = await html.getAttribute('data-theme');
+  await page.getByRole('button', { name: /use (light|dark) colours/i }).click();
+  const after = before === 'dark' ? 'light' : 'dark';
+  await expect(html).toHaveAttribute('data-theme', after);
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', after);
+  expect(await faults(page)).toEqual([]);
+});
+
+test('the menu on a phone opens, holds the focus and closes with Escape', async ({ page }) => {
+  test.skip(!phone(page), 'the menu is always open on a wide screen');
+  const opener = page.getByRole('button', { name: 'Open the menu' });
+  await opener.click();
+  await expect(page.getByRole('link', { name: /Components/ })).toBeVisible();
+  expect(await faults(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('link', { name: /Components/ })).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test('sends the headers that keep a page to itself, and a new nonce each time', async ({ request }) => {
+  const policies = await Promise.all([1, 2].map(async () => (await request.get('/components')).headers()));
+  for (const h of policies) {
+    expect(h['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(h['content-security-policy']).toContain("default-src 'none'");
+    expect(h['content-security-policy']).not.toContain('unsafe-eval');
+    expect(h['content-security-policy']?.match(/script-src[^;]*/)?.[0]).not.toContain('unsafe-inline');
+    expect(h['strict-transport-security']).toContain('max-age=63072000');
+    expect(h['x-content-type-options']).toBe('nosniff');
+    expect(h['x-powered-by']).toBeUndefined();
+  }
+  expect(policies[0]?.['content-security-policy']).not.toBe(policies[1]?.['content-security-policy']);
+});

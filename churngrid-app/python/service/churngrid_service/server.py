@@ -16,6 +16,8 @@ from starlette.routing import Route
 from .tokens import TokenChecker, TokenRefusedError
 
 LARGEST_BODY = 32 * 1024 * 1024
+# Without these Windows writes its own files into the working folder
+WINDOWS_NEEDS = ("SYSTEMROOT", "SYSTEMDRIVE")
 LARGEST_LINE = 8 * 1024 * 1024
 
 
@@ -79,7 +81,7 @@ def make_app(
 
     async def _run(body: bytes, target: str, limits: Limits) -> AsyncIterator[bytes]:
         # The child gets what Python needs to start and nothing else from our own settings
-        keep = ("PATH", "PYTHONPATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "HOME", "LANG", "VIRTUAL_ENV")
+        keep = ("PATH", "PYTHONPATH", "VIRTUAL_ENV", "LANG", "HOME", "TEMP", "TMP", "TMPDIR", *WINDOWS_NEEDS)
         child = line = feeding = None
         try:
             child = await asyncio.create_subprocess_exec(

@@ -10,6 +10,7 @@ You need Node 24, pnpm 12, Python 3.13 and Docker. Everything else installs insi
 
 ```bash
 pnpm install
+pnpm --filter @churngrid/console exec playwright install chromium-headless-shell   # once, for the browser tests
 pnpm check          # every check
 pnpm dev:up         # local database, storage and traces, with made-up data only
 pnpm db:migrate     # makes the roles and tables
@@ -23,10 +24,21 @@ pnpm db:migrate     # makes the roles and tables
 
 ## What is here
 
-| Package             | Does                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `packages/contract` | Words, permissions, errors, audit types and the messages an engine must speak. Python classes are generated from it |
-| `packages/db`       | Migrations, roles and `withTenant`, the only way to reach tenant data                                               |
-| `packages/ledger`   | The audit chain: add, check, and anchor outside the database                                                        |
-| `packages/testing`  | A real throwaway database and made-up tenants for tests                                                             |
-| `python/contract`   | The generated Python classes                                                                                        |
+| Package             | Does                                                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `packages/contract` | Words, permissions, errors, audit types and the messages an engine must speak. Python classes are generated from it  |
+| `packages/db`       | Migrations, roles and `withTenant`, the only way to reach tenant data                                                |
+| `packages/ledger`   | The audit chain: add, check, and anchor outside the database                                                         |
+| `packages/vault`    | Seals credentials, with a key for each organisation that is wrapped by your own key service                          |
+| `packages/storage`  | Encrypted files in object storage, and locked audit anchors                                                          |
+| `packages/tokens`   | Short passes between the app's own programs                                                                          |
+| `packages/egress`   | The guard, the only way out to the internet, and the client that goes through it                                     |
+| `packages/queue`    | Jobs that survive a crash, with a fair share for each organisation                                                   |
+| `packages/ui`       | Every control on every screen, and the frame around them                                                             |
+| `apps/console`      | The website. For now only the Components page: `pnpm --filter @churngrid/console dev`, then `http://127.0.0.1:53000` |
+| `apps/api`          | The background worker. The API joins it in Phase 1                                                                   |
+| `apps/guard`        | The guard as a program                                                                                               |
+| `packages/testing`  | A real throwaway database and made-up tenants for tests                                                              |
+| `python/contract`   | The generated Python classes                                                                                         |
+| `python/service`    | What the reader and the engine share: tokens, encrypted files, and a limited process for each job                    |
+| `python/reader`     | Opens files and connections it cannot trust. A skeleton for now                                                      |

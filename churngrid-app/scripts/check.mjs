@@ -9,6 +9,7 @@ const each = (what, make) => Object.fromEntries(python.map((p) => [`${what}: ${p
 const checks = {
   'Formatting and lint': ['biome', 'ci', '--error-on-warnings', '.'],
   Types: ['tsc', '-p', '.'],
+  'Types: console': ['tsc', '-p', 'apps/console'],
   Boundaries: ['depcruise', 'packages', 'apps', '--config', '.dependency-cruiser.cjs', '--output-type', 'err'],
   'Unused code': ['knip'],
   'No personal details': ['node', 'scripts/check-public.mjs'],
@@ -20,6 +21,8 @@ const checks = {
   'Python tests: contract': uv('contract', 'pytest', 'python/contract'),
   'Python tests: service': uv('service', 'pytest', 'python/service'),
   'Contract, token and guard tests': ['vitest', 'run', 'packages/contract', 'packages/tokens', 'packages/egress'],
+  'Interface tests': ['vitest', 'run', 'packages/ui'],
+  'Console in a browser': ['pnpm', '--filter', '@churngrid/console', 'exec', 'playwright', 'test'],
   ...(fast
     ? {}
     : {

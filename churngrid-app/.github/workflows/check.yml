@@ -18,6 +18,7 @@ jobs:
         with: { python-version: "3.13" }
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @churngrid/console exec playwright install --with-deps chromium-headless-shell
       - run: pnpm check
       - run: node scripts/check-the-checks.mjs
       - run: pnpm dev:up && pnpm db:migrate

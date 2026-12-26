@@ -13,6 +13,7 @@ Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matchin
 - A migration that has run is never edited. Add another.
 - Every change of state writes an audit entry with `append`, in the same transaction.
 - Permissions come from `packages/contract/src/permissions.ts`, checked on the server.
+- Screens are built from `packages/ui`. A browser's own `select`, `input`, `dialog` or `button` anywhere else fails the lint. A new control goes on the Components page.
 - Only `packages/egress` connects to the outside. Only `packages/db` opens a database connection.
 - Models are plain JSON. No pickle, joblib, dill or cloudpickle.
 - Made-up companies and people only. No real credentials anywhere, including tests.
@@ -23,7 +24,7 @@ Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matchin
 
 |                                      |                                              |
 | ------------------------------------ | -------------------------------------------- |
-| `pnpm check`                         | Every check. Needs Docker. About 10 seconds  |
+| `pnpm check`                         | Every check. Needs Docker. About 40 seconds  |
 | `pnpm check:fast`                    | The same without Docker or the network       |
 | `node scripts/check-the-checks.mjs`  | Plants faults and makes sure they are caught |
 | `pnpm dev:up` then `pnpm db:migrate` | Local database, storage and traces           |

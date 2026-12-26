@@ -27,6 +27,13 @@ const faults = [
     'biome ci packages',
     'SEC-20',
   ],
+  ...['select', 'input'].map((name) => [
+    `A browser's own ${name} on a screen`,
+    'apps/console/app/planted.tsx',
+    `export const Planted = () => <${name} />;\n`,
+    'biome ci apps/console',
+    'from @churngrid/ui',
+  ]),
   [
     'A secret in a file',
     'packages/ledger/src/planted.ts',

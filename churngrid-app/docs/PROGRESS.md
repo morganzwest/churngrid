@@ -2,17 +2,17 @@
 
 Task numbers are from the build plan. A task is done when its acceptance list is met and every check passes.
 
-| Task                                     | State        | Notes                                                                                                                                      |
-| ---------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| T0.1 Repositories and checks             | Done locally | The CI file is written but has never run, because there is no hosted repository yet                                                        |
-| T0.2 Local set-up                        | Part done    | Database, storage and traces start with one command on Windows. The app's own services join as they are built. Not tried on macOS or Linux |
-| T0.3 Shared contract                     | Done         | First messages only. More arrive with the tasks that need them                                                                             |
-| T0.4 Database and tenancy                | Done         | Organisations and workspaces. The isolation suite grows with every table                                                                   |
-| T0.5 Audit chain                         | Done         | Anchors go to a folder for now. Locked object storage comes with T0.6, and the hourly run with T0.8                                        |
-| T0.6 Sealed values and encrypted storage | Next         |                                                                                                                                            |
-| T0.7 Outbound guard and networks         | Not started  |                                                                                                                                            |
-| T0.8 Queue, reader and engine skeleton   | Not started  |                                                                                                                                            |
-| T0.9 Design system and shell             | Not started  |                                                                                                                                            |
+| Task                                     | State        | Notes                                                                                                                                                  |
+| ---------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| T0.1 Repositories and checks             | Done locally | The CI file is written but has never run, because there is no hosted repository yet                                                                    |
+| T0.2 Local set-up                        | Part done    | Database, storage and traces start with one command on Windows. The app's own services join as they are built. Not tried on macOS or Linux             |
+| T0.3 Shared contract                     | Done         | First messages only. More arrive with the tasks that need them                                                                                         |
+| T0.4 Database and tenancy                | Done         | Organisations and workspaces. The isolation suite grows with every table                                                                               |
+| T0.5 Audit chain                         | Done         | Anchors go to locked object storage. The hourly run is a schedule in the queue                                                                         |
+| T0.6 Sealed values and encrypted storage | Done         | Tested against a real Vault server. AWS signing matches AWS's published example, but AWS, Google and Azure themselves have not been tried              |
+| T0.7 Outbound guard and networks         | Done         | `pnpm check:network` starts a whole installation and tries to break out of it. It is not in CI, because it needs the engine repository beside this one |
+| T0.8 Queue, reader and engine skeleton   | Done         | A killed worker's job carries on elsewhere. Memory limits do not apply on Windows, only on Linux                                                       |
+| T0.9 Design system and shell             | Done         | Measured against the prototype at 360 and 1440 px in both themes. Tried in Chromium only                                                               |
 
 ## Differences from the plan
 
@@ -20,3 +20,9 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **Migrations are plain SQL files** with a small runner, not Drizzle's generator. Forced policies, roles and functions have to be written by hand anyway, and a test compares the result with the code.
 - The audit writer also refuses a workspace that belongs to another organisation, and includes the organisation in each fingerprint. The plan's sample in 17.2 did not.
 - An entry with no detail and an entry with empty detail now have different fingerprints. In the plan's sample they matched.
+- **Our own job queue** on one PostgreSQL table, not pg-boss. Each organisation gets a fair share, a job keeps the stages it has finished, and there is no second system with its own permissions.
+- **The prototype's style sheet, not Tailwind.** The product and the prototype then share one set of rules, and the content policy can stay strict.
+- **There is no basic engine** in this repository. Everything is written to be public, so there is nothing to hide behind one.
+- **"Type or pick" chooses nothing until the down arrow is pressed.** Otherwise Enter would replace a new value with the first suggestion.
+- **Azure RSA keys** can wrap a value for anyone who has the public half. Database permissions, and not the wrapping, are what stop a planted key.
+- **Vault Transit** only over https.

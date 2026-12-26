@@ -1,0 +1,165 @@
+'use client';
+import { ChevronsUpDown, type LucideIcon, Menu as MenuIcon, Moon, Sun, X } from 'lucide-react';
+import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Button } from './button.tsx';
+import { Menu, type MenuItem } from './overlay.tsx';
+
+export function Logo() {
+  const squares = [
+    [3, 3],
+    [9, 3],
+    [3, 9],
+    [9, 9],
+    [3, 15],
+    [9, 15],
+    [15, 15],
+  ];
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      {squares.map(([x, y]) => (
+        <rect key={`${x} ${y}`} x={x} y={y} width="5" height="5" rx="1.2" fill="currentColor" />
+      ))}
+      <rect x="17" y="2" width="5" height="5" rx="1.2" fill="#ff7a59" />
+    </svg>
+  );
+}
+
+/** Shows where you are and opens a list of the other places, such as workspaces. */
+export function Switcher(props: { name: string; note: string; items: readonly MenuItem[] }) {
+  return (
+    <Menu
+      items={props.items}
+      trigger={(own) => (
+        <button type="button" className="wsbtn" {...own}>
+          <span className="grow">
+            <b>{props.name}</b>
+            <small>{props.note}</small>
+          </span>
+          <ChevronsUpDown className="ic" aria-hidden />
+        </button>
+      )}
+    />
+  );
+}
+
+export interface Place {
+  title: string;
+  href: string;
+  icon: LucideIcon;
+  /** Something is waiting there. */
+  count?: number;
+}
+type LinkProps = {
+  href: string;
+  className?: string;
+  children: ReactNode;
+  onClick?: () => void;
+  'aria-current'?: 'page' | undefined;
+};
+
+/** The frame around every screen after signing in: where you are, where you can go, and light or dark. */
+export function Shell(props: {
+  groups: readonly { title: string; places: readonly Place[] }[];
+  current: string;
+  /** The workspace and question switchers. */
+  switchers?: ReactNode;
+  tools?: ReactNode;
+  notice?: ReactNode;
+  /** The router's own link, so that moving around does not load the page again. */
+  link?: ComponentType<LinkProps>;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const side = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const Link = props.link ?? ((p: LinkProps) => <a {...p}>{p.children}</a>);
+  const close = () => {
+    setOpen(false);
+    opener.current?.focus();
+  };
+  useEffect(() => {
+    if (open) side.current?.querySelector<HTMLElement>('button,a')?.focus();
+  }, [open]);
+  return (
+    <div className={open ? 'shell nav-open' : 'shell'}>
+      <a className="skip" href="#main">
+        Skip to the page
+      </a>
+      <aside ref={side} className="side" aria-label="Main" onKeyDown={(e) => e.key === 'Escape' && open && close()}>
+        <div className="brand">
+          <Logo />
+          <span className="grow">ChurnGrid</span>
+          {open && <Button kind="plain" small icon={X} label="Close the menu" onClick={close} />}
+        </div>
+        {props.switchers}
+        <nav aria-label="Pages">
+          {props.groups.map((g) => (
+            <div key={g.title}>
+              <h2 className="group">{g.title}</h2>
+              {g.places.map((p) => (
+                <Link
+                  key={p.href}
+                  href={p.href}
+                  aria-current={p.href === props.current ? 'page' : undefined}
+                  onClick={() => setOpen(false)}
+                >
+                  <p.icon className="ic" aria-hidden />
+                  {p.title}
+                  {p.count ? (
+                    <span className="count">
+                      {p.count}
+                      <span className="sr"> waiting</span>
+                    </span>
+                  ) : null}
+                </Link>
+              ))}
+            </div>
+          ))}
+        </nav>
+      </aside>
+      {open && <button type="button" className="veil" aria-label="Close the menu" tabIndex={-1} onClick={close} />}
+      <div className="main">
+        <header className="bar">
+          <Button
+            ref={opener}
+            kind="plain"
+            icon={MenuIcon}
+            label="Open the menu"
+            className="menu-btn"
+            aria-expanded={open}
+            onClick={() => setOpen(true)}
+          />
+          <span className="grow" />
+          {props.tools}
+          <ThemeButton />
+        </header>
+        {props.notice && <div className="notice">{props.notice}</div>}
+        <main id="main" className="page" tabIndex={-1}>
+          {props.children}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/** Runs before the first paint, so that a dark screen never flashes white. Needs the page's nonce. */
+export const THEME_SCRIPT = `(()=>{const m=document.cookie.match(/(?:^|; )theme=(light|dark)/);document.documentElement.dataset.theme=m?m[1]:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'})()`;
+
+export function ThemeButton() {
+  const [dark, setDark] = useState(false);
+  useEffect(() => setDark(document.documentElement.dataset.theme === 'dark'), []);
+  return (
+    <Button
+      kind="plain"
+      icon={dark ? Sun : Moon}
+      label={dark ? 'Use light colours' : 'Use dark colours'}
+      onClick={() => {
+        const next = dark ? 'light' : 'dark';
+        document.documentElement.dataset.theme = next;
+        // biome-ignore lint/suspicious/noDocumentCookie: only a colour choice, read by the script above before the page draws
+        document.cookie = `theme=${next}; path=/; max-age=31536000; samesite=lax`;
+        setDark(!dark);
+      }}
+    />
+  );
+}

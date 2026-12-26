@@ -1,0 +1,199 @@
+'use client';
+import { Search, X } from 'lucide-react';
+import { type ComponentPropsWithRef, type CSSProperties, type ReactNode, useId, useRef } from 'react';
+import { useField } from './field.tsx';
+import { useValue } from './value.ts';
+
+type Kept = 'onChange' | 'value' | 'defaultValue' | 'type' | 'id';
+interface TextValue {
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
+  label?: string;
+}
+
+export function TextField({
+  label,
+  onChange,
+  type = 'text',
+  ...rest
+}: TextValue & { type?: 'text' | 'email' | 'password' | 'tel' | 'url' } & Omit<ComponentPropsWithRef<'input'>, Kept>) {
+  const field = useField(label);
+  return (
+    <input
+      autoComplete="off"
+      maxLength={200}
+      {...rest}
+      {...field}
+      type={type}
+      onChange={(e) => onChange?.(e.target.value)}
+    />
+  );
+}
+
+export function TextArea({ label, onChange, ...rest }: TextValue & Omit<ComponentPropsWithRef<'textarea'>, Kept>) {
+  const field = useField(label);
+  return <textarea maxLength={5000} {...rest} {...field} onChange={(e) => onChange?.(e.target.value)} />;
+}
+
+/** Narrows a list. Has a clear button once something is typed. */
+export function SearchBox(props: TextValue & { placeholder?: string; name?: string }) {
+  const field = useField(props.label);
+  const [value, setValue] = useValue(props.value, props.defaultValue ?? '', props.onChange);
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <span className="srch">
+      <Search className="ic" aria-hidden />
+      <input
+        {...field}
+        ref={input}
+        type="search"
+        name={props.name}
+        autoComplete="off"
+        maxLength={200}
+        placeholder={props.placeholder ?? 'Search'}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <button
+        type="button"
+        className="ddx"
+        aria-label="Clear the search"
+        onClick={() => {
+          setValue('');
+          input.current?.focus();
+        }}
+      >
+        <X className="ic" aria-hidden />
+      </button>
+    </span>
+  );
+}
+
+interface OnOff {
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onChange?: (on: boolean) => void;
+  name?: string;
+  value?: string;
+  disabled?: boolean;
+  why?: string | undefined;
+  children: ReactNode;
+}
+const tick = ({ checked, defaultChecked, onChange, disabled, why }: OnOff) => ({
+  ...(checked === undefined ? { defaultChecked } : { checked }),
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange?.(e.target.checked),
+  disabled: disabled || Boolean(why),
+  title: why,
+});
+
+/** On or off, at once. Never inside a form that has a Save button. */
+export function Toggle(props: Omit<OnOff, 'name' | 'value'> & { hideLabel?: boolean }) {
+  return (
+    <label className="check">
+      {/* biome-ignore lint/a11y/useAriaPropsForRole: a real checkbox already says whether it is on */}
+      <input type="checkbox" role="switch" className="sw" {...tick(props)} />
+      <span className={props.hideLabel ? 'sr' : undefined}>{props.children}</span>
+    </label>
+  );
+}
+
+/** Several choices, or agreeing. Waits for the form to be saved. */
+export function Checkbox(props: OnOff) {
+  return (
+    <label className="check">
+      <input type="checkbox" name={props.name} value={props.value} {...tick(props)} />
+      <span>{props.children}</span>
+    </label>
+  );
+}
+
+export interface ChoiceOption {
+  value: string;
+  label: ReactNode;
+  disabled?: boolean;
+}
+interface OneOf {
+  label: string;
+  options: readonly ChoiceOption[];
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
+}
+/** One of two to four things worth seeing together. Otherwise use a dropdown. */
+export function Choice(props: OneOf & { name?: string }) {
+  const own = useId();
+  const [value, setValue] = useValue(props.value, props.defaultValue ?? '', props.onChange);
+  return (
+    <div className="row" role="radiogroup" aria-label={props.label}>
+      {props.options.map((o) => (
+        <label key={o.value} className="check">
+          <input
+            type="radio"
+            name={props.name ?? own}
+            value={o.value}
+            checked={o.value === value}
+            disabled={o.disabled}
+            onChange={() => setValue(o.value)}
+          />
+          <span>{o.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** Changes how something is shown, at once. */
+export function Segmented(props: OneOf) {
+  const [value, setValue] = useValue(props.value, props.defaultValue ?? props.options[0]?.value ?? '', props.onChange);
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset draws its own border and legend
+    <div className="seg" role="group" aria-label={props.label}>
+      {props.options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={o.value === value}
+          disabled={o.disabled}
+          onClick={() => setValue(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A number where the feel matters more than the figure. Always write the figure beside it, with `aside` on the field. */
+export function Slider(props: {
+  min: number;
+  max: number;
+  step?: number;
+  value?: number;
+  defaultValue?: number;
+  onChange?: (value: number) => void;
+  name?: string;
+  disabled?: boolean;
+  label?: string;
+  /** How the figure is read out, such as "40%". */
+  says?: (value: number) => string;
+}) {
+  const field = useField(props.label);
+  const { min, max } = props;
+  const [value, setValue] = useValue(props.value, props.defaultValue ?? min, props.onChange);
+  return (
+    <input
+      {...field}
+      type="range"
+      name={props.name}
+      min={min}
+      max={max}
+      step={props.step}
+      value={value}
+      disabled={props.disabled}
+      aria-valuetext={props.says?.(value)}
+      style={{ '--p': `${(100 * (value - min)) / (max - min || 1)}%` } as CSSProperties}
+      onChange={(e) => setValue(Number(e.target.value))}
+    />
+  );
+}
