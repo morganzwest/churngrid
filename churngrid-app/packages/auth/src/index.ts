@@ -1,87 +1,66 @@
-import { type Actor, type AuditType, newId, type Role } from '@churngrid/contract';
-import { and, type Db, eq, gt, isNull, lt, ne, schema, sql, type Tenant, type Tx } from '@churngrid/db';
-import { asPeople, links, mails, sessions, signUps, tries, users } from '@churngrid/db/people';
+import { newId } from '@churngrid/contract';
+import { and, eq, gt, isNull, lt, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { asPeople, links, mails, sessions, signUps, tries, trustedDevices, users } from '@churngrid/db/people';
 import { append } from '@churngrid/ledger';
-import { checkPassword, hashPassword, passwordFault } from './password.ts';
-import { deviceName, fingerprint, looksLikeEmail, newSecret, normalEmail } from './secrets.ts';
-import { ADDRESS, count, forget, PERSON } from './tries.ts';
+import {
+  AuthFault,
+  type AuthOptions,
+  type Belongs,
+  Core,
+  type FieldFault,
+  FORM,
+  type From,
+  HOUR,
+  LASTS,
+  lockedFor,
+  type Mail,
+  MINUTE,
+  person,
+  type Session,
+  type SignedIn,
+} from './core.ts';
+import { passwordFault } from './password.ts';
+import { SecondStep } from './second.ts';
+import { fingerprint, looksLikeEmail, newSecret, normalEmail } from './secrets.ts';
+import { count, forget, PERSON } from './tries.ts';
 
 export { breachedList } from './breached.ts';
+export {
+  AuthFault,
+  type AuthOptions,
+  type Belongs,
+  type FieldFault,
+  type From,
+  LASTS,
+  type Mail,
+  type Session,
+  type SignedIn,
+} from './core.ts';
 export { TooBusy } from './password.ts';
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-export const LASTS = { confirm: 24 * HOUR, reset: 30 * MINUTE, password: 15 * MINUTE };
-
-export interface FieldFault {
-  field: string;
-  message: string;
-}
-/** Something the person can be told. Its words never say whether an email has an account. */
-export class AuthFault extends Error {
-  override readonly name = 'AuthFault';
-  readonly kind: 'form' | 'refused' | 'locked' | 'link';
-  readonly faults: FieldFault[];
-  /** Seconds until it is worth trying again. */
-  readonly wait: number | undefined;
-  constructor(kind: AuthFault['kind'], message: string, more: { faults?: FieldFault[]; wait?: number } = {}) {
-    super(message);
-    this.kind = kind;
-    this.faults = more.faults ?? [];
-    this.wait = more.wait;
-  }
-}
-
-/** Where a request came from. */
-export interface From {
-  address: string | null;
-  agent?: string | undefined;
-}
-export interface Session {
-  id: string;
-  strength: 'password' | 'full';
-  expiresAt: Date;
-  user: { id: string; name: string; email: string };
-}
-export interface Belongs {
-  id: string;
-  name: string;
-  role: Role;
-}
-export interface Mail {
-  to: string;
-  subject: string;
-  text: string;
-}
-export interface AuthOptions {
-  db: Db;
-  /** Where people open ChurnGrid, such as https://churngrid.example. The only place an email links to (SEC-26). */
-  address: string;
-  breached: (password: string) => Promise<boolean>;
-  now?: () => Date;
-  /** Every answer about an account takes at least this long, so that its time says nothing. */
-  evenMs?: number;
-}
-
-const FORM = 'Check the marked fields.';
 const REFUSED = 'The email or password is not right.';
-const lockedFor = (until: Date, now: Date) => {
-  const wait = Math.max(1, Math.ceil((until.getTime() - now.getTime()) / 1000));
-  const minutes = Math.ceil(wait / 60);
-  return new AuthFault('locked', `Too many tries. Wait ${minutes} minute${minutes === 1 ? '' : 's'} and try again.`, {
-    wait,
-  });
-};
-
 export class Auth {
-  readonly #o: Required<AuthOptions>;
+  readonly #core: Core;
+  /** Authenticator apps, recovery codes and trusted devices. */
+  readonly second: SecondStep;
   constructor(options: AuthOptions) {
-    this.#o = { now: () => new Date(), evenMs: 500, ...options, address: options.address.replace(/\/+$/, '') };
+    this.#core = new Core(options);
+    this.second = new SecondStep(this.#core);
+  }
+
+  async #useLink(tx: Tx, kind: 'confirm' | 'reset', secret: string, now: Date) {
+    const [link] = await tx
+      .update(links)
+      .set({ usedAt: now })
+      .where(stillGood(kind, secret, now))
+      .returning();
+    if (!link) throw badLink();
+    return link;
   }
 
   /** Asks for an account. The answer is the same for an email that has one already, and that person is told by email. */
   signUp(form: { organisation: string; name: string; email: string; password: string }, from: From): Promise<void> {
-    return this.#evenly(async (now) => {
+    return this.#core.evenly(async (now) => {
       const email = normalEmail(form.email);
       const organisation = form.organisation.trim();
       const name = form.name.trim();
@@ -92,35 +71,35 @@ export class Auth {
       need(name.length > 0, 'name', 'Enter your name.');
       need(name.length <= 120, 'name', 'Use at most 120 characters.');
       need(looksLikeEmail(email), 'email', 'Enter a full email address.');
-      const fault = await passwordFault(form.password, email, this.#o.breached);
+      const fault = await passwordFault(form.password, email, this.#core.o.breached);
       if (fault) faults.push({ field: 'password', message: fault });
       if (faults.length) throw new AuthFault('form', FORM, { faults });
-      await this.#slowDown(from, now);
+      await this.#core.slowDown(from, now);
       // Worked out in either case, because it takes the longest
-      const password = await hashPassword(form.password);
-      await this.#people(async (tx) => {
+      const password = await this.#core.passwords.hash(form.password);
+      await this.#core.people(async (tx) => {
         const [known] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
         const id = newId('signUp');
         const [recent] = await tx
           .select({ n: sql<number>`count(*)::int` })
           .from(signUps)
           .where(and(eq(signUps.email, email), gt(signUps.createdAt, new Date(now.getTime() - HOUR))));
-        if (known) return this.#queue(tx, 'known', { userId: known.id }, now);
+        if (known) return this.#core.queue(tx, 'known', { userId: known.id }, now);
         // Nobody can use this form to fill somebody's inbox
         if ((recent?.n ?? 0) >= 3) return;
         await tx.insert(signUps).values({ id, email, name, organisation, password, createdAt: now });
-        await this.#queue(tx, 'confirm', { signUpId: id }, now);
+        await this.#core.queue(tx, 'confirm', { signUpId: id }, now);
       });
     });
   }
 
   /** The link in the first email. Makes the person and the organisation they own. */
   async confirm(secret: string, from: From): Promise<{ email: string }> {
-    const now = this.#o.now();
+    const now = this.#core.o.now();
     const orgId = newId('organisation');
     const userId = newId('user');
     const tenant: Tenant = { orgId, actor: person(userId, from) };
-    return this.#o.db.withTenant(tenant, async (tx) => {
+    return this.#core.o.db.withTenant(tenant, async (tx) => {
       const asked = await asPeople(tx, async () => {
         const link = await this.#useLink(tx, 'confirm', secret, now);
         const [row] = await tx
@@ -146,55 +125,57 @@ export class Auth {
     });
   }
 
-  /** Right email and password. The session can only reach the second step until that is done (FR-14). */
-  signIn(form: { email: string; password: string }, from: From): Promise<{ secret: string; session: Session }> {
-    return this.#evenly(async (now) => {
+  /**
+   * Right email and password. The session can only reach the second step until that is done (FR-14).
+   * `device` is what a trusted device was given, and stands for the second step while it lasts (FR-16).
+   */
+  signIn(form: { email: string; password: string }, from: From, device?: string): Promise<SignedIn> {
+    return this.#core.evenly(async (now) => {
       const email = normalEmail(form.email);
-      await this.#addressMay(from, now);
-      const { lockedUntil, last } = await this.#people((tx) => count(tx, 'sign-in', email, PERSON, now));
+      await this.#core.addressMay(from, now);
+      const { lockedUntil, last } = await this.#core.people((tx) => count(tx, 'sign-in', email, PERSON, now));
       if (lockedUntil) throw lockedFor(lockedUntil, now);
-      const [user] = await this.#people((tx) => tx.select().from(users).where(eq(users.email, email)));
-      if (!(await checkPassword(form.password.slice(0, 1000), user?.password))) {
-        await this.#slowDown(from, now);
+      const [user] = await this.#core.people((tx) => tx.select().from(users).where(eq(users.email, email)));
+      if (!(await this.#core.passwords.check(form.password.slice(0, 1000), user?.password))) {
+        await this.#core.slowDown(from, now);
         if (user) {
-          await this.#tell(
+          await this.#core.tell(
             user.id,
             from,
             'signin.failed',
             last ? 'Wrong password. Locked for 15 minutes' : 'Wrong password',
           );
-          if (last) await this.#people((tx) => this.#queue(tx, 'locked', { userId: user.id }, now));
+          if (last) await this.#core.people((tx) => this.#core.queue(tx, 'locked', { userId: user.id }, now));
         }
         if (last) throw lockedFor(new Date(now.getTime() + PERSON.lockFor), now);
         throw new AuthFault('refused', REFUSED);
       }
       if (!user) throw new AuthFault('refused', REFUSED);
-      return this.#people(async (tx) => {
-        await forget(tx, 'sign-in', email);
-        return this.#begin(tx, user, 'password', from, now);
-      });
+      await this.#core.people((tx) => forget(tx, 'sign-in', email));
+      const trusted = device ? await this.second.trusted(user, device, from, now) : undefined;
+      return trusted ?? this.#core.people((tx) => this.#core.begin(tx, user, 'password', from, now));
     });
   }
 
   /** Sends a link to choose a new password. The answer is the same whether or not the address has an account. */
   forgot(form: { email: string }, from: From): Promise<void> {
-    return this.#evenly(async (now) => {
+    return this.#core.evenly(async (now) => {
       const email = normalEmail(form.email);
       if (!looksLikeEmail(email))
         throw new AuthFault('form', FORM, { faults: [{ field: 'email', message: 'Enter a full email address.' }] });
-      await this.#slowDown(from, now);
-      await this.#people(async (tx) => {
+      await this.#core.slowDown(from, now);
+      await this.#core.people(async (tx) => {
         const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
-        if (user) await this.#queue(tx, 'reset', { userId: user.id }, now);
+        if (user) await this.#core.queue(tx, 'reset', { userId: user.id }, now);
       });
     });
   }
 
   /** The link in that email. Ends every session, because somebody else may know the old password. */
   async reset(secret: string, password: string, from: From): Promise<void> {
-    const now = this.#o.now();
+    const now = this.#core.o.now();
     // Looked at first, so that a password that is not good enough does not use the link up
-    const user = await this.#people(async (tx) => {
+    const user = await this.#core.people(async (tx) => {
       const [row] = await tx
         .select({ id: users.id, email: users.email })
         .from(links)
@@ -203,24 +184,30 @@ export class Auth {
       return row;
     });
     if (!user) throw badLink();
-    const fault = await passwordFault(password, user.email, this.#o.breached);
+    const fault = await passwordFault(password, user.email, this.#core.o.breached);
     if (fault) throw new AuthFault('form', FORM, { faults: [{ field: 'password', message: fault }] });
-    const hash = await hashPassword(password);
-    await this.#people(async (tx) => {
+    const hash = await this.#core.passwords.hash(password);
+    await this.#core.people(async (tx) => {
       await this.#useLink(tx, 'reset', secret, now);
       await tx.update(users).set({ password: hash, passwordAt: now }).where(eq(users.id, user.id));
       await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      await tx.delete(trustedDevices).where(eq(trustedDevices.userId, user.id));
       await tx.delete(links).where(and(eq(links.userId, user.id), isNull(links.usedAt)));
       await forget(tx, 'sign-in', user.email);
-      await this.#queue(tx, 'changed', { userId: user.id }, now);
+      await this.#core.queue(tx, 'changed', { userId: user.id }, now);
     });
-    await this.#tell(user.id, from, 'password.changed', 'Password changed with an emailed link. Every session ended');
+    await this.#core.tell(
+      user.id,
+      from,
+      'password.changed',
+      'Password changed with an emailed link. Every session ended',
+    );
   }
 
   /** Who is asking. Undefined when the session is unknown or over. */
   async session(secret: string): Promise<Session | undefined> {
-    const now = this.#o.now();
-    return this.#people(async (tx) => {
+    const now = this.#core.o.now();
+    return this.#core.people(async (tx) => {
       const [row] = await tx
         .select({ s: sessions, name: users.name, email: users.email })
         .from(sessions)
@@ -235,25 +222,20 @@ export class Auth {
   }
 
   async signOut(session: Session, from: From): Promise<void> {
-    await this.#people((tx) => tx.delete(sessions).where(eq(sessions.id, session.id)));
-    if (session.strength === 'full') await this.#tell(session.user.id, from, 'session.ended', 'Signed out');
+    await this.#core.people((tx) => tx.delete(sessions).where(eq(sessions.id, session.id)));
+    if (session.strength === 'full') await this.#core.tell(session.user.id, from, 'session.ended', 'Signed out');
   }
 
   organisationsOf(userId: string): Promise<Belongs[]> {
-    return this.#people(async (tx) => {
-      const rows = await tx.execute<{ org_id: string; name: string; role: Role; status: string }>(
-        sql`select * from churngrid.organisations_of(${userId})`,
-      );
-      return rows.filter((r) => r.status === 'active').map((r) => ({ id: r.org_id, name: r.name, role: r.role }));
-    });
+    return this.#core.organisationsOf(userId);
   }
 
   /** Sends what is waiting. A link is made at the moment of sending, and nothing but its fingerprint is kept. */
   async sendWaiting(send: (mail: Mail) => Promise<void>, signal?: AbortSignal): Promise<number> {
     let sent = 0;
     while (!signal?.aborted) {
-      const now = this.#o.now();
-      const next = await this.#people(async (tx) => {
+      const now = this.#core.o.now();
+      const next = await this.#core.people(async (tx) => {
         const [mail] = await tx
           .update(mails)
           .set({ leaseUntil: new Date(now.getTime() + 2 * MINUTE), tries: sql`${mails.tries} + 1` })
@@ -282,14 +264,14 @@ export class Auth {
       });
       if (!next) break;
       const set = (values: Partial<typeof mails.$inferInsert>) =>
-        this.#people((tx) =>
+        this.#core.people((tx) =>
           tx
             .update(mails)
             .set({ leaseUntil: null, ...values })
             .where(eq(mails.id, next.mail.id)),
         );
       try {
-        await send({ to: next.to, ...write(next.mail.kind, this.#o.address, next.secret) });
+        await send({ to: next.to, ...write(next.mail.kind, this.#core.o.address, next.secret) });
         await set({ sentAt: now });
         sent++;
       } catch (error) {
@@ -302,11 +284,13 @@ export class Auth {
 
   /** Removes what has run out. */
   async tidy(): Promise<void> {
-    const now = this.#o.now();
+    const now = this.#core.o.now();
     const dayAgo = new Date(now.getTime() - 24 * HOUR);
-    await this.#people(async (tx) => {
+    await this.#core.people(async (tx) => {
       await tx.delete(sessions).where(lt(sessions.expiresAt, now));
       await tx.delete(links).where(lt(links.expiresAt, now));
+      // No organisation may trust a device for longer than 30 days
+      await tx.delete(trustedDevices).where(lt(trustedDevices.createdAt, new Date(now.getTime() - 30 * 24 * HOUR)));
       await tx.delete(signUps).where(lt(signUps.createdAt, new Date(now.getTime() - 48 * HOUR)));
       await tx.delete(mails).where(lt(mails.createdAt, new Date(now.getTime() - 7 * 24 * HOUR)));
       await tx
@@ -314,103 +298,8 @@ export class Auth {
         .where(and(lt(tries.since, dayAgo), sql`coalesce(${tries.lockedUntil}, ${tries.since}) < now()`));
     });
   }
-
-  #people<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
-    return this.#o.db.withoutTenant((tx) => asPeople(tx, () => work(tx)));
-  }
-
-  /** Answers after the same time whatever was found, and whether or not it worked. */
-  async #evenly<T>(work: (now: Date) => Promise<T>): Promise<T> {
-    const even = new Promise((done) => setTimeout(done, this.#o.evenMs));
-    try {
-      return await work(this.#o.now());
-    } finally {
-      await even;
-    }
-  }
-
-  /** Stops an address that is over its limit, without adding to its count. */
-  async #addressMay(from: From, now: Date): Promise<void> {
-    if (!from.address) return;
-    const key = fingerprint(`address:${from.address}`);
-    const [row] = await this.#people((tx) =>
-      tx.select({ until: tries.lockedUntil }).from(tries).where(eq(tries.key, key)),
-    );
-    if (row?.until && row.until > now) throw lockedFor(row.until, now);
-  }
-  async #slowDown(from: From, now: Date): Promise<void> {
-    const { address } = from;
-    if (!address) return;
-    const { lockedUntil } = await this.#people((tx) => count(tx, 'address', address, ADDRESS, now));
-    if (lockedUntil) throw lockedFor(lockedUntil, now);
-  }
-
-  async #queue(
-    tx: Tx,
-    kind: (typeof mails.$inferInsert)['kind'],
-    to: { userId: string } | { signUpId: string },
-    now: Date,
-  ): Promise<void> {
-    if ('userId' in to) {
-      const [recent] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(mails)
-        .where(
-          and(eq(mails.userId, to.userId), eq(mails.kind, kind), gt(mails.createdAt, new Date(now.getTime() - HOUR))),
-        );
-      if ((recent?.n ?? 0) >= 3) return;
-    }
-    await tx.insert(mails).values({ id: newId('mail'), kind, ...to, createdAt: now, runAfter: now });
-  }
-
-  async #useLink(tx: Tx, kind: 'confirm' | 'reset', secret: string, now: Date) {
-    const [link] = await tx
-      .update(links)
-      .set({ usedAt: now })
-      .where(stillGood(kind, secret, now))
-      .returning();
-    if (!link) throw badLink();
-    return link;
-  }
-
-  async #begin(
-    tx: Tx,
-    user: { id: string; name: string; email: string },
-    strength: Session['strength'],
-    from: From,
-    now: Date,
-  ): Promise<{ secret: string; session: Session }> {
-    const secret = newSecret();
-    const id = newId('session');
-    const expiresAt = new Date(now.getTime() + LASTS.password);
-    await tx.insert(sessions).values({
-      id,
-      hash: fingerprint(secret),
-      userId: user.id,
-      strength,
-      device: deviceName(from.agent),
-      address: from.address,
-      createdAt: now,
-      seenAt: now,
-      expiresAt,
-    });
-    // One half-finished sign-in at a time is enough
-    await tx
-      .delete(sessions)
-      .where(and(eq(sessions.userId, user.id), eq(sessions.strength, 'password'), ne(sessions.id, id)));
-    return { secret, session: { id, strength, expiresAt, user: { id: user.id, name: user.name, email: user.email } } };
-  }
-
-  /** Writes to the audit trail of every organisation the person belongs to. */
-  async #tell(userId: string, from: From, type: AuditType, text: string): Promise<void> {
-    for (const { id } of await this.organisationsOf(userId)) {
-      const tenant: Tenant = { orgId: id, actor: person(userId, from) };
-      await this.#o.db.withTenant(tenant, (tx) => append(tx, tenant, { type, text }));
-    }
-  }
 }
 
-const person = (id: string, from: From): Actor => ({ kind: 'person', id, route: 'Console', address: from.address });
 const badLink = () => new AuthFault('link', 'This link has been used or is too old. Ask for a new one.');
 const stillGood = (kind: 'confirm' | 'reset', secret: string, now: Date) =>
   and(eq(links.hash, fingerprint(secret)), eq(links.kind, kind), isNull(links.usedAt), gt(links.expiresAt, now));
@@ -450,6 +339,28 @@ function write(kind: (typeof mails.$inferSelect)['kind'], address: string, secre
         'There were five wrong tries to sign in to your account, so nobody can sign in for 15 minutes.',
         `If it was you, wait and try again, or choose a new password at ${address}/forgot`,
         'If it was not you, your password was not guessed. Consider choosing a new one if you use it anywhere else.',
+      ],
+    },
+    codes: {
+      subject: 'Someone may know your ChurnGrid password',
+      text: [
+        'Someone gave the right password for your account, and then five wrong codes. No code is accepted for 15 minutes.',
+        'If it was you, wait and use the newest code in your authenticator app, or one of your recovery codes.',
+        `If it was not you, they know your password but did not get in. Choose a new one now at ${address}/forgot`,
+      ],
+    },
+    protected: {
+      subject: 'Your ChurnGrid account now has a second step',
+      text: [
+        'An authenticator app was set up for your account. From now on you sign in with your password and a code.',
+        `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
+      ],
+    },
+    recovery: {
+      subject: 'A recovery code was used for your ChurnGrid account',
+      text: [
+        'Someone signed in to your account with your password and one of your recovery codes. That code will not work again.',
+        `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
       ],
     },
     changed: {

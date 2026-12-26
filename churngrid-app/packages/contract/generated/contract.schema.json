@@ -260,7 +260,8 @@
           "enum": [
             "web",
             "database",
-            "storage"
+            "storage",
+            "mail"
           ]
         },
         "host": {

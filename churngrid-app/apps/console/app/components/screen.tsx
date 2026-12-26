@@ -7,6 +7,7 @@ import {
   Checkbox,
   Choice,
   Code,
+  CodeBoxes,
   ColumnChart,
   DateField,
   Dialog,
@@ -240,6 +241,18 @@ export function Screen() {
           <Field label="Domain with an error" error="Enter a full domain, such as fernhill.example.">
             <TextField defaultValue="fernhill" />
           </Field>
+          <div className="f">
+            <span className="lab">Six-digit code</span>
+            <CodeBoxes name="example-code" />
+          </div>
+          <div className="f">
+            <span className="lab">Six-digit code with an error</span>
+            <CodeBoxes
+              name="example-wrong"
+              label="Six-digit code with an error"
+              error="That code is not right. Use the newest one."
+            />
+          </div>
           <Field label="Text, not available">
             <TextField defaultValue="Set by your administrator" disabled />
           </Field>

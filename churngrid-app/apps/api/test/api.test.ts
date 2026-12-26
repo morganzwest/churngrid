@@ -1,5 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { Auth, type Mail } from '@churngrid/auth';
-import { startDatabase, type TestDatabase } from '@churngrid/testing';
+import { codeAt, stepAt } from '@churngrid/auth/totp';
+import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
+import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeApi } from '../src/app.ts';
 
@@ -12,7 +15,14 @@ const log: object[] = [];
 let n = 0;
 beforeAll(async () => {
   t = await startDatabase();
-  auth = new Auth({ db: t.db, address: HOME, breached: async () => false, evenMs: 0 });
+  auth = new Auth({
+    db: t.db,
+    vault: new Vault(new LocalKey(randomBytes(32))),
+    address: HOME,
+    breached: async () => false,
+    evenMs: 0,
+    passwordCost: QUICK,
+  });
   app = makeApi({ auth, address: HOME, log: (entry) => log.push(entry) });
 });
 afterAll(() => t?.stop());
@@ -44,6 +54,7 @@ const account = async () => {
   expect((await post('/api/auth/confirm', { link })).status).toBe(200);
   return email;
 };
+const codeNow = (key: string) => codeAt(key, stepAt(new Date()));
 const signIn = async (email: string) => {
   const answer = await post('/api/auth/sign-in', { email, password: PASSWORD });
   return { answer, set: answer.headers.get('set-cookie') ?? '' };
@@ -62,7 +73,7 @@ describe('signing in', () => {
     const email = await account();
     const cookie = (await signIn(email)).set.split(';')[0] ?? '';
     const me = await json(await app.request('/api/me', { headers: { cookie } }));
-    expect(me).toMatchObject({ name: 'Marta Ellis', email, strength: 'password' });
+    expect(me).toMatchObject({ name: 'Marta Ellis', email, next: 'set-up', trustDays: 30 });
     expect((await post('/api/auth/sign-out', {}, { cookie })).status).toBe(403);
     expect((await post('/api/auth/sign-out', {}, { cookie, 'x-churngrid-token': 'x'.repeat(43) })).status).toBe(403);
     expect((await post('/api/auth/sign-out', {}, { cookie, 'x-churngrid-token': me.token })).status).toBe(200);
@@ -85,6 +96,61 @@ describe('signing in', () => {
     const answer = await post('/api/auth/sign-in', wrong);
     expect(answer.status).toBe(429);
     expect(Number(answer.headers.get('retry-after'))).toBeGreaterThan(800);
+  });
+});
+
+describe('the second step', () => {
+  const cookies = (answer: Response) =>
+    Object.fromEntries(
+      answer.headers.getSetCookie().map((c) => (c.split(';')[0] ?? '').split('=') as [string, string]),
+    );
+  const as = async (cookie: string) => {
+    const me = await json(await app.request('/api/me', { headers: { cookie } }));
+    return { cookie, 'x-churngrid-token': me.token };
+  };
+  const open = (cookie: string) => app.request('/api/organisations', { headers: { cookie } });
+
+  it('stands between a password and everything else', async () => {
+    const email = await account();
+    const cookie = (await signIn(email)).set.split(';')[0] ?? '';
+    expect((await open('')).status).toBe(401);
+    expect((await open(cookie)).status).toBe(403);
+    const headers = await as(cookie);
+    // Neither part can be asked for without the session's own token
+    for (const path of ['begin', 'confirm', '']) {
+      const answer = await post(`/api/auth/second-step/${path}`.replace(/\/$/, ''), { code: '123456' }, { cookie });
+      expect(answer.status).toBe(403);
+    }
+    const { key } = await json(await post('/api/auth/second-step/begin', {}, headers));
+    const wrong = await post('/api/auth/second-step/confirm', { code: 'x' }, headers);
+    expect(wrong.status).toBe(422);
+    expect((await json(wrong)).errors[0].field).toBe('code');
+    const done = await post('/api/auth/second-step/confirm', { code: codeNow(key) }, headers);
+    expect(done.status).toBe(200);
+    expect((await json(done)).recoveryCodes).toHaveLength(8);
+    const full = `__Host-churngrid=${cookies(done)['__Host-churngrid']}`;
+    expect(full).not.toBe(cookie);
+    expect(await json(await open(full))).toMatchObject({
+      organisations: [{ name: 'Harbour IT Support', role: 'owner' }],
+    });
+    // What was worth only a password is worth nothing now
+    expect((await open(cookie)).status).toBe(401);
+  });
+
+  it('trusts a device only when asked, with a cookie of its own', async () => {
+    const email = await account();
+    const first = await as((await signIn(email)).set.split(';')[0] ?? '');
+    const { key } = await json(await post('/api/auth/second-step/begin', {}, first));
+    const { recoveryCodes } = await json(await post('/api/auth/second-step/confirm', { code: codeNow(key) }, first));
+    const give = async (recovery: string, trust: boolean) =>
+      post('/api/auth/second-step', { recovery, trust }, await as((await signIn(email)).set.split(';')[0] ?? ''));
+    expect(Object.keys(cookies(await give(recoveryCodes[0], false)))).toEqual(['__Host-churngrid']);
+    const trusted = await give(recoveryCodes[1], true);
+    const set = trusted.headers.getSetCookie().find((c) => c.startsWith('__Host-churngrid-device='));
+    for (const part of ['Max-Age=2592000', 'Path=/', 'HttpOnly', 'Secure', 'SameSite=Lax']) expect(set).toContain(part);
+    const cookie = `__Host-churngrid-device=${cookies(trusted)['__Host-churngrid-device']}`;
+    const again = await post('/api/auth/sign-in', { email, password: PASSWORD }, { cookie });
+    expect(await json(again)).toEqual({ next: 'ready' });
   });
 });
 

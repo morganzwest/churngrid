@@ -1,25 +1,26 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { breachedList } from '../src/breached.ts';
-import { checkPassword, hashPassword } from '../src/password.ts';
+import { Passwords } from '../src/password.ts';
 import { deviceName, looksLikeEmail } from '../src/secrets.ts';
 
+const passwords = new Passwords();
 describe('a stored password', () => {
   it('opens for the same words and nothing else', async () => {
-    const stored = await hashPassword('otter candle bridge 42');
+    const stored = await passwords.hash('otter candle bridge 42');
     expect(stored).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=1\$/);
-    expect(await checkPassword('otter candle bridge 42', stored)).toBe(true);
-    expect(await checkPassword('otter candle bridge 43', stored)).toBe(false);
-    expect(await checkPassword('otter candle bridge 42', null)).toBe(false);
-    expect(await hashPassword('otter candle bridge 42')).not.toBe(stored);
+    expect(await passwords.check('otter candle bridge 42', stored)).toBe(true);
+    expect(await passwords.check('otter candle bridge 43', stored)).toBe(false);
+    expect(await passwords.check('otter candle bridge 42', null)).toBe(false);
+    expect(await passwords.hash('otter candle bridge 42')).not.toBe(stored);
   });
   it('is the same however the keyboard makes an accent', async () => {
-    expect(await checkPassword('cafe\u0301 au lait 12', await hashPassword('café au lait 12'))).toBe(true);
+    expect(await passwords.check('cafe\u0301 au lait 12', await passwords.hash('café au lait 12'))).toBe(true);
   });
   it('matches another program’s Argon2id', async () => {
     // From the reference implementation: argon2 somesalt -id -t 2 -m 16 -p 1 -l 32, password "password"
     const known = '$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc';
-    expect(await checkPassword('password', known)).toBe(true);
+    expect(await passwords.check('password', known)).toBe(true);
   });
 });
 

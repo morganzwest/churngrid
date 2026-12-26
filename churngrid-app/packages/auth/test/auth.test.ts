@@ -1,10 +1,14 @@
+import { randomBytes } from 'node:crypto';
 import { latest } from '@churngrid/ledger';
-import { ACTOR, startDatabase, type TestDatabase } from '@churngrid/testing';
+import { ACTOR, QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
+import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Auth, AuthFault, type AuthOptions, type Mail } from '../src/index.ts';
+import { FULL_COST } from '../src/password.ts';
 
 const PASSWORD = 'otter candle bridge 42';
 const HOME = 'https://churngrid.example';
+const vault = new Vault(new LocalKey(randomBytes(32)));
 let t: TestDatabase;
 let clock = Date.parse('2026-03-02T09:00:00Z');
 let auth: Auth;
@@ -13,10 +17,12 @@ let n = 0;
 const make = (more: Partial<AuthOptions> = {}) =>
   new Auth({
     db: t.db,
+    vault,
     address: HOME,
     breached: async (p) => p === 'correct horse battery',
     now: () => new Date(clock),
     evenMs: 0,
+    passwordCost: QUICK,
     ...more,
   });
 const pass = (minutes: number) => {
@@ -188,19 +194,24 @@ describe('signing in', () => {
   it('slows down an address that tries many accounts, and nobody else', async () => {
     const address = { address: '192.0.2.77' };
     const { email } = await join();
-    let i = 0;
-    for (; i < 60; i++) {
-      const f = await fault(auth.signIn({ email: `guess${i}@harbour.example`, password: 'wrong password 1' }, address));
-      if (f.kind === 'locked') break;
-    }
-    expect(i).toBeGreaterThanOrEqual(39);
-    expect(i).toBeLessThan(45);
+    const guess = (i: number) =>
+      fault(auth.signIn({ email: `guess${i}@harbour.example`, password: 'wrong password 1' }, address));
+    let refused = 0;
+    let locked = false;
+    // Four at a time, which is as many passwords as are ever checked at once
+    for (let i = 0; i < 60 && !locked; i += 4)
+      for (const f of await Promise.all([0, 1, 2, 3].map((k) => guess(i + k))))
+        if (f.kind === 'locked') locked = true;
+        else refused++;
+    expect(locked).toBe(true);
+    expect(refused).toBe(40);
     expect((await fault(auth.signIn({ email, password: PASSWORD }, address))).kind).toBe('locked');
     await auth.signIn({ email, password: PASSWORD }, from());
   });
   it('takes the same time whether or not the email exists', async () => {
+    const real = make({ evenMs: 400, passwordCost: FULL_COST });
+    auth = real;
     const { email } = await join();
-    const real = make({ evenMs: 400 });
     const time = async (address: string) => {
       const at = performance.now();
       await fault(real.signIn({ email: address, password: 'wrong password 1' }, from()));
@@ -222,6 +233,13 @@ describe('signing in', () => {
     await auth.signOut(session, from());
     expect(await auth.session(secret)).toBeUndefined();
   });
+});
+
+it('saves passwords at the full cost unless a test asks for less', async () => {
+  auth = make({ passwordCost: undefined as never });
+  const { email } = await join();
+  const [row] = await t.asAdmin((admin) => admin`select password from churngrid.users where email = ${email}`);
+  expect(row?.password).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=1\$/);
 });
 
 describe('a forgotten password', () => {

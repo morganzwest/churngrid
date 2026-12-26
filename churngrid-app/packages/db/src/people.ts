@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, text, timestamp } from 'drizzle-orm/pg-core';
+import { bigint, integer, text, timestamp } from 'drizzle-orm/pg-core';
 import { bytes, churngrid, when } from './schema.ts';
 import type { Tx } from './tenant.ts';
 
@@ -20,7 +20,7 @@ export const signUps = churngrid.table('sign_ups', {
   password: text('password').notNull(),
   createdAt: when('created_at').defaultNow(),
 });
-export const MAIL_KINDS = ['confirm', 'known', 'reset', 'locked', 'changed'] as const;
+export const MAIL_KINDS = ['confirm', 'known', 'reset', 'locked', 'changed', 'protected', 'recovery', 'codes'] as const;
 export const mails = churngrid.table('mails', {
   id: text('id').primaryKey(),
   kind: text('kind', { enum: MAIL_KINDS }).notNull(),
@@ -50,6 +50,29 @@ export const sessions = churngrid.table('sessions', {
   createdAt: when('created_at').defaultNow(),
   seenAt: when('seen_at').defaultNow(),
   expiresAt: when('expires_at'),
+  provedAt: timestamp('proved_at', { withTimezone: true }),
+});
+export const authenticators = churngrid.table('authenticators', {
+  userId: text('user_id').notNull(),
+  state: text('state', { enum: ['waiting', 'active'] }).notNull(),
+  orgId: text('org_id').notNull(),
+  sealedId: text('sealed_id').notNull(),
+  sessionId: text('session_id'),
+  usedStep: bigint('used_step', { mode: 'number' }).notNull().default(0),
+  createdAt: when('created_at').defaultNow(),
+});
+export const recoveryCodes = churngrid.table('recovery_codes', {
+  userId: text('user_id').notNull(),
+  hash: bytes('hash').notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+});
+export const trustedDevices = churngrid.table('trusted_devices', {
+  id: text('id').primaryKey(),
+  hash: bytes('hash').notNull(),
+  userId: text('user_id').notNull(),
+  device: text('device').notNull(),
+  createdAt: when('created_at').defaultNow(),
+  seenAt: when('seen_at').defaultNow(),
 });
 export const tries = churngrid.table('tries', {
   key: bytes('key').primaryKey(),

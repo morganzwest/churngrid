@@ -91,7 +91,7 @@ describe('a tenant', () => {
 
 describe('without a tenant', () => {
   it('the tables about people cannot be read at all', async () => {
-    expect(identity).toHaveLength(6);
+    expect(identity).toHaveLength(9);
     for (const table of identity) {
       const name = getTableName(table);
       expect(await code(t.db.withTenant(harbour, (tx) => tx.select().from(table))), name).toBe('42501');

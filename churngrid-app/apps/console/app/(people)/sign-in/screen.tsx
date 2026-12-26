@@ -23,8 +23,8 @@ export function Screen() {
         onSubmit={(e) => {
           e.preventDefault();
           run(async () => {
-            await ask('/auth/sign-in', valuesOf(form.current));
-            router.push('/second-step');
+            const { next } = await ask<{ next: string }>('/auth/sign-in', valuesOf(form.current));
+            router.push(next === 'ready' ? '/workspaces' : '/second-step');
           });
         }}
       >

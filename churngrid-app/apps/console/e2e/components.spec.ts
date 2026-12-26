@@ -195,3 +195,28 @@ test('sends the headers that keep a page to itself, and a new nonce each time', 
   }
   expect(policies[0]?.['content-security-policy']).not.toBe(policies[1]?.['content-security-policy']);
 });
+
+test('a six-digit code can be typed, pasted and corrected', async ({ page }) => {
+  await page.goto('/components');
+  const boxes = page.getByRole('group', { name: 'Six-digit code' }).first().getByRole('textbox');
+  const read = () => boxes.evaluateAll((all) => all.map((b) => (b as HTMLInputElement).value || '_').join(''));
+  await boxes.first().click();
+  await page.keyboard.type('12a34');
+  expect(await read()).toBe('1234__');
+  await page.keyboard.press('Backspace');
+  expect(await read()).toBe('123___');
+  await expect(boxes.nth(3)).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('9');
+  expect(await read()).toBe('129___');
+  // A whole code goes in the right place wherever it is pasted
+  await boxes.nth(2).evaluate((box) => {
+    const data = new DataTransfer();
+    data.setData('text', '987 654');
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  expect(await read()).toBe('987654');
+  // A phone fills the first box with all of it
+  await boxes.first().fill('123456');
+  expect(await read()).toBe('123456');
+});

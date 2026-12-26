@@ -10,6 +10,8 @@ export const organisations = churngrid.table('organisations', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   createdAt: when('created_at').defaultNow(),
+  trustDays: smallint('trust_days').notNull().default(30),
+  sessionHours: smallint('session_hours').notNull().default(12),
 });
 
 export const workspaces = churngrid.table('workspaces', {

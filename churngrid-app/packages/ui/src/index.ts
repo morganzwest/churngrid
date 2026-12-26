@@ -1,6 +1,7 @@
 export { Button, type ButtonProps, LinkButton } from './button.tsx';
 export { ColumnChart, LineChart, Reasons, type Series } from './charts.tsx';
 export { Code } from './code.tsx';
+export { CodeBoxes } from './code-boxes.tsx';
 export { DateField } from './date.tsx';
 export { addDays, longDay, readDay, today, writeDay } from './dates.ts';
 export { Dropdown } from './dropdown.tsx';

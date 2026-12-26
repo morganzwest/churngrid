@@ -260,10 +260,16 @@ importers:
       react-dom:
         specifier: ^19.3.0
         version: 19.3.1(react@19.3.1)
+      uqr:
+        specifier: ^0.1.3
+        version: 0.1.3
     devDependencies:
       '@axe-core/playwright':
         specifier: ^4.14.0
         version: 4.14.1(playwright-core@1.66.1)
+      '@churngrid/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
       '@playwright/test':
         specifier: ^1.66.0
         version: 1.66.1
@@ -294,6 +300,9 @@ importers:
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../ledger
+      '@churngrid/vault':
+        specifier: workspace:*
+        version: link:../vault
     devDependencies:
       '@churngrid/testing':
         specifier: workspace:*
@@ -2691,6 +2700,9 @@ packages:
     resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
+  uqr@0.1.3:
+    resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
+
   util-deprecate@1.0.2:
     resolution: {integrity: sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw==}
 
@@ -4837,6 +4849,8 @@ snapshots:
   undici-types@7.24.6: {}
 
   undici@8.14.1: {}
+
+  uqr@0.1.3: {}
 
   util-deprecate@1.0.2: {}
 

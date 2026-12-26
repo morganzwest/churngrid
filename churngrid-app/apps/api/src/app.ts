@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { type Auth, AuthFault, type From, type Session, TooBusy } from '@churngrid/auth';
+import { type Auth, AuthFault, type From, type Session, type SignedIn, TooBusy } from '@churngrid/auth';
 import { type ProblemKind, problem } from '@churngrid/contract';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -19,14 +19,22 @@ type C = Context<Env>;
 
 /** `__Host-` makes a browser refuse the cookie unless it is Secure, for this host only and for every path (SEC-15). */
 const COOKIE = '__Host-churngrid';
+/** Given to a device that was trusted. It is worth nothing without the password (FR-16). */
+const DEVICE = '__Host-churngrid-device';
 const short = z.string().max(400);
 const FORMS = {
   signUp: z.strictObject({ organisation: short, name: short, email: short, password: z.string().max(1000) }),
   signIn: z.strictObject({ email: short, password: z.string().max(1000) }),
+  code: z.strictObject({ code: short }),
+  second: z.union([
+    z.strictObject({ code: short, trust: z.boolean() }),
+    z.strictObject({ recovery: short, trust: z.boolean() }),
+  ]),
   email: z.strictObject({ email: short }),
   link: z.strictObject({ link: short }),
   reset: z.strictObject({ link: short, password: z.string().max(1000) }),
 };
+const SAFE = { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' } as const;
 /** Tied to one session, and useless without it. A page on another site can read neither. */
 const tokenFor = (secret: string) => createHmac('sha256', secret).update('churngrid csrf').digest('base64url');
 const same = (a: string, b: string) => {
@@ -115,6 +123,9 @@ export function makeApi(options: ApiOptions) {
       return next();
     };
 
+  const keep = (c: C, { secret, session }: SignedIn) =>
+    setCookie(c, COOKIE, secret, { ...SAFE, expires: session.expiresAt });
+
   app.get('/api/health', (c) => c.json({ ok: true }));
 
   app.post('/api/auth/sign-up', async (c) => {
@@ -123,15 +134,31 @@ export function makeApi(options: ApiOptions) {
   });
   app.post('/api/auth/confirm', async (c) => c.json(await auth.confirm((await read(c, FORMS.link)).link, from(c))));
   app.post('/api/auth/sign-in', async (c) => {
-    const { secret, session } = await auth.signIn(await read(c, FORMS.signIn), from(c));
-    setCookie(c, COOKIE, secret, {
-      path: '/',
-      secure: true,
-      httpOnly: true,
-      sameSite: 'Lax',
-      expires: session.expiresAt,
-    });
-    return c.json({ next: 'second-step' });
+    const signedIn = await auth.signIn(await read(c, FORMS.signIn), from(c), getCookie(c, DEVICE));
+    keep(c, signedIn);
+    return c.json({ next: signedIn.session.strength === 'full' ? 'ready' : 'second-step' });
+  });
+  app.post('/api/auth/second-step/begin', signedIn('password'), async (c) =>
+    c.json(await auth.second.begin(c.get('session'), from(c))),
+  );
+  app.post('/api/auth/second-step/confirm', signedIn('password'), async (c) => {
+    const { code } = await read(c, FORMS.code);
+    const { recoveryCodes, ...signedIn } = await auth.second.confirm(c.get('session'), code, from(c));
+    keep(c, signedIn);
+    return c.json({ recoveryCodes });
+  });
+  app.post('/api/auth/second-step', signedIn('password'), async (c) => {
+    const form = await read(c, FORMS.second);
+    const given =
+      'code' in form ? { kind: 'code' as const, code: form.code } : { kind: 'recovery' as const, code: form.recovery };
+    const { device, ...signedIn } = await auth.second.finish(
+      c.get('session'),
+      { ...given, trust: form.trust },
+      from(c),
+    );
+    keep(c, signedIn);
+    if (device) setCookie(c, DEVICE, device.secret, { ...SAFE, maxAge: device.days * 24 * 60 * 60 });
+    return c.json({ next: 'ready' });
   });
   app.post('/api/auth/forgot', async (c) => {
     await auth.forgot(await read(c, FORMS.email), from(c));
@@ -142,9 +169,14 @@ export function makeApi(options: ApiOptions) {
     await auth.reset(link, password, from(c));
     return c.json({ changed: true });
   });
-  app.get('/api/me', signedIn('password'), (c) => {
-    const { user, strength } = c.get('session');
-    return c.json({ name: user.name, email: user.email, strength, token: tokenFor(c.get('secret')) });
+  app.get('/api/me', signedIn('password'), async (c) => {
+    const { user } = c.get('session');
+    const next = await auth.second.next(c.get('session'));
+    return c.json({ name: user.name, email: user.email, ...next, token: tokenFor(c.get('secret')) });
+  });
+  app.get('/api/organisations', signedIn('full'), async (c) => {
+    const all = await auth.organisationsOf(c.get('session').user.id);
+    return c.json({ organisations: all.map(({ id, name, role }) => ({ id, name, role })) });
   });
   app.post('/api/auth/sign-out', signedIn('password'), async (c) => {
     await auth.signOut(c.get('session'), from(c));

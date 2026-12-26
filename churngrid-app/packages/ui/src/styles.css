@@ -2321,3 +2321,35 @@ th button {
     padding-top: 52px;
   }
 }
+fieldset.otp {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.qr {
+  width: 168px;
+  height: 168px;
+  border-radius: 6px;
+  flex: none;
+}
+.beside {
+  flex-basis: 150px;
+}
+.wrap {
+  overflow-wrap: anywhere;
+}
+.codes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19ch, 1fr));
+  gap: 6px 18px;
+}
+.page.narrow {
+  max-width: 920px;
+}
+.page.narrow .brand {
+  padding: 0;
+}

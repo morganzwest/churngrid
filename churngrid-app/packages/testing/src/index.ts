@@ -6,6 +6,9 @@ import postgres from 'postgres';
 
 export const ACTOR: Actor = { kind: 'person', id: 'usr_test', route: 'Console', address: null };
 
+/** A password hash that takes a millisecond. The real one is tested by itself, at its full cost. */
+export const QUICK = { memory: 1024, passes: 1, parallelism: 1, tagLength: 32 };
+
 export interface TestDatabase {
   db: Db;
   urls: { admin: string; owner: string; app: string; privacy: string };

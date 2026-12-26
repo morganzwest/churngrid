@@ -118,7 +118,7 @@ export function makeParts(s: Settings) {
   });
   return {
     db,
-    auth: new Auth({ db, address: s.CHURNGRID_ADDRESS, breached }),
+    auth: new Auth({ db, vault, address: s.CHURNGRID_ADDRESS, breached }),
     mailer: s.CHURNGRID_MAIL ? new Mailer(outside, { url: s.CHURNGRID_MAIL, from: s.CHURNGRID_MAIL_FROM }) : undefined,
     tokens,
     outside,

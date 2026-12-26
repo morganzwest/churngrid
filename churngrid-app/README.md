@@ -37,7 +37,7 @@ To look at it, run `pnpm try` and open `http://localhost:53000`. It uses a throw
 | `packages/egress`   | The guard, the only way out to the internet, and the client that goes through it                                    |
 | `packages/queue`    | Jobs that survive a crash, with a fair share for each organisation                                                  |
 | `packages/ui`       | Every control on every screen, and the frame around them                                                            |
-| `packages/auth`     | Accounts, passwords, links and sessions. The only package that can read who people are                              |
+| `packages/auth`     | Accounts, passwords, second steps and sessions. The only package that can read who people are                       |
 | `packages/mail`     | Sends plain-text email through your own mail server                                                                 |
 | `apps/console`      | The website. `/components` shows every control, in development only                                                 |
 | `apps/api`          | The API, the background worker, and the program that prepares a new version                                         |

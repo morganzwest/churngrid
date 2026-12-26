@@ -9,7 +9,13 @@ export { azureToken, googleToken } from './tokens.ts';
 
 /** What a sealed value may be for. One sealed for a database password will not open as a webhook secret. */
 export type Purpose =
-  'source.credential' | 'webhook.secret' | 'hubspot.token' | 'accounting.token' | 'connection.key' | 'sso.secret';
+  | 'source.credential'
+  | 'webhook.secret'
+  | 'hubspot.token'
+  | 'accounting.token'
+  | 'connection.key'
+  | 'sso.secret'
+  | 'authenticator.key';
 
 /** Deliberately says nothing about why. The reason would only help somebody trying things. */
 export class CannotOpen extends Error {

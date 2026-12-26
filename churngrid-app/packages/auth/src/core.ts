@@ -1,0 +1,218 @@
+import { type Actor, type AuditType, newId, type Role } from '@churngrid/contract';
+import { and, type Db, eq, gt, ne, sql, type Tenant, type Tx } from '@churngrid/db';
+import { asPeople, mails, sessions, tries } from '@churngrid/db/people';
+import { append } from '@churngrid/ledger';
+import type { Vault } from '@churngrid/vault';
+import { type PasswordCost, Passwords } from './password.ts';
+import { deviceName, fingerprint, newSecret } from './secrets.ts';
+import { ADDRESS, count } from './tries.ts';
+
+export const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+
+export const LASTS = { confirm: 24 * HOUR, reset: 30 * MINUTE, password: 15 * MINUTE };
+export const FORM = 'Check the marked fields.';
+
+export interface FieldFault {
+  field: string;
+  message: string;
+}
+/** Something the person can be told. Its words never say whether an email has an account. */
+export class AuthFault extends Error {
+  override readonly name = 'AuthFault';
+  readonly kind: 'form' | 'refused' | 'locked' | 'link';
+  readonly faults: FieldFault[];
+  /** Seconds until it is worth trying again. */
+  readonly wait: number | undefined;
+  constructor(kind: AuthFault['kind'], message: string, more: { faults?: FieldFault[]; wait?: number } = {}) {
+    super(message);
+    this.kind = kind;
+    this.faults = more.faults ?? [];
+    this.wait = more.wait;
+  }
+}
+
+/** Where a request came from. */
+export interface From {
+  address: string | null;
+  agent?: string | undefined;
+}
+export interface Session {
+  id: string;
+  strength: 'password' | 'full';
+  expiresAt: Date;
+  user: { id: string; name: string; email: string };
+}
+/** The secret goes to the browser and is kept nowhere else. */
+export interface SignedIn {
+  secret: string;
+  session: Session;
+}
+export interface Belongs {
+  id: string;
+  name: string;
+  role: Role;
+  /** What this organisation allows (FR-16). */
+  trustDays: number;
+  sessionHours: number;
+}
+export interface Mail {
+  to: string;
+  subject: string;
+  text: string;
+}
+export interface AuthOptions {
+  db: Db;
+  /** Seals the key of each authenticator app. */
+  vault: Vault;
+  /** Where people open ChurnGrid, such as https://churngrid.example. The only place an email links to (SEC-26). */
+  address: string;
+  breached: (password: string) => Promise<boolean>;
+  now?: () => Date;
+  /** Every answer about an account takes at least this long, so that its time says nothing. */
+  evenMs?: number;
+  /** For tests only. An installation leaves it out and gets the full cost. */
+  passwordCost?: PasswordCost;
+}
+
+export const lockedFor = (until: Date, now: Date) => {
+  const wait = Math.max(1, Math.ceil((until.getTime() - now.getTime()) / 1000));
+  const minutes = Math.ceil(wait / 60);
+  return new AuthFault('locked', `Too many tries. Wait ${minutes} minute${minutes === 1 ? '' : 's'} and try again.`, {
+    wait,
+  });
+};
+
+export const person = (id: string, from: From): Actor => ({
+  kind: 'person',
+  id,
+  route: 'Console',
+  address: from.address,
+});
+
+/** What every part of signing in is made of. Not exported from the package. */
+export class Core {
+  readonly o: Required<Omit<AuthOptions, 'passwordCost'>>;
+  readonly passwords: Passwords;
+  constructor(options: AuthOptions) {
+    this.passwords = new Passwords(options.passwordCost);
+    this.o = { now: () => new Date(), evenMs: 500, ...options, address: options.address.replace(/\/+$/, '') };
+  }
+
+  people<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.o.db.withoutTenant((tx) => asPeople(tx, () => work(tx)));
+  }
+
+  /** Answers after the same time whatever was found, and whether or not it worked. */
+  async evenly<T>(work: (now: Date) => Promise<T>): Promise<T> {
+    const even = new Promise((done) => setTimeout(done, this.o.evenMs));
+    try {
+      return await work(this.o.now());
+    } finally {
+      await even;
+    }
+  }
+
+  /** Stops an address that is over its limit, without adding to its count. */
+  async addressMay(from: From, now: Date): Promise<void> {
+    if (!from.address) return;
+    const key = fingerprint(`address:${from.address}`);
+    const [row] = await this.people((tx) =>
+      tx.select({ until: tries.lockedUntil }).from(tries).where(eq(tries.key, key)),
+    );
+    if (row?.until && row.until > now) throw lockedFor(row.until, now);
+  }
+  async slowDown(from: From, now: Date): Promise<void> {
+    const { address } = from;
+    if (!address) return;
+    const { lockedUntil } = await this.people((tx) => count(tx, 'address', address, ADDRESS, now));
+    if (lockedUntil) throw lockedFor(lockedUntil, now);
+  }
+
+  async queue(
+    tx: Tx,
+    kind: (typeof mails.$inferInsert)['kind'],
+    to: { userId: string } | { signUpId: string },
+    now: Date,
+  ): Promise<void> {
+    if ('userId' in to) {
+      const [recent] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(mails)
+        .where(
+          and(eq(mails.userId, to.userId), eq(mails.kind, kind), gt(mails.createdAt, new Date(now.getTime() - HOUR))),
+        );
+      if ((recent?.n ?? 0) >= 3) return;
+    }
+    await tx.insert(mails).values({ id: newId('mail'), kind, ...to, createdAt: now, runAfter: now });
+  }
+
+  async begin(
+    tx: Tx,
+    user: { id: string; name: string; email: string },
+    strength: Session['strength'],
+    from: From,
+    now: Date,
+    more: { lasts?: number; provedAt?: Date } = {},
+  ): Promise<SignedIn> {
+    const secret = newSecret();
+    const id = newId('session');
+    const expiresAt = new Date(now.getTime() + (more.lasts ?? LASTS.password));
+    await tx.insert(sessions).values({
+      id,
+      hash: fingerprint(secret),
+      userId: user.id,
+      strength,
+      device: deviceName(from.agent),
+      address: from.address,
+      createdAt: now,
+      seenAt: now,
+      expiresAt,
+      provedAt: more.provedAt ?? null,
+    });
+    // One half-finished sign-in at a time is enough
+    await tx
+      .delete(sessions)
+      .where(and(eq(sessions.userId, user.id), eq(sessions.strength, 'password'), ne(sessions.id, id)));
+    return { secret, session: { id, strength, expiresAt, user: { id: user.id, name: user.name, email: user.email } } };
+  }
+
+  organisationsOf(userId: string): Promise<Belongs[]> {
+    return this.people(async (tx) => {
+      const rows = await tx.execute<{
+        org_id: string;
+        name: string;
+        role: Role;
+        status: string;
+        trust_days: number;
+        session_hours: number;
+      }>(sql`select * from churngrid.organisations_of(${userId})`);
+      return rows
+        .filter((r) => r.status === 'active')
+        .map((r) => ({
+          id: r.org_id,
+          name: r.name,
+          role: r.role,
+          trustDays: r.trust_days,
+          sessionHours: r.session_hours,
+        }));
+    });
+  }
+
+  /** The strictest of what the person's organisations allow. */
+  async limits(userId: string): Promise<{ trustDays: number; lasts: number }> {
+    const all = await this.organisationsOf(userId);
+    return {
+      trustDays: Math.min(30, ...all.map((o) => o.trustDays)),
+      lasts: Math.min(24, ...all.map((o) => o.sessionHours)) * HOUR,
+    };
+  }
+
+  /** Writes to the audit trail of every organisation the person belongs to. */
+  async tell(userId: string, from: From, type: AuditType, text: string): Promise<void> {
+    for (const { id } of await this.organisationsOf(userId)) {
+      const tenant: Tenant = { orgId: id, actor: person(userId, from) };
+      await this.o.db.withTenant(tenant, (tx) => append(tx, tenant, { type, text }));
+    }
+  }
+}
