@@ -7,10 +7,12 @@ import { basename } from 'node:path';
 
 const git = (...args) => spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30 }).stdout ?? '';
 const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// The person's own details come from their machine, so that this file does not hold them either
+// The person's own details come from their machine, so that this file does not hold them either. An address set for this
+// repository alone was chosen to be public, so only the one for everything else on the machine is private
+const agreed = git('config', '--local', 'user.email').trim();
 const own = [
   git('config', 'user.name').trim(),
-  git('config', 'user.email').trim().split('@')[0],
+  git('config', '--global', 'user.email').trim().split('@')[0],
   basename(homedir()),
 ].filter((text) => text.length > 3 && !/^(root|runner|ubuntu|admin|administrator|user|home)$/i.test(text));
 
@@ -58,9 +60,9 @@ if (process.argv.includes('--before-publishing')) {
     look(`${name} in history (${id.slice(0, 8)})`, git('cat-file', 'blob', id));
   }
   const authors = new Set(git('log', '--all', '--format=%ae%n%ce').split('\n').filter(Boolean));
-  const open = [...authors].filter((a) => !/@users\.noreply\.github\.com$|@.*\.example$/.test(a));
+  const open = [...authors].filter((a) => a !== agreed && !/@users\.noreply\.github\.com$|@.*\.example$/.test(a));
   if (open.length) {
-    console.log(`The commits carry ${open.length} personal email address${open.length > 1 ? 'es' : ''}`);
+    console.log(`The commits carry ${open.length} email address${open.length > 1 ? 'es' : ''} that nobody agreed to publish`);
     found += open.length;
   }
 }
