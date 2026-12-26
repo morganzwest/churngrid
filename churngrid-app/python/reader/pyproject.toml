@@ -3,10 +3,10 @@ name = "churngrid-reader"
 version = "0.0.1"
 description = "Opens files and sources that nobody has checked yet"
 requires-python = ">=3.13"
-dependencies = ["churngrid-contract", "churngrid-service"]
+dependencies = ["churngrid-contract", "churngrid-service", "pyarrow>=23.0"]
 
 [dependency-groups]
-dev = ["pytest>=9.2", "ruff==0.17.*"]
+dev = ["hypothesis>=6.179", "pytest>=9.2", "pytest-xdist>=3.8", "ruff==0.17.*"]
 
 [tool.uv.sources]
 churngrid-contract = { path = "../contract", editable = true }
@@ -21,3 +21,9 @@ packages = ["churngrid_reader"]
 
 [tool.ruff]
 extend = "../service/pyproject.toml"
+
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/*" = ["E501", "S101", "S311", "S603"]
+
+[tool.pytest.ini_options]
+addopts = "-q -n 6"

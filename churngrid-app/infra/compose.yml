@@ -142,8 +142,10 @@ services:
       args: { HOME_FOLDER: churngrid-app/python/reader, MODULE: churngrid_reader }
     environment: { CHURNGRID_TOKEN_PUBLIC_KEY: "${CHURNGRID_TOKEN_PUBLIC_KEY:?}" }
     networks: [reader]
-    tmpfs: ["/tmp:size=8g,mode=1777,noexec,nosuid,nodev"]
-    mem_limit: 4g
+    tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid,nodev"]
+    # On a disk, because uploads can be larger than the memory. Only encrypted files are ever written here
+    volumes: ["reader-scratch:/scratch"]
+    mem_limit: 6g
     pids_limit: 200
 
   guard:
@@ -167,4 +169,5 @@ networks:
 volumes:
   front:
   postgres:
+  reader-scratch:
   storage:

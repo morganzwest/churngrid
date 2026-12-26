@@ -45,4 +45,4 @@ To look at it, run `pnpm try` and open `http://localhost:53000`. It uses a throw
 | `packages/testing`  | A real throwaway database and made-up tenants for tests                                                             |
 | `python/contract`   | The generated Python classes                                                                                        |
 | `python/service`    | What the reader and the engine share: tokens, encrypted files, and a limited process for each job                   |
-| `python/reader`     | Opens files and connections it cannot trust. A skeleton for now                                                     |
+| `python/reader`     | Opens files it cannot trust: CSV, TSV, JSON, XLSX and Parquet, each in a program that is shut in                    |

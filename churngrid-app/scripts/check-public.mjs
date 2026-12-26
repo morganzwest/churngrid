@@ -62,7 +62,9 @@ if (process.argv.includes('--before-publishing')) {
   const authors = new Set(git('log', '--all', '--format=%ae%n%ce').split('\n').filter(Boolean));
   const open = [...authors].filter((a) => a !== agreed && !/@users\.noreply\.github\.com$|@.*\.example$/.test(a));
   if (open.length) {
-    console.log(`The commits carry ${open.length} email address${open.length > 1 ? 'es' : ''} that nobody agreed to publish`);
+    console.log(
+      `The commits carry ${open.length} email address${open.length > 1 ? 'es' : ''} that nobody agreed to publish`,
+    );
     found += open.length;
   }
 }

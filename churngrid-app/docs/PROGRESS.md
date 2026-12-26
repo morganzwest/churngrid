@@ -18,6 +18,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 | T1.3 Passkeys and asking again           | Done         | Passkeys, the ten-minute rule, moving to a new phone, and the security half of Your account. Asked again today: a new phone, new recovery codes and a new passkey. The other changes in FR-18 join as they are built. Tried with Chromium's virtual device, not a real one |
 | T1.4 Organisations, workspaces and team  | Done         | Make and switch workspaces, invite, change roles, remove and leave. Every route is called as every role and compared with the matrix. Suspending comes with SCIM (Phase 10). Workspace settings and deletion are not built                                                 |
 | T1.5 Audit trail and account pages       | Done         | Both trails with filters, one entry in full, checking and download. Choosing colours. The switch for the weekly digest comes with the digest                                                                                                                               |
+| T2.1 Safe file reading                   | Done         | Five kinds of file, 37 hostile files and 2,000 damaged ones. 1 GB of CSV takes 37 seconds and 126 MB of memory. The sandbox itself needs Linux, so its tests run in a container. On Windows and macOS files are read without it, for development only                      |
 
 ## Differences from the plan
 
@@ -46,4 +47,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **Team is a page of its own for now.** It moves into Settings when the other settings are built.
 - **The worker compares each hourly copy of the audit chains with the one before,** and logs `audit-chain-changed` or `audit-chain-gone`. Until now the copies were made but nothing looked at them. "Check the chain" compares with the last two days of copies as well.
 - **The trail is downloaded as a file, not copied to the clipboard** as in the prototype, because a real trail can be too long for that.
+- **XLSX is read with Python's own zip and XML parsers, not `python-calamine`.** Calamine holds a whole sheet in memory, including the empty space around a stray cell far away. Reading it as a stream keeps memory low, stops at the first `DOCTYPE`, and adds no library that touches hostile files.
+- **The reader keeps files encrypted on its disk** and opens them a piece at a time in memory. The plan's scratch space was in memory, where a 5 GB upload did not fit.
+- **Hidden sheets are left out,** and the preview says so, because whoever sends a workbook often does not know they are there.
 - **What somebody searched for in the trail is not written down when they download it,** only that they searched, because it may be a name (FR-112).

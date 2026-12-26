@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import io
 import struct
 import tempfile
 import urllib.request
@@ -36,6 +37,66 @@ def _pieces(source: Iterable[bytes], size: int) -> Iterator[tuple[bytes, bool]]:
             yield bytes(waiting[:size]), False
             del waiting[:size]
     yield bytes(waiting), True
+
+
+def sealed_size(size: int) -> int:
+    """How long the encrypted file is, for contents of this size."""
+    return HEADER + size + TAG * max(1, -(-size // PIECE))
+
+
+class Sealed(io.RawIOBase):
+    """An encrypted file read from any place in it. Nothing readable is ever written to a disk."""
+
+    def __init__(self, file: IO[bytes], key: bytes, size: int) -> None:
+        self._file = file
+        self._lock = AESGCM(key)
+        self._size = size
+        self._last = max(1, -(-size // PIECE)) - 1
+        self._at = 0
+        self._held = -1
+        self._piece = b""
+        if file.seek(0, io.SEEK_END) != sealed_size(size):
+            raise DamagedFileError
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._at
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        start = {io.SEEK_SET: 0, io.SEEK_CUR: self._at, io.SEEK_END: self._size}[whence]
+        if start + offset < 0:
+            raise ValueError("Before the start of the file")
+        self._at = start + offset
+        return self._at
+
+    def readinto(self, into: bytearray | memoryview) -> int:  # type: ignore[override]
+        view = memoryview(into).cast("B")
+        done = 0
+        while done < len(view) and self._at < self._size:
+            number, inside = divmod(self._at, PIECE)
+            if number != self._held:
+                self._piece, self._held = self._open(number), number
+            part = self._piece[inside : inside + len(view) - done]
+            view[done : done + len(part)] = part
+            done += len(part)
+            self._at += len(part)
+        return done
+
+    def _open(self, number: int) -> bytes:
+        self._file.seek(HEADER + number * (PIECE + TAG))
+        wanted = (PIECE if number < self._last else self._size - number * PIECE) + TAG
+        locked = b""
+        while len(locked) < wanted and (more := self._file.read(wanted - len(locked))):
+            locked += more
+        try:
+            return self._lock.decrypt(_nonce(number, number == self._last), locked, None)
+        except (InvalidTag, ValueError):
+            raise DamagedFileError from None
 
 
 def encrypt(source: Iterable[bytes], key: bytes, start: bytes) -> Iterator[bytes]:
@@ -104,6 +165,28 @@ def fetch(given: FilePass, most: int, wait: float = 60) -> IO[bytes]:
             out.close()
             raise
     out.seek(0)
+    return out
+
+
+def fetch_sealed(given: FilePass, most: int, wait: float = 60) -> IO[bytes]:
+    """The file as it is kept, still encrypted, for `Sealed` to read."""
+    if given.size is None or given.size > most:
+        raise DamagedFileError
+    out = tempfile.TemporaryFile()
+    try:
+        with _storage.open(_checked(str(given.url)), timeout=wait) as answer:
+            left = sealed_size(given.size)
+            while chunk := answer.read(min(PIECE * 4, left + 1)):
+                left -= len(chunk)
+                if left < 0:
+                    break
+                out.write(chunk)
+        if left != 0:
+            raise DamagedFileError
+        out.flush()
+    except BaseException:
+        out.close()
+        raise
     return out
 
 
