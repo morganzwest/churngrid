@@ -1,7 +1,7 @@
 [project]
 name = "churngrid-engine"
 version = "0.0.1"
-description = "Prepares, trains, scores and explains. Private."
+description = "Prepares, trains, scores and explains."
 requires-python = ">=3.13"
 dependencies = ["churngrid-contract"]
 

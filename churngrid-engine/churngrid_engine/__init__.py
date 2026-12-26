@@ -1,4 +1,4 @@
-"""The full ChurnGrid engine. Private: nothing here may be described in churngrid-app."""
+"""The ChurnGrid engine."""
 
 from churngrid_contract import CONTRACT_VERSION
 from churngrid_contract.models import EngineAbout

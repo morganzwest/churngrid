@@ -7,7 +7,7 @@ const checks = {
   'Lint, no pickle and no way out': uv('ruff', 'check', '.'),
   Boundaries: uv('lint-imports'),
   Tests: uv('pytest'),
-  'No private details in churngrid-app': uv('python', 'scripts/check_app_is_clean.py'),
+  'No personal details': ['scripts/check-public.mjs'],
 };
 let failed = 0;
 for (const [name, args] of Object.entries(checks)) {
