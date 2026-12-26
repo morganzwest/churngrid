@@ -340,7 +340,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 - **FR-15** Eight recovery codes, shown once, stored only as hashes, each usable once. Making new ones cancels the old set.
 - **FR-16** "Trust this device" lasts 30 days by default (never, 7 or 30). Sessions last 12 hours by default (4, 8, 12 or 24). Owners and Admins set both for the organisation.
 - **FR-17** Five wrong passwords or codes lock the account for 15 minutes, and its owner is told by email. An address that tries many accounts is slowed down too. The answer never says whether the email exists.
-- **FR-18** Asked again for a code within 10 minutes of use: making an API key, showing a SCIM token, changing SSO, erasing a record, deleting a workspace, changing someone's role, moving to a new phone.
+- **FR-18** Asked again for a code or a passkey, unless one was given in the last 10 minutes: making an API key, showing a SCIM token, changing SSO, erasing a record, deleting a workspace, changing someone's role, moving to a new phone, making new recovery codes, adding a passkey.
 - **FR-19** Your account lists passkeys, trusted devices and current sessions, and can end each one.
 - **FR-20** The authenticator secret is sealed with the organisation's key (SEC-10). Moving to a new phone keeps the old one working until the new one is confirmed.
 
@@ -821,7 +821,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | Table | Holds |
 |---|---|
 | `organisations`, `workspaces` | Names, region, sign-in rules, second-approval switch, retention |
-| `users`, `accounts`, `sessions`, `passkeys`, `two_factor`, `recovery_codes`, `trusted_devices` | Identity. Not tenant tables. Read only by `packages/auth` |
+| `users`, `sign_ups`, `links`, `mails`, `tries`, `sessions`, `authenticators`, `recovery_codes`, `trusted_devices`, `passkeys`, `challenges` | Identity. Not tenant tables. Read only by `packages/auth` |
 | `members`, `invitations` | Who belongs, with which role, and where it came from (invited, SSO, SCIM) |
 | `sso_connections`, `domains`, `scim_tokens`, `scim_groups` | Company sign-on and directory |
 | `sealed_values` | Encrypted credentials: ciphertext, nonce, tag, key version |
