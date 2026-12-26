@@ -21,10 +21,10 @@ Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matchin
 
 ## Commands
 
-| | |
-|---|---|
-| `pnpm check` | Every check. Needs Docker. About 10 seconds |
-| `pnpm check:fast` | The same without Docker or the network |
-| `node scripts/check-the-checks.mjs` | Plants faults and makes sure they are caught |
-| `pnpm dev:up` then `pnpm db:migrate` | Local database, storage and traces |
-| `pnpm format` | Tidies everything |
+|                                      |                                              |
+| ------------------------------------ | -------------------------------------------- |
+| `pnpm check`                         | Every check. Needs Docker. About 10 seconds  |
+| `pnpm check:fast`                    | The same without Docker or the network       |
+| `node scripts/check-the-checks.mjs`  | Plants faults and makes sure they are caught |
+| `pnpm dev:up` then `pnpm db:migrate` | Local database, storage and traces           |
+| `pnpm format`                        | Tidies everything                            |
