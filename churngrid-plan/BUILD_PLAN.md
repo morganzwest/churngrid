@@ -803,7 +803,7 @@ Boundaries checked in CI: only `packages/db` opens a database connection; only `
 
 | For | Choice |
 |---|---|
-| Console | Next.js, React, Tailwind CSS, components matching the prototype, charts drawn as SVG |
+| Console | Next.js, React, the prototype's own style sheet, components matching the prototype, charts drawn as SVG |
 | API | Node, Hono, zod, Drizzle, pino |
 | Sign-in | Better Auth, `@node-saml/node-saml`, our own SCIM |
 | Engine | Python 3.13, Polars, DuckDB, PyArrow, XGBoost, Pydantic, FastAPI, `python-calamine` with `defusedxml` checks for XLSX |

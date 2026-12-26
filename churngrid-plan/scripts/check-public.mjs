@@ -1,6 +1,7 @@
 // Every repository is written as if anyone can read it. This looks for personal details that do not belong in one.
 // With --before-publishing it also reads every past version of every file, and the addresses on the commits.
 import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
 
@@ -20,7 +21,7 @@ const LOOK_FOR = [
   ...(own.length ? [['your own name', new RegExp(`\\b(?:${own.map(literal).join('|')})\\b`, 'i')]] : []),
 ];
 const ALLOWED = [/noreply@anthropic\.com/i, /git@github\.com/i, /\/v\d[\w.]*@sha256/i];
-const SKIP = /(^|\/)(pnpm-lock\.yaml|uv\.lock|icons\.js)$|\.(png|woff2?|ico|parquet)$/;
+const SKIP = /(^|\/)(pnpm-lock\.yaml|uv\.lock|icons\.js)$|\.(png|woff2?|ico|parquet|cgf)$/;
 
 let found = 0;
 const look = (where, text) => {
@@ -36,9 +37,16 @@ const look = (where, text) => {
 
 const listed = git('ls-files', '-co', '--exclude-standard')
   .split('\n')
-  .filter((f) => f && !SKIP.test(f));
-const { readFileSync, existsSync } = await import('node:fs');
-for (const file of listed) if (existsSync(file)) look(file, readFileSync(file, 'utf8'));
+  .filter((f) => f && !SKIP.test(f) && existsSync(f));
+for (const file of listed) {
+  const text = readFileSync(file, 'utf8');
+  // Nobody reads a file like this in a review, so only the kinds named above may be here
+  if (text.includes('\0')) {
+    console.log(`${file} is not text, and is not a kind of file that belongs here`);
+    found++;
+  }
+  look(file, text);
+}
 
 if (process.argv.includes('--before-publishing')) {
   const now = new Set(listed);
