@@ -1,0 +1,92 @@
+/** Writes the JSON Schema and the Python classes. With --check it changes nothing and fails if they are stale. */
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import { EngineAbout, JobClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
+import { Problem } from './src/problems.ts';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const check = process.argv.includes('--check');
+const all = { EngineAbout, JobClaims, Problem, ScoreRequest, ScoreResult };
+
+const $defs: Record<string, unknown> = {};
+for (const [name, schema] of Object.entries(all)) {
+  const { $schema: _, $defs: inner, ...rest } = z.toJSONSchema(schema, { io: 'output', reused: 'inline' });
+  Object.assign($defs, inner);
+  // A schema with an ID is given as a reference to itself. Keep the definition, not the reference
+  if (!('$ref' in rest)) $defs[name] = rest;
+}
+const text = JSON.stringify(
+  {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    title: 'ChurnGrid contract',
+    $defs: Object.fromEntries(Object.entries($defs).sort(([a], [b]) => a.localeCompare(b))),
+  },
+  null,
+  2,
+).replaceAll('#/definitions/', '#/$defs/');
+
+const work = mkdtempSync(join(tmpdir(), 'churngrid-contract-'));
+try {
+  const schema = join(work, 'contract.schema.json');
+  const python = join(work, 'models.py');
+  writeFileSync(schema, `${text}\n`);
+  const uv = (...args: string[]) =>
+    execFileSync(
+      process.execPath,
+      [join(root, 'scripts/uv.mjs'), 'run', '--project', join(root, 'python/contract'), ...args],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+  uv(
+    'datamodel-codegen',
+    '--input',
+    schema,
+    '--input-file-type',
+    'jsonschema',
+    '--output',
+    python,
+    '--output-model-type',
+    'pydantic_v2.BaseModel',
+    '--target-python-version',
+    '3.13',
+    '--use-annotated',
+    '--use-standard-collections',
+    '--use-union-operator',
+    '--field-constraints',
+    '--disable-timestamp',
+    '--base-class',
+    'churngrid_contract.base.Message',
+    '--extra-fields',
+    'forbid',
+    '--enum-field-as-literal',
+    'all',
+    '--collapse-root-models',
+    '--formatters',
+    'builtin',
+    '--use-schema-description',
+    '--custom-file-header',
+    '# Generated from packages/contract. Do not edit: run `pnpm contract:generate`.',
+  );
+  uv('ruff', 'format', '--quiet', '--config', join(root, 'python/contract/pyproject.toml'), python);
+  const files: [string, string][] = [
+    [schema, join(root, 'packages/contract/generated/contract.schema.json')],
+    [python, join(root, 'python/contract/churngrid_contract/models.py')],
+  ];
+  const read = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8').replaceAll('\r\n', '\n') : '');
+  const stale = files.filter(([from, to]) => read(from) !== read(to));
+  if (check && stale.length > 0) {
+    console.error(`Out of date: ${stale.map(([, to]) => to).join(', ')}. Run pnpm contract:generate.`);
+    process.exitCode = 1;
+  }
+  if (!check)
+    for (const [from, to] of stale) {
+      mkdirSync(dirname(to), { recursive: true });
+      writeFileSync(to, read(from));
+      console.log(`Wrote ${to}`);
+    }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}

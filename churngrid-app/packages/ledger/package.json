@@ -1,0 +1,17 @@
+{
+  "name": "@churngrid/ledger",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@churngrid/contract": "workspace:*",
+    "@churngrid/db": "workspace:*"
+  },
+  "devDependencies": {
+    "@churngrid/testing": "workspace:*",
+    "postgres": "^4.3.0"
+  }
+}

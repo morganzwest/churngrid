@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs"],
+      "ignoreDependencies": ["@secretlint/secretlint-rule-preset-recommend", "dependency-cruiser", "secretlint"]
+    },
+    "packages/*": { "entry": ["test/**/*.test.ts"] }
+  }
+}

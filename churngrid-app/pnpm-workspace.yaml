@@ -1,0 +1,13 @@
+packages:
+  - packages/*
+  - apps/*
+
+# Only these may run a script when installed
+allowBuilds:
+  esbuild: true
+  protobufjs: false
+  cpu-features: false
+  ssh2: false
+
+# A version must be a few days old before it is used, so that a bad release is found by others first
+minimumReleaseAge: 4320

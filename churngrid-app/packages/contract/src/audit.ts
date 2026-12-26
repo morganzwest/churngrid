@@ -1,0 +1,100 @@
+import { z } from 'zod';
+
+/** Every kind of audit entry, from section 10.3 of the plan. A new kind is added here first. */
+export const AUDIT_TYPES = [
+  'signin.ok',
+  'signin.failed',
+  'mfa.enrolled',
+  'mfa.changed',
+  'mfa.codes',
+  'session.ended',
+  'security.changed',
+  'sso.changed',
+  'scim.changed',
+  'member.invited',
+  'member.changed',
+  'member.removed',
+  'org.created',
+  'workspace.created',
+  'workspace.changed',
+  'workspace.deleted',
+  'goal.created',
+  'goal.changed',
+  'goal.deleted',
+  'bands.saved',
+  'source.added',
+  'source.synced',
+  'source.failed',
+  'source.approved',
+  'source.removed',
+  'map.saved',
+  'map.names',
+  'recipe.saved',
+  'leak.removed',
+  'jev.question',
+  'connection.changed',
+  'hubspot.changed',
+  'model.started',
+  'model.trained',
+  'model.cancelled',
+  'model.requested',
+  'model.approved',
+  'model.refused',
+  'model.withdrawn',
+  'model.live',
+  'model.checked',
+  'policy.saved',
+  'scores.run',
+  'scores.file',
+  'scores.copied',
+  'score.single',
+  'record.viewed',
+  'data.copied',
+  'action.created',
+  'action.changed',
+  'action.done',
+  'digest.on',
+  'digest.off',
+  'digest.changed',
+  'digest.sent',
+  'digest.test',
+  'digest.optout',
+  'report.made',
+  'report.changed',
+  'report.downloaded',
+  'key.created',
+  'key.replaced',
+  'key.revoked',
+  'hook.changed',
+  'privacy.retention',
+  'privacy.exported',
+  'privacy.erased',
+  'audit.copied',
+  'audit.checked',
+  'access.denied',
+] as const;
+export const AuditType = z.enum(AUDIT_TYPES).meta({ id: 'AuditType' });
+export type AuditType = z.infer<typeof AuditType>;
+
+export const Route = z.enum(['Console', 'API', 'HubSpot', 'SCIM', 'Schedule']).meta({ id: 'Route' });
+
+export const Actor = z
+  .strictObject({
+    kind: z.enum(['person', 'key', 'system']),
+    id: z.string().min(1).max(80),
+    route: Route,
+    address: z.string().max(60).nullable(),
+  })
+  .meta({ id: 'Actor' });
+export type Actor = z.infer<typeof Actor>;
+
+export const NewAuditEntry = z
+  .strictObject({
+    type: AuditType,
+    text: z.string().min(1).max(500),
+    goal: z.string().max(80).nullable().default(null),
+    ref: z.string().max(200).nullable().default(null),
+    detail: z.record(z.string(), z.json()).nullable().default(null),
+  })
+  .meta({ id: 'NewAuditEntry' });
+export type NewAuditEntry = z.input<typeof NewAuditEntry>;

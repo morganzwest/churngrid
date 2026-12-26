@@ -1,0 +1,119 @@
+# Generated from packages/contract. Do not edit: run `pnpm contract:generate`.
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Any, Literal
+
+from churngrid_contract.base import Message
+from pydantic import AnyUrl, ConfigDict, Field, RootModel
+from typing_extensions import TypeAliasType
+
+
+class ChurngridContract(RootModel[Any]):
+    root: Annotated[Any, Field(title="ChurnGrid contract")]
+
+
+class Chances(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field_30: Annotated[float | None, Field(alias="30", ge=0.0, le=1.0)] = None
+    field_60: Annotated[float | None, Field(alias="60", ge=0.0, le=1.0)] = None
+    field_90: Annotated[float | None, Field(alias="90", ge=0.0, le=1.0)] = None
+    field_180: Annotated[float | None, Field(alias="180", ge=0.0, le=1.0)] = None
+
+
+class EngineAbout(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    contract: Annotated[int, Field(ge=1, le=9007199254740991)]
+    name: Annotated[str, Field(max_length=60, min_length=1)]
+    version: Annotated[str, Field(max_length=60, min_length=1)]
+    can: list[Literal["windows", "forecast", "compare_methods", "impact", "drift"]]
+
+
+class JobClaims(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    job: Annotated[str, Field(pattern="^job_[0-9A-HJKMNP-TV-Z]{26}$")]
+    org: Annotated[str, Field(pattern="^org_[0-9A-HJKMNP-TV-Z]{26}$")]
+    workspace: Annotated[str, Field(pattern="^ws_[0-9A-HJKMNP-TV-Z]{26}$")]
+    kind: Literal["read", "train", "score", "drift"]
+    expires: Annotated[int, Field(gt=0, le=9007199254740991)]
+
+
+class Error(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: str
+    message: Annotated[str, Field(min_length=1)]
+
+
+class Problem(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: AnyUrl
+    title: Annotated[str, Field(min_length=1)]
+    status: Annotated[int, Field(ge=400, le=599)]
+    detail: Annotated[str, Field(min_length=1)]
+    errors: list[Error] | None = None
+
+
+class Reason(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fact: Annotated[str, Field(max_length=200, min_length=1)]
+    label: Annotated[str, Field(max_length=200, min_length=1)]
+    value: float | str | bool | None
+    points: Annotated[float, Field(ge=-100.0, le=100.0)]
+
+
+class Bundle(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    key: Annotated[str, Field(max_length=500, min_length=1)]
+    fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+
+
+RelatedAdditionalProperty = TypeAliasType(
+    "RelatedAdditionalProperty",
+    Annotated[list[dict[str, float | str | bool | None]], Field(max_length=10000)],
+)
+
+
+class ScoreRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    bundle: Bundle
+    record_id: Annotated[str, Field(max_length=200, min_length=1)]
+    as_of: date
+    record: dict[str, float | str | bool | None]
+    related: dict[str, RelatedAdditionalProperty]
+
+
+class Warning(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: str | None
+    message: Annotated[str, Field(max_length=500, min_length=1)]
+
+
+class ScoreResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    record_id: Annotated[str, Field(max_length=200, min_length=1)]
+    probability: Annotated[float, Field(ge=0.0, le=1.0)]
+    average: Annotated[float, Field(ge=0.0, le=1.0)]
+    chances: Chances | None = None
+    reasons: Annotated[list[Reason], Field(max_length=2000)]
+    warnings: Annotated[list[Warning], Field(max_length=200)]

@@ -1,0 +1,59 @@
+import { type Actor, idOf } from '@churngrid/contract';
+import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+import * as schema from './schema.ts';
+
+const make = (client: postgres.Sql) => drizzle(client, { schema });
+type Database = ReturnType<typeof make>;
+export type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+/** Whose data a piece of work may touch, and who asked for it. No workspace means the organisation itself. */
+export interface Tenant {
+  orgId: string;
+  workspaceId?: string;
+  actor: Actor;
+}
+
+export interface Db {
+  /** The only way to reach a tenant table (SEC-2). Everything inside is one transaction. */
+  withTenant<T>(tenant: Tenant, work: (tx: Tx) => Promise<T>): Promise<T>;
+  /** For work that belongs to nobody, such as anchoring. Every tenant table looks empty in here. */
+  withoutTenant<T>(work: (tx: Tx) => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
+
+export function connect(url: string, options: { max?: number } = {}): Db {
+  const client = postgres(url, {
+    max: options.max ?? 10,
+    onnotice: () => {},
+    connection: {
+      application_name: 'churngrid',
+      statement_timeout: 30_000,
+      idle_in_transaction_session_timeout: 30_000,
+    },
+  });
+  return overClient(client);
+}
+
+/** Kept apart so that a test can look at the same connection afterwards. Not exported from the package. */
+export function overClient(client: postgres.Sql): Db {
+  const db = make(client);
+  const bound = <T>(orgId: string, workspaceId: string, work: (tx: Tx) => Promise<T>) =>
+    db.transaction(async (tx) => {
+      // The third argument limits each setting to this transaction, so a pooled connection cannot leak it
+      await tx.execute(
+        sql`select set_config('app.org_id', ${orgId}, true), set_config('app.workspace_id', ${workspaceId}, true)`,
+      );
+      return work(tx);
+    });
+  return {
+    withTenant(tenant, work) {
+      const orgId = idOf('organisation').parse(tenant.orgId);
+      const workspaceId = tenant.workspaceId === undefined ? '' : idOf('workspace').parse(tenant.workspaceId);
+      return bound(orgId, workspaceId, work);
+    },
+    withoutTenant: (work) => bound('', '', work),
+    close: () => client.end({ timeout: 5 }),
+  };
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@churngrid/testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@churngrid/contract": "workspace:*",
+    "@churngrid/db": "workspace:*",
+    "@testcontainers/postgresql": "^12.2.3"
+  }
+}
