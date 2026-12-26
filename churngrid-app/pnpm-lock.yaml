@@ -410,6 +410,34 @@ importers:
         specifier: workspace:*
         version: link:../testing
 
+  packages/sources:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/storage':
+        specifier: workspace:*
+        version: link:../storage
+      hyparquet:
+        specifier: ^1.35.3
+        version: 1.35.3
+    devDependencies:
+      '@churngrid/egress':
+        specifier: workspace:*
+        version: link:../egress
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@churngrid/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      '@churngrid/vault':
+        specifier: workspace:*
+        version: link:../vault
+
   packages/storage:
     dependencies:
       '@aws-sdk/client-s3':
@@ -437,9 +465,6 @@ importers:
       '@churngrid/testing':
         specifier: workspace:*
         version: link:../testing
-      testcontainers:
-        specifier: ^12.2.3
-        version: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
 
   packages/testing:
     dependencies:
@@ -455,6 +480,9 @@ importers:
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
+      testcontainers:
+        specifier: ^12.2.3
+        version: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
 
   packages/tokens:
     dependencies:
@@ -2178,6 +2206,9 @@ packages:
   hono@5.0.5:
     resolution: {integrity: sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw==}
     engines: {node: '>=22.12.0'}
+
+  hyparquet@1.35.3:
+    resolution: {integrity: sha512-iBBq9l7g5oVRDO7y9x0/Sst8/hcH3NSNuJ2lsIiDDasi3eRFsKK89pjv6gDjZSShWsHjdH7MW0HjtqvXZyRWRQ==}
 
   ieee754@1.2.1:
     resolution: {integrity: sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==}
@@ -4304,6 +4335,8 @@ snapshots:
       function-bind: 1.1.2
 
   hono@5.0.5: {}
+
+  hyparquet@1.35.3: {}
 
   ieee754@1.2.1: {}
 

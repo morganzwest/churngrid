@@ -10,7 +10,7 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 import pyarrow as pa
-from churngrid_service.files import MAGIC, encrypt
+from churngrid_service.sealed import MAGIC, encrypt
 
 from churngrid_reader.reading import Whole, read
 

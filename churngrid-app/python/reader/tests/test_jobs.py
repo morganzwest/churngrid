@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from churngrid_contract.models import LookResult
 from churngrid_service.errors import CannotDoError
-from churngrid_service.files import DamagedFileError, encrypt
+from churngrid_service.sealed import DamagedFileError, encrypt
 from files import KEY, START
 
 from churngrid_reader.jobs import run
@@ -25,6 +25,16 @@ def storage() -> Iterator[tuple[dict[str, bytes], str]]:
             self.send_header("content-length", str(len(files[self.path])))
             self.end_headers()
             self.wfile.write(files[self.path])
+
+        def do_PUT(self) -> None:
+            assert self.headers["if-none-match"] == "*"
+            fresh = self.path not in files
+            body = self.rfile.read(int(self.headers["content-length"]))
+            if fresh:
+                files[self.path] = body
+            self.send_response(200 if fresh else 412)
+            self.send_header("content-length", "0")
+            self.end_headers()
 
         def log_message(self, *_: object) -> None:
             pass

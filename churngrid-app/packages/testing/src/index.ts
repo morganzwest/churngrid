@@ -4,6 +4,7 @@ import { connect, type Db, migrate, prepareRoles, schema, type Tenant } from '@c
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import postgres from 'postgres';
 
+export { startObjects, startReader } from './services.ts';
 export { SoftKey, type SoftKeyFaults } from './soft-key.ts';
 
 export const ACTOR: Actor = { kind: 'person', id: 'usr_test', route: 'Console', address: null };

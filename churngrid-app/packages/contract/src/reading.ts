@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FilePass } from './engine.ts';
+import { FilePass, Fingerprint } from './engine.ts';
 
 /** What a column holds (FR-41). */
 export const ColumnType = z
@@ -113,3 +113,81 @@ export const LookResult = z
   .strictObject({ found: FileProfile.optional(), refused: Refusal.optional() })
   .meta({ id: 'LookResult' });
 export type LookResult = z.infer<typeof LookResult>;
+
+/** The most parts one table is split into. A power of two, so that fewer parts are always whole parts put together. */
+export const MOST_PARTS = 256;
+
+/** One column as a person confirmed it. A column nobody wants is listed too, so that a new one can be told apart. */
+export const ColumnPlan = z
+  .strictObject({ name: ColumnName, type: ColumnType, writing: Writing, keep: z.boolean() })
+  .meta({ id: 'ColumnPlan' });
+export type ColumnPlan = z.infer<typeof ColumnPlan>;
+
+/** What to copy out of one table, and where to (FR-44). */
+export const TablePlan = z
+  .strictObject({
+    columns: z.array(ColumnPlan).min(1).max(200),
+    // Rows are split up by this column, so that one record can be read without the rest
+    key: ColumnName.nullable(),
+    // The fingerprints of the last copy. A part that is still the same is not written again
+    last: z.array(Fingerprint).max(MOST_PARTS),
+    // Where each part goes. All of them, because how many are needed is only known at the end
+    parts: z.array(FilePass).length(MOST_PARTS),
+  })
+  .meta({ id: 'TablePlan' });
+export type TablePlan = z.infer<typeof TablePlan>;
+
+export const CopyRequest = z
+  .strictObject({
+    do: z.literal('copy'),
+    file: FilePass,
+    choices: FileChoices,
+    // Which sheet, when there are several
+    table: z.string().max(200).nullable(),
+    plan: TablePlan,
+  })
+  .meta({ id: 'CopyRequest' });
+export type CopyRequest = z.infer<typeof CopyRequest>;
+
+export const CopiedPart = z
+  .strictObject({
+    rows: count,
+    // Of the rows themselves, so the same rows give the same one whatever order they came in
+    fingerprint: Fingerprint,
+    // Null when it is the same as last time and was not written
+    size: count.nullable(),
+  })
+  .meta({ id: 'CopiedPart' });
+export type CopiedPart = z.infer<typeof CopiedPart>;
+
+export const Copied = z
+  .strictObject({
+    rows: count,
+    // Rows with nothing in the key column
+    no_key: count,
+    skipped: count,
+    shortened: count,
+    // Values that did not fit the type of their column and are blank in the copy
+    misfits: z.array(z.strictObject({ column: ColumnName, count: z.int().min(1) })).max(200),
+    // One, two, four and so on up to ${MOST_PARTS}
+    parts: z.array(CopiedPart).min(1).max(MOST_PARTS),
+  })
+  .meta({ id: 'Copied' });
+export type Copied = z.infer<typeof Copied>;
+
+/** The columns are no longer the ones that were confirmed (FR-46). */
+export const Shape = z
+  .strictObject({
+    // Wanted and gone
+    missing: z.array(ColumnName).max(200),
+    // Never seen before, with what they hold
+    added: z.array(ColumnProfile).max(200),
+  })
+  .meta({ id: 'Shape' });
+export type Shape = z.infer<typeof Shape>;
+
+/** `copied` or `refused`. With `copied`, `shape` says when columns came or went. Nothing is copied when one is missing. */
+export const CopyResult = z
+  .strictObject({ copied: Copied.optional(), shape: Shape.optional(), refused: Refusal.optional() })
+  .meta({ id: 'CopyResult' });
+export type CopyResult = z.infer<typeof CopyResult>;

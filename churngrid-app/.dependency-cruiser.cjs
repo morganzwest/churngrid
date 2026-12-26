@@ -19,7 +19,7 @@ module.exports = {
     {
       name: 'only-egress-connects-to-the-outside',
       severity: 'error',
-      from: { path: '^(apps|packages)', pathNot: '^packages/egress/|/test/' },
+      from: { path: '^(apps|packages)', pathNot: '^packages/(egress|testing)/|/test/' },
       to: { path: outside },
     },
     {

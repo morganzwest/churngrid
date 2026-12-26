@@ -20,6 +20,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 | T1.5 Audit trail and account pages       | Done         | Both trails with filters, one entry in full, checking and download. Choosing colours. The switch for the weekly digest comes with the digest                                                                                                                               |
 | T2.1 Safe file reading                   | Done         | Five kinds of file, 37 hostile files and 2,000 damaged ones. 1 GB of CSV takes 37 seconds and 126 MB of memory. The sandbox itself needs Linux, so its tests run in a container. On Windows and macOS files are read without it, for development only                      |
 | T2.2 Types and profile                   | Done         | Eight types, checked against a piece of the prototype's untidy sample. Seven kinds of contact detail or secret number are flagged                                                                                                                                          |
+| T2.3 Copies                              | Done         | Typed Parquet in parts, and only the parts that changed are written. From a made-up table of 20 million rows, one record takes 4 ms once warm and 18 ms from disk                                                                                                          |
 
 ## Differences from the plan
 
@@ -52,4 +53,6 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **The reader keeps files encrypted on its disk** and opens them a piece at a time in memory. The plan's scratch space was in memory, where a 5 GB upload did not fit.
 - **Hidden sheets are left out,** and the preview says so, because whoever sends a workbook often does not know they are there.
 - **A numeric ID is an ID, not a number,** when its name says so and it does not repeat, so nobody averages one. The prototype now does the same.
+- **A small table has fewer than 256 parts,** and one of up to 50,000 rows has a single part. Otherwise every sync of a short table would write 256 tiny files.
+- **A copy has the fingerprint of its rows, not of its files,** so the same rows give the same one whatever order they came in and whichever program version wrote them.
 - **What somebody searched for in the trail is not written down when they download it,** only that they searched, because it may be a name (FR-112).

@@ -66,7 +66,7 @@ def test_a_large_file_stays_well_under_two_gigabytes() -> None:
     import resource
     import tempfile
 
-    from churngrid_service.files import encrypt
+    from churngrid_service.sealed import encrypt
     from files import KEY
     from files import START as BEGIN
 

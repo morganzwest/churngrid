@@ -34,6 +34,7 @@ const checks = {
         'Queue tests': ['vitest', 'run', 'packages/queue'],
         'Reader, shut in on Linux': ['node', 'scripts/reader-test.mjs'],
         'Storage tests': ['vitest', 'run', 'packages/storage'],
+        'Sources tests': ['vitest', 'run', 'packages/sources'],
         'Known faults in packages': ['pnpm', 'audit', '--audit-level', 'moderate'],
       }),
 };

@@ -14,9 +14,8 @@ import {
 import { newId } from '@churngrid/contract';
 import type { Tenant } from '@churngrid/db';
 import { anchorAll, append, compareWithAnchors } from '@churngrid/ledger';
-import { makeTenant, startDatabase, type TestDatabase } from '@churngrid/testing';
+import { makeTenant, startDatabase, startObjects, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
-import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decrypt, encrypt, type FileKey, HEADER, PIECE } from '../src/format.ts';
 import { connectStorage, type Item, LockedAnchors, prepareBuckets, Store } from '../src/index.ts';
@@ -80,42 +79,15 @@ describe('the file format', () => {
 });
 
 let t: TestDatabase;
-let server: StartedTestContainer;
+let server: Awaited<ReturnType<typeof startObjects>>;
 let s3: S3Client;
 let store: Store;
 let harbour: Required<Tenant>;
 let tidewell: Required<Tenant>;
 const Bucket = 'churngrid';
 beforeAll(async () => {
-  [t, server] = await Promise.all([
-    startDatabase(),
-    new GenericContainer('chrislusf/seaweedfs@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef')
-      .withCommand([
-        'server',
-        '-dir=/data',
-        '-s3',
-        '-s3.port=8333',
-        '-ip.bind=0.0.0.0',
-        '-volume.max=20',
-        '-master.volumeSizeLimitMB=64',
-        '-master.telemetry=false',
-        '-volume.preStopSeconds=0',
-      ])
-      .withExposedPorts(8333, 9333)
-      .withWaitStrategy(
-        Wait.forAll([
-          Wait.forHttp('/cluster/healthz', 9333),
-          Wait.forHttp('/', 8333).forStatusCodeMatching(() => true),
-        ]),
-      )
-      .start(),
-  ]);
-  s3 = connectStorage({
-    endpoint: `http://${server.getHost()}:${server.getMappedPort(8333)}`,
-    region: 'local',
-    keyId: 'made-up',
-    secret: 'made-up',
-  });
+  [t, server] = await Promise.all([startDatabase(), startObjects()]);
+  s3 = connectStorage(server.connection);
   for (let i = 0; i < 2; i++) await prepareBuckets(s3, { files: Bucket, anchors: 'anchors' });
   store = new Store({ s3, bucket: Bucket, vault: new Vault(new LocalKey(randomBytes(32))), db: t.db });
   harbour = await makeTenant(t.db, 'Harbour IT Support');

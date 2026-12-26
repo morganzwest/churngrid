@@ -122,8 +122,23 @@ export class Store {
 
   /** One part of a file, reading only the pieces it is in. */
   async readPart(tenant: Tenant, item: Item, from: number, length: number): Promise<Buffer> {
+    return (await this.open(tenant, item)).read(from, length);
+  }
+
+  /** A file to read parts of, without asking for its key each time. Only for as long as one answer or a short memory. */
+  async open(
+    tenant: Tenant,
+    item: Item,
+  ): Promise<{ size: number; read(from: number, length: number): Promise<Buffer> }> {
     const path = pathOf(tenant, item);
     const { key, encryptedSize } = await this.#open(tenant, path);
+    return {
+      size: locate(encryptedSize, 0, 0).size,
+      read: (from, length) => this.#part(path, key, encryptedSize, from, length),
+    };
+  }
+
+  async #part(path: string, key: Uint8Array, encryptedSize: number, from: number, length: number): Promise<Buffer> {
     const at = locate(encryptedSize, from, length);
     const { body } = await this.#get(path, `bytes=${at.start}-${at.end - 1}`);
     const chunks: Uint8Array[] = [];
@@ -151,19 +166,26 @@ export class Store {
 
   /** Lets a job write this one file, once. It cannot read it back, or replace one that is there. */
   async passToWrite(tenant: Tenant, item: Item, seconds = 3600): Promise<FilePass> {
-    const path = pathOf(tenant, item);
-    const file = await this.#newKey(tenant, path);
-    const url = await getSignedUrl(
-      this.#s3,
-      new PutObjectCommand({ Bucket: this.#bucket, Key: path, IfNoneMatch: '*' }),
-      { expiresIn: seconds, unhoistableHeaders: new Set(['if-none-match']) },
+    const [pass] = await this.passesToWrite(tenant, [item], seconds);
+    if (!pass) throw new Error('The pass was not made');
+    return pass;
+  }
+
+  /** The same for many files at once. */
+  async passesToWrite(tenant: Tenant, items: Item[], seconds = 3600): Promise<FilePass[]> {
+    const paths = items.map((item) => pathOf(tenant, item));
+    const files = await this.#newKeys(tenant, paths);
+    return Promise.all(
+      files.map(async ({ path, ...file }) => ({
+        url: await getSignedUrl(this.#s3, new PutObjectCommand({ Bucket: this.#bucket, Key: path, IfNoneMatch: '*' }), {
+          expiresIn: seconds,
+          unhoistableHeaders: new Set(['if-none-match']),
+        }),
+        key: Buffer.from(file.key).toString('base64'),
+        start: header(file).toString('base64'),
+        headers: { 'if-none-match': '*' },
+      })),
     );
-    return {
-      url,
-      key: Buffer.from(file.key).toString('base64'),
-      start: header(file).toString('base64'),
-      headers: { 'if-none-match': '*' },
-    };
   }
 
   /** Whether storage answers, for a health check. */
@@ -201,11 +223,21 @@ export class Store {
     return { key: await this.#key(tenant, path, Buffer.concat(chunks)), encryptedSize };
   }
 
-  #newKey(tenant: Tenant, path: string): Promise<FileKey> {
-    const salt = Uint8Array.from(randomBytes(32));
+  async #newKey(tenant: Tenant, path: string): Promise<FileKey> {
+    const [file] = await this.#newKeys(tenant, [path]);
+    if (!file) throw new Error('The key was not made');
+    return file;
+  }
+
+  #newKeys(tenant: Tenant, paths: string[]): Promise<(FileKey & { path: string })[]> {
     return this.#db.withTenant(tenant, async (tx) => {
       const version = await this.#vault.currentVersion(tx, tenant.orgId);
-      return { version, salt, key: await this.#vault.fileKey(tx, tenant.orgId, version, path, salt) };
+      const files = [];
+      for (const path of paths) {
+        const salt = Uint8Array.from(randomBytes(32));
+        files.push({ path, version, salt, key: await this.#vault.fileKey(tx, tenant.orgId, version, path, salt) });
+      }
+      return files;
     });
   }
 

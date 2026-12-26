@@ -16,7 +16,6 @@
     "@churngrid/vault": "workspace:*"
   },
   "devDependencies": {
-    "@churngrid/testing": "workspace:*",
-    "testcontainers": "^12.2.3"
+    "@churngrid/testing": "workspace:*"
   }
 }

@@ -7,11 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
 import { Problem } from './src/problems.ts';
-import { FileChoices, LookRequest, LookResult } from './src/reading.ts';
+import { CopyRequest, CopyResult, FileChoices, LookRequest, LookResult } from './src/reading.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const check = process.argv.includes('--check');
 const all = {
+  CopyRequest,
+  CopyResult,
   EngineAbout,
   FileChoices,
   FilePass,

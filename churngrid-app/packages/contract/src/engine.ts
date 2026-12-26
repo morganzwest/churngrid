@@ -12,6 +12,7 @@ export const Day = z.iso.date();
 export const Fingerprint = z.string().regex(/^[0-9a-f]{64}$/);
 /** A cell or a fact. Unknown is always null, never an empty string, a zero or a missing field. */
 export const Value = z.union([z.number(), z.string(), z.boolean(), z.null()]);
+export type Value = z.infer<typeof Value>;
 const Chance = z.number().min(0).max(1);
 
 export const EngineAbout = z

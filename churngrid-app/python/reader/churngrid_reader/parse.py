@@ -21,7 +21,7 @@ import sys
 from typing import Any, BinaryIO
 
 import pyarrow as pa
-from churngrid_service.files import DamagedFileError, Sealed
+from churngrid_service.sealed import DamagedFileError, Sealed
 
 from .formats import parquet, records, text, workbook
 from .refusal import RefusedError, damaged

@@ -64,6 +64,31 @@ class High(RootModel[str]):
     root: Annotated[str, Field(max_length=80)]
 
 
+class Misfit(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    count: Annotated[int, Field(ge=1, le=9007199254740991)]
+
+
+class Size(RootModel[int]):
+    root: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class CopiedPart(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+    size: Size | None
+
+
+class Table(RootModel[str]):
+    root: Annotated[str, Field(max_length=200)]
+
+
 class EngineAbout(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -233,6 +258,18 @@ class ScoreRequest(Message):
     related: dict[str, RelatedAdditionalProperty]
 
 
+class MissingItem(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class Key(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class LastItem(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+
+
 class Name(RootModel[str]):
     root: Annotated[str, Field(max_length=200, min_length=1)]
 
@@ -270,6 +307,16 @@ class Writing(Message):
     serial: bool | None = None
 
 
+class ColumnPlan(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=80, min_length=1)]
+    type: Literal["number", "date", "yes_no", "category", "id", "text", "long_text", "empty"]
+    writing: Writing
+    keep: bool
+
+
 class ColumnProfile(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -290,6 +337,18 @@ class ColumnProfile(Message):
     flag: Literal["email", "phone", "person", "address", "birth", "card", "national_insurance"] | None
 
 
+class Copied(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    no_key: Annotated[int, Field(ge=0, le=9007199254740991)]
+    skipped: Annotated[int, Field(ge=0, le=9007199254740991)]
+    shortened: Annotated[int, Field(ge=0, le=9007199254740991)]
+    misfits: Annotated[list[Misfit], Field(max_length=200)]
+    parts: Annotated[list[CopiedPart], Field(max_length=256, min_length=1)]
+
+
 class ScoreResult(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -300,6 +359,24 @@ class ScoreResult(Message):
     chances: Chances | None = None
     reasons: Annotated[list[Reason], Field(max_length=2000)]
     warnings: Annotated[list[Warning], Field(max_length=200)]
+
+
+class Shape(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    missing: Annotated[list[MissingItem], Field(max_length=200)]
+    added: Annotated[list[ColumnProfile], Field(max_length=200)]
+
+
+class TablePlan(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    columns: Annotated[list[ColumnPlan], Field(max_length=200, min_length=1)]
+    key: Key | None
+    last: Annotated[list[LastItem], Field(max_length=256)]
+    parts: Annotated[list[FilePass], Field(max_length=256, min_length=256)]
 
 
 class TableProfile(Message):
@@ -315,6 +392,26 @@ class TableProfile(Message):
     shortened: Annotated[int, Field(ge=0, le=9007199254740991)]
     columns: Annotated[list[ColumnProfile], Field(max_length=200, min_length=1)]
     first_rows: Annotated[list[FirstRow], Field(max_length=10)]
+
+
+class CopyRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["copy"]
+    file: FilePass
+    choices: FileChoices
+    table: Table | None
+    plan: TablePlan
+
+
+class CopyResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    copied: Copied | None = None
+    shape: Shape | None = None
+    refused: Refusal | None = None
 
 
 class FileProfile(Message):

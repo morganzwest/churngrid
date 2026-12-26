@@ -1,0 +1,21 @@
+{
+  "name": "@churngrid/sources",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@churngrid/contract": "workspace:*",
+    "@churngrid/db": "workspace:*",
+    "@churngrid/storage": "workspace:*",
+    "hyparquet": "^1.35.3"
+  },
+  "devDependencies": {
+    "@churngrid/egress": "workspace:*",
+    "@churngrid/testing": "workspace:*",
+    "@churngrid/tokens": "workspace:*",
+    "@churngrid/vault": "workspace:*"
+  }
+}
