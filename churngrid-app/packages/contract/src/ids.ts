@@ -8,6 +8,7 @@ export const ID_PREFIX = {
   user: 'usr',
   goal: 'goal',
   source: 'src',
+  table: 'tbl',
   snapshot: 'snap',
   dataset: 'ds',
   modelVersion: 'mv',
@@ -15,6 +16,8 @@ export const ID_PREFIX = {
   score: 'scr',
   report: 'rep',
   job: 'job',
+  sealedValue: 'sv',
+  upload: 'up',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

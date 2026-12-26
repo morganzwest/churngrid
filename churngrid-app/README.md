@@ -2,7 +2,7 @@
 
 ChurnGrid tells a business with recurring revenue which clients are likely to leave, why, and what they are worth.
 
-This is the app half. It is private, has no licence, and is not finished: see [docs/PROGRESS.md](docs/PROGRESS.md).
+This is the app half. It has no licence yet, so all rights are reserved, and it is not finished: see [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Starting
 

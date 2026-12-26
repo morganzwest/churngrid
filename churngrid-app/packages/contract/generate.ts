@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { EngineAbout, JobClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
+import { EngineAbout, JobClaims, PassageClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
 import { Problem } from './src/problems.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const check = process.argv.includes('--check');
-const all = { EngineAbout, JobClaims, Problem, ScoreRequest, ScoreResult };
+const all = { EngineAbout, JobClaims, PassageClaims, Problem, ScoreRequest, ScoreResult };
 
 const $defs: Record<string, unknown> = {};
 for (const [name, schema] of Object.entries(all)) {

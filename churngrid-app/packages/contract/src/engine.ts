@@ -3,7 +3,7 @@ import { idOf } from './ids.ts';
 
 /**
  * The messages that cross between the app and an engine. Any engine that speaks them and passes the
- * conformance tests can be used. Nothing here says how an engine reaches its answer.
+ * conformance tests can be used.
  */
 export const CONTRACT_VERSION = 1;
 
@@ -25,8 +25,10 @@ export const EngineAbout = z
   .meta({ id: 'EngineAbout' });
 export type EngineAbout = z.infer<typeof EngineAbout>;
 
+/** Lets one service do one job for one workspace, for a few minutes. Signed by the app, and checked by the service. */
 export const JobClaims = z
   .strictObject({
+    for: z.enum(['engine', 'reader']),
     job: idOf('job'),
     org: idOf('organisation'),
     workspace: idOf('workspace'),
@@ -35,6 +37,21 @@ export const JobClaims = z
   })
   .meta({ id: 'JobClaims' });
 export type JobClaims = z.infer<typeof JobClaims>;
+
+/** Lets one job open connections to one address outside, and no other (SEC-20). */
+export const PassageClaims = z
+  .strictObject({
+    for: z.literal('guard'),
+    // Nobody's, when the installation itself connects, such as to its own key service
+    org: idOf('organisation').nullable(),
+    job: idOf('job').nullable(),
+    use: z.enum(['web', 'database', 'storage']),
+    host: z.string().min(1).max(253),
+    port: z.int().min(1).max(65_535),
+    expires: z.int().positive(),
+  })
+  .meta({ id: 'PassageClaims' });
+export type PassageClaims = z.infer<typeof PassageClaims>;
 
 export const Row = z.record(z.string(), Value);
 export const ScoreRequest = z

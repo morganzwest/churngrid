@@ -9,16 +9,18 @@ const checks = {
   Types: ['tsc', '-p', '.'],
   Boundaries: ['depcruise', 'packages', '--config', '.dependency-cruiser.cjs', '--output-type', 'err'],
   'Unused code': ['knip'],
+  'No personal details': ['node', 'scripts/check-public.mjs'],
   'Planted secrets': ['secretlint', '"**/*"'],
   'Generated contract': ['node', 'packages/contract/generate.ts', '--check'],
   'Python formatting': uv('ruff', 'format', '--check', 'python'),
   'Python lint, and no pickle': uv('ruff', 'check', 'python'),
   'Python tests': uv('pytest', 'python/contract'),
-  'Contract tests': ['vitest', 'run', 'packages/contract'],
+  'Contract, token and guard tests': ['vitest', 'run', 'packages/contract', 'packages/tokens', 'packages/egress'],
   ...(fast
     ? {}
     : {
-        'Database and audit tests': ['vitest', 'run', 'packages/db', 'packages/ledger'],
+        'Database, audit and vault tests': ['vitest', 'run', 'packages/db', 'packages/ledger', 'packages/vault'],
+        'Storage tests': ['vitest', 'run', 'packages/storage'],
         'Known faults in packages': ['pnpm', 'audit', '--audit-level', 'moderate'],
       }),
 };

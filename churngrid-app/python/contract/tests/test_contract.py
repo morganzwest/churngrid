@@ -50,6 +50,7 @@ def test_refuses_bad_numbers(points: object) -> None:
 
 def test_refuses_unknown_fields_and_wrong_ids() -> None:
     good = {
+        "for": "engine",
         "job": "job_" + "0" * 26,
         "org": "org_" + "0" * 26,
         "workspace": "ws_" + "0" * 26,

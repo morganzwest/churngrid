@@ -9,6 +9,7 @@
   "dependencies": {
     "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",
-    "@testcontainers/postgresql": "^12.2.3"
+    "@testcontainers/postgresql": "^12.2.3",
+    "postgres": "^4.3.0"
   }
 }

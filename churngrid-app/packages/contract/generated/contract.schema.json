@@ -71,6 +71,13 @@
     "JobClaims": {
       "type": "object",
       "properties": {
+        "for": {
+          "type": "string",
+          "enum": [
+            "engine",
+            "reader"
+          ]
+        },
         "job": {
           "type": "string",
           "pattern": "^job_[0-9A-HJKMNP-TV-Z]{26}$"
@@ -99,10 +106,75 @@
         }
       },
       "required": [
+        "for",
         "job",
         "org",
         "workspace",
         "kind",
+        "expires"
+      ],
+      "additionalProperties": false
+    },
+    "PassageClaims": {
+      "type": "object",
+      "properties": {
+        "for": {
+          "type": "string",
+          "const": "guard"
+        },
+        "org": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^org_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^job_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "use": {
+          "type": "string",
+          "enum": [
+            "web",
+            "database",
+            "storage"
+          ]
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "expires": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "for",
+        "org",
+        "job",
+        "use",
+        "host",
+        "port",
         "expires"
       ],
       "additionalProperties": false

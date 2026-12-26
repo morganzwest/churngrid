@@ -1,6 +1,6 @@
 # churngrid-app
 
-The app half of ChurnGrid: console, API, worker, reader, connectors and a basic engine. The full engine is a separate private repository.
+The app half of ChurnGrid: console, API, worker, reader, outbound guard, reader and connectors. The engine is a separate repository, `../churngrid-engine`.
 
 ## Before starting a task
 
@@ -8,7 +8,7 @@ Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matchin
 
 ## Rules that are easy to break
 
-- **This repository may be public one day.** Never describe here how the full engine prepares data, trains, times, forecasts or explains. Say what an engine can do, never how. Do not copy the plan or the prototype in.
+- **Written to be public.** No secret, personal detail or private address, not even in history. No protection may depend on this code being hidden. `node scripts/check-public.mjs` looks for them, and runs with every check. Nothing is pushed or published without being asked.
 - Tenant tables are only reached through `withTenant`. A new table needs a forced policy, or the migration fails.
 - A migration that has run is never edited. Add another.
 - Every change of state writes an audit entry with `append`, in the same transaction.

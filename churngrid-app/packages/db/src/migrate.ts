@@ -29,8 +29,9 @@ export async function prepareRoles(
     await role('churngrid_app', passwords.app);
     await role('churngrid_privacy', passwords.privacy);
     await role('churngrid_ledger');
-    // The owner hands the audit functions to churngrid_ledger, which PostgreSQL only allows for a member
-    await admin.unsafe(`grant churngrid_ledger to churngrid_owner`);
+    await role('churngrid_lookup');
+    // The owner hands some functions to these two, which PostgreSQL only allows for a member
+    await admin.unsafe(`grant churngrid_ledger, churngrid_lookup to churngrid_owner`);
     await admin.unsafe(`revoke all on schema public from public`);
     await admin.unsafe(`revoke all on database ${database} from public`);
     await admin.unsafe(`grant connect on database ${database} to churngrid_owner, churngrid_app, churngrid_privacy`);

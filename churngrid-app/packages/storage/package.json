@@ -1,0 +1,22 @@
+{
+  "name": "@churngrid/storage",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1190.0",
+    "@aws-sdk/lib-storage": "^3.1190.0",
+    "@aws-sdk/s3-request-presigner": "^3.1190.0",
+    "@churngrid/contract": "workspace:*",
+    "@churngrid/db": "workspace:*",
+    "@churngrid/ledger": "workspace:*",
+    "@churngrid/vault": "workspace:*"
+  },
+  "devDependencies": {
+    "@churngrid/testing": "workspace:*",
+    "testcontainers": "^12.2.3"
+  }
+}

@@ -7,7 +7,7 @@ module.exports = {
     {
       name: 'only-db-opens-a-database-connection',
       severity: 'error',
-      from: { path: '^(apps|packages)', pathNot: '^packages/db/|/test/' },
+      from: { path: '^(apps|packages)', pathNot: '^packages/(db|testing)/|/test/' },
       to: { path: 'node_modules/(postgres|drizzle-orm|pg)/' },
     },
     {

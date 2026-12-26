@@ -2,12 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { type Actor, newId } from '@churngrid/contract';
 import { connect, type Db, migrate, prepareRoles, schema, type Tenant } from '@churngrid/db';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import postgres from 'postgres';
 
 export const ACTOR: Actor = { kind: 'person', id: 'usr_test', route: 'Console', address: null };
 
 export interface TestDatabase {
   db: Db;
   urls: { admin: string; owner: string; app: string; privacy: string };
+  /** For breaking things on purpose, as somebody with the database's own password could. */
+  asAdmin<T>(work: (admin: postgres.Sql) => Promise<T>): Promise<T>;
   stop(): Promise<void>;
 }
 
@@ -35,6 +38,14 @@ export async function startDatabase(): Promise<TestDatabase> {
   return {
     db,
     urls,
+    asAdmin: async (work) => {
+      const client = postgres(admin, { max: 1, onnotice: () => {} });
+      try {
+        return await work(client);
+      } finally {
+        await client.end();
+      }
+    },
     stop: async () => {
       await db.close();
       await container.stop();

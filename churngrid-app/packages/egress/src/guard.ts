@@ -1,0 +1,176 @@
+import { lookup as systemLookup } from 'node:dns/promises';
+import { createServer, type Server } from 'node:http';
+import { connect, type Socket } from 'node:net';
+import type { PassageClaims } from '@churngrid/contract';
+import type { TokenChecker } from '@churngrid/tokens';
+import { AddressRules, portOk } from './address.ts';
+
+export const REFUSALS = {
+  'token-refused': 407,
+  'port-refused': 403,
+  'address-refused': 403,
+  'too-many': 429,
+  'name-not-found': 502,
+  'connection-failed': 502,
+  'timed-out': 504,
+} as const;
+export type Refusal = keyof typeof REFUSALS;
+
+/** What the guard writes down about each attempt. The address and size, and never what was said. */
+export interface Passed {
+  at: string;
+  org: string | null;
+  job: string | null;
+  host: string;
+  port: number;
+  outcome: 'connected' | Refusal;
+  sent?: number;
+  received?: number;
+}
+
+export interface GuardOptions {
+  checker: TokenChecker;
+  allow?: string[];
+  log?: (entry: Passed) => void;
+  /** Given only by tests. */
+  lookup?: (host: string) => Promise<string[]>;
+  dial?: (address: string, port: number) => Socket;
+  wait?: number;
+  idle?: number;
+  most?: number;
+}
+
+const split = (target: string) => {
+  const match = target.match(/^(?:\[([0-9a-f:.]+)\]|([^:[\]]+)):(\d{1,5})$/i);
+  return match ? { host: (match[1] ?? match[2] ?? '').toLowerCase(), port: Number(match[3]) } : undefined;
+};
+
+/**
+ * The only part of ChurnGrid with a way out. Others ask it to connect, with a token that names one address.
+ * It looks the name up itself, checks every answer, and connects to an address it checked and never to the name,
+ * so a name that changes its answer a moment later gains nothing (SEC-21).
+ */
+export function makeGuard(options: GuardOptions): Server {
+  const rules = new AddressRules(options.allow);
+  const wait = options.wait ?? 10_000;
+  const lookup = options.lookup ?? (async (host) => (await systemLookup(host, { all: true })).map((a) => a.address));
+  const dial = options.dial ?? ((address, port) => connect({ host: address, port }));
+  const open = new Map<string, number>();
+
+  const find = async (host: string): Promise<string[] | Refusal> => {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<Refusal>((done) => {
+      timer = setTimeout(done, wait, 'timed-out');
+    });
+    const found = await Promise.race([lookup(host).catch((): Refusal => 'name-not-found'), late]);
+    clearTimeout(timer);
+    if (typeof found === 'string') return found;
+    if (found.length === 0) return 'name-not-found';
+    // One bad answer among good ones is enough to refuse
+    return found.every((address) => rules.ok(address)) ? found : 'address-refused';
+  };
+  const reach = (address: string, port: number) =>
+    new Promise<Socket | Refusal>((done) => {
+      const socket = dial(address, port);
+      const timer = setTimeout(() => finish('timed-out'), wait);
+      const finish = (result: Socket | Refusal) => {
+        clearTimeout(timer);
+        if (typeof result === 'string') socket.destroy();
+        done(result);
+      };
+      socket.once('connect', () => finish(socket));
+      socket.on('error', () => finish('connection-failed'));
+    });
+
+  const server = createServer((request, response) => {
+    // It is not an ordinary proxy: nothing can be fetched through it in the clear
+    response.writeHead(request.url === '/health' ? 200 : 405).end();
+  });
+  server.on('connect', async (request, near: Socket, head: Buffer) => {
+    near.on('error', () => near.destroy());
+    const target = split(request.url ?? '');
+    let claims: PassageClaims | undefined;
+    const say = (outcome: Passed['outcome'], more: Partial<Passed> = {}) =>
+      options.log?.({
+        at: new Date().toISOString(),
+        org: claims?.org ?? null,
+        job: claims?.job ?? null,
+        // Before the token is known to be good, what it asks for is not repeated
+        host: claims ? claims.host : '',
+        port: claims ? claims.port : 0,
+        outcome,
+        ...more,
+      });
+    const refuse = (why: Refusal) => {
+      say(why);
+      near.end(
+        `HTTP/1.1 ${REFUSALS[why]} Refused\r\nx-refused: ${why}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n`,
+      );
+    };
+    try {
+      const token = request.headers['proxy-authorization']?.match(/^Bearer (\S+)$/)?.[1];
+      claims = options.checker.passage(token ?? '');
+    } catch {
+      return refuse('token-refused');
+    }
+    // A token opens the one address it names
+    if (!target || target.host !== claims.host.toLowerCase() || target.port !== claims.port)
+      return refuse('token-refused');
+    if (!portOk(claims.use, claims.port)) return refuse('port-refused');
+    const owner = claims.org ?? 'installation';
+    const now = open.get(owner) ?? 0;
+    if (now >= (options.most ?? 40)) return refuse('too-many');
+    open.set(owner, now + 1);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      const left = (open.get(owner) ?? 1) - 1;
+      if (left > 0) open.set(owner, left);
+      else open.delete(owner);
+    };
+    try {
+      const addresses = await find(target.host);
+      if (typeof addresses === 'string') {
+        release();
+        return refuse(addresses);
+      }
+      let far: Socket | Refusal = 'connection-failed';
+      for (const address of addresses.slice(0, 4)) {
+        far = await reach(address, target.port);
+        if (typeof far !== 'string') break;
+      }
+      if (typeof far === 'string') {
+        release();
+        return refuse(far);
+      }
+      const socket = far;
+      if (near.destroyed) {
+        socket.destroy();
+        return release();
+      }
+      say('connected');
+      const close = () => {
+        near.destroy();
+        socket.destroy();
+        if (!released) say('connected', { sent: socket.bytesWritten, received: socket.bytesRead });
+        release();
+      };
+      for (const side of [near, socket])
+        side
+          .setTimeout(options.idle ?? 300_000, close)
+          .on('close', close)
+          .on('error', close);
+      near.write('HTTP/1.1 200 Connected\r\n\r\n');
+      if (head.length) socket.write(head);
+      near.pipe(socket).pipe(near);
+    } catch {
+      release();
+      refuse('connection-failed');
+    }
+  });
+  server.requestTimeout = wait;
+  server.headersTimeout = wait;
+  server.maxHeadersCount = 20;
+  return server;
+}

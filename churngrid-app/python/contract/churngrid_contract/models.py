@@ -38,10 +38,32 @@ class JobClaims(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
+    for_: Annotated[Literal["engine", "reader"], Field(alias="for")]
     job: Annotated[str, Field(pattern="^job_[0-9A-HJKMNP-TV-Z]{26}$")]
     org: Annotated[str, Field(pattern="^org_[0-9A-HJKMNP-TV-Z]{26}$")]
     workspace: Annotated[str, Field(pattern="^ws_[0-9A-HJKMNP-TV-Z]{26}$")]
     kind: Literal["read", "train", "score", "drift"]
+    expires: Annotated[int, Field(gt=0, le=9007199254740991)]
+
+
+class Org(RootModel[str]):
+    root: Annotated[str, Field(pattern="^org_[0-9A-HJKMNP-TV-Z]{26}$")]
+
+
+class Job(RootModel[str]):
+    root: Annotated[str, Field(pattern="^job_[0-9A-HJKMNP-TV-Z]{26}$")]
+
+
+class PassageClaims(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    for_: Annotated[Literal["guard"], Field(alias="for")]
+    org: Org | None
+    job: Job | None
+    use: Literal["web", "database", "storage"]
+    host: Annotated[str, Field(max_length=253, min_length=1)]
+    port: Annotated[int, Field(ge=1, le=65535)]
     expires: Annotated[int, Field(gt=0, le=9007199254740991)]
 
 
