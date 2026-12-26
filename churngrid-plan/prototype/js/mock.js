@@ -61,5 +61,21 @@
     if (type === 's3') return [t('invoices', COLS.invoices, u.invoices, 'invoices/*.parquet'), t('tickets', COLS.tickets, u.tickets, 'tickets/2026.csv'), t('clients', COLS.clients, u.clients, 'exports/clients.csv')];
     return [clients, invoices, tickets, staff];
   }
-  root.MOCK = { universe: uni, reviews, deals, catalogue, COLS, PEOPLE };
+  /* Two tables that do not share the client ID, for trying the harder joins. They use their own random numbers, so nothing else changes. */
+  function details(seed, n) { // company numbers written untidily, one row for each company, no dates
+    const u = uni(seed, n), r = rng(seed + 501), cn = COLS.clients.indexOf('company_number'), seen = new Set(), rows = [];
+    for (const c of u.clients) { const k = c[cn]; if (seen.has(k)) continue; seen.add(k); const sites = 1 + poisson(0.8, r), tier = pick(['Gold', 'Silver', 'Silver', 'Bronze'], r), reg = pick(['North', 'Midlands', 'South', 'Wales', 'Scotland'], r), dd = r() < 0.7 ? 'Yes' : 'No', q = r(), num = k.slice(4), miss = r() < 0.03; if (!miss) rows.push([q < 0.5 ? k : q < 0.7 ? 'demo ' + num.replace(/^0+/, '') : q < 0.85 ? 'DEMO-' + num : 'DEMO' + num.replace(/^0+/, ''), tier, reg, sites, dd]); }
+    return { cols: ['company_no', 'service_tier', 'region', 'sites', 'direct_debit'], rows };
+  }
+  const OTHERS = ['Saltmarsh Studios', 'Fernhill Print Works', 'Kingsley Moor Farms Ltd', 'Bluegate Theatre Trust', 'Tarn Valley Cycles', 'Whitcombe Parish Hall', 'Orchard Row Nursery', 'Pinnock Lane Garage', 'Selwyn Harbour Boats', 'Tolland Glassworks Limited'];
+  function calls(seed, n) { // a call log that names companies the way people type them
+    const u = uni(seed, n), r = rng(seed + 902), now = E.today(), rows = [], seen = new Set(), si = COLS.clients.indexOf('start_date'), li = COLS.clients.indexOf('left_on'); let id = 3001;
+    const typo = s => { const i = 3 + Math.floor(r() * (s.length - 5)); return r() < 0.5 ? s.slice(0, i) + s.slice(i + 1) : s.slice(0, i) + s[i] + s.slice(i); };
+    const spelt = s => { const q = r(); return q < 0.2 ? s : q < 0.48 ? s + pick([' Ltd', ' Limited', ' LTD.', ' Ltd.'], r) : q < 0.6 ? s.toUpperCase() : q < 0.7 ? 'The ' + s + ' Company' : q < 0.9 ? typo(s) : s.replace(/(\w{3,4})\w*$/, '$1.') + (r() < 0.5 ? ' Ltd' : ''); };
+    const add = (name, from, to) => { for (let k = 1 + poisson(2.2, r); k > 0; k--) { const d = from + Math.floor(r() * Math.max(1, to - from)); if (d < to) rows.push([`CALL-${id++}`, name, iso(d), 2 + Math.floor(r() * r() * 50), pick(['Reached', 'Reached', 'Voicemail', 'Asked to call back'], r)]); } };
+    for (const c of u.clients) { if (seen.has(c[0])) continue; seen.add(c[0]); if (r() < 0.25) continue; const end = E.toDay(c[li]) || now; add(spelt(c[1]), Math.max(E.toDay(c[si]), end - 540), end); }
+    for (const o of OTHERS) add(o, now - 400, now); rows.sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0);
+    return { cols: ['call_id', 'company', 'called_on', 'minutes', 'result'], rows };
+  }
+  root.MOCK = { details, calls, universe: uni, reviews, deals, catalogue, COLS, PEOPLE };
 })(typeof window === 'undefined' ? globalThis : window);

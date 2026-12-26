@@ -68,6 +68,56 @@
     });
   }
 
+  /* ---------- matching rows between tables: by a shared ID, or by names a person has approved ---------- */
+  const rawId = v => isBlank(v) ? null : String(v).trim();
+  /* Ignores capitals, leading zeros, spaces and punctuation. 1-23 and 12-3 stay different. Mixed-case IDs of 15 or 18 characters keep their case. */
+  function tidyId(v) { const r = rawId(v); if (r === null) return null; if (/^([A-Za-z0-9]{15}|[A-Za-z0-9]{18})$/.test(r) && /[a-z]/.test(r) && /[A-Z]/.test(r) && /\d/.test(r)) return r; const s = r.normalize('NFKC').toLowerCase(); return s.replace(/[^\p{L}\p{N}]+/gu, (m, i) => /\d/.test(s[i - 1] || '') && /\d/.test(s[i + m.length] || '') ? '-' : '').replace(/(^|\D)0+(?=\d)/g, '$1') || r; }
+  const LEGAL = /(^| )(limited|ltd|llp|lp|plc|incorporated|inc|corporation|corp|company|co|cic|gmbh|bv|sarl|srl|pty)(?= |$)/g;
+  function tidyName(v) { const a = String(v ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['’.]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), b = a.replace(LEGAL, ' ').replace(/^ *the /, '').replace(/ +/g, ' ').trim(); return b || a; }
+  const pairs = s => { const t = s.replace(/ /g, ''), m = new Map(); for (let i = 0; i < t.length - 1; i++) { const g = t.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return { m, n: Math.max(1, t.length - 1) }; };
+  const alike = (a, b) => { let k = 0; for (const [g, n] of a.m) { const o = b.m.get(g); if (o) k += Math.min(n, o); } return 2 * k / (a.n + b.n); };
+  /* One place decides which record a joined row belongs to. An ID that points to two records, or that would become the same as another once tidied, is never guessed at. */
+  function linker(main, map, j, tidy = true) {
+    const ij = main.cols.indexOf(map.id), ids = new Set(main.rows.map(r => rawId(r[ij])));
+    if (j.by === 'name') { const L = j.links || {}; return { to: v => { const l = L[rawId(v)]; return l && l.id && ids.has(l.id) ? l.id : null; }, tidied: () => false, shared: 0, clash: 0 }; }
+    const kj = main.cols.indexOf(j.main || map.id), exact = new Map(), loose = new Map(); let shared = 0, clash = 0;
+    for (const r of main.rows) { const id = rawId(r[ij]), k = rawId(r[kj]); if (id === null || k === null) continue; if (!exact.has(k)) exact.set(k, id); else if (exact.get(k) && exact.get(k) !== id) { exact.set(k, null); shared++; } }
+    for (const [k, id] of exact) { const t = tidyId(k); if (!loose.has(t)) loose.set(t, id); else if (loose.get(t) !== id) { if (loose.get(t)) clash++; clash++; loose.set(t, null); } }
+    const to = v => { const k = rawId(v); return k === null ? null : exact.has(k) ? exact.get(k) : tidy ? loose.get(tidyId(k)) || null : null; };
+    return { to, tidied: v => { const k = rawId(v); return k !== null && !exact.has(k) && !!loose.get(tidyId(k)); }, shared, clash };
+  }
+  /* What the data map says about a join: how many rows find a record, how many only after tidying, and whether each record has one row */
+  function joinStats(tables, map, j) {
+    const main = tables.find(t => t.key === map.main), t = tables.find(t => t.key === j.table), L = linker(main, map, j), kj = t.cols.indexOf(j.key), per = new Map(); let hit = 0, tid = 0, filled = 0;
+    for (const r of t.rows) { const v = r[kj]; if (rawId(v) !== null) filled++; const id = L.to(v); if (id === null) continue; hit++; if (L.tidied(v)) tid++; per.set(id, (per.get(id) || 0) + 1); }
+    const keys = new Set(t.rows.map(r => rawId(r[kj])).filter(k => k !== null));
+    return Object.assign(j, { match: t.rows.length ? hit / t.rows.length : 0, tidied: tid, shared: L.shared, clash: L.clash, one: per.size ? hit / per.size < 1.05 : filled / Math.max(1, keys.size) < 1.05, names: j.by === 'name' ? keys.size : undefined, approved: j.by === 'name' ? [...keys].filter(k => L.to(k)).length : undefined });
+  }
+  /* Columns of the main table that could identify a record in another system */
+  const mainKeys = (main, map) => main.profile.filter(c => c.name === map.id || (c.name !== map.name && c.name !== map.owner && !['date', 'yesno', 'empty', 'longtext'].includes(c.type) && /(^|_|\b)(id|ref|code|no|number|key|crn)$/i.test(c.name) && c.distinct > 0.8 * (c.n - c.blanks))).map(c => c.name);
+  /* Best shared ID between the main table and another one */
+  function bestId(main, map, t, only) {
+    let best = null; const some = t.rows.length > 400 ? t.rows.filter((_, i) => i % Math.ceil(t.rows.length / 400) === 0) : t.rows;
+    for (const m of only ? [only] : mainKeys(main, map)) { const L = linker(main, map, { main: m }), own = m === map.id; for (let j = 0; j < t.cols.length; j++) { const c = t.profile[j]; if (['date', 'yesno', 'empty', 'longtext'].includes(c.type) || (!own && c.type === 'number' && !/(id|ref|code|no|number|key)$/i.test(c.name))) continue; const v = some.map(r => r[j]).filter(v => !isBlank(v)); if (!v.length) continue; const hit = v.filter(x => L.to(x) !== null).length / v.length; if (!best || hit > best.hit + (own ? 0 : 0.02)) best = { key: c.name, main: m, hit }; } }
+    return best;
+  }
+  /* Best column of names, when there is no shared ID */
+  function bestName(main, map, t) {
+    if (!map.name) return null; const nj = main.cols.indexOf(map.name), names = new Set(main.rows.map(r => tidyName(r[nj])).filter(Boolean)); let best = null;
+    t.profile.forEach((c, j) => { if (['date', 'yesno', 'number', 'empty', 'longtext'].includes(c.type)) return; const v = [...new Set(t.rows.map(r => rawId(r[j])).filter(Boolean))]; if (v.length < 3) return; const hit = v.filter(x => names.has(tidyName(x))).length / v.length; if (!best || hit > best.hit) best = { key: c.name, main: map.name, hit }; });
+    return best;
+  }
+  /* For each name in the other table, the records it might be. Nothing here is used until a person approves it. */
+  const NAME_AT = { close: 0.9, possible: 0.78 }, nameCache = new WeakMap();
+  function nameMatches(main, map, t, j) {
+    const st = [map.id, map.name, j.key, main.rows.length, t.rows.length].join('|'), hit = nameCache.get(t.rows); if (hit && hit.st === st && hit.main === main.rows) return hit.out;
+    const ij = main.cols.indexOf(map.id), nj = main.cols.indexOf(map.name), kj = t.cols.indexOf(j.key), recs = new Map(), count = new Map();
+    for (const r of main.rows) { const id = rawId(r[ij]); if (id && !recs.has(id) && !isBlank(r[nj])) { const n = tidyName(r[nj]); recs.set(id, { id, name: String(r[nj]).trim(), n, p: pairs(n) }); } }
+    for (const r of t.rows) { const v = rawId(r[kj]); if (v) count.set(v, (count.get(v) || 0) + 1); }
+    const R = [...recs.values()], out = [...count].map(([v, rows]) => { const n = tidyName(v), p = pairs(n), c = R.map(r => ({ id: r.id, name: r.name, s: r.n === n ? 1 : Math.min(0.99, alike(p, r.p)) })).filter(x => x.s >= 0.6).sort((a, b) => b.s - a.s).slice(0, 5), top = c[0] ? c[0].s : 0, same = c.filter(x => x.s === 1).length; return { v, rows, cands: c, how: same === 1 ? 'same' : same > 1 ? 'several' : top >= NAME_AT.close ? 'close' : top >= NAME_AT.possible ? 'possible' : 'none' }; });
+    const ord = { several: 0, possible: 1, close: 2, same: 3, none: 4 }; out.sort((a, b) => ord[a.how] - ord[b.how] || b.rows - a.rows || (a.v < b.v ? -1 : 1)); nameCache.set(t.rows, { st, main: main.rows, out }); return out;
+  }
+
   /* ---------- suggest a data map ---------- */
   const find = (cols, re, types) => (cols.find(c => re.test(c.name) && (!types || types.includes(c.type))) || {}).name || null;
   function suggestMap(tables) { // tables: [{key,name,cols,rows,profile}]
@@ -81,11 +131,14 @@
     for (const c of P) map.use[c.name] = suggestUse(c, map, main);
     for (const t of tables) {
       if (t.key === main.key || !idc) continue;
-      const ids = new Set(main.rows.map(r => String(r[main.cols.indexOf(idc.name)]).trim()));
-      const best = t.cols.map((c, j) => { const s = t.rows.slice(0, 400).map(r => r[j]).filter(v => !isBlank(v)); return { c, hit: s.length ? s.filter(v => ids.has(String(v).trim())).length / s.length : 0 }; }).sort((a, b) => b.hit - a.hit)[0];
-      if (best && best.hit > 0.6) map.joins.push({ table: t.key, key: best.c, date: find(t.profile, /opened|issued|created|date|[_ ](on|at)$/i, ['date']) || find(t.profile, /./, ['date']), match: best.hit, on: true });
+      const j = suggestJoin(tables, map, t, 0.6, 0.3); if (j) map.joins.push(j);
     }
     return map;
+  }
+  function suggestJoin(tables, map, t, atId, atName) {
+    const main = tables.find(x => x.key === map.main), i = bestId(main, map, t), date = find(t.profile, /opened|issued|created|date|[_ ](on|at)$/i, ['date']) || find(t.profile, /./, ['date']);
+    if (i && i.hit > atId) return joinStats(tables, map, { table: t.key, key: i.key, main: i.main, by: 'id', date, on: true });
+    const n = bestName(main, map, t); return n && n.hit > atName ? joinStats(tables, map, { table: t.key, key: n.key, main: n.main, by: 'name', links: {}, date, on: true }) : null;
   }
   /* Columns are used, kept for display, or left out. "after" = only filled in once a client has left. */
   function suggestUse(c, map, main) {
@@ -115,17 +168,26 @@
       const j = main.cols.indexOf(map.id), seen = new Set(); let d = 0; for (const r of main.rows) { const k = String(r[j]).trim(); if (seen.has(k)) d++; seen.add(k); }
       add('clean', 'dedupe', main.key, 'Remove repeated records', d ? `${d} rows repeat an ID already seen. The most complete row is kept.` : 'No repeats today. Stays on to catch future ones.', { count: d });
     }
+    const byId = map.joins.filter(j => j.on !== false && j.by !== 'name' && T(j.table));
+    if (byId.length) {
+      const was = new Map(); let c = 0, clash = 0; for (const j of byId) { const t = T(j.table), L = linker(main, map, j), k = t.cols.indexOf(j.key), mk = j.main || map.id, mi = main.cols.indexOf(mk), ii = main.cols.indexOf(map.id); clash += L.clash; for (const r of t.rows) if (L.tidied(r[k])) { c++; if (was.size < 40 && !was.has(r[k])) { const id = L.to(r[k]), m = main.rows.find(x => rawId(x[ii]) === id); was.set(r[k], rawId(m[mi])); } } }
+      add('clean', 'tidyids', main.key, 'Tidy IDs before matching', (c ? `${c.toLocaleString('en-GB')} ${c === 1 ? 'row finds its' : 'rows find their'} record only when capitals, leading zeros, spaces and dashes are ignored.` : 'No differences today. Stays on to catch future ones.') + (clash ? ` ${clash} IDs would become the same as another, so those are matched exactly as written.` : ''), { count: c, was: [...was] });
+    }
     const dates = tables.flatMap(t => t.profile.filter(c => c.type === 'date').map(c => ({ t, c })));
     if (dates.length) { const bad = dates.reduce((s, x) => s + x.c.bad, 0); add('clean', 'dates', main.key, 'Read dates in every format', `${dates.length} date columns are read as day, month, year.${bad ? ` ${bad} values that are not dates become blank.` : ''}`, { count: bad }); }
     for (const c of used.filter(c => c.type === 'category')) { const s = spellings(main, c.name); if (s.rows) add('clean', 'spellings', main.key, `Tidy spellings in ${label(c.name).toLowerCase()}`, `${Object.keys(s.fix).length} variations merged across ${s.rows} rows.`, { col: c.name, fix: s.fix, count: s.rows }); }
     const blanky = used.filter(c => c.blanks);
     if (blanky.length) add('clean', 'blanks', main.key, 'Mark blanks as unknown', `${blanky.map(c => label(c.name).toLowerCase()).join(', ')}: a blank stays a blank, and the model learns what a blank means. Nothing is invented.`, { count: blanky.reduce((s, c) => s + c.blanks, 0) });
-    for (const j of map.joins) if (j.on !== false) { const t = T(j.table); if (t) add('join', 'join', t.key, `Join ${t.name}`, `Matched on ${j.key}. ${Math.round(j.match * 100)}% of rows find their record. Only rows dated before each reference date are counted.`, { key: j.key, date: j.date }); }
+    for (const j of map.joins) if (j.on !== false) { const t = T(j.table); if (t) add('join', 'join', t.key, `Join ${t.name}`, j.by === 'name' ? (j.approved ? `Matched on ${j.key}, by name. ${j.approved} of ${j.names} names are approved, and only those are used.` : 'Matched by name. Nothing is used until you approve the matches in the data map.') : `Matched on ${j.key}${j.main && j.main !== map.id ? ` to ${j.main}` : ''}. ${Math.round(j.match * 100)}% of rows find their record. ${j.date ? 'Only rows dated before each reference date are counted.' : j.one ? 'It has no dates, so past values are not known.' : 'It has no dates and several rows for a record, so it is shown but not used.'}`, { key: j.key, date: j.date }); }
     if (map.start) add('derive', 'tenure', main.key, 'Time as a client', 'Months from the start date to the reference date.', { key: 'tenure', label: 'Months as a client', unit: 'months' });
     if (map.start && map.term) add('derive', 'renewal', main.key, 'Months to renewal', 'Worked out from the start date and contract length, not from the stored renewal date, which gets overwritten.', { key: 'to_renewal', label: 'Months to renewal', unit: 'months' });
     if (map.money) { const emp = find(main.profile, /employee|staff|headcount|seats/i, ['number']); if (emp) add('derive', 'ratio', main.key, `Fee per ${/seat/i.test(emp) ? 'seat' : 'employee'}`, 'What the client pays for each person they employ.', { key: 'fee_ratio', a: map.money, b: emp, label: `Fee per ${/seat/i.test(emp) ? 'seat' : 'employee'}`, unit: 'gbp' }); }
     for (const j of map.joins) {
-      if (j.on === false || !j.date) continue; const t = T(j.table); if (!t) continue; const tn = t.name.toLowerCase(), slug = tn.replace(/\W+/g, '_');
+      if (j.on === false || (j.by === 'name' && !j.approved)) continue; const t = T(j.table); if (!t) continue; const tn = t.name.toLowerCase(), slug = tn.replace(/\W+/g, '_');
+      if (!j.date) { // one row for each record and no dates: today's value stands in for the past, and is marked so
+        if (j.one) for (const c of t.profile.filter(c => c.name !== j.key && ['category', 'yesno', 'number'].includes(c.type) && !/(^|_)id$/i.test(c.name) && suggestUse(c, { outcome: {} }, t) === 'use').slice(0, 8)) { const l = label(c.name), dup = main.profile.some(m => map.use[m.name] === 'use' && label(m.name) === l); add('derive', 'lookup', t.key, dup ? `${l} (${tn})` : l, `From ${tn}, which has no dates. Today’s value stands in for past dates, so it is marked “past values not known”.`, { key: slug + '_' + c.name, col: c.name, join: j.key, as: c.type === 'category' ? 'cat' : c.type === 'yesno' ? 'yes' : 'num', label: dup ? `${l} (${tn})` : l, unit: 'number', undated: true }); }
+        continue;
+      }
       const due = find(t.profile, /due/i, ['date']), paid = find(t.profile, /paid/i, ['date']);
       if (due && paid) add('derive', 'late', t.key, `Average days late on ${tn}`, 'Over the 180 days before the reference date.', { key: slug + '_late', due, paid, date: j.date, join: j.key, days: 180, label: `Average days late (${tn})`, unit: 'days' });
       else {
@@ -159,7 +221,7 @@
   function indexTables(tables, map, recipe) {
     const T = k => tables.find(t => t.key === k), main = T(map.main), on = recipe.steps.filter(s => s.on), idx = { main, col: {}, child: {}, ids: [], byId: new Map() };
     main.cols.forEach((c, i) => idx.col[c] = i);
-    const fixes = on.filter(s => s.kind === 'spellings'), dedupe = on.some(s => s.kind === 'dedupe'), idj = idx.col[map.id];
+    const fixes = on.filter(s => s.kind === 'spellings'), dedupe = on.some(s => s.kind === 'dedupe'), tidy = on.some(s => s.kind === 'tidyids'), idj = idx.col[map.id];
     main.rows.forEach((r0, i) => {
       let r = r0; for (const f of fixes) { const j = idx.col[f.params.col], v = r[j]; if (v !== null && f.params.fix[v] !== undefined) { if (r === r0) r = [...r0]; r[j] = f.params.fix[v]; } }
       const id = map.id ? String(r[idj]).trim() : 'row-' + (i + 1);
@@ -169,10 +231,11 @@
     });
     for (const j of map.joins) {
       const t = T(j.table); if (!t || j.on === false || !on.some(s => s.kind === 'join' && s.table === j.table)) continue;
-      const kj = t.cols.indexOf(j.key), dj = j.date ? t.cols.indexOf(j.date) : -1, m = new Map();
-      for (const r of t.rows) { const k = String(r[kj]).trim(), d = dj >= 0 ? toDay(r[dj]) : null; if (dj >= 0 && d === null) continue; (m.get(k) || m.set(k, []).get(k)).push([d, r]); }
-      for (const a of m.values()) a.sort((x, y) => x[0] - y[0]);
-      idx.child[j.table] = { t, rows: m };
+      const kj = t.cols.indexOf(j.key), dj = j.date ? t.cols.indexOf(j.date) : -1, m = new Map(), L = t.owner ? null : linker(main, map, j, tidy), blanks = r => r.filter(isBlank).length;
+      for (const r of t.rows) { const k = t.owner || L.to(r[kj]), d = dj >= 0 ? toDay(r[dj]) : null; if (k === null || (dj >= 0 && d === null)) continue; (m.get(k) || m.set(k, []).get(k)).push([d, r]); }
+      for (const a of m.values()) a.sort(dj >= 0 ? (x, y) => x[0] - y[0] : (x, y) => blanks(x[1]) - blanks(y[1]));
+      // matched by name: a record nobody has linked is unknown, which is not the same as having no rows
+      idx.child[j.table] = { t, rows: m, known: j.by === 'name' ? new Set(t.owner ? [t.owner] : Object.values(j.links || {}).map(l => l.id).filter(Boolean)) : null };
     }
     return idx;
   }
@@ -181,7 +244,7 @@
     for (const c of main.profile || profile(main)) if (map.use[c.name] === 'use' || map.use[c.name] === 'after!') out.push({ key: 'c:' + c.name, col: c.name, label: c.name === map.money ? label(c.name) : label(c.name), kind: c.type === 'category' || c.type === 'text' ? 'cat' : c.type === 'yesno' ? 'yes' : 'num', unit: c.name === map.money ? 'gbp' : 'number', from: main.name });
     for (const s of recipe.steps) {
       if (!s.on || !live(s.table)) continue;
-      if (s.group === 'derive') out.push({ key: s.params.key, label: s.params.label, kind: 'num', unit: s.params.unit, step: s, from: (tables.find(t => t.key === s.table) || {}).name });
+      if (s.group === 'derive') out.push({ key: s.params.key, label: s.params.label, kind: s.params.as || 'num', unit: s.params.unit, step: s, undated: s.params.undated || undefined, from: (tables.find(t => t.key === s.table) || {}).name });
       if (s.kind === 'companies') out.push({ key: 'ch_age', label: 'Company age', kind: 'num', unit: 'years', step: s, from: 'Companies House' }, { key: 'ch_overdue', label: 'Accounts overdue', kind: 'yes', unit: 'yesno', step: s, from: 'Companies House' });
       if (s.group === 'jev') { const q = s.params.q; if (q.type === 'choice') out.push({ key: 'jev_' + q.key, label: q.name, kind: 'cat', unit: 'text', step: s, from: 'Jev' }); else out.push({ key: 'jev_' + q.key, label: q.type === 'yesno' ? `${q.name} (share of notes)` : `${q.name} (average)`, kind: 'num', unit: q.type === 'yesno' ? 'share' : 'number', step: s, from: 'Jev' }); }
     }
@@ -190,15 +253,17 @@
   function factsFor(idx, map, feats, id, row, asOf) {
     const x = {}, get = c => c ? row[idx.col[c]] : null, start = map.start ? toDay(get(map.start)) : null;
     const kids = (k, from, to) => { const c = idx.child[k]; if (!c) return []; const a = c.rows.get(id) || [], out = []; for (let i = a.length - 1; i >= 0; i--) { const d = a[i][0]; if (d >= to) continue; if (d < from) break; out.push(a[i]); } return out; };
+    const typed = (f, v) => f.kind === 'cat' ? (isBlank(v) ? null : String(v).trim()) : f.kind === 'yes' ? (toYes(v) === null ? NaN : toYes(v)) : toNum(v), unknown = k => { const c = idx.child[k]; return c && c.known && !c.known.has(id); };
     for (const f of feats) {
       const p = f.step && f.step.params;
-      if (f.col) { const v = get(f.col); x[f.key] = f.kind === 'cat' ? (isBlank(v) ? null : String(v).trim()) : f.kind === 'yes' ? (toYes(v) === null ? NaN : toYes(v)) : toNum(v); continue; }
+      if (f.col) { x[f.key] = typed(f, get(f.col)); continue; }
       switch (f.step.kind) {
         case 'tenure': x[f.key] = start === null ? NaN : Math.max(0, (asOf - start) / 30.44); break;
         case 'renewal': { const term = toNum(get(map.term)); if (start === null || !(term > 0)) { x[f.key] = NaN; break; } let k = 1, r = addMonths(start, term); while (r <= asOf && k < 60) r = addMonths(start, term * ++k); x[f.key] = (r - asOf) / 30.44; break; }
         case 'ratio': { const b = toNum(get(p.b)); x[f.key] = b > 0 ? toNum(get(p.a)) / b : NaN; break; }
-        case 'count': x[f.key] = kids(f.step.table, asOf - p.days, asOf).length; break;
-        case 'trend': x[f.key] = kids(f.step.table, asOf - p.days, asOf).length - kids(f.step.table, asOf - 2 * p.days, asOf - p.days).length; break;
+        case 'lookup': { const c = idx.child[f.step.table], a = c && c.rows.get(id); x[f.key] = typed(f, a ? a[0][1][c.t.cols.indexOf(p.col)] : null); break; }
+        case 'count': x[f.key] = unknown(f.step.table) ? NaN : kids(f.step.table, asOf - p.days, asOf).length; break;
+        case 'trend': x[f.key] = unknown(f.step.table) ? NaN : kids(f.step.table, asOf - p.days, asOf).length - kids(f.step.table, asOf - 2 * p.days, asOf - p.days).length; break;
         case 'since': { const c = idx.child[f.step.table], a = (c && c.rows.get(id)) || []; let last = null; for (let i = a.length - 1; i >= 0; i--) if (a[i][0] < asOf) { last = a[i][0]; break; } x[f.key] = last === null ? NaN : asOf - last; break; }
         case 'mean': { const c = idx.child[f.step.table], j = c ? c.t.cols.indexOf(p.col) : -1, v = j < 0 ? [] : kids(f.step.table, asOf - p.days, asOf).map(r => toNum(r[1][j])).filter(v => !Number.isNaN(v)); x[f.key] = mean(v); break; }
         case 'late': { const c = idx.child[f.step.table]; if (!c) { x[f.key] = NaN; break; } const dj = c.t.cols.indexOf(p.due), pj = c.t.cols.indexOf(p.paid); x[f.key] = mean(kids(f.step.table, asOf - p.days, asOf).map(r => { const due = toDay(r[1][dj]); let pd = toDay(r[1][pj]); if (pd === null || pd >= asOf) pd = asOf; return due === null ? NaN : Math.max(0, pd - due); }).filter(v => !Number.isNaN(v))); break; }
@@ -353,11 +418,20 @@
   }
   function findLeaks(set, map, tables) {
     const out = [], y = set.rows.map(r => r.y), main = tables.find(t => t.key === map.main), o = map.outcome, oj = main.cols.indexOf(o.col);
+    /* A table that covers clients who stayed but not those who left (or the other way round) gives the answer away by its gaps */
+    const idx = set.idx, gone = new Map(idx.ids.map(id => { const v = idx.byId.get(id)[oj]; return [id, o.kind === 'date' ? !isBlank(v) : toYes(v) === 1]; })), pc = x => Math.round(x * 100) + '%';
+    const cover = has => { const a = [], b = []; for (const [id, g] of gone) (g ? a : b).push(+!!has(id)); return a.length < 5 || b.length < 5 ? [0, 0] : [mean(a), mean(b)]; }, done = new Set();
     for (const f of set.feats) {
+      const c = f.step && idx.child[f.step.table], j = c && map.joins.find(j => j.table === f.step.table);
+      if (c && (f.step.kind === 'lookup' || j.by === 'name')) {
+        if (done.has(c.t.key)) continue; const [a, b] = cover(id => j.by === 'name' ? c.known.has(id) : c.rows.has(id));
+        if (Math.abs(a - b) > 0.5) { done.add(c.t.key); out.push({ key: f.key, join: c.t.key, label: c.t.name, why: `It covers ${pc(a)} of records with a "yes" outcome and ${pc(b)} of the rest, so whether a record is in it shows how things ended.` }); continue; }
+        if (f.step.kind === 'lookup') { const i = c.t.cols.indexOf(f.step.params.col), [u, v] = cover(id => c.rows.has(id) && !isBlank(c.rows.get(id)[0][1][i])); if (Math.abs(u - v) > 0.5) { out.push({ key: f.key, step: f.key, label: f.label, why: `Filled in for ${pc(u)} of records with a "yes" outcome and ${pc(v)} of the rest, so the gaps show how things ended.` }); continue; } }
+      }
       if (f.col) { const j = main.cols.indexOf(f.col), yes = [], no = []; for (const r of main.rows) (o.kind === 'date' ? !isBlank(r[oj]) : toYes(r[oj]) === 1) ? yes.push(!isBlank(r[j])) : no.push(!isBlank(r[j])); const a = mean(yes.map(Number)), b = mean(no.map(Number)); if (a > 0.6 && b < 0.05) { out.push({ key: f.key, col: f.col, label: f.label, why: `Filled in for ${Math.round(a * 100)}% of records with a "yes" outcome and ${Math.round(b * 100)}% of the rest. It is only recorded afterwards, so a live prediction would never have it.` }); continue; } }
       let a = 0.5;
       if (f.kind === 'cat') { const g = {}; set.rows.forEach(r => { const k = r.x[f.key]; (g[k] = g[k] || [0, 0]); g[k][0] += r.y; g[k][1]++; }); a = auc(set.rows.map(r => g[r.x[f.key]][0] / g[r.x[f.key]][1]), y); } else { const v = set.rows.map(r => Number.isNaN(r.x[f.key]) ? -1e9 : r.x[f.key]); a = auc(v, y); a = Math.max(a, 1 - a); }
-      if (a > LIMITS.leakAuc) out.push({ key: f.key, col: f.col, label: f.label, why: `On its own it separates the outcomes almost perfectly (${(a * 100).toFixed(0)} out of 100). Real life is rarely that tidy.` });
+      if (a > LIMITS.leakAuc) out.push({ key: f.key, col: f.col, step: f.step && f.step.group === 'derive' ? f.key : undefined, label: f.label, why: `On its own it separates the outcomes almost perfectly (${(a * 100).toFixed(0)} out of 100). Real life is rarely that tidy.` });
     }
     return out;
   }
@@ -404,5 +478,5 @@
     return H.map(v => (v >>> 0).toString(16).padStart(8, '0')).join('');
   }
 
-  root.E = { isBlank, hash32, rng, sig, mean, median, toDay, iso, addMonths, monthStart, today, toNum, toYes, profile, suggestMap, suggestUse, suggestRecipe, spellings, label, JEV_VERSION, JEV_GBP_PER_TOKEN, JEV_TEMPLATES, jevAnswer, jevTokens, indexTables, featureList, factsFor, buildRows, ALGOS, train, score, raw, explain, evaluate, atThreshold, readiness, findLeaks, splitRows, drift, LIMITS, sha256, auc, tick };
+  root.E = { isBlank, hash32, rng, sig, mean, median, toDay, iso, addMonths, monthStart, today, toNum, toYes, profile, suggestMap, suggestUse, suggestRecipe, suggestJoin, bestId, bestName, joinStats, linker, mainKeys, nameMatches, tidyId, tidyName, rawId, spellings, label, JEV_VERSION, JEV_GBP_PER_TOKEN, JEV_TEMPLATES, jevAnswer, jevTokens, indexTables, featureList, factsFor, buildRows, ALGOS, train, score, raw, explain, evaluate, atThreshold, readiness, findLeaks, splitRows, drift, LIMITS, sha256, auc, tick };
 })(typeof window === 'undefined' ? globalThis : window);

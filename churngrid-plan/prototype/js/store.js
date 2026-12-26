@@ -123,6 +123,9 @@ function clientList(w = W()) {
 }
 const listStamp = w => [w.runs.length, w.versions.map.length, w.versions.recipe.length, w.sources.map(s => last(s.snapshots).v).join(), w.erased.length].join('|');
 const client = id => clientList().find(c => c.id === id);
+/* Rows of a joined table that belong to one record, by the same rule the recipe uses */
+const joinLink = (j, w = W()) => E.linker(mainTable(w), cur('map', w).data, j, !(cur('recipe', w)?.data.steps || []).some(s => s.kind === 'tidyids' && !s.on));
+const relRows = (j, id, w = W()) => { const t = w.tables.find(x => x.key === j.table); if (!t) return []; const i = t.cols.indexOf(j.key), L = joinLink(j, w); return t.rows.filter(r => L.to(r[i]) === id); };
 const active = () => clientList().filter(c => c.s);
 const featsOf = (m = live(), w = W()) => m ? m.tr.feats : [];
 const topReasons = (s, n = 2) => { const f = featsOf(); return s && s.parts ? s.parts.filter(p => p.pts > 0.002).slice(0, n).map(p => { const x = f.find(f => f.key === p.key); return x ? `${x.label}: ${F.fact(x, p.value)}` : ''; }).filter(Boolean).join('; ') : ''; };

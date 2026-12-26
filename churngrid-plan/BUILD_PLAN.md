@@ -110,6 +110,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D18 | Outside data | UK Companies House only, off by default | Company numbers leave ChurnGrid only when someone allows it |
 | D19 | Sources in version 1 | PostgreSQL, MySQL and MariaDB, SQL Server, Amazon S3 and compatible (R2, MinIO), file upload (XLSX, CSV, TSV, Parquet, JSON Lines), HubSpot | Warehouses and Google Sheets come in 1.1 |
 | D20 | Sign-in | Better Auth, self-hosted, with a required second step, passkeys, SAML, OpenID Connect and our own SCIM 2.0 endpoints | Identities stay in our database |
+| D21 | Matching tables | On any ID two tables share, tidied for case, zeros and punctuation. With no shared ID, on names, each match approved by a person | A wrong match gives one client another's history, so ChurnGrid never decides alone |
 
 ### 2.2 Why a TypeScript front and a Python engine
 
@@ -164,6 +165,7 @@ One word for each thing, in the console, the API, the code and this plan.
 | **Copy** | A dated, unchangeable copy of a source's rows | `snapshot` |
 | **Shape** | The columns and types a source had at a moment | `schema_version` |
 | **Data map** | What the columns mean: the main table, the ID, the outcome, the money, the dates, the joins | `map` |
+| **Match** | A person's decision that a name in another table is a certain record | `name_link` |
 | **Recipe** | The ordered steps that turn raw tables into facts | `recipe` |
 | **Fact** | One thing the model may look at, such as "Days since last ticket". Elsewhere called a feature | `fact` |
 | **Reference date** | The day a fact is worked out as of. Nothing on or after it is used | `as_of` |
@@ -199,7 +201,7 @@ The prototype is the reference for layout, wording and behaviour. A screen is fi
 | | Score one | `score` | An existing record, a new record, or "what if" |
 | | Actions | `actions` | Follow up, and record what happened |
 | Data | Sources | `sources`, `source` | Connect, sync, see copies and shape history, settle a changed shape |
-| | Data map | `map` | Say what columns mean |
+| | Data map | `map` | Say what columns mean, join tables, and approve matches made by name |
 | | Recipe | `recipe` | Turn steps on and off, see each step's effect, add a Jev question |
 | Models | Train | `train` | See whether the data is good enough, choose methods, train |
 | | Versions | `versions`, `version`, `compare` | How good is it, What drives it, Where it came from, Technical detail. Put live, go back, compare |
@@ -237,7 +239,8 @@ The prototype really does the cleaning, joining, point-in-time facts, training, 
 | Passkeys, SSO, SCIM, DNS checks | Simulated steps with real rules | Real protocols, section 5 |
 | Jev and Companies House answers | Made up by a simple rule in the page | Real calls, section 7.4 |
 | Files | XLSX, CSV, TSV, JSON Lines up to 20 MB and 50,000 rows | Also Parquet. Up to 5 GB, read in chunks |
-| Columns that get overwritten | Uses today's value of columns in the main table | Uses the value each copy held at the time, once there is history (FR-61) |
+| Columns that get overwritten, and joined tables with no dates | Uses today's value for every date | Uses the value each copy held at the time, once there is history (FR-61) |
+| Matching by name | Compares every name with every client, in the browser | Looks up likely names in an index first, so that hundreds of thousands can be matched (FR-117) |
 | Trees | Our own small implementation | XGBoost |
 | Changing a data map while a version is live | The live version keeps its own map and recipe | The same |
 | Erased records and old versions | Lists which versions learned from the record and the date to replace them by | Also refuses to put such a version live after that date (FR-154) |
@@ -387,8 +390,25 @@ The map holds: the main table with one row for each record; the ID; the name; wh
 | Only known afterwards | Filled in once the outcome has happened. Left out | Cancellation reason, closed date, status |
 | Gets overwritten | Holds today's value, not the value at the time. Left out | Next renewal date |
 
-- **FR-52** Joins match a table to the main one by ID. ChurnGrid suggests the best column and shows the share of rows that find their record. Under 5% is refused. Each joined table names the date its rows happened on. A joined table with no date cannot be placed in time, so it is shown but never used in facts.
+- **FR-52** A join matches one column of another table to one column of the main table. The main column can be the record's own ID or any other ID it holds, such as a company number or a CRM ID, so two systems that use different IDs still meet. ChurnGrid suggests the best pair and shows the share of rows that find their record. An ID join under 5% cannot be saved while it is on. An ID that belongs to two different records matches neither, and the page says how many.
 - **FR-53** Saving a map makes a new version with a note. Drafts are kept until saved or discarded, and never affect live scoring.
+- **FR-113** **Tables with dates and without.** Each joined table names the date its rows happened on, if it has one. A table with no date and one row for each record, such as an account tier list, can be used: its columns become facts marked "past values not known" (FR-61). A table with no date and several rows for a record is shown but never used, because nobody can say what was true when.
+- **FR-114** **Tidying IDs** is a recipe step with a switch. An exact match always comes first. If there is none, IDs are compared without capitals, leading zeros, spaces or punctuation, so `DEMO-04100`, `demo 4100` and `DEMO04100` are the same. A gap between two digits is kept, so `1-23` and `12-3` stay different. Two safeguards:
+  - if two different IDs in the main table would become the same, both are matched exactly as written, and the step says how many;
+  - IDs of 15 or 18 characters that mix capitals, small letters and digits keep their case, because in Salesforce the case carries meaning.
+- **FR-115** **Matching by name** is offered when no ID matches. ChurnGrid suggests and a person decides. Nothing is used until it is approved.
+
+| How close | Rule | What can be done |
+|---|---|---|
+| Same name | Identical once capitals, accents, punctuation, "the" and words such as Ltd, Limited, LLP and PLC are ignored, and only one record fits | Approve one by one, or all of these together after a warning |
+| Very close | At least 90% alike | One by one, choosing between up to five records |
+| Possible | At least 78% alike | One by one, choosing between up to five records |
+| More than one fits | Two or more records have the same name | One by one, choosing between them |
+| Nothing close | Less than that | Link by hand to a name or ID, or leave |
+
+- **FR-116** A decision belongs to one exact spelling. A new spelling that arrives later waits for a person, and a notification says so. Each decision keeps who made it and when, can be undone, and is saved with the data map as a new version. The audit trail gets one `map.names` entry with the counts and examples.
+- **FR-117** Closeness is the share of letter pairs two tidied names have in common (the Dice measure). In the product, PostgreSQL's trigram index finds the likely names first, and only those are compared.
+- **FR-118** **Not matched is not the same as none.** In a table joined by name, a record that nobody has linked has unknown facts, never a count of zero.
 
 ### 7.2 Recipe
 
@@ -396,9 +416,9 @@ An ordered list of steps in five groups. Each has a plain title, a reason, a swi
 
 | Group | Steps in version 1 |
 |---|---|
-| **Clean** | Remove repeated records (keep the most complete), read dates in every format, tidy spellings, mark blanks as unknown |
-| **Join** | One step for each joined table, with its match rate |
-| **Work out** (`derive`) | Time as a client; months to renewal, from the start date and contract length; fee per employee or seat; average days late over 180 days; number in the last 90 days; change against the 90 days before; days since the last one; average of a number over 90 days |
+| **Clean** | Remove repeated records (keep the most complete), tidy IDs before matching (FR-114), read dates in every format, tidy spellings, mark blanks as unknown |
+| **Join** | One step for each joined table, with its match rate or the number of names approved |
+| **Work out** (`derive`) | Time as a client; months to renewal, from the start date and contract length; fee per employee or seat; average days late over 180 days; number in the last 90 days; change against the 90 days before; days since the last one; average of a number over 90 days; details from a table with no dates (up to eight columns) |
 | **Outside data** (`outside`) | Company age and overdue accounts, from Companies House. Off by default |
 | **Jev** (`jev`) | A set question asked of each note or message, summed up over the 90 days before each reference date |
 
@@ -427,7 +447,8 @@ Jev is TypeSafe's decision model. It reads a piece of text and answers a set que
 ### 7.5 One function, one meaning
 
 - **FR-60** **A single function, `prepare`, turns copies, a map, a recipe and a list of (record, reference date) pairs into rows of facts.** Training calls it with many dates for each record. Scoring everyone calls it with today for all records. Scoring one record calls it with one pair. No other code may work out a fact. The recipe version and the function's own version are stored with every model, and a model is only ever asked with the versions it learned from.
-- **FR-61** **Facts are as they stood on the reference date.** A joined row counts only if its date is before the reference date. A later payment date on an earlier invoice is treated as not yet paid. For columns in the main table that change over time, such as the fee, ChurnGrid uses the value in the newest copy made before the reference date. For dates before its first copy, it can only use the earliest value it holds. The recipe marks each such fact "past values not known before (date)", the version page repeats it, and the share fades as copies build up.
+- **FR-61** **Facts are as they stood on the reference date.** A joined row counts only if its date is before the reference date. A later payment date on an earlier invoice is treated as not yet paid. For columns in the main table that change over time, such as the fee, and for joined tables with no dates, ChurnGrid uses the value in the newest copy made before the reference date. For dates before its first copy, it can only use the earliest value it holds. The recipe marks each such fact "past values not known before (date)", the version page repeats it, and the share fades as copies build up.
+- **FR-119** A single record sent through the API brings its own related rows, so no matching is needed. A stored record is scored with the map version, tidying and approved names that its model learned from.
 - **FR-62** Training rows: 24 monthly reference dates, the last one early enough that its outcome is already known. A record takes part once it is at least 30 days old and until the outcome happens. For a yes-or-no outcome there is one row for each record, at the date it was recorded.
 - **FR-63** A dataset is saved for every training: the rows, the facts, the copies, map and recipe used, and a fingerprint. It can be rebuilt from those parts, and CI proves this gives the same fingerprint.
 
@@ -444,7 +465,7 @@ Checked on the Train page and in setup, before anyone can train.
 | **FR-64** Records with history | Fewer than 100 | – |
 | **FR-65** Known "yes" outcomes | Fewer than 30 | Fewer than 100: results are marked "Low confidence" everywhere they appear |
 | **FR-66** Dated outcomes | – | No dates: weaker, random test |
-| **FR-67** Leaks | A single fact separates the outcomes almost perfectly (over 95 in 100), or a column is filled in for over 60% of "yes" records and under 5% of the rest | – |
+| **FR-67** Leaks | A single fact separates the outcomes almost perfectly (over 95 in 100), or a column is filled in for over 60% of "yes" records and under 5% of the rest. Also a table with no dates, or one matched by name, that covers one group far more than the other (a gap over 50 points), such as a list that holds only current clients | – |
 | **FR-68** Balance | – | Over half the rows are "yes" |
 
 Every stop says what is missing and offers the next move: *Add a source*, or *Leave it out*. While there is no model, ChurnGrid still shows clients by renewal date, labelled as a plain list and not a prediction.
@@ -574,7 +595,7 @@ A version is in one of four stages.
 - **FR-111** Reading matters too: opening a client's record, exporting data and copying the audit trail are recorded. So is every refused attempt.
 - **FR-112** An entry never holds personal details beyond the actor and a record's ID. When the entries reach the end of their retention, whole oldest blocks are removed and a signed marker with the last fingerprint keeps the rest checkable.
 
-Entry types: `signin.ok`, `signin.failed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `audit.copied`, `audit.checked`, `access.denied`.
+Entry types: `signin.ok`, `signin.failed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `audit.copied`, `audit.checked`, `access.denied`.
 
 ---
 
@@ -715,6 +736,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `org_keys` | Each organisation's data key, wrapped by the installation's key |
 | `goals` | One row for each question, with a pointer to its live version |
 | `setting_versions` | Question wording, bands, map, recipe and policy versions: kind, number, body, note, fingerprint, author |
+| `name_links` | Matches by name: table, exact spelling, record ID or "not a match", who, when, and the map versions it belongs to |
 | `sources`, `source_tables`, `schema_versions` | Where data comes from, and its shapes |
 | `snapshots` | Copies: source, number, rows, fingerprint, address in storage, shape |
 | `record_changes` | Records sent through the API since the last copy |
@@ -736,6 +758,7 @@ Rules in the database, not only in code:
 - One live version for each question: a unique partial index on `model_versions (goal_id) where stage = 'live'`.
 - `setting_versions`, `snapshots`, `datasets` and `ledger_entries` refuse updates and deletes from the application's role. Erasure and retention use a separate role with its own audit entry.
 - `promotions.approved_by <> promotions.requested_by`, as a check constraint.
+- Names never sit inside a map version's body. It holds a fingerprint of its set of `name_links`, so a name can be erased and the version's own fingerprint stays true.
 
 ### Object storage
 
@@ -911,6 +934,7 @@ The action's definition, as in the prototype:
 |---|---|---|
 | `POST /ingest/test`, `/ingest/tables`, `/ingest/copy`, `/ingest/parse` | Ingest | Test a source, list tables, make a copy, read a file |
 | `POST /enrich/jev`, `/enrich/companies` | Ingest | Ask an outside service |
+| `POST /match/ids`, `/match/names` | Ingest | Suggest join columns and match rates, and likely names |
 | `POST /model/check`, `/model/train` | Model | Readiness and leak checks, training |
 | `POST /model/score`, `/model/score-many` | Model | One record, or a run |
 | `POST /model/drift`, `/model/effects` | Model | Monitoring, and how one fact changes scores |
@@ -991,6 +1015,7 @@ What is worth protecting: customer rows, source credentials, model bundles, the 
 | **T-19** | Someone works out personal facts from the model or many scores | Leaves of at least 12 rows, categories only with 10 or more records, rate limits, no raw rows in a bundle | Bundle searched for raw values | Low. Covered by erasure rules |
 | **T-20** | One tenant uses up the machine | Limits by job, fair queue, rate limits | Two tenants under load | Slower jobs at peak |
 | **T-21** | A compromised dependency | SEC-35. No way out from the model role | Planted package that calls home | Zero-day in the outer layer |
+| **T-22** | Rows attached to the wrong client, by a careless match or by a name typed to look like another client's | FR-114 to 116. No match by name without a person, no guessing between two, every decision named and reversible | Tables with colliding IDs, look-alike names and shared names | A person approving in haste. The client page shows which spellings were matched |
 
 ---
 
@@ -1013,11 +1038,13 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 
 - **FR-152** **Export.** Everything held about one record: rows, related rows, scores, reasons and actions, as JSON.
 - **FR-153** **Erasure.** Someone types the ID to confirm. ChurnGrid then:
-  1. removes the record and its related rows from every copy, writing new files and new fingerprints, and marking those copies "1 record erased";
-  2. removes it from every dataset, and deletes its scores, single scores, names in actions, kept Jev answers and lookups;
+  1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased";
+  2. removes it from every dataset, and deletes its scores, single scores, names in actions, its links by name in every map version, kept Jev answers and lookups;
   3. adds a keyed hash of its ID to a blocked list, so that the next sync does not bring it back;
   4. lists the versions that learned from it;
   5. records the request with a reference and counts, and no name.
+
+  Before anyone confirms, ChurnGrid lists rows under a similar name that nobody has approved, because those stay unless they are matched first.
 
   It finishes within 24 hours, well inside the usual limit of one month.
 
@@ -1488,27 +1515,37 @@ Goal: suggest, edit, save and compare (FR-49 to FR-53).
 Accept: suggestions match the prototype on all four sample companies. A refused join leaves no draft.
 Tests: golden suggestions, end to end. Deps: T2.4.
 
-**T3.2 · `prepare` · L**
+**T3.2 · Matching by ID · M**
+Goal: second IDs, tidying and its safeguards, tables with no dates (FR-52, FR-113, FR-114).
+Accept: the prototype's untidy company numbers all find their client. Two IDs that would collide are matched exactly.
+Tests: property test that tidying never joins two records whose IDs differ in the main table, golden table of ID forms. Deps: T3.1.
+
+**T3.3 · Matching by name · M**
+Goal: suggestions, the review screen, saved decisions and unknown facts (FR-115 to FR-118).
+Accept: nothing is used before it is approved. The prototype's 318 names fall into the same groups. Erasing a record removes its links.
+Tests: golden name pairs, T-22, 100,000 names against 50,000 records in under a minute. Deps: T3.2.
+
+**T3.4 · `prepare` · L**
 Goal: the one function and every clean, join and work-out step (17.4, FR-60, FR-61).
 Accept: adding rows dated on or after a reference date never changes its facts. One pair gives the same answer as the same pair among thousands.
-Tests: the property test in 17.4 for every step, golden facts from the prototype. Deps: T2.3, T0.3.
+Tests: the property test in 17.4 for every step, golden facts from the prototype. Deps: T2.3, T0.3, T3.3.
 
-**T3.3 · Recipe page · M**
+**T3.5 · Recipe page · M**
 Goal: steps, switches, Show views, facts preview, versions (FR-54 to FR-56).
 Accept: every Show view uses real rows. Drafts never touch scoring.
-Tests: end to end. Deps: T3.1, T3.2.
+Tests: end to end. Deps: T3.1, T3.4.
 
-**T3.4 · Datasets · M**
+**T3.6 · Datasets · M**
 Goal: training rows, frozen datasets and rebuilding (FR-62, FR-63).
 Accept: a rebuilt dataset has the same fingerprint.
-Tests: rebuild in CI. Deps: T3.2.
+Tests: rebuild in CI. Deps: T3.4.
 
 ### Phase 4: Train and judge
 
 **T4.1 · Is the data good enough? · M**
 Goal: FR-64 to FR-68.
-Accept: a planted cancellation reason stops training and "Leave it out" fixes it. The small sample company is refused with the right numbers.
-Tests: planted leaks of both kinds, limits either side. Deps: T3.4.
+Accept: a list that holds only current clients is caught. A planted cancellation reason stops training and "Leave it out" fixes it. The small sample company is refused with the right numbers.
+Tests: planted leaks of both kinds, limits either side. Deps: T3.6.
 
 **T4.2 · Training · L**
 Goal: split, three methods, weights, calibration, refit (17.5, FR-69 to FR-73).
@@ -1562,7 +1599,7 @@ Tests: end to end. Deps: T5.4.
 **T6.1 · Setup guide · L**
 Goal: seven steps using the finished components (FR-31).
 Accept: a new organisation goes from sign-up to a live score with the sample workbook and no help. Closing the browser at any step loses nothing.
-Tests: end to end at phone and desktop width. Deps: T5.4, T3.3.
+Tests: end to end at phone and desktop width. Deps: T5.4, T3.5.
 
 **T6.2 · Questions and bands · M**
 Goal: several questions, their words, switching, bands (FR-29, FR-30).
@@ -1626,12 +1663,12 @@ Tests: containers, MinIO. Deps: T2.6.
 **T8.6 · Jev · M**
 Goal: 7.4, after settling the last two rows of 2.4.
 Accept: switched off, no request can leave. The same note is never sent twice. At the limit, scoring carries on with the fact unknown.
-Tests: masking set, planted instructions, stand-in service. Deps: T3.3, T0.7.
+Tests: masking set, planted instructions, stand-in service. Deps: T3.5, T0.7.
 
 **T8.7 · Companies House · S**
 Goal: FR-57.
 Accept: facts are right for a past date, not only today.
-Tests: stand-in service. Deps: T3.3, T0.7.
+Tests: stand-in service. Deps: T3.5, T0.7.
 
 ### Phase 9: Company sign-on, watching and privacy
 
@@ -1716,13 +1753,14 @@ M2 matters most. If a real company's history gives a result no better than sorti
 | R8 | People treat a score as a fact about a client | Actions with no thought | Reasons beside every score, wording about the model and not cause |
 | R9 | Contacting clients changes the outcome being learned | Scores fall for clients who were contacted | Record actions against dates, measure in 1.1 |
 | R10 | One person holds all the knowledge | – | This plan, small tasks, runbooks, monthly restore drill |
+| R11 | People approve name matches without looking | Hundreds approved within a minute | Only identical names can be approved together, and only after a warning. The rest are one by one |
 
 ### 19.3 Release gate
 
 Version 1 is ready when all of these are true:
 
 - [ ] Every task is done to 16.2, and every rule here has a test that names it.
-- [ ] The isolation suite, the permission matrix and all 21 threat tests pass.
+- [ ] The isolation suite, the permission matrix and all 22 threat tests pass.
 - [ ] No fact can see its own future, shown by the property tests for every kind of step.
 - [ ] NFR-1 to NFR-10 are measured, and any miss is written down and accepted.
 - [ ] The outside security and data protection reviews have nothing serious open.
