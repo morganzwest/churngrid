@@ -8,8 +8,11 @@ import {
   Field,
   Head,
   Message,
+  Segmented,
   Table,
   TextField,
+  type Theme,
+  useTheme,
   useToast,
 } from '@churngrid/ui';
 import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
@@ -183,6 +186,9 @@ export function Screen() {
               ))}
             </div>
           </Card>
+          <Card title="Appearance" about="Kept in this browser only.">
+            <Appearance />
+          </Card>
         </>
       )}
       {dialog}
@@ -198,6 +204,22 @@ export function Screen() {
         />
       )}
     </Frame>
+  );
+}
+
+function Appearance() {
+  const { theme, choose } = useTheme();
+  return (
+    <Segmented
+      label="Colours"
+      value={theme}
+      onChange={(next) => choose(next as Theme)}
+      options={[
+        { value: '', label: 'Match my device' },
+        { value: 'light', label: 'Light' },
+        { value: 'dark', label: 'Dark' },
+      ]}
+    />
   );
 }
 

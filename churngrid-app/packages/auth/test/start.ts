@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { latest } from '@churngrid/ledger';
+import { read } from '@churngrid/ledger';
 import { ACTOR, QUICK, startDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
-import { Auth, AuthFault, type Mail, type Session } from '../src/index.ts';
+import { Auth, AuthFault, type AuthOptions, type Mail, type Session } from '../src/index.ts';
 import { codeAt, stepAt } from '../src/totp.ts';
 
 const PASSWORD = 'otter candle bridge 42';
 /** Accounts on a throwaway database, with a clock that only moves when it is told to. */
-export async function start() {
+export async function start(options: Partial<AuthOptions> = {}) {
   const t = await startDatabase();
   let clock = Date.parse('2026-03-02T09:00:00Z');
   const auth = new Auth({
@@ -18,6 +18,7 @@ export async function start() {
     now: () => new Date(clock),
     evenMs: 0,
     passwordCost: QUICK,
+    ...options,
   });
   let n = 0;
   let box: Mail[] = [];
@@ -69,7 +70,7 @@ export async function start() {
   const recover = (session: Session, value: string) =>
     auth.second.finish(session, { kind: 'recovery', code: value, trust: false }, from());
   const trail = (orgId: string) =>
-    t.db.withTenant({ orgId, actor: ACTOR }, async (tx) => (await latest(tx)).map((e) => `${e.type}: ${e.text}`));
+    t.db.withTenant({ orgId, actor: ACTOR }, async (tx) => (await read(tx)).map((e) => `${e.type}: ${e.text}`));
   const now = () => clock;
   return { t, auth, pass, from, code, wrong, fault, post, signIn, join, ready, give, recover, trail, now };
 }

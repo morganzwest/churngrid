@@ -960,6 +960,9 @@ input[type="range"]:disabled {
   flex: 1 1 220px;
   max-width: 360px;
 }
+.filters.inset {
+  padding: 0 20px 14px;
+}
 /* surfaces */
 .card {
   background: var(--card);

@@ -230,11 +230,13 @@ describe('every route in an organisation', () => {
     const full = done.headers.getSetCookie()[0]?.split(';')[0] ?? '';
     const headers = { cookie: full, 'x-churngrid-token': (await ask(full)).token };
     const { organisations } = await json(await app.request('/api/organisations', { headers }));
-    return { headers, org: organisations[0].id as string };
+    const org = organisations[0].id as string;
+    const { id } = await json(await post(`/api/organisations/${org}/workspaces`, { name: 'UK', about: '' }, headers));
+    return { headers, org, workspace: id as string };
   };
-  const call = (route: string, org: string, headers: Record<string, string>, body: object = {}) => {
+  const call = (route: string, org: string, headers: Record<string, string>, body: object = {}, workspace = 'x') => {
     const [method, path] = route.split(' ');
-    const url = `/api/organisations/${org}${path}`;
+    const url = `/api/organisations/${org}${path?.replace(':workspace', workspace)}`;
     return method === 'GET' ? app.request(url, { headers }) : post(url, body, headers);
   };
 
@@ -253,10 +255,18 @@ describe('every route in an organisation', () => {
       'POST /invitations/withdraw': 'team',
       'POST /members/role': 'team',
       'POST /members/remove': 'team',
+      'GET /audit': 'audit',
+      'GET /audit/people': 'audit',
+      'POST /audit/check': 'audit',
+      'POST /audit/copy': 'audit',
+      'GET /workspaces/:workspace/audit': 'audit',
+      'GET /workspaces/:workspace/audit/people': 'audit',
+      'POST /workspaces/:workspace/audit/check': 'audit',
+      'POST /workspaces/:workspace/audit/copy': 'audit',
     });
   });
   it('lets each role do exactly what the matrix says', async () => {
-    const { headers, org } = await person();
+    const { headers, org, workspace } = await person();
     // The database keeps an Owner in place, so a second one stands behind while the roles change
     await t.asAdmin(async (admin) => {
       const id = newId('user');
@@ -270,7 +280,7 @@ describe('every route in an organisation', () => {
       );
       // Asked with a form that is not valid, so nothing really happens. Leaving takes an empty one, so it comes last
       for (const [route, { needs }] of Object.entries(ROUTES).filter(([r]) => r !== 'POST /leave')) {
-        const { status } = await call(route, org, headers, { wrong: true });
+        const { status } = await call(route, org, headers, { wrong: true }, workspace);
         expect(status, `${role} ${route}`).toBe(can(role, needs) ? (route.startsWith('GET') ? 200 : 422) : 403);
       }
     }
@@ -289,13 +299,38 @@ describe('every route in an organisation', () => {
     for (const route of Object.keys(ROUTES)) {
       const answers = await Promise.all(
         [mine.org, newId('organisation'), 'x'].map(async (org) => {
-          const a = await call(route, org, theirs.headers);
+          const a = await call(route, org, theirs.headers, {}, mine.workspace);
           return `${a.status} ${await a.text()}`;
         }),
       );
       expect(new Set(answers).size, route).toBe(1);
       expect(answers[0], route).toMatch(/^404/);
     }
+  });
+  it('opens a workspace only through its own organisation', async () => {
+    const mine = await person();
+    n++;
+    const theirs = await person();
+    const route = 'GET /workspaces/:workspace/audit';
+    expect((await call(route, mine.org, mine.headers, {}, mine.workspace)).status).toBe(200);
+    expect((await call(route, theirs.org, theirs.headers, {}, mine.workspace)).status).toBe(404);
+  });
+  it('gives the trail as lines, and understands no filter it does not know', async () => {
+    const { headers, org } = await person();
+    const copied = await call('POST /audit/copy', org, headers, { group: 'Settings' });
+    expect(copied.headers.get('content-type')).toBe('application/x-ndjson');
+    expect(copied.headers.get('cache-control')).toBe('no-store');
+    const texts = (await copied.text()).trimEnd().split('\n');
+    expect(texts.map((l) => JSON.parse(l).text)).toEqual(['Workspace created', 'Organisation created']);
+    for (const [query, status] of [
+      ['?group=People&days=7&search=a', 200],
+      ['?group=Nothing', 422],
+      ['?before=-1', 422],
+      ['?sql=1', 422],
+    ])
+      expect((await app.request(`/api/organisations/${org}/audit${query}`, { headers })).status, `${query}`).toBe(
+        status,
+      );
   });
   it('needs a full session', async () => {
     const cookie = (await signIn(await account())).set.split(';')[0] ?? '';

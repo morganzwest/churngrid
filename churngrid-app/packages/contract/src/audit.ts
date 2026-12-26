@@ -76,6 +76,30 @@ export const AUDIT_TYPES = [
   'audit.checked',
   'access.denied',
 ] as const;
+/** For the filter: what each kind of entry is about, by the first half of its name. */
+export const AUDIT_GROUPS = {
+  'Sign-in': ['signin', 'password', 'mfa', 'passkey', 'session'],
+  People: ['member'],
+  'Sign-on and SCIM': ['sso', 'scim'],
+  Data: ['source', 'map', 'recipe', 'jev'],
+  Models: ['model', 'leak'],
+  Scores: ['scores', 'score'],
+  Actions: ['action'],
+  'Reports and emails': ['digest', 'report'],
+  'Keys and webhooks': ['key', 'hook'],
+  Connections: ['connection', 'hubspot'],
+  Privacy: ['privacy', 'data'],
+  'Records seen': ['record'],
+  Settings: ['org', 'workspace', 'goal', 'bands', 'policy', 'security'],
+  'Audit trail': ['audit'],
+  Refused: ['access'],
+} as const satisfies Record<string, readonly string[]>;
+export type AuditGroup = keyof typeof AUDIT_GROUPS;
+export const auditGroup = (type: string): AuditGroup | undefined =>
+  (Object.keys(AUDIT_GROUPS) as AuditGroup[]).find((g) =>
+    (AUDIT_GROUPS[g] as readonly string[]).includes(type.split('.')[0] ?? ''),
+  );
+
 export const AuditType = z.enum(AUDIT_TYPES).meta({ id: 'AuditType' });
 export type AuditType = z.infer<typeof AuditType>;
 

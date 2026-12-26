@@ -111,6 +111,7 @@ export function makeParts(s: Settings) {
   const provider = keyProvider(s, (request) => outside.send({ org: null, job: null }, request));
   const vault = new Vault(provider, s.CHURNGRID_EARLIER_KEY ? [local(s.CHURNGRID_EARLIER_KEY)] : []);
   const s3 = makeS3(s);
+  const anchors = new LockedAnchors({ s3, bucket: s.CHURNGRID_S3_ANCHORS, days: s.CHURNGRID_ANCHOR_DAYS });
   const breached = breachedList(async (url, headers) => {
     const answer = await outside.send({ org: null, job: null }, { method: 'GET', url, headers }, 1024 * 1024);
     if (answer.status !== 200) throw new Error('No list');
@@ -118,13 +119,13 @@ export function makeParts(s: Settings) {
   });
   return {
     db,
-    auth: new Auth({ db, vault, address: s.CHURNGRID_ADDRESS, breached }),
+    auth: new Auth({ db, vault, anchors, address: s.CHURNGRID_ADDRESS, breached }),
     mailer: s.CHURNGRID_MAIL ? new Mailer(outside, { url: s.CHURNGRID_MAIL, from: s.CHURNGRID_MAIL_FROM }) : undefined,
     tokens,
     outside,
     vault,
     store: new Store({ s3, bucket: s.CHURNGRID_S3_FILES, vault, db }),
-    anchors: new LockedAnchors({ s3, bucket: s.CHURNGRID_S3_ANCHORS, days: s.CHURNGRID_ANCHOR_DAYS }),
+    anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),
     reader: new Inside(s.CHURNGRID_READER),
   };

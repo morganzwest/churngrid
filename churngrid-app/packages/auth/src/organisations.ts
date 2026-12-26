@@ -47,6 +47,13 @@ export class Organisations {
     const mine = (await this.#core.organisationsOf(session.user.id)).find((o) => o.id === orgId);
     return mine && { tenant: { orgId, actor: person(session.user.id, from) }, role: mine.role, session, from };
   }
+  /** The same place, now in one of its workspaces. */
+  async open(place: Place, workspaceId: string): Promise<Place | undefined> {
+    const [found] = await this.#in(place, (tx) =>
+      tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId)),
+    );
+    return found && { ...place, tenant: { ...place.tenant, workspaceId } };
+  }
   async denied(place: Place, what: string): Promise<void> {
     await this.#in(place, (tx) => append(tx, place.tenant, { type: 'access.denied', text: `Refused: ${what}` }));
   }

@@ -281,6 +281,9 @@ describe('locked anchors', () => {
     // Somebody with the storage password writes over it and hides it, then rewrites the chain in the database
     await s3.send(new PutObjectCommand({ Bucket: 'anchors', Key: locked.Key, Body: '{"heads":[]}' }));
     await s3.send(new DeleteObjectCommand({ Bucket: 'anchors', Key: locked.Key }));
+    // Asking from today finds it, and from tomorrow does not
+    expect(await anchors.read(new Date())).toHaveLength(1);
+    expect(await anchors.read(new Date(Date.now() + 86_400_000))).toHaveLength(0);
     expect((await anchors.read()).flatMap((a) => a.heads.map((h) => h.chain))).toContain(tenant.workspaceId);
     await t.asAdmin((admin) => admin`delete from churngrid.ledger_entries where chain = ${tenant.workspaceId}`);
     await add('High risk starts at 90%');

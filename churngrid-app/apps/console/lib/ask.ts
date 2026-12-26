@@ -16,21 +16,36 @@ export class Refused extends Error {
   }
 }
 
-/** The one way the console talks to the API. */
-export async function ask<T = unknown>(path: string, body?: object, token?: string): Promise<T> {
+async function send(path: string, body?: object, token?: string): Promise<Response> {
   const headers = { 'content-type': 'application/json', ...(token ? { 'x-churngrid-token': token } : {}) };
-  let answer: Response;
   try {
     // biome-ignore lint/style/noRestrictedGlobals: in a browser, and only ever to our own address
-    answer = await fetch(`/api${path}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : {});
+    return await fetch(`/api${path}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : {});
   } catch {
     throw new Refused({ status: 0, detail: 'ChurnGrid cannot be reached. Check your connection and try again.' });
   }
+}
+const refused = (status: number, said?: Problem) =>
+  new Refused(said?.detail ? said : { status, detail: 'Something went wrong. Try again in a minute.' });
+
+/** The one way the console talks to the API. */
+export async function ask<T = unknown>(path: string, body?: object, token?: string): Promise<T> {
+  const answer = await send(path, body, token);
   const said = await answer.json().catch(() => undefined);
   if (answer.ok && said !== undefined) return said as T;
-  throw new Refused(
-    said?.detail ? said : { status: answer.status, detail: 'Something went wrong. Try again in a minute.' },
-  );
+  throw refused(answer.status, said);
+}
+
+/** Asks for a file and hands it to the browser to save. */
+export async function save(path: string, body: object, token: string, name: string): Promise<void> {
+  const answer = await send(path, body, token);
+  if (!answer.ok) throw refused(answer.status, await answer.json().catch(() => undefined));
+  const file = await answer.blob().catch(() => {
+    throw new Refused({ status: 0, detail: 'The file stopped half way. Try again.' });
+  });
+  const url = URL.createObjectURL(file);
+  Object.assign(document.createElement('a'), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /** Runs one form: busy while it waits, each fault beside its field, and the focus on the first of them. */

@@ -1,12 +1,12 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { NewAuditEntry } from '@churngrid/contract';
+import { AUDIT_GROUPS, AUDIT_TYPES, auditGroup, type NewAuditEntry } from '@churngrid/contract';
 import type { Tenant } from '@churngrid/db';
 import { makeTenant, startDatabase, type TestDatabase } from '@churngrid/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { anchorAll, append, check, compareWithAnchors, FileAnchors, latest } from '../src/index.ts';
+import { actors, anchorAll, append, check, compareWithAnchors, FileAnchors, read } from '../src/index.ts';
 
 let t: TestDatabase;
 let admin: postgres.Sql;
@@ -44,7 +44,7 @@ describe('the chain', () => {
     expect(await checked()).toMatchObject({ ok: true, entries: 0, head: null });
     await write(5);
     expect(await checked()).toMatchObject({ ok: true, entries: 5, brokenAt: null });
-    const [newest] = await t.db.withTenant(tenant, (tx) => latest(tx, 1));
+    const [newest] = await t.db.withTenant(tenant, (tx) => read(tx, {}, 1));
     expect(newest).toMatchObject({ seq: 5, type: 'bands.saved', detail: { from: 40, to: 5 } });
   });
 
@@ -92,6 +92,39 @@ describe('the chain', () => {
       }),
     ).rejects.toThrow('the change failed');
     expect(await checked()).toMatchObject({ ok: true, entries: 0 });
+  });
+});
+
+describe('reading', () => {
+  const seqs = (wanted: Parameters<typeof read>[1], limit?: number) =>
+    t.db.withTenant(tenant, async (tx) => (await read(tx, wanted, limit)).map((e) => e.seq));
+  it('gives the newest first, a page at a time, by kind, person, age and words', async () => {
+    const other: Tenant = { ...tenant, actor: { ...tenant.actor, id: 'usr_other' } };
+    await t.db.withTenant(tenant, async (tx) => {
+      await append(tx, tenant, { type: 'member.invited', text: 'Invited someone', ref: 'inv_1' });
+      await append(tx, other, { type: 'access.denied', text: 'Refused: 100% of it' });
+      await append(tx, tenant, { type: 'scores.run', text: 'Scored a_b' });
+    });
+    expect(await seqs({}, 2)).toEqual([3, 2]);
+    expect(await seqs({ before: 2 })).toEqual([1]);
+    expect(await seqs({ upTo: 2 })).toEqual([2, 1]);
+    expect(await seqs({ group: 'Refused' })).toEqual([2]);
+    expect(await seqs({ actor: 'usr_other' })).toEqual([2]);
+    expect(await seqs({ search: 'INVITED' })).toEqual([1]);
+    expect(await seqs({ search: 'inv_1' })).toEqual([1]);
+    // Neither of these means "anything"
+    expect(await seqs({ search: '%' })).toEqual([2]);
+    expect(await seqs({ search: 'a_b' })).toEqual([3]);
+    expect(await seqs({ search: 'axb' })).toEqual([]);
+    await admin`update churngrid.ledger_entries set at = at - interval '8 days' where chain = ${tenant.workspaceId} and seq = 1`;
+    expect(await seqs({ days: 7 })).toEqual([3, 2]);
+    expect(await t.db.withTenant(tenant, actors)).toHaveLength(2);
+  });
+  it('puts every kind of entry in one group', () => {
+    const halves = Object.values(AUDIT_GROUPS).flat();
+    expect(new Set(halves).size).toBe(halves.length);
+    expect(AUDIT_TYPES.filter((type) => !auditGroup(type))).toEqual([]);
+    expect(halves.filter((h) => !AUDIT_TYPES.some((type) => type.startsWith(`${h}.`)))).toEqual([]);
   });
 });
 
@@ -152,7 +185,7 @@ describe('anchors', () => {
   it('catch a chain that was rewritten from the start', async () => {
     const store = new FileAnchors(mkdtempSync(join(tmpdir(), 'churngrid-anchors-')));
     await write(3);
-    expect(await anchorAll(t.db, store)).toBeGreaterThan(0);
+    expect((await anchorAll(t.db, store)).chains).toBeGreaterThan(0);
     await write(1);
     expect(await compareWithAnchors(t.db, tenant, store)).toBeNull();
     // Someone with full control of the database replaces every entry with new ones that fit together
@@ -160,6 +193,26 @@ describe('anchors', () => {
     await write(4);
     expect((await checked()).ok).toBe(true);
     expect(await compareWithAnchors(t.db, tenant, store)).toMatchObject({ chain: tenant.workspaceId, seq: 3 });
+  });
+  it('are compared by the worker with the copy before, so a rewritten chain is noticed within the hour', async () => {
+    const store = new FileAnchors(mkdtempSync(join(tmpdir(), 'churngrid-anchors-')));
+    const other = await makeTenant(t.db, 'Tidewell Payroll');
+    const at = (hours: number) => new Date(Date.UTC(2026, 11, 26, hours));
+    await write(3);
+    await write(2, other);
+    await anchorAll(t.db, store, at(1));
+    await write(1);
+    expect((await anchorAll(t.db, store, at(2))).changed).toEqual([]);
+    await admin`delete from churngrid.ledger_entries where chain = ${tenant.workspaceId}`;
+    await write(4);
+    await admin`delete from churngrid.ledger_entries where chain = ${other.workspaceId}`;
+    // The worker was stopped for a week, and still finds it
+    const { changed } = await anchorAll(t.db, store, at(2 + 7 * 24));
+    expect(changed.toSorted((a, b) => b.seq - a.seq)).toEqual([
+      { chain: tenant.workspaceId, seq: 4, gone: false },
+      { chain: other.workspaceId, seq: 2, gone: true },
+    ]);
+    expect(await compareWithAnchors(t.db, tenant, new FileAnchors('nowhere'))).toBe('none');
   });
   it('are never overwritten', async () => {
     const store = new FileAnchors(mkdtempSync(join(tmpdir(), 'churngrid-anchors-')));

@@ -1,7 +1,7 @@
 import { type Actor, type AuditType, newId, type Role } from '@churngrid/contract';
 import { and, type Db, eq, gt, isNull, ne, sql, type Tenant, type Tx } from '@churngrid/db';
 import { asPeople, links, mails, sessions, tries, users } from '@churngrid/db/people';
-import { append } from '@churngrid/ledger';
+import { type AnchorStore, append } from '@churngrid/ledger';
 import type { Vault } from '@churngrid/vault';
 import { type PasswordCost, Passwords } from './password.ts';
 import { deviceName, fingerprint, newSecret } from './secrets.ts';
@@ -72,6 +72,8 @@ export interface AuthOptions {
   /** Where people open ChurnGrid, such as https://churngrid.example. The only place an email links to (SEC-26). */
   address: string;
   breached: (password: string) => Promise<boolean>;
+  /** The copies of the newest fingerprints, outside the database (FR-110). */
+  anchors?: AnchorStore;
   now?: () => Date;
   /** Every answer about an account takes at least this long, so that its time says nothing. */
   evenMs?: number;
@@ -100,7 +102,7 @@ export const person = (id: string, from: From): Actor => ({
 
 /** What every part of signing in is made of. Not exported from the package. */
 export class Core {
-  readonly o: Required<Omit<AuthOptions, 'passwordCost'>>;
+  readonly o: Required<Omit<AuthOptions, 'passwordCost' | 'anchors'>>;
   readonly passwords: Passwords;
   constructor(options: AuthOptions) {
     this.passwords = new Passwords(options.passwordCost);

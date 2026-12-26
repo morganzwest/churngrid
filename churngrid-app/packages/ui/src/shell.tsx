@@ -1,6 +1,6 @@
 'use client';
 import { ChevronsUpDown, type LucideIcon, Menu as MenuIcon, Moon, Sun, X } from 'lucide-react';
-import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from './button.tsx';
 import { Menu, type MenuItem } from './overlay.tsx';
 
@@ -145,21 +145,46 @@ export function Shell(props: {
 /** Runs before the first paint, so that a dark screen never flashes white. Needs the page's nonce. */
 export const THEME_SCRIPT = `(()=>{const m=document.cookie.match(/(?:^|; )theme=(light|dark)/);document.documentElement.dataset.theme=m?m[1]:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'})()`;
 
+export type Theme = 'light' | 'dark' | '';
+const chosen = (): Theme => (document.cookie.match(/(?:^|; )theme=(light|dark)/)?.[1] as Theme) ?? '';
+const deviceIsDark = () => matchMedia('(prefers-color-scheme: dark)');
+const watchers = new Set<() => void>();
+const paint = () => {
+  document.documentElement.dataset.theme = chosen() || (deviceIsDark().matches ? 'dark' : 'light');
+  for (const tell of watchers) tell();
+};
+const watch = (tell: () => void) => {
+  watchers.add(tell);
+  if (watchers.size === 1) deviceIsDark().addEventListener('change', paint);
+  return () => {
+    watchers.delete(tell);
+    if (watchers.size === 0) deviceIsDark().removeEventListener('change', paint);
+  };
+};
+/** What the person chose, where nothing means "as my device does", and what is on the screen now. */
+export function useTheme(): { theme: Theme; dark: boolean; choose: (theme: Theme) => void } {
+  const theme = useSyncExternalStore(watch, chosen, () => '' as Theme);
+  const dark = useSyncExternalStore(
+    watch,
+    () => document.documentElement.dataset.theme === 'dark',
+    () => false,
+  );
+  const choose = (next: Theme) => {
+    // biome-ignore lint/suspicious/noDocumentCookie: only a colour choice, read by the script above before the page draws
+    document.cookie = `theme=${next}; path=/; max-age=${next ? 31536000 : 0}; samesite=lax`;
+    paint();
+  };
+  return { theme, dark, choose };
+}
+
 export function ThemeButton() {
-  const [dark, setDark] = useState(false);
-  useEffect(() => setDark(document.documentElement.dataset.theme === 'dark'), []);
+  const { dark, choose } = useTheme();
   return (
     <Button
       kind="plain"
       icon={dark ? Sun : Moon}
       label={dark ? 'Use light colours' : 'Use dark colours'}
-      onClick={() => {
-        const next = dark ? 'light' : 'dark';
-        document.documentElement.dataset.theme = next;
-        // biome-ignore lint/suspicious/noDocumentCookie: only a colour choice, read by the script above before the page draws
-        document.cookie = `theme=${next}; path=/; max-age=31536000; samesite=lax`;
-        setDark(!dark);
-      }}
+      onClick={() => choose(dark ? 'light' : 'dark')}
     />
   );
 }

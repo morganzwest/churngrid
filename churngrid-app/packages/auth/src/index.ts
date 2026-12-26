@@ -37,6 +37,7 @@ import { Passkeys } from './passkeys.ts';
 import { passwordFault } from './password.ts';
 import { SecondStep } from './second.ts';
 import { fingerprint, looksLikeEmail, newSecret, normalEmail } from './secrets.ts';
+import { Trail } from './trail.ts';
 import { count, forget, PERSON } from './tries.ts';
 
 export { breachedList } from './breached.ts';
@@ -64,12 +65,14 @@ export class Auth {
   readonly organisations: Organisations;
   /** What a person sees and can end under Your account. */
   readonly account: Account;
+  readonly trail: Trail;
   constructor(options: AuthOptions) {
     this.#core = new Core(options);
     this.second = new SecondStep(this.#core);
     this.passkeys = new Passkeys(this.#core);
     this.organisations = new Organisations(this.#core);
     this.account = new Account(this.#core);
+    this.trail = new Trail(this.#core, options.anchors);
   }
 
   async #useLink(tx: Tx, kind: 'confirm' | 'reset', secret: string, now: Date) {

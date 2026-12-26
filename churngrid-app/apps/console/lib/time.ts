@@ -9,5 +9,8 @@ export function ago(at: string, now = Date.now()): string {
   if (minutes < 31 * 24 * 60) return many(Math.floor(minutes / 60 / 24), 'day');
   return day(at);
 }
+/** "26 December 2026 at 17:42", in the time zone of the person who reads it. */
+export const moment = (at: string) =>
+  `${day(at)} at ${new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 export const day = (at: string) =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });

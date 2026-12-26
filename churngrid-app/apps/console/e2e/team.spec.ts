@@ -132,6 +132,13 @@ test('somebody is invited, joins, gets another role and is removed', async ({ pa
   await expect(theirs.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
   await looksRight(theirs);
 
+  // Nor may they read the audit trail, and trying to is written down
+  await openMenu(theirs);
+  await theirs.getByRole('link', { name: 'Audit trail' }).click();
+  await expect(theirs.getByText('Your role cannot open this')).toBeVisible();
+  await expect(theirs.getByText('Owners, Admins and Analysts can do this.')).toBeVisible();
+  await looksRight(theirs);
+
   await page.reload();
   await page.getByRole('combobox', { name: 'Role of Robin Hale' }).click();
   await page.getByRole('option', { name: 'Admin' }).click();

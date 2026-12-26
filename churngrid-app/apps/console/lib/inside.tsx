@@ -1,7 +1,7 @@
 'use client';
 import { can } from '@churngrid/contract';
 import { Card, Empty, Head, Menu, Message, Shell, Switcher, useToast } from '@churngrid/ui';
-import { Box, Check, CircleUser, Compass, LayoutDashboard, LogOut, Plus, Users } from 'lucide-react';
+import { Box, Check, CircleUser, Compass, LayoutDashboard, LogOut, Plus, ScrollText, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { createContext, type ReactNode, useContext, useState } from 'react';
@@ -67,6 +67,7 @@ export function Inside({ children }: { children: ReactNode }) {
         current={path}
         groups={[
           { title: 'Work', places: [{ title: 'Overview', href: `${at}/overview`, icon: LayoutDashboard }] },
+          { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: ScrollText }] },
           { title: 'Organisation', places: [{ title: 'Team', href: `${at}/team`, icon: Users }] },
         ]}
         notice={problem && <Message tone="bad">{problem}</Message>}

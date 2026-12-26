@@ -17,6 +17,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 | T1.2 Second step                         | Done         | QR code, six-digit codes, recovery codes and trusted devices. Tested against the RFC's own examples. No real phone has been tried yet                                                                                                                                      |
 | T1.3 Passkeys and asking again           | Done         | Passkeys, the ten-minute rule, moving to a new phone, and the security half of Your account. Asked again today: a new phone, new recovery codes and a new passkey. The other changes in FR-18 join as they are built. Tried with Chromium's virtual device, not a real one |
 | T1.4 Organisations, workspaces and team  | Done         | Make and switch workspaces, invite, change roles, remove and leave. Every route is called as every role and compared with the matrix. Suspending comes with SCIM (Phase 10). Workspace settings and deletion are not built                                                 |
+| T1.5 Audit trail and account pages       | Done         | Both trails with filters, one entry in full, checking and download. Choosing colours. The switch for the weekly digest comes with the digest                                                                                                                               |
 
 ## Differences from the plan
 
@@ -43,3 +44,6 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **Removing somebody or changing their role signs them out of every organisation**, not only that one. A session belongs to a person. It is the simpler and safer of the two.
 - **The email of an invitation names nobody**, neither the organisation nor who sent it. Otherwise anybody could have ChurnGrid send words of their own to a stranger. The page behind the link shows both the organisation and the role.
 - **Team is a page of its own for now.** It moves into Settings when the other settings are built.
+- **The worker compares each hourly copy of the audit chains with the one before,** and logs `audit-chain-changed` or `audit-chain-gone`. Until now the copies were made but nothing looked at them. "Check the chain" compares with the last two days of copies as well.
+- **The trail is downloaded as a file, not copied to the clipboard** as in the prototype, because a real trail can be too long for that.
+- **What somebody searched for in the trail is not written down when they download it,** only that they searched, because it may be a name (FR-112).

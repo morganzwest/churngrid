@@ -77,11 +77,12 @@ export function makeApi(options: ApiOptions) {
     const address = passed.at(-proxies) || null;
     return { address: address && address.length <= 60 ? address : null, agent: c.req.header('user-agent') };
   };
-  const read = async <T>(c: C, form: z.ZodType<T>): Promise<T> => {
-    const body = form.safeParse(await c.req.json().catch(() => undefined));
+  const understood = <T>(form: z.ZodType<T>, given: unknown): T => {
+    const body = form.safeParse(given);
     if (!body.success) throw new AuthFault('form', 'The request was not understood.');
     return body.data;
   };
+  const read = async <T>(c: C, form: z.ZodType<T>) => understood(form, await c.req.json().catch(() => undefined));
 
   app.onError((error, c) => {
     if (error instanceof TooBusy) {
@@ -253,13 +254,16 @@ export function makeApi(options: ApiOptions) {
   for (const [name, { needs, form, run }] of Object.entries(ROUTES)) {
     const [method = '', path = ''] = name.split(' ');
     app.on(method, `/api/organisations/:org${path}`, signedIn('full'), async (c) => {
-      const place = await auth.organisations.enter(c.get('session'), c.req.param('org') ?? '', from(c));
+      let place = await auth.organisations.enter(c.get('session'), c.req.param('org') ?? '', from(c));
+      if (place && path.includes(':workspace'))
+        place = await auth.organisations.open(place, c.req.param('workspace') ?? '');
       if (!place) return refuse(c, 'not-found', 'There is nothing at this address.');
       if (!can(place.role, needs)) {
         await auth.organisations.denied(place, PERMISSIONS[needs].allows);
         return refuse(c, 'not-allowed', whoCan(needs));
       }
-      return c.json(await run(auth, place, method === 'GET' ? {} : await read(c, form)));
+      const answer = await run(auth, place, method === 'GET' ? understood(form, c.req.query()) : await read(c, form));
+      return answer instanceof Response ? answer : c.json(answer);
     });
   }
   app.post('/api/auth/sign-out', signedIn('password'), async (c) => {

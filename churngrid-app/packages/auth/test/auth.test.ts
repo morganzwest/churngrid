@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { latest } from '@churngrid/ledger';
+import { read } from '@churngrid/ledger';
 import { ACTOR, QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -57,7 +57,7 @@ const join = async (organisation = 'Harbour IT Support') => {
   return { email, userId: session.user.id, org };
 };
 const trail = (orgId: string) =>
-  t.db.withTenant({ orgId, actor: ACTOR }, async (tx) => (await latest(tx)).map((e) => `${e.type}: ${e.text}`));
+  t.db.withTenant({ orgId, actor: ACTOR }, async (tx) => (await read(tx)).map((e) => `${e.type}: ${e.text}`));
 
 beforeAll(async () => {
   t = await startDatabase();

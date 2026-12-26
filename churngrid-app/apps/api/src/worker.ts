@@ -4,12 +4,20 @@ import { Worker } from '@churngrid/queue';
 import { makeParts, readSettings } from './settings.ts';
 
 const { db, vault, anchors, auth, mailer } = makeParts(readSettings());
+const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
 const worker = new Worker({
   db,
   // Each kind of work is added with the task that builds it
   handlers: {},
   schedules: {
-    'anchor-audit': { everySeconds: 3600, run: async () => void (await anchorAll(db, anchors)) },
+    'anchor-audit': {
+      everySeconds: 3600,
+      run: async () => {
+        // Whoever runs ChurnGrid needs an alert on these two. A chain also goes when an organisation leaves
+        for (const { gone, ...where } of (await anchorAll(db, anchors)).changed)
+          say({ event: gone ? 'audit-chain-gone' : 'audit-chain-changed', ...where });
+      },
+    },
     'tidy-people': { everySeconds: 3600, run: () => auth.tidy() },
     ...(mailer
       ? {
@@ -21,7 +29,7 @@ const worker = new Worker({
       : {}),
     'wrap-keys': { everySeconds: 3600, run: async () => void (await vault.wrapAgain(db)) },
   },
-  log: (entry) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`),
+  log: say,
 }).start();
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.once(signal, async () => {

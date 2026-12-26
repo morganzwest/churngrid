@@ -1,7 +1,8 @@
-import { type AuditType, NewAuditEntry } from '@churngrid/contract';
-import { desc, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { NewAuditEntry } from '@churngrid/contract';
+import { sql, type Tenant, type Tx } from '@churngrid/db';
 
 export { type AnchorStore, anchorAll, compareWithAnchors, FileAnchors, type Head } from './anchor.ts';
+export { actors, count, type Entry, read, type Wanted } from './read.ts';
 
 /**
  * Adds an entry to the chain of the current tenant, inside the same transaction as the change it describes.
@@ -44,9 +45,4 @@ export async function check(tx: Tx): Promise<Checked> {
     reason: r.reason,
     head: r.head,
   };
-}
-
-export async function latest(tx: Tx, limit = 50) {
-  const rows = await tx.select().from(schema.ledgerEntries).orderBy(desc(schema.ledgerEntries.seq)).limit(limit);
-  return rows.map((r) => ({ ...r, type: r.type as AuditType }));
 }

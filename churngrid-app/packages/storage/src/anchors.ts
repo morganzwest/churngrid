@@ -38,9 +38,12 @@ export class LockedAnchors implements AnchorStore {
    * Reads the first version of each. Object lock stops a version from being removed, but not a newer one from being
    * written over it or a marker from hiding it, so the newest is exactly the one not to trust.
    */
-  async read(): Promise<{ at: Date; heads: Head[] }[]> {
+  async read(since?: Date): Promise<{ at: Date; heads: Head[] }[]> {
     const first = new Map<string, { id: string; at: number }>();
-    let marker: { KeyMarker?: string; VersionIdMarker?: string } | undefined = {};
+    // The names sort by time, so the list can begin at the first of the days asked for
+    let marker: { KeyMarker?: string; VersionIdMarker?: string } | undefined = since
+      ? { KeyMarker: `anchors/${since.toISOString().slice(0, 10)}` }
+      : {};
     while (marker) {
       const page: ListObjectVersionsCommandOutput = await this.#s3.send(
         new ListObjectVersionsCommand({ Bucket: this.#bucket, Prefix: 'anchors/', ...marker }),
