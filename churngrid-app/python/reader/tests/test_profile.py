@@ -81,10 +81,35 @@ def test_codes_are_not_numbers() -> None:
     assert one([f"0{i % 7}" for i in range(400)], "branch")["type"] == "category"
 
 
+def test_an_id_that_repeats_is_still_an_id() -> None:
+    """Otherwise the client of each invoice would be averaged, or be a category with hundreds of values."""
+    for name in ("client_id", "Client ID", "clientId", "Accounts Ref"):
+        assert one([str(1000 + i % 90) for i in range(3000)], name)["type"] == "id"
+    assert one([f"HB-{1000 + i % 90}" for i in range(3000)], "Account")["type"] == "id"
+    assert one([f"HB-{1000 + i % 90}/{i % 3}" for i in range(3000)])["type"] == "id"
+    # Few of them, or not written like a code
+    assert one([str(i % 9) for i in range(3000)], "branch_id")["type"] == "number"
+    assert one([f"SO{i % 12}" for i in range(3000)])["type"] == "category"
+    assert one([f"Plan {i % 90}" for i in range(3000)])["type"] == "category"
+    assert one([f"{i % 90}.50" for i in range(3000)], "paid")["type"] == "number"
+
+
+def test_numbers_given_out_one_by_one_are_ids() -> None:
+    assert one([str(61_200 + i) for i in range(300)], "Ticket")["type"] == "id"
+    assert one([str(61_200 + i // 2) for i in range(300)], "Order")["type"] == "number"
+
+
 def test_a_rare_two_makes_it_a_count() -> None:
     assert one([*["0", "1"] * 50, "2"])["type"] == "number"
     found = one([*["Yes", "No"] * 50, "n/k"])
     assert (found["type"], found["misfits"]) == ("yes_no", 1)
+
+
+def test_a_rare_third_answer_is_not_thrown_away() -> None:
+    left = ["active", "left"] * 100
+    assert one([*left, *["notice"] * 3], "status")["type"] == "category"
+    found = one([*left, *["Unknown"] * 3], "status")
+    assert (found["type"], found["misfits"]) == ("yes_no", 3)
 
 
 def test_numbers_as_much_of_europe_writes_them() -> None:

@@ -4,6 +4,7 @@ import { and, asc, count, eq, gt, ne, schema, sql, type Tx } from '@churngrid/db
 import { enqueue, job } from '@churngrid/queue';
 import type { Arriving } from '@churngrid/storage';
 import type { Parts, Workspace } from './parts.ts';
+import { gone, wrong } from './wrong.ts';
 
 const { uploads, uploadPieces } = schema;
 type Upload = typeof uploads.$inferSelect;
@@ -14,9 +15,6 @@ export const PIECE = 8 * 1024 * 1024;
 const MOST_WAITING = 20;
 const MOST_LOOKS = 100;
 
-export const gone = () => new Fault('not-found', 'There is nothing at this address.');
-export const wrong = (field: string, message: string) =>
-  new Fault('the-form-has-problems', 'Some of this needs changing.', { errors: [{ field, message }] });
 const arriving = (u: Upload): Arriving => ({
   item: { kind: 'upload', upload: u.id },
   upload: u.storage,
@@ -197,7 +195,7 @@ export async function mine(tx: Tx, tenant: Workspace, id: string): Promise<Uploa
 
 /** What the latest look found. */
 export async function lookOf(o: Pick<Parts, 'store'>, tenant: Workspace, u: Upload): Promise<FileProfile> {
-  const bytes = await o.store.readAll(tenant, { kind: 'look', upload: u.id, number: u.look });
+  const bytes = await o.store.readAll(tenant, { kind: 'look', of: u.id, number: u.look });
   return FileProfile.parse(JSON.parse(bytes.toString('utf8')));
 }
 

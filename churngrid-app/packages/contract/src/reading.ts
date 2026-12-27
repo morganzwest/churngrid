@@ -61,6 +61,8 @@ export const TableProfile = z
     // Null when the file holds only one table and has no name for it
     name: z.string().min(1).max(200).nullable(),
     rows: count,
+    // When `rows` is a database's own estimate, because only a sample was read
+    about: z.boolean().optional(),
     // How many of them the types were worked out from
     looked_at: count,
     heading_row: z.int().min(1).nullable(),
@@ -74,15 +76,18 @@ export const TableProfile = z
   .meta({ id: 'TableProfile' });
 export type TableProfile = z.infer<typeof TableProfile>;
 
+/** What was found in a file or a database. */
 export const FileProfile = z
   .strictObject({
-    kind: z.enum(['csv', 'json', 'xlsx', 'parquet']),
+    kind: z.enum(['csv', 'json', 'xlsx', 'parquet', 'postgres']),
     separator: Separator.nullable(),
     encoding: Encoding.nullable(),
     // Characters that could not be read
     unread: count,
     tables: z.array(TableProfile).min(1).max(200),
     left_out: z.array(z.strictObject({ name: z.string().max(200), why: z.string().max(200) })).max(200),
+    // Whether the sign-in of a database could also change something there
+    can_write: z.boolean().optional(),
   })
   .meta({ id: 'FileProfile' });
 export type FileProfile = z.infer<typeof FileProfile>;

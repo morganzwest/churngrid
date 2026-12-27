@@ -13,7 +13,6 @@
     "@smithy/signature-v4": "^5.7.0"
   },
   "devDependencies": {
-    "@churngrid/testing": "workspace:*",
-    "testcontainers": "^12.2.3"
+    "@churngrid/testing": "workspace:*"
   }
 }

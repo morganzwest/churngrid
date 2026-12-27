@@ -1,6 +1,6 @@
 import { generateKeyPairSync, privateDecrypt, publicEncrypt, randomBytes, verify } from 'node:crypto';
-import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PASSWORD, vaultServer } from '@churngrid/testing';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   AwsKms,
   AzureKeyVault,
@@ -71,31 +71,24 @@ const azure: Send = async ({ url, body }) => {
   }
 };
 
-let server: StartedTestContainer;
 let address = '';
-const root = 'made-up-root-token';
+const root = PASSWORD;
 const real: Send = async (r) => {
   const answer = await globalThis.fetch(r.url, r);
   return { status: answer.status, body: await answer.text() };
 };
 beforeAll(async () => {
-  server = await new GenericContainer('hashicorp/vault:1.21')
-    .withEnvironment({ VAULT_DEV_ROOT_TOKEN_ID: root, VAULT_DEV_LISTEN_ADDRESS: '0.0.0.0:8200' })
-    .withAddedCapabilities('IPC_LOCK')
-    .withExposedPorts(8200)
-    .withWaitStrategy(Wait.forHttp('/v1/sys/health', 8200))
-    .start();
-  address = `http://${server.getHost()}:${server.getMappedPort(8200)}`;
+  address = `http://127.0.0.1:${await vaultServer()}`;
   const admin = (path: string, body: object) =>
     globalThis.fetch(`${address}/v1/${path}`, {
       method: 'POST',
       headers: { 'x-vault-token': root },
       body: JSON.stringify(body),
     });
-  expect((await admin('sys/mounts/transit', { type: 'transit' })).status).toBe(204);
+  // Another run of these tests may have left it there
+  expect([204, 400]).toContain((await admin('sys/mounts/transit', { type: 'transit' })).status);
   expect((await admin('transit/keys/churngrid', { type: 'aes256-gcm96' })).ok).toBe(true);
 });
-afterAll(() => server?.stop());
 
 const providers: [string, () => KeyProvider][] = [
   ['a local key', () => new LocalKey(randomBytes(32))],

@@ -13,6 +13,8 @@ RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /us
 WORKDIR /app
 COPY --from=build /src/apps/console/.next/standalone .
 COPY --from=build /src/apps/console/.next/static apps/console/.next/static
+# Longer than the front door keeps an idle connection, so that this end never lets go first
+ENV KEEP_ALIVE_TIMEOUT=130000
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 USER 10001:10001
 CMD ["node", "apps/console/server.js"]

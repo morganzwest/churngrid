@@ -10,17 +10,19 @@ import {
   LinkButton,
   Message,
   Pick,
+  SearchBox,
   Table,
   TextField,
   useToast,
 } from '@churngrid/ui';
-import { FileUp } from 'lucide-react';
+import { Database, FileUp } from '@churngrid/ui/icons';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useId, useRef, useState } from 'react';
+import { DatabaseForm, useDatabase } from './add-database.tsx';
 import { FileSteps, useAt, useFile } from './add-file.tsx';
 import { ask, useForm } from './ask.ts';
 import { useHere } from './inside.tsx';
-import { FLAGS, many, number, share, TYPES, type UploadState } from './sources.ts';
+import { FLAGS, many, number, share, TYPES } from './sources.ts';
 
 interface Column {
   name: string;
@@ -33,9 +35,11 @@ interface ChosenTable {
   open: boolean;
   columns: Column[];
 }
+/** More than this, and nobody wants all of them. */
+const MANY = 8;
 const suggested = (found: FileProfile): ChosenTable[] =>
   found.tables.map((t) => ({
-    on: true,
+    on: found.tables.length <= MANY,
     open: found.tables.length === 1,
     // Contact details, card numbers and the like stay out unless somebody asks for them (FR-43)
     columns: t.columns.map(({ name, type, writing, flag }) => ({ name, type, writing, keep: !flag })),
@@ -43,25 +47,29 @@ const suggested = (found: FileProfile): ChosenTable[] =>
 
 /** The four moves of adding a source: its kind, the way in, the tables and a name (FR-32). */
 export function AddSource({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [kind, setKind] = useState<'file'>();
+  const [kind, setKind] = useState<'file' | 'postgres'>();
   const file = useFile();
+  const database = useDatabase();
   const close = (used = false) => {
     file.drop(used);
+    database.drop(used);
     setKind(undefined);
     onClose();
   };
   const back = () => {
-    // From the tables to the file, and from there to the kinds
+    // From the tables to the way in, and from there to the kinds
     if (file.sending || file.upload) file.drop();
+    else if (database.connection) database.drop();
     else setKind(undefined);
   };
-  const ready = file.upload?.status === 'ready' && file.upload.found ? file.upload : undefined;
+  const upload = file.upload?.status === 'ready' && file.upload.found ? file.upload : undefined;
+  const connection = database.connection?.status === 'ready' ? database.connection : undefined;
   return (
     <Dialog
       open={open}
       onClose={close}
       wide
-      title={kind ? 'Upload a file' : 'Add a source'}
+      title={kind ? { file: 'Upload a file', postgres: 'PostgreSQL' }[kind] : 'Add a source'}
       about={kind ? undefined : 'Anything that holds a table.'}
       footer={
         <>
@@ -74,16 +82,35 @@ export function AddSource({ open, onClose }: { open: boolean; onClose: () => voi
         <Pick
           onPick={setKind}
           options={[
+            { value: 'postgres', icon: Database, title: 'PostgreSQL', note: 'Read-only database sign-in' },
             { value: 'file', icon: FileUp, title: 'Upload a file', note: 'XLSX, CSV, TSV, Parquet or JSON Lines' },
           ]}
         />
       )}
-      {kind && !ready && <FileSteps file={file} />}
-      {kind && ready && (
+      {kind === 'file' && !upload && <FileSteps file={file} />}
+      {kind === 'file' && upload?.found && (
         <Choose
-          key={`${ready.id} ${JSON.stringify(ready.choices)}`}
-          upload={ready}
-          again={file.again}
+          key={`${upload.id} ${JSON.stringify(upload.choices)}`}
+          found={upload.found}
+          name={upload.name}
+          from={{ upload: upload.id }}
+          done={() => close(true)}
+        >
+          <ReadAgain found={upload.found} choices={upload.choices} again={file.again} />
+        </Choose>
+      )}
+      {kind === 'postgres' && (
+        // Kept behind the tables, so that going back does not mean typing everything again
+        <div hidden={Boolean(connection)}>
+          <DatabaseForm database={database} />
+        </div>
+      )}
+      {kind === 'postgres' && connection?.found && (
+        <Choose
+          key={connection.id}
+          found={connection.found}
+          name={connection.name}
+          from={{ connection: connection.id }}
           done={() => close(true)}
         />
       )}
@@ -120,19 +147,28 @@ function notesOn(found: FileProfile): ReactNode[] {
       );
     if (t.shortened) out.push(`${named(t)}${many(t.shortened, 'long value')} will be cut to 4,000 characters.`);
   }
+  if (found.can_write)
+    out.push('this sign-in could also change the database. ChurnGrid never does, but one that can only read is safer.');
   if (found.unread)
     out.push(`${many(found.unread, 'character')} could not be read. Try another way of writing text below.`);
   for (const l of found.left_out) out.push(`“${l.name}” was left out. ${l.why}`);
   return out.map((n) => (typeof n === 'string' ? n.charAt(0).toUpperCase() + n.slice(1) : n));
 }
 
-function Choose(props: { upload: UploadState; again: (choices: FileChoices) => Promise<void>; done: () => void }) {
+/** The last two moves, which are the same whatever the tables came out of. */
+function Choose(props: {
+  found: FileProfile;
+  /** Of the file or the database. It is what the source is called, unless somebody changes it. */
+  name: string;
+  from: { upload: string } | { connection: string };
+  done: () => void;
+  children?: ReactNode;
+}) {
   const { me, workspace } = useHere();
   const at = useAt();
   const say = useToast();
   const router = useRouter();
-  const { upload } = props;
-  const found = upload.found as FileProfile;
+  const { found, from } = props;
   const [tables, setTables] = useState(() => suggested(found));
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
@@ -140,6 +176,8 @@ function Choose(props: { upload: UploadState; again: (choices: FileChoices) => P
     setTables((now) => now.map((t, n) => (n === i ? { ...t, ...to } : t)));
   const on = tables.filter((t) => t.on).length;
   const notes = notesOn(found);
+  const [search, setSearch] = useState('');
+  const shown = (t: TableProfile) => (t.name ?? '').toLowerCase().includes(search.trim().toLowerCase());
   return (
     <form
       ref={form}
@@ -152,7 +190,7 @@ function Choose(props: { upload: UploadState; again: (choices: FileChoices) => P
           const { id } = await ask<{ id: string }>(
             `${at}/sources`,
             {
-              upload: upload.id,
+              ...from,
               name,
               tables: tables.flatMap((t, i) =>
                 t.on ? [{ name: found.tables[i]?.name ?? null, columns: t.columns }] : [],
@@ -180,19 +218,28 @@ function Choose(props: { upload: UploadState; again: (choices: FileChoices) => P
         </Message>
       )}
       <h3>Choose tables</h3>
+      {found.tables.length > MANY && <SearchBox label="Search the tables" value={search} onChange={setSearch} />}
+      {found.tables.every((t) => !shown(t)) && <p className="muted">No table has “{search.trim()}” in its name.</p>}
       <div className="stack">
         {found.tables.map((t, i) => {
           const chosen = tables[i];
-          if (!chosen) return null;
+          if (!chosen || !shown(t)) return null;
           return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the tables never move, and one may have no name
-            <OneTable key={i} table={t} chosen={chosen} file={upload.name} onChange={(to) => change(i, to)} />
+            <OneTable
+              // biome-ignore lint/suspicious/noArrayIndexKey: the tables never move, and one may have no name
+              key={i}
+              table={t}
+              chosen={chosen}
+              file={props.name}
+              sample={found.kind === 'postgres' && t.looked_at < t.rows}
+              onChange={(to) => change(i, to)}
+            />
           );
         })}
       </div>
-      <ReadAgain found={found} choices={upload.choices} again={props.again} />
+      {props.children}
       <Field label="Name this source" error={faults.name}>
-        <TextField name="name" defaultValue={upload.name.slice(0, 120)} maxLength={120} />
+        <TextField name="name" defaultValue={props.name.slice(0, 120)} maxLength={120} />
       </Field>
       <div className="row">
         <Button kind="primary" type="submit" busy={busy} why={on ? undefined : 'Choose at least one table.'}>
@@ -207,9 +254,11 @@ function OneTable(props: {
   table: TableProfile;
   chosen: ChosenTable;
   file: string;
+  /** Whether only some of the rows were looked at. */
+  sample: boolean;
   onChange: (to: Partial<ChosenTable>) => void;
 }) {
-  const { table, chosen, onChange } = props;
+  const { table, chosen, sample, onChange } = props;
   const id = useId();
   const name = table.name ?? props.file;
   const names = table.columns.slice(0, 6).map((c) => c.name);
@@ -225,6 +274,7 @@ function OneTable(props: {
       <Checkbox checked={chosen.on} onChange={(on) => onChange({ on })}>
         <strong className="wrap">{name}</strong>{' '}
         <span className="muted small wrap">
+          {table.about && 'About '}
           {many(table.rows, 'row')}, {many(table.columns.length, 'column')}: {names.join(', ')}
           {table.columns.length > names.length && '…'}
         </span>
@@ -237,6 +287,7 @@ function OneTable(props: {
         {flagged > 0 && <span className="muted">. {many(flagged, 'column')} left out for privacy</span>}
       </p>
       <div id={id} hidden={!chosen.open}>
+        {chosen.open && sample && <p className="muted small">Worked out from {many(table.looked_at, 'row')}.</p>}
         {chosen.open && (
           <Table<Both>
             label={`Columns of ${name}`}
@@ -272,8 +323,12 @@ function OneTable(props: {
                   />
                 ),
               },
-              { title: 'Blank', cell: (c) => share(c.blank, table.rows) },
-              { title: 'Different', number: true, cell: (c) => `${number(c.distinct)}${c.more ? '+' : ''}` },
+              { title: 'Blank', cell: (c) => share(c.blank, sample ? table.looked_at : table.rows) },
+              {
+                title: 'Different',
+                number: true,
+                cell: (c) => `${number(c.distinct)}${c.more || (sample && c.type !== 'yes_no') ? '+' : ''}`,
+              },
               {
                 title: 'Examples',
                 wide: true,

@@ -15,6 +15,8 @@ const app = makeApi({
 const server = serve({ fetch: app.fetch, port: settings.CHURNGRID_PORT, hostname: settings.CHURNGRID_LISTEN }, () =>
   say({ event: 'ready' }),
 );
+// The front door keeps idle connections for two minutes. If this end let go first, a request could meet a closed one
+if ('keepAliveTimeout' in server) server.keepAliveTimeout = 130_000;
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.once(signal, () =>
     server.close(async () => {

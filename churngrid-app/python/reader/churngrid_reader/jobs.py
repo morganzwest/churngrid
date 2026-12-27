@@ -9,6 +9,7 @@ from churngrid_service.errors import CannotDoError
 from churngrid_service.files import fetch_sealed
 
 from .copying import Copy
+from .database import connect, copy_table
 from .parse import LARGEST
 from .profile import Profile
 from .reading import Whole, read
@@ -76,7 +77,6 @@ def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:
     if (table := asked.model_dump(include={"table"})["table"]) is not None:
         choices["table"] = table
     known = {column.name for column in plan.columns}
-    kept = {column.name for column in plan.columns if column.keep}
     seen: set[str] = set()
     found = Profile()
     notes: dict[str, Any] = {}
@@ -87,30 +87,18 @@ def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:
             notes = part.notes
             seen.update(batch.schema.names)
             made.add(batch)
-            found.add(batch)
-        columns = found.result()["columns"]
+            # Only what nobody has seen before needs a closer look
+            if added := [name for name in batch.schema.names if name not in known]:
+                found.add(batch.select(added))
         shape = {
             "missing": [column.name for column in plan.columns if column.keep and column.name not in seen],
-            "added": [column for column in columns if column["name"] not in known],
+            "added": found.result()["columns"] if seen - known else [],
         }
         if shape["missing"]:
             return {"shape": shape}
         parts = made.finish(last, plan.parts, lambda p: report(80 + p // 5))
-    counts = made.counts
     return {
-        "copied": {
-            "rows": counts.rows,
-            "columns": [
-                {key: column[key] for key in ("name", "blank", "distinct", "more")}
-                for column in columns
-                if column["name"] in kept
-            ],
-            "no_key": counts.no_key,
-            "skipped": notes["skipped"],
-            "shortened": notes["shortened"],
-            "misfits": [{"column": name, "count": count} for name, count in counts.misfits.items()],
-            "parts": parts,
-        },
+        "copied": made.result(parts, notes["skipped"], notes["shortened"]),
         **({"shape": shape} if shape["added"] else {}),
     }
 
@@ -121,5 +109,9 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
             return look(body, report)
         case "copy":
             return copy(body, report)
+        case "connect":
+            return connect(body, report)
+        case "copy-table":
+            return copy_table(body, report)
         case _:
             raise CannotDoError("The reader does not know how to do this.")

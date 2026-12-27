@@ -20,12 +20,12 @@ let tidewell: Required<Tenant>;
 beforeAll(async () => {
   [t, objects, reader] = await Promise.all([startDatabase(), startObjects(), startReader(keys.publicKey)]);
   const s3 = connectStorage(objects.connection);
-  await prepareBuckets(s3, { files: 'files', anchors: 'anchors' });
-  store = new Store({ s3, bucket: 'files', vault: new Vault(new LocalKey(randomBytes(32))), db: t.db });
+  await prepareBuckets(s3, objects.buckets);
+  store = new Store({ s3, bucket: objects.buckets.files, vault: new Vault(new LocalKey(randomBytes(32))), db: t.db });
   harbour = await makeTenant(t.db, 'Harbour IT Support');
   tidewell = await makeTenant(t.db, 'Tidewell Payroll');
 });
-afterAll(() => Promise.all([t?.stop(), objects?.stop(), reader?.stop()]));
+afterAll(() => Promise.all([t?.stop(), reader?.stop()]));
 
 const ask = async (tenant: Required<Tenant>, input: object) => {
   const token = new TokenMaker(keys.privateKey).job(

@@ -192,6 +192,19 @@ def test_reads_a_workbook() -> None:
     ]
 
 
+def test_an_empty_cell_without_an_address_still_takes_its_place() -> None:
+    def row(*values: str) -> str:
+        return f"<row>{''.join(f'<c t="str"><v>{v}</v></c>' if v else '<c/>' for v in values)}</row>"
+
+    rows = row("a", "b", "c") + row("4", "", "6") + row("", "", "9") + row("10", "11", "")
+    found = Read(workbook({"One": f'<worksheet xmlns="{MAIN}"><sheetData>{rows}</sheetData></worksheet>'}))
+    assert [list(r.values()) for r in found.rows] == [
+        ["4", None, "6"],
+        [None, None, "9"],
+        ["10", "11", None],
+    ]
+
+
 def test_an_old_mac_workbook_counts_days_from_1904() -> None:
     styles = '<cellXfs><xf numFmtId="14"/></cellXfs>'
     body = sheet([["day", "n"], [43830, 1]]).replace('<c r="A2">', '<c r="A2" s="0">')

@@ -19,6 +19,7 @@ from churngrid_contract.models import ColumnPlan, FilePass
 from churngrid_service.files import send
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .profile import COUNTED
 from .values import dates, numbers, trim, yes_no
 
 MOST_PARTS = 256
@@ -113,6 +114,23 @@ class Counts:
     misfits: dict[str, int] = field(default_factory=dict)
 
 
+class _Stats:
+    """How many values of one column are blank, and how many are different, up to a limit."""
+
+    def __init__(self) -> None:
+        self.blank = 0
+        self.values: set[Any] = set()
+        self.more = False
+
+    def add(self, column: pa.Array) -> None:
+        self.blank += column.null_count
+        if not self.more:
+            self.values.update(pc.unique(column.drop_null()).to_pylist())
+            if len(self.values) > COUNTED:
+                self.values = set()
+                self.more = True
+
+
 class Copy:
     def __init__(self, columns: Sequence[ColumnPlan], key: str | None, scratch: IO[bytes]) -> None:
         self.counts = Counts()
@@ -121,13 +139,18 @@ class Copy:
         self._scratch = _Scratch(scratch)
         self._held: list[tuple[pa.Table, np.ndarray]] = []
         self._size = 0
-        self._schema = pa.schema(
+        self._stats = {p.name: _Stats() for p in self._plans}
+        self.schema = pa.schema(
             [(p.name, pa.string() if p.name == self._key else TYPES.get(p.type, pa.string())) for p in self._plans]
         )
 
     def add(self, batch: pa.RecordBatch) -> None:
+        self.put(self.typed(batch))
+
+    def typed(self, batch: pa.RecordBatch) -> pa.Table:
+        """Rows of text as they are kept. Whatever does not fit is blank, and counted."""
         columns = []
-        for plan, field_ in zip(self._plans, self._schema, strict=True):
+        for plan, field_ in zip(self._plans, self.schema, strict=True):
             at = batch.schema.get_field_index(plan.name)
             if at < 0:
                 # A name that only turns up in later rows
@@ -139,7 +162,13 @@ class Copy:
             if lost:
                 self.counts.misfits[plan.name] = self.counts.misfits.get(plan.name, 0) + lost
             columns.append(made)
-        table = pa.Table.from_arrays(columns, schema=self._schema)
+        return pa.Table.from_arrays(columns, schema=self.schema)
+
+    def put(self, table: pa.Table) -> None:
+        """Rows that have their types already."""
+        for name, stats in self._stats.items():
+            for chunk in table[name].chunks:
+                stats.add(chunk)
         if self._key is not None:
             keys = one(table[self._key])
             self.counts.no_key += keys.null_count
@@ -157,6 +186,26 @@ class Copy:
                 self._scratch.put(place, rows)
             self._held = []
             self._size = 0
+
+    def columns(self) -> list[dict[str, Any]]:
+        """What the source page says about each column that was copied."""
+        return [
+            {"name": name, "blank": s.blank, "distinct": COUNTED if s.more else len(s.values), "more": s.more}
+            for name, s in self._stats.items()
+        ]
+
+    def result(self, parts: list[dict[str, Any]], skipped: int, shortened: int) -> dict[str, Any]:
+        """The whole answer, once the parts are written."""
+        counts = self.counts
+        return {
+            "rows": counts.rows,
+            "columns": self.columns(),
+            "no_key": counts.no_key,
+            "skipped": skipped,
+            "shortened": shortened,
+            "misfits": [{"column": name, "count": count} for name, count in counts.misfits.items()],
+            "parts": parts,
+        }
 
     def _split(self) -> Iterator[tuple[int, pa.Table]]:
         """What is in memory, one place at a time."""
@@ -183,7 +232,7 @@ class Copy:
                 pieces += self._scratch.take(place)
                 if place in memory:
                     pieces.append(memory.pop(place))
-            table = self._sorted(pa.concat_tables(pieces) if pieces else self._schema.empty_table())
+            table = self._sorted(pa.concat_tables(pieces) if pieces else self.schema.empty_table())
             found = fingerprint(table)
             size = None
             if parts != len(last) or found != last[part]:

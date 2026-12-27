@@ -102,18 +102,20 @@ let s3: S3Client;
 let store: Store;
 let harbour: Required<Tenant>;
 let tidewell: Required<Tenant>;
-const Bucket = 'churngrid';
+let Bucket = '';
+let anchorsIn = '';
 beforeAll(async () => {
   [t, server] = await Promise.all([startDatabase(), startObjects()]);
   s3 = connectStorage(server.connection);
-  for (let i = 0; i < 2; i++) await prepareBuckets(s3, { files: Bucket, anchors: 'anchors' });
+  ({ files: Bucket, anchors: anchorsIn } = server.buckets);
+  for (let i = 0; i < 2; i++) await prepareBuckets(s3, { files: Bucket, anchors: anchorsIn });
   store = new Store({ s3, bucket: Bucket, vault: new Vault(new LocalKey(randomBytes(32))), db: t.db });
   harbour = await makeTenant(t.db, 'Harbour IT Support');
   tidewell = await makeTenant(t.db, 'Tidewell Payroll');
 });
 afterAll(async () => {
   s3?.destroy();
-  await Promise.all([t?.stop(), server?.stop()]);
+  await t?.stop();
 });
 const dataset = (): Item => ({ kind: 'dataset', dataset: newId('dataset') });
 
@@ -282,19 +284,19 @@ describe('locked anchors', () => {
     const add = (text: string) => t.db.withTenant(tenant, (tx) => append(tx, tenant, { type: 'bands.saved', text }));
     await add('High risk starts at 40%');
     await add('High risk starts at 45%');
-    const anchors = new LockedAnchors({ s3, bucket: 'anchors', days: 1 });
+    const anchors = new LockedAnchors({ s3, bucket: anchorsIn, days: 1 });
     await anchorAll(t.db, anchors);
     expect(await compareWithAnchors(t.db, tenant, anchors)).toBeNull();
 
-    const listed = await s3.send(new ListObjectVersionsCommand({ Bucket: 'anchors' }));
+    const listed = await s3.send(new ListObjectVersionsCommand({ Bucket: anchorsIn }));
     const [locked] = listed.Versions ?? [];
     if (!locked?.Key || !locked.VersionId) throw new Error('No anchor was written');
     await expect(
-      s3.send(new DeleteObjectCommand({ Bucket: 'anchors', Key: locked.Key, VersionId: locked.VersionId })),
+      s3.send(new DeleteObjectCommand({ Bucket: anchorsIn, Key: locked.Key, VersionId: locked.VersionId })),
     ).rejects.toThrow();
     // Somebody with the storage password writes over it and hides it, then rewrites the chain in the database
-    await s3.send(new PutObjectCommand({ Bucket: 'anchors', Key: locked.Key, Body: '{"heads":[]}' }));
-    await s3.send(new DeleteObjectCommand({ Bucket: 'anchors', Key: locked.Key }));
+    await s3.send(new PutObjectCommand({ Bucket: anchorsIn, Key: locked.Key, Body: '{"heads":[]}' }));
+    await s3.send(new DeleteObjectCommand({ Bucket: anchorsIn, Key: locked.Key }));
     // Asking from today finds it, and from tomorrow does not
     expect(await anchors.read(new Date())).toHaveLength(1);
     expect(await anchors.read(new Date(Date.now() + 86_400_000))).toHaveLength(0);

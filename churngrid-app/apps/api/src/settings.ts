@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { Auth, breachedList } from '@churngrid/auth';
 import { connect } from '@churngrid/db';
-import { Inside, Outside } from '@churngrid/egress';
+import { Inside, isAddress, Outside } from '@churngrid/egress';
 import { Mailer } from '@churngrid/mail';
-import { Copies, Sources, Uploads } from '@churngrid/sources';
+import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
 import {
@@ -37,6 +37,12 @@ const Settings = z.object({
   CHURNGRID_DATABASE_URL: secret,
   CHURNGRID_TOKEN_PRIVATE_KEY: secret,
   CHURNGRID_GUARD: z.url(),
+  // The addresses that connections leave from, for the firewall of whoever has the database. Separated by commas
+  CHURNGRID_OUTGOING: z
+    .string()
+    .default('')
+    .transform((all) => all.split(',').flatMap((one) => one.trim() || []))
+    .refine((all) => all.every((one) => isAddress(one))),
   CHURNGRID_ENGINE: z.url(),
   CHURNGRID_READER: z.url(),
   CHURNGRID_S3_ENDPOINT: z.url().optional(),
@@ -127,8 +133,10 @@ export function makeParts(s: Settings) {
     outside,
     vault,
     store,
+    guard: s.CHURNGRID_GUARD,
+    connections: new Connections({ db, store, vault }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),
-    sources: new Sources({ db, store }, new Copies(store)),
+    sources: new Sources({ db, store, vault }, new Copies(store)),
     anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),
     reader: new Inside(s.CHURNGRID_READER),

@@ -15,9 +15,19 @@ SAMPLE_BYTES = 256 * 1024 * 1024
 COUNTED = 50_000
 FITS = 0.95
 FIRST = 10
+# A category has no more than this, unless its values repeat a great deal
+MANY = 40
 
 DATE_NAME = re.compile(r"date|_on$|_at$|start|renew|since|until|opened|issued|paid_on|due", re.IGNORECASE)
 ID_NAME = re.compile(r"(^|_|\b)(id|ref|code|no|number|key|crn)$", re.IGNORECASE)
+# These say so clearly enough for a number that repeats, such as the client of an invoice
+SURE_NAME = re.compile(r"(^|_|\b)(id|ref)$|[a-z]I[dD]$", re.IGNORECASE)
+# Things that are numbered one by one, when the column is called after the thing itself
+NUMBERED = re.compile(r"^(account|booking|case|contract|invoice|job|order|policy|ticket)$", re.IGNORECASE)
+# HB-1042, INV-20401, ACME07
+CODE = r"^[A-Za-z][A-Za-z0-9/_.\-]*\d[A-Za-z0-9/_.\-]*$"
+# Written where there is nothing to say
+NO_ANSWER = ("?", "-", "n/a", "na", "n/k", "none", "null", "unknown", "not known", "not sure", "tbc", "#n/a")
 EMAIL = r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$"
 PHONE = r"^(?:\+\d|00\d|0\d|\(0|\(\+)[\d\s().\-]{7,18}$"
 POSTCODE = r"^[A-Za-z]{1,2}\d[A-Za-z\d]? ?\d[A-Za-z]{2}$"
@@ -51,8 +61,10 @@ def _card(value: str) -> bool:
 
 def flag(name: str, column: pa.Array) -> str | None:
     """Contact details and numbers that open something. By what they look like first, and then by name."""
+    named = next((kind for kind, pattern in NAMES if pattern.search(name)), None)
     if not len(column):
-        return None
+        # Nothing to go by but the name. What arrives in it later would be the same kind of thing
+        return named
     if _like(column, EMAIL) >= 0.3:
         return "email"
     if _like(column, INSURANCE) >= 0.2:
@@ -66,7 +78,7 @@ def flag(name: str, column: pa.Array) -> str | None:
         return "phone"
     if _like(column, POSTCODE) >= 0.6:
         return "address"
-    return next((kind for kind, pattern in NAMES if pattern.search(name)), None)
+    return named
 
 
 def hidden(value: str) -> str:
@@ -111,7 +123,7 @@ class Profile:
             self._first += batch.slice(0, FIRST - self.rows).to_pylist()
         at = np.arange(-self.rows % self._every, batch.num_rows, self._every)
         self.rows += batch.num_rows
-        if len(at):
+        if len(at) or not self._kept:
             self._kept.append(pa.Table.from_batches([batch if self._every == 1 else batch.take(pa.array(at))]))
             self._kept_rows += len(at)
         while self._kept_rows > LOOK_AT or (self._kept_rows > 1 and sum(t.nbytes for t in self._kept) > SAMPLE_BYTES):
@@ -168,6 +180,17 @@ class Profile:
             "flag": found,
         }
 
+    def _is_id(self, name: str, values: pa.Array, different: int, number: bool) -> bool:
+        """Something to join by, and never to add up or average."""
+        if _like(values, r"[.,]\d") >= 0.05:
+            return False
+        many = different > MANY
+        if (ID_NAME.search(name) and different > 0.9 * len(values)) or (many and SURE_NAME.search(name)):
+            return True
+        if number:
+            return bool(NUMBERED.search(name)) and different == len(values) > FIRST
+        return many and _like(values, CODE) >= FITS
+
     def _type(
         self, name: str, values: pa.Array, different: int, seen: _Column
     ) -> tuple[str, dict[str, bool], bool, pa.Array | None]:
@@ -176,9 +199,12 @@ class Profile:
             return "empty", {}, False, None
         if different <= 4:
             answers = yes_no(values)
-            others = numbers(pc.filter(values, answers.is_null()))
-            # A column of 0, 1 and a rare 2 is a count, and the 2 matters
-            if _share(answers.is_valid()) >= FITS and others.null_count == len(others):
+            others = pc.utf8_lower(pc.filter(values, answers.is_null()))
+            # A third answer matters, however rare: a 2 beside 0 and 1, or "notice" beside "active" and "left"
+            if (
+                _share(answers.is_valid()) >= FITS
+                and pc.all(pc.is_in(others, pa.array(NO_ANSWER)), min_count=0).as_py()
+            ):
                 return "yes_no", {}, False, answers
         slashed, day, month = seen.slashed
         day_first = day >= month
@@ -195,18 +221,13 @@ class Profile:
             if _share(days.is_valid()) >= FITS:
                 return "date", {"serial": True}, False, days
         lengths = pc.utf8_length(values)
-        if (
-            ID_NAME.search(name)
-            and different > 0.9 * count
-            and pc.max(lengths).as_py() < 40
-            and _like(values, r"[.,]\d") < 0.05
-        ):
+        if pc.max(lengths).as_py() < 40 and self._is_id(name, values, different, fits >= FITS):
             return "id", {}, False, None
         if fits >= FITS:
             return "number", {"comma_decimal": True} if swap else {}, False, amounts
         if _share(pc.greater(lengths, 28)) > 0.5 and different > 12:
             return "long_text", {}, False, None
         # A name on every row of a short table is not a category
-        if (different <= 40 and not (different == count > 10)) or different < 0.1 * count:
+        if (different <= MANY and not (different == count > 10)) or different < 0.1 * count:
             return "category", {}, False, None
         return "text", {}, False, None

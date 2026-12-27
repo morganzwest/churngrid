@@ -1,5 +1,8 @@
 import { BlockList, isIP } from 'node:net';
 
+/** Whether this is an IP address, of either kind, and not a name. */
+export const isAddress = (text: string) => isIP(text) !== 0;
+
 /**
  * Which addresses ChurnGrid may connect to (SEC-21). It works from what is allowed, which is ordinary public
  * addresses, and refuses everything else, including anything it cannot read.

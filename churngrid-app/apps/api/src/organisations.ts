@@ -8,12 +8,13 @@ import {
   ROLES,
   Writing,
 } from '@churngrid/contract';
-import type { Sources, Uploads } from '@churngrid/sources';
+import type { Connections, Sources, Uploads } from '@churngrid/sources';
 import { z } from 'zod';
 
 /** What the routes are made of. */
 export interface Services {
   auth: Auth;
+  connections: Connections;
   sources: Sources;
   uploads: Uploads;
 }
@@ -66,6 +67,10 @@ const columns = z
   .array(z.strictObject({ name: z.string().max(80), type: ColumnType, writing: Writing, keep: z.boolean() }))
   .min(1)
   .max(200);
+const chosen = {
+  name: text,
+  tables: z.array(z.strictObject({ name: z.string().max(200).nullable(), columns })).max(200),
+};
 /** Where data comes from (FR-32 to FR-48). */
 const sources: Record<string, Route<unknown>> = {
   'GET /sources': route('read', nothing, ({ sources }, place) => sources.list(inside(place))),
@@ -79,11 +84,7 @@ const sources: Record<string, Route<unknown>> = {
   }),
   'POST /sources': route(
     'build',
-    z.strictObject({
-      upload: text,
-      name: text,
-      tables: z.array(z.strictObject({ name: z.string().max(200).nullable(), columns })).max(200),
-    }),
+    z.union([z.strictObject({ upload: text, ...chosen }), z.strictObject({ connection: text, ...chosen })]),
     ({ sources }, place, form) => sources.add(inside(place), form),
   ),
   'POST /sources/replace': route(
@@ -94,6 +95,18 @@ const sources: Record<string, Route<unknown>> = {
       return { started: true };
     },
   ),
+  'POST /sources/sync': route('build', source, async ({ sources }, place, form) => {
+    await sources.sync(inside(place), form.id);
+    return { started: true };
+  }),
+  'POST /sources/reconnect': route(
+    'build',
+    z.strictObject({ id: text, connection: text }),
+    async ({ sources }, place, form) => {
+      await sources.reconnect(inside(place), form);
+      return { started: true };
+    },
+  ),
   'POST /sources/rename': route('build', z.strictObject({ id: text, name: text }), async ({ sources }, place, form) => {
     await sources.rename(inside(place), form);
     return { renamed: true };
@@ -101,6 +114,29 @@ const sources: Record<string, Route<unknown>> = {
   'POST /sources/remove': route('build', source, async ({ sources }, place, form) => {
     await sources.remove(inside(place), form.id);
     return { removed: true };
+  }),
+  'GET /connections': route('build', z.strictObject({ source: text.optional() }), ({ connections }, place, form) =>
+    connections.about(inside(place), form.source),
+  ),
+  'POST /connections': route(
+    'build',
+    z.strictObject({
+      kind: z.enum(['postgres']),
+      host: text,
+      port: z.number(),
+      database: text,
+      user: text,
+      password: z.string().max(2000),
+      authority: z.string().max(30_000),
+    }),
+    ({ connections }, place, form) => connections.start(inside(place), form),
+  ),
+  'GET /connections/one': route('build', source, ({ connections }, place, form) =>
+    connections.state(inside(place), form.id),
+  ),
+  'POST /connections/drop': route('build', source, async ({ connections }, place, form) => {
+    await connections.drop(inside(place), form.id);
+    return { dropped: true };
   }),
   'POST /uploads': route(
     'build',

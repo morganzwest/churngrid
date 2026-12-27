@@ -290,7 +290,12 @@ export class Store {
   /** An upload and everything that was found in it. */
   async removeUpload(tenant: Tenant, upload: string): Promise<void> {
     await this.remove(tenant, { kind: 'upload', upload });
-    await this.#removeAll(looksFolder(tenant, upload), false);
+    await this.removeLooks(tenant, upload);
+  }
+
+  /** What was found in an upload or a database. It quotes a few rows of it. */
+  async removeLooks(tenant: Tenant, of: string): Promise<void> {
+    await this.#removeAll(looksFolder(tenant, of), false);
   }
 
   /** Every file of a workspace. Gives back how many there were. */

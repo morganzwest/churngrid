@@ -1,23 +1,29 @@
 import { createHash } from 'node:crypto';
 import {
   type ColumnPlan,
-  CopyResult,
+  type ConnectProblem,
+  ConnectResult,
+  type FilePass,
   type FileProfile,
   LookResult,
   MOST_PARTS,
   newId,
   type Refusal,
+  TableCopyResult,
+  type TablePlan,
 } from '@churngrid/contract';
-import { and, asc, desc, eq, isNull, lte, ne, schema, sql } from '@churngrid/db';
+import { and, asc, desc, eq, isNull, lte, ne, schema, sql, type Tx } from '@churngrid/db';
 import { Busy } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 import { CannotDo, type Handler, type Json, NotYet, type Work } from '@churngrid/queue';
 import { many } from './catalogue.ts';
+import { type Connection, countTry, leftAlone, passFor, removeConnection } from './connections.ts';
 import { type Manifest, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
+import { CONNECT } from './problems.ts';
 import { removeUpload } from './uploads.ts';
 
-const { jobs, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
+const { connections, jobs, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
 const HOUR = 3600;
 /** Longer than any job may take, because the parts are written at its end. */
 const PASS = 2 * HOUR;
@@ -50,13 +56,16 @@ const look = (o: Parts): Handler => ({
     const { found, refused } = LookResult.parse(
       await ask(o, work, { do: 'look', file, choices: upload.choices }, work.progress),
     );
-    if (found) await write(o, tenant, { kind: 'look', upload: id, number }, found);
+    if (found) await write(o, tenant, { kind: 'look', of: id, number }, found);
     return {
       save: async (tx) => {
-        await tx
+        const still = await tx
           .update(uploads)
           .set(found ? { status: 'ready' } : { status: 'refused', problem: refused ?? UNREADABLE })
-          .where(and(eq(uploads.id, id), eq(uploads.look, number)));
+          .where(and(eq(uploads.id, id), eq(uploads.look, number)))
+          .returning({ id: uploads.id });
+        // Somebody closed it in the meantime, and nothing of it may stay behind
+        if (!still[0]) return o.store.removeLooks(tenant, id);
         if (refused)
           await append(tx, tenant, { type: 'source.refused', text: `File refused: ${refused.title}`, ref: id });
       },
@@ -73,6 +82,47 @@ const UNREADABLE: Refusal = {
   title: 'This file could not be read',
   text: 'It may be damaged. Export it again and try once more.',
 };
+/** Signs in to somebody's own database and says which tables there are. */
+const connect = (o: Parts): Handler => ({
+  async run(work) {
+    const { tenant, refs } = work;
+    const id = text(refs.connection);
+    const [row] = await o.db.withTenant(tenant, (tx) => tx.select().from(connections).where(eq(connections.id, id)));
+    if (row?.status !== 'testing') throw new CannotDo('This connection is no longer here.');
+    const database = await passFor(o, tenant, row, work.id);
+    const { found, failed } = ConnectResult.parse(await ask(o, work, { do: 'connect', database }, work.progress));
+    if (found) await write(o, tenant, { kind: 'look', of: id, number: 1 }, found);
+    return {
+      save: async (tx) => {
+        await countTry(tx, tenant, row, failed);
+        const still = await tx
+          .update(connections)
+          .set(found ? { status: 'ready' } : { status: 'refused', problem: about(failed ?? 'broken-off') })
+          .where(eq(connections.id, id))
+          .returning({ id: connections.id });
+        if (!still[0]) return o.store.removeLooks(tenant, id);
+        if (failed)
+          await append(tx, tenant, {
+            type: 'source.refused',
+            text: `Connection refused: ${CONNECT[failed].title}`,
+            ref: id,
+          });
+      },
+    };
+  },
+  async stopped(tx, _, _how, problem, refs) {
+    const { field, refusal } = about('broken-off');
+    await tx
+      .update(connections)
+      .set({ status: 'refused', problem: { field, refusal: problem ? { ...refusal, text: problem } : refusal } })
+      .where(eq(connections.id, text(refs.connection)));
+  },
+});
+const about = (failed: ConnectProblem) => {
+  const { field, ...refusal } = CONNECT[failed];
+  return { field, refusal };
+};
+
 /** Writes a file that a try before this one may have left behind. */
 async function write(o: Parts, tenant: Workspace, item: Parameters<Parts['store']['write']>[1], what: object) {
   await o.store.remove(tenant, item);
@@ -85,31 +135,89 @@ type Done = {
   fingerprint: string;
   /** The copy that holds its list of parts. */
   at: string;
+  /** For a database, how far it came. */
+  mark: { column: string; until: string } | null;
+  /** Whether every row was asked for, and how many that were. */
+  whole: boolean;
+  asked: number;
 };
-type Outcome = { done: Done } | { refused: Refusal } | { missing: string[] };
+type Outcome = { done: Done } | { refused: Refusal } | { missing: string[] } | { failed: ConnectProblem };
+type Table = typeof sourceTables.$inferSelect;
+/** How the rows of one table are asked for. */
+type Ask = (table: Table, plan: TablePlan, before: Manifest | undefined) => Promise<object>;
 
-/** Copies every table of a source out of an upload (FR-44). */
+const fromFile =
+  (o: Parts, tenant: Workspace, upload: typeof uploads.$inferSelect, refs: Work['refs']): Ask =>
+  async (table, plan) => ({
+    do: 'copy',
+    file: await o.store.pass(tenant, { kind: 'upload', upload: upload.id }, PASS),
+    choices: upload.choices,
+    table: 'as' in refs ? refs.as : table.name,
+    plan,
+  });
+
+/** After this long every row is read again. A row whose change left no trace is then right once more. */
+const WHOLE_EVERY = 7 * 24 * HOUR * 1000;
+const fromDatabase =
+  (o: Parts, work: Work, row: Connection, sameShape: boolean, last: string | undefined): Ask =>
+  async (table, plan, before) => {
+    const { tenant } = work;
+    const { synced } = table;
+    const useful =
+      synced &&
+      before &&
+      sameShape &&
+      synced.copy === last &&
+      before.key === table.key &&
+      before.misfits.length === 0 &&
+      before.shortened === 0 &&
+      Date.now() - Date.parse(synced.wholeAt) < WHOLE_EVERY;
+    const parts: FilePass[] = [];
+    if (useful)
+      for (let from = 0; from < before.parts.length; from += 16)
+        parts.push(
+          ...(await Promise.all(
+            before.parts
+              .slice(from, from + 16)
+              .map(({ snapshot }, i) =>
+                o.store.pass(tenant, { kind: 'snapshot', snapshot, table: table.id, part: from + i }, PASS),
+              ),
+          )),
+        );
+    return {
+      do: 'copy-table',
+      // Last, because its way out is open for two minutes only
+      database: await passFor(o, tenant, row, work.id),
+      table: table.name,
+      plan,
+      since: useful ? { mark: synced.mark, parts } : null,
+    };
+  };
+
+/** Copies every table of a source, out of an upload or a database (FR-44). */
 const copy = (o: Parts): Handler => ({
   async run(work) {
     const { tenant, refs } = work;
     const id = text(refs.source);
-    const from = await load(o, tenant, id, text(refs.upload));
-    const { upload, last } = from;
+    const from = await load(o, tenant, id, refs);
+    const { upload, connection, last } = from;
     const { snapshot } = await work.stage('start', async () => {
       await clearUnfinished(o, tenant, id, work.id);
       return { snapshot: newId('snapshot') };
     });
-    const file = await o.store.pass(tenant, { kind: 'upload', upload: upload.id }, PASS);
     const tables: Record<string, Done> = {};
     for (const [i, table] of from.tables.entries()) {
+      const before = last?.tables[table.id]?.at;
+      const how = upload
+        ? fromFile(o, tenant, upload, refs)
+        : fromDatabase(o, work, connection, last?.shape === from.shape.number, before);
       const outcome = await work.stage<Outcome>(table.id, () =>
         copyTable(o, work, {
           snapshot,
-          table: { id: table.id, key: table.key, name: 'as' in refs ? (refs.as as string | null) : table.name },
-          file,
-          choices: upload.choices,
+          table,
+          how,
           columns: from.shape.tables[table.id] ?? [],
-          before: last?.tables[table.id]?.at,
+          before,
           progress: (percent) => work.progress((100 * i + percent) / from.tables.length),
         }),
       );
@@ -120,9 +228,15 @@ const copy = (o: Parts): Handler => ({
       // One table that cannot be copied means no copy at all. The last good one stays in use (FR-45)
       await o.store.removeCopy(tenant, snapshot);
       const missing = 'missing' in outcome ? outcome.missing : [];
-      const problem = 'refused' in outcome ? outcome.refused : gone(table.label, missing);
+      const failed = 'failed' in outcome ? outcome.failed : undefined;
+      const problem = failed
+        ? about(failed).refusal
+        : 'refused' in outcome
+          ? outcome.refused
+          : gone(table.label, missing);
       return {
         save: async (tx) => {
+          if (connection) await countTry(tx, tenant, connection, failed);
           await tx
             .update(sources)
             .set({ status: missing.length ? 'changed' : 'failed', problem })
@@ -141,7 +255,7 @@ const copy = (o: Parts): Handler => ({
       last?.shape === from.shape.number && Object.entries(tables).every(([t, d]) => last.tables[t]?.at === d.at);
     const rows = Object.values(tables).reduce((n, t) => n + t.rows, 0);
     return {
-      result: { same, rows },
+      result: { same, rows, asked: Object.values(tables).reduce((n, t) => n + t.asked, 0) },
       save: async (tx) => {
         const number = (last?.number ?? 0) + (same ? 0 : 1);
         if (!same)
@@ -158,10 +272,14 @@ const copy = (o: Parts): Handler => ({
           });
         await tx
           .update(sources)
-          .set({ status: 'ok', problem: null, syncedAt: sql`now()`, detail: upload.name })
+          .set({ status: 'ok', problem: null, syncedAt: sql`now()`, ...(upload ? { detail: upload.name } : {}) })
           .where(eq(sources.id, id));
         // It has done its work, so it does not stay for the rest of the day
-        await tx.update(uploads).set({ expiresAt: sql`now()` }).where(eq(uploads.id, upload.id));
+        if (upload) await tx.update(uploads).set({ expiresAt: sql`now()` }).where(eq(uploads.id, upload.id));
+        if (connection) {
+          await countTry(tx, tenant, connection);
+          for (const table of from.tables) await remember(tx, table, tables[table.id]);
+        }
         await append(tx, tenant, {
           type: 'source.synced',
           text: same ? 'Synced. Nothing had changed' : `Copy v${number} made, ${many(rows, 'row')}`,
@@ -201,15 +319,21 @@ const gone = (table: string, missing: string[]): Refusal => ({
 });
 const hash = (what: unknown) => createHash('sha256').update(JSON.stringify(what)).digest();
 
-async function load(o: Parts, tenant: Workspace, id: string, uploadId: string) {
+/** Where the next copy of a table can go on from. */
+async function remember(tx: Tx, table: Table, done: Done | undefined): Promise<void> {
+  const wholeAt = done?.whole ? new Date().toISOString() : table.synced?.wholeAt;
+  const synced = done?.mark && wholeAt ? { copy: done.at, mark: done.mark, wholeAt } : null;
+  await tx.update(sourceTables).set({ synced }).where(eq(sourceTables.id, table.id));
+}
+
+async function load(o: Parts, tenant: Workspace, id: string, refs: Work['refs']) {
   return o.db.withTenant(tenant, async (tx) => {
     const [source] = await tx
       .select()
       .from(sources)
       .where(and(eq(sources.id, id), isNull(sources.removedAt)));
     if (!source) throw new CannotDo('This source was removed.');
-    const [upload] = await tx.select().from(uploads).where(eq(uploads.id, uploadId));
-    if (!upload) throw new CannotDo('The file is no longer here. Add it again.');
+    const from = await origin(tx, source, text(refs.upload));
     const tables = await tx
       .select()
       .from(sourceTables)
@@ -228,8 +352,24 @@ async function load(o: Parts, tenant: Workspace, id: string, uploadId: string) {
       .where(eq(snapshots.sourceId, id))
       .orderBy(desc(snapshots.number))
       .limit(1);
-    return { source, upload, tables, shape, last };
+    return { ...from, tables, shape, last };
   });
+}
+
+async function origin(tx: Tx, source: typeof sources.$inferSelect, uploadId: string) {
+  if (source.kind === 'file') {
+    const [upload] = await tx.select().from(uploads).where(eq(uploads.id, uploadId));
+    if (!upload) throw new CannotDo('The file is no longer here. Add it again.');
+    return { upload, connection: undefined };
+  }
+  const [connection] = await tx
+    .select()
+    .from(connections)
+    .where(eq(connections.id, source.connectionId ?? ''));
+  if (!connection) throw new CannotDo('There is no sign-in for this source any more. Enter it again.');
+  const alone = await leftAlone(tx, connection);
+  if (alone) throw new CannotDo(alone);
+  return { upload: undefined, connection };
 }
 
 async function copyTable(
@@ -237,9 +377,8 @@ async function copyTable(
   work: Work,
   a: {
     snapshot: string;
-    table: { id: string; key: string | null; name: string | null };
-    file: object;
-    choices: object;
+    table: Table;
+    how: Ask;
     columns: ColumnPlan[];
     before: string | undefined;
     progress: (percent: number) => void;
@@ -256,25 +395,22 @@ async function copyTable(
   );
   // Parts can only be shared if they were split up the same way
   const last = before?.key === table.key ? before.parts : [];
-  const { copied, shape, refused } = CopyResult.parse(
-    await ask(
-      o,
-      work,
-      {
-        do: 'copy',
-        file: a.file,
-        choices: a.choices,
-        table: table.name,
-        plan: {
-          columns,
-          key: table.key,
-          last: last.map((p) => p.fingerprint),
-          parts: await o.store.passesToWrite(tenant, items, PASS),
-        },
-      },
-      a.progress,
-    ),
-  );
+  const plan: TablePlan = {
+    columns,
+    key: table.key,
+    last: last.map((p) => p.fingerprint),
+    parts: await o.store.passesToWrite(tenant, items, PASS),
+  };
+  const {
+    copied,
+    shape,
+    refused,
+    failed,
+    mark = null,
+    whole = true,
+    asked = copied?.rows ?? 0,
+  } = TableCopyResult.parse(await ask(o, work, await a.how(table, plan, before), a.progress));
+  if (failed) return { failed };
   if (refused) return { refused };
   if (!copied) return { missing: shape?.missing ?? [] };
   const parts = copied.parts.map((p, i) => {
@@ -285,7 +421,7 @@ async function copyTable(
   const kept = columns.filter((c) => c.keep).map((c) => [c.name, c.type]);
   const fingerprint = hash([kept, parts.map((p) => p.fingerprint)]).toString('hex');
   if (a.before !== undefined && copied.parts.every((p) => p.size === null) && parts.length === last.length)
-    return { done: { rows: copied.rows, fingerprint, at: a.before } };
+    return { done: { rows: copied.rows, fingerprint, at: a.before, mark, whole, asked } };
   const { rows, no_key, skipped, shortened, misfits } = copied;
   const manifest: Manifest = {
     table: table.id,
@@ -299,7 +435,7 @@ async function copyTable(
     parts,
   };
   await write(o, tenant, { kind: 'manifest', snapshot, table: table.id }, manifest);
-  return { done: { rows, fingerprint, at: snapshot } };
+  return { done: { rows, fingerprint, at: snapshot, mark, whole, asked } };
 }
 
 /** Files of copies that were never finished. Nothing refers to them, but they hold rows. */
@@ -323,10 +459,10 @@ async function clearUnfinished(o: Parts, tenant: Workspace, source: string, exce
   for (const snapshot of begun) await o.store.removeCopy(tenant, snapshot);
 }
 
-export const handlers = (o: Parts): Record<string, Handler> => ({ look: look(o), copy: copy(o) });
+export const handlers = (o: Parts): Record<string, Handler> => ({ look: look(o), connect: connect(o), copy: copy(o) });
 
-/** Deletes uploads after a day, and the copies of a source 30 days after it was removed (FR-48). */
-export async function tidy(o: Pick<Parts, 'db' | 'store'>, signal: AbortSignal): Promise<void> {
+/** Deletes uploads and sign-ins nobody uses after a day, and the copies of a source 30 days after it was removed (FR-48). */
+export async function tidy(o: Pick<Parts, 'db' | 'store' | 'vault'>, signal: AbortSignal): Promise<void> {
   const due = await o.db.withoutTenant((tx) =>
     tx.execute<{ org_id: string; workspace_id: string }>(sql`select * from churngrid.sources_to_tidy(100)`),
   );
@@ -337,14 +473,25 @@ export async function tidy(o: Pick<Parts, 'db' | 'store'>, signal: AbortSignal):
       workspaceId: workspace_id,
       actor: { kind: 'system', id: 'worker', route: 'Schedule', address: null },
     };
-    const { old, removed } = await o.db.withTenant(tenant, async (tx) => ({
+    const { old, signIns, removed } = await o.db.withTenant(tenant, async (tx) => ({
       old: await tx.select().from(uploads).where(lte(uploads.expiresAt, sql`now()`)).limit(100),
+      signIns: await tx.select().from(connections).where(lte(connections.expiresAt, sql`now()`)).limit(100),
       removed: await tx
         .select({ id: sources.id })
         .from(sources)
         .where(and(lte(sources.removedAt, sql`now() - interval '30 days'`), isNull(sources.clearedAt))),
     }));
     for (const upload of old) await removeUpload(o, tenant, upload);
+    for (const row of signIns) {
+      if (row.status !== 'used') {
+        await removeConnection(o, tenant, row);
+        continue;
+      }
+      await o.store.removeLooks(tenant, row.id);
+      await o.db.withTenant(tenant, (tx) =>
+        tx.update(connections).set({ expiresAt: null }).where(eq(connections.id, row.id)),
+      );
+    }
     for (const { id } of removed) {
       await clearUnfinished(o as Parts, tenant, id, '', 10_000);
       const copies = await o.db.withTenant(tenant, (tx) =>

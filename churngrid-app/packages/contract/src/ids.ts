@@ -18,6 +18,7 @@ export const ID_PREFIX = {
   job: 'job',
   sealedValue: 'sv',
   upload: 'up',
+  connection: 'cn',
   session: 'ses',
   signUp: 'sup',
   mail: 'mail',

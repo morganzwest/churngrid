@@ -14,8 +14,8 @@ export type Item =
     }
   | { kind: 'report'; report: string; file: 'report.json' | 'report.pdf' }
   | { kind: 'upload'; upload: string }
-  /** What was found in an upload. There is another after each correction. */
-  | { kind: 'look'; upload: string; number: number };
+  /** What was found in an upload or a database. There is another after each correction. */
+  | { kind: 'look'; of: string; number: number };
 
 export const PARTS = 256;
 const MODEL_FILES = ['manifest', 'model', 'within-30', 'within-60', 'within-90', 'within-180'];
@@ -36,7 +36,8 @@ export function folderOf(tenant: Tenant): string {
 export const copyFolder = (tenant: Tenant, snapshot: string, table?: string) =>
   `${folderOf(tenant)}snapshots/${id('snapshot', snapshot)}/${table ? `${id('table', table)}/` : ''}`;
 
-export const looksFolder = (tenant: Tenant, upload: string) => `${folderOf(tenant)}looks/${id('upload', upload)}/`;
+const looked = (value: string) => id(value.startsWith('cn_') ? 'connection' : 'upload', value);
+export const looksFolder = (tenant: Tenant, of: string) => `${folderOf(tenant)}looks/${looked(of)}/`;
 
 export function pathOf(tenant: Tenant, item: Item): string {
   const folder = folderOf(tenant);
@@ -59,6 +60,6 @@ export function pathOf(tenant: Tenant, item: Item): string {
     case 'look':
       if (!Number.isInteger(item.number) || item.number < 1 || item.number > 1000)
         throw new Error('There is no such look');
-      return `${folder}looks/${id('upload', item.upload)}/${item.number}.json`;
+      return `${folder}looks/${looked(item.of)}/${item.number}.json`;
   }
 }

@@ -1,10 +1,10 @@
 import type { ColumnFlag, ColumnType, FileChoices, FileProfile, Refusal } from '@churngrid/contract';
-import { CircleAlert, CircleCheck, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, Refresh, TriangleAlert } from '@churngrid/ui/icons';
 
 /** What the API says about a source. Times arrive as text. */
 export interface SourceRow {
   id: string;
-  kind: 'file';
+  kind: keyof typeof KINDS;
   name: string;
   detail: string;
   status: 'syncing' | 'ok' | 'failed' | 'changed';
@@ -48,7 +48,22 @@ export interface UploadState {
   found: FileProfile | null;
 }
 
-export const KINDS = { file: 'File' } as const;
+export interface Known {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  authority: string;
+}
+export interface ConnectionState {
+  id: string;
+  name: string;
+  status: 'testing' | 'ready' | 'refused' | 'used';
+  problem: { field: string; refusal: Refusal } | null;
+  found: FileProfile | null;
+}
+
+export const KINDS = { file: 'File', postgres: 'PostgreSQL' } as const;
 export const TYPES: Record<ColumnType, string> = {
   number: 'Number',
   date: 'Date',
@@ -71,7 +86,7 @@ export const FLAGS: Record<ColumnFlag, string> = {
 };
 export const STATUS = {
   ok: { tone: 'ok', icon: CircleCheck, words: 'Working' },
-  syncing: { tone: 'info', icon: RefreshCw, words: 'Syncing' },
+  syncing: { tone: 'info', icon: Refresh, words: 'Syncing' },
   failed: { tone: 'bad', icon: CircleAlert, words: 'Last sync failed' },
   changed: { tone: 'warn', icon: TriangleAlert, words: 'Changed shape' },
 } as const;

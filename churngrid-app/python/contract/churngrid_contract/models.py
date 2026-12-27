@@ -99,6 +99,25 @@ class Table(RootModel[str]):
     root: Annotated[str, Field(max_length=200)]
 
 
+class Authority(RootModel[str]):
+    root: Annotated[str, Field(max_length=20000)]
+
+
+class DatabasePass(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["postgres"]
+    host: Annotated[str, Field(max_length=253, min_length=1)]
+    port: Annotated[int, Field(ge=1, le=65535)]
+    database: Annotated[str, Field(max_length=128, min_length=1)]
+    user: Annotated[str, Field(max_length=128, min_length=1)]
+    password: Annotated[str, Field(max_length=1000, min_length=1)]
+    authority: Authority | None
+    guard: AnyUrl
+    token: Annotated[str, Field(max_length=4000)]
+
+
 class EngineAbout(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -183,6 +202,14 @@ class LookRequest(Message):
     do: Literal["look"]
     file: FilePass
     choices: FileChoices
+
+
+class Mark(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    column: Annotated[str, Field(max_length=128)]
+    until: Annotated[str, Field(max_length=80)]
 
 
 class Org(RootModel[str]):
@@ -272,6 +299,14 @@ class MissingItem(RootModel[str]):
     root: Annotated[str, Field(max_length=80, min_length=1)]
 
 
+class Since(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    mark: Mark
+    parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
+
+
 class Key(RootModel[str]):
     root: Annotated[str, Field(max_length=80, min_length=1)]
 
@@ -347,6 +382,14 @@ class ColumnProfile(Message):
     flag: Literal["email", "phone", "person", "address", "birth", "card", "national_insurance"] | None
 
 
+class ConnectRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["connect"]
+    database: DatabasePass
+
+
 class Copied(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -380,6 +423,33 @@ class Shape(Message):
     added: Annotated[list[ColumnProfile], Field(max_length=200)]
 
 
+class TableCopyResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    copied: Copied | None = None
+    shape: Shape | None = None
+    refused: Refusal | None = None
+    failed: (
+        Literal[
+            "name-not-found",
+            "address-refused",
+            "no-answer",
+            "not-encrypted",
+            "certificate-refused",
+            "sign-in-refused",
+            "no-such-database",
+            "too-many-connections",
+            "nothing-readable",
+            "broken-off",
+        ]
+        | None
+    ) = None
+    mark: Mark | None = None
+    whole: bool | None = None
+    asked: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
+
+
 class TablePlan(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -396,6 +466,7 @@ class TableProfile(Message):
     )
     name: Name | None
     rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    about: bool | None = None
     looked_at: Annotated[int, Field(ge=0, le=9007199254740991)]
     heading_row: HeadingRow | None
     skipped: Annotated[int, Field(ge=0, le=9007199254740991)]
@@ -429,12 +500,13 @@ class FileProfile(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["csv", "json", "xlsx", "parquet"]
+    kind: Literal["csv", "json", "xlsx", "parquet", "postgres"]
     separator: Literal[",", ";", "\t", "|"] | None
     encoding: Literal["utf-8", "utf-16-le", "utf-16-be", "windows-1252"] | None
     unread: Annotated[int, Field(ge=0, le=9007199254740991)]
     tables: Annotated[list[TableProfile], Field(max_length=200, min_length=1)]
     left_out: Annotated[list[LeftOutItem], Field(max_length=200)]
+    can_write: bool | None = None
 
 
 class LookResult(Message):
@@ -443,6 +515,39 @@ class LookResult(Message):
     )
     found: FileProfile | None = None
     refused: Refusal | None = None
+
+
+class TableCopyRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["copy-table"]
+    database: DatabasePass
+    table: Annotated[str, Field(max_length=200, min_length=1)]
+    plan: TablePlan
+    since: Since | None
+
+
+class ConnectResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    found: FileProfile | None = None
+    failed: (
+        Literal[
+            "name-not-found",
+            "address-refused",
+            "no-answer",
+            "not-encrypted",
+            "certificate-refused",
+            "sign-in-refused",
+            "no-such-database",
+            "too-many-connections",
+            "nothing-readable",
+            "broken-off",
+        ]
+        | None
+    ) = None
 
 
 FieldSchema0.model_rebuild()

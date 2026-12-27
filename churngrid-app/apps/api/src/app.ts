@@ -110,6 +110,8 @@ export function makeApi(options: ApiOptions) {
       } as const;
       return refuse(c, kind[error.kind], error.message, error.faults.length ? error.faults : undefined);
     }
+    // Somebody closed the page or lost the connection halfway. Nobody is left to answer, and nothing is wrong here
+    if (c.req.raw.signal.aborted) return c.body(null, 400);
     // The kind only. A message may hold what somebody typed (SEC-12)
     log?.({ event: 'request-failed', route: `${c.req.method} ${c.req.path}`, error: error.name });
     return refuse(c, 'unexpected', 'It was our fault, and nothing was changed. Try again in a minute.');

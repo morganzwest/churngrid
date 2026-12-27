@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { ConnectRequest, ConnectResult, TableCopyRequest, TableCopyResult } from './src/database.ts';
 import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
 import { Problem } from './src/problems.ts';
 import { CopyRequest, CopyResult, FileChoices, LookRequest, LookResult } from './src/reading.ts';
@@ -12,6 +13,8 @@ import { CopyRequest, CopyResult, FileChoices, LookRequest, LookResult } from '.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const check = process.argv.includes('--check');
 const all = {
+  ConnectRequest,
+  ConnectResult,
   CopyRequest,
   CopyResult,
   EngineAbout,
@@ -25,6 +28,8 @@ const all = {
   Problem,
   ScoreRequest,
   ScoreResult,
+  TableCopyRequest,
+  TableCopyResult,
 };
 
 const $defs: Record<string, unknown> = {};

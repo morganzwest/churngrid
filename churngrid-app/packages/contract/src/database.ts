@@ -1,0 +1,78 @@
+import { z } from 'zod';
+import { FilePass } from './engine.ts';
+import { CopyResult, FileProfile, TablePlan } from './reading.ts';
+
+/** What one job needs to sign in to somebody's own database, for a few minutes. It is never written down. */
+export const DatabasePass = z
+  .strictObject({
+    kind: z.enum(['postgres']),
+    host: z.string().min(1).max(253),
+    port: z.int().min(1).max(65_535),
+    database: z.string().min(1).max(128),
+    user: z.string().min(1).max(128),
+    password: z.string().min(1).max(1000),
+    // Another certificate its owner trusts, for a database that signs its own
+    authority: z.string().max(20_000).nullable(),
+    // The only way out, and a token that opens this one address
+    guard: z.url().max(400),
+    token: z.string().max(4000),
+  })
+  .meta({ id: 'DatabasePass' });
+export type DatabasePass = z.infer<typeof DatabasePass>;
+
+/** How far a connection got before it failed (FR-33). The words for a person are the app's, never the database's. */
+export const ConnectProblem = z
+  .enum([
+    'name-not-found',
+    'address-refused',
+    'no-answer',
+    'not-encrypted',
+    'certificate-refused',
+    'sign-in-refused',
+    'no-such-database',
+    'too-many-connections',
+    'nothing-readable',
+    'broken-off',
+  ])
+  .meta({ id: 'ConnectProblem' });
+export type ConnectProblem = z.infer<typeof ConnectProblem>;
+
+export const ConnectRequest = z
+  .strictObject({ do: z.literal('connect'), database: DatabasePass })
+  .meta({ id: 'ConnectRequest' });
+export type ConnectRequest = z.infer<typeof ConnectRequest>;
+
+/** One of `found` and `failed`. */
+export const ConnectResult = z
+  .strictObject({ found: FileProfile.optional(), failed: ConnectProblem.optional() })
+  .meta({ id: 'ConnectResult' });
+export type ConnectResult = z.infer<typeof ConnectResult>;
+
+/** How far a column that says when a row was last changed had come. As the database writes it. */
+export const Mark = z.strictObject({ column: z.string().max(128), until: z.string().max(80) }).meta({ id: 'Mark' });
+export type Mark = z.infer<typeof Mark>;
+
+export const TableCopyRequest = z
+  .strictObject({
+    do: z.literal('copy-table'),
+    database: DatabasePass,
+    // As the catalogue calls it. Looked up there again, and never put into a question as it is (FR-36)
+    table: z.string().min(1).max(200),
+    plan: TablePlan,
+    // The last copy, when only the rows that changed since then need to be asked for
+    since: z.strictObject({ mark: Mark, parts: z.array(FilePass).min(1).max(256) }).nullable(),
+  })
+  .meta({ id: 'TableCopyRequest' });
+export type TableCopyRequest = z.infer<typeof TableCopyRequest>;
+
+/** What `copy` gives, or the reason the connection failed. */
+export const TableCopyResult = CopyResult.extend({
+  failed: ConnectProblem.optional(),
+  // Where the next copy can go on from. Null for a table that does not say when a row was changed
+  mark: Mark.nullable().optional(),
+  // Whether every row was asked for, and not only those that changed
+  whole: z.boolean().optional(),
+  // How many rows came over the connection
+  asked: z.int().min(0).optional(),
+}).meta({ id: 'TableCopyResult' });
+export type TableCopyResult = z.infer<typeof TableCopyResult>;

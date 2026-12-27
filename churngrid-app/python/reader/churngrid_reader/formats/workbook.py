@@ -19,6 +19,8 @@ UNPACKED = 4 * 1024**3
 # Below this a small file full of repeats is ordinary, not a trap
 SMALL = 5_000_000
 PARTS = 10_000
+# As far as a sheet can go
+COLUMNS = 16_384
 CHUNK = 256 * 1024
 OLD_KIND = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 # What Python says when a zip or its contents are broken
@@ -238,11 +240,15 @@ class Workbook:
                         columns[letters] = _column(letters)
                     column = columns[letters]
                 else:
-                    column = len(row)
+                    # One without an address comes after the one before it, even if that one was empty
+                    column += 1
+                    if column >= COLUMNS:
+                        raise damaged("workbook")
             elif name == "v" or name == "t":
                 reading = True
             elif name == "row":
                 row = []
+                column = -1
                 number = int(attributes["r"]) if _whole(attributes.get("r", "")) else number + 1
 
         def end(name: str) -> None:
@@ -310,7 +316,7 @@ def _column(letters: str) -> int:
         if not "A" <= letter <= "Z":
             raise damaged("workbook")
         at = at * 26 + ord(letter) - 64
-    if not 1 <= at <= 16_384:
+    if not 1 <= at <= COLUMNS:
         raise damaged("workbook")
     return at - 1
 

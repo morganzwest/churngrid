@@ -245,6 +245,50 @@
         "empty"
       ]
     },
+    "ConnectProblem": {
+      "type": "string",
+      "enum": [
+        "name-not-found",
+        "address-refused",
+        "no-answer",
+        "not-encrypted",
+        "certificate-refused",
+        "sign-in-refused",
+        "no-such-database",
+        "too-many-connections",
+        "nothing-readable",
+        "broken-off"
+      ]
+    },
+    "ConnectRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "connect"
+        },
+        "database": {
+          "$ref": "#/$defs/DatabasePass"
+        }
+      },
+      "required": [
+        "do",
+        "database"
+      ],
+      "additionalProperties": false
+    },
+    "ConnectResult": {
+      "type": "object",
+      "properties": {
+        "found": {
+          "$ref": "#/$defs/FileProfile"
+        },
+        "failed": {
+          "$ref": "#/$defs/ConnectProblem"
+        }
+      },
+      "additionalProperties": false
+    },
     "Copied": {
       "type": "object",
       "properties": {
@@ -403,6 +447,74 @@
       },
       "additionalProperties": false
     },
+    "DatabasePass": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "postgres"
+          ]
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "database": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "user": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "authority": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "guard": {
+          "type": "string",
+          "maxLength": 400,
+          "format": "uri"
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "kind",
+        "host",
+        "port",
+        "database",
+        "user",
+        "password",
+        "authority",
+        "guard",
+        "token"
+      ],
+      "additionalProperties": false
+    },
     "EngineAbout": {
       "type": "object",
       "properties": {
@@ -527,7 +639,8 @@
             "csv",
             "json",
             "xlsx",
-            "parquet"
+            "parquet",
+            "postgres"
           ]
         },
         "separator": {
@@ -596,6 +709,9 @@
             ],
             "additionalProperties": false
           }
+        },
+        "can_write": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -720,6 +836,24 @@
           "$ref": "#/$defs/Refusal"
         }
       },
+      "additionalProperties": false
+    },
+    "Mark": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "column",
+        "until"
+      ],
       "additionalProperties": false
     },
     "PassageClaims": {
@@ -1042,6 +1176,98 @@
       ],
       "additionalProperties": false
     },
+    "TableCopyRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "copy-table"
+        },
+        "database": {
+          "$ref": "#/$defs/DatabasePass"
+        },
+        "table": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "plan": {
+          "$ref": "#/$defs/TablePlan"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mark": {
+                  "$ref": "#/$defs/Mark"
+                },
+                "parts": {
+                  "minItems": 1,
+                  "maxItems": 256,
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/FilePass"
+                  }
+                }
+              },
+              "required": [
+                "mark",
+                "parts"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "do",
+        "database",
+        "table",
+        "plan",
+        "since"
+      ],
+      "additionalProperties": false
+    },
+    "TableCopyResult": {
+      "type": "object",
+      "properties": {
+        "copied": {
+          "$ref": "#/$defs/Copied"
+        },
+        "shape": {
+          "$ref": "#/$defs/Shape"
+        },
+        "refused": {
+          "$ref": "#/$defs/Refusal"
+        },
+        "failed": {
+          "$ref": "#/$defs/ConnectProblem"
+        },
+        "mark": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mark"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "whole": {
+          "type": "boolean"
+        },
+        "asked": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    },
     "TablePlan": {
       "type": "object",
       "properties": {
@@ -1109,6 +1335,9 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "about": {
+          "type": "boolean"
         },
         "looked_at": {
           "type": "integer",

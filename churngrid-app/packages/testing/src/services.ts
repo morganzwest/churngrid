@@ -1,38 +1,17 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { get } from 'node:http';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
-import { GenericContainer, Wait } from 'testcontainers';
+import { objectServer } from './containers.ts';
 
-/** Object storage as in a real installation, empty. */
+/** Two empty buckets of their own on the shared storage server. */
 export async function startObjects() {
-  const server = await new GenericContainer(
-    'chrislusf/seaweedfs@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef',
-  )
-    .withCommand([
-      'server',
-      '-dir=/data',
-      '-s3',
-      '-s3.port=8333',
-      '-ip.bind=0.0.0.0',
-      '-volume.max=20',
-      '-master.volumeSizeLimitMB=64',
-      '-master.telemetry=false',
-      '-volume.preStopSeconds=0',
-    ])
-    .withExposedPorts(8333, 9333)
-    .withWaitStrategy(
-      Wait.forAll([Wait.forHttp('/cluster/healthz', 9333), Wait.forHttp('/', 8333).forStatusCodeMatching(() => true)]),
-    )
-    .start();
+  const port = await objectServer();
+  const name = randomBytes(6).toString('hex');
   return {
-    connection: {
-      endpoint: `http://${server.getHost()}:${server.getMappedPort(8333)}`,
-      region: 'local',
-      keyId: 'made-up',
-      secret: 'made-up',
-    },
-    stop: async () => void (await server.stop()),
+    connection: { endpoint: `http://127.0.0.1:${port}`, region: 'local', keyId: 'made-up', secret: 'made-up' },
+    buckets: { files: `files-${name}`, anchors: `anchors-${name}` },
   };
 }
 

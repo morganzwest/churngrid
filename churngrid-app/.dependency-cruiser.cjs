@@ -25,7 +25,7 @@ module.exports = {
     {
       name: 'only-tests-use-testing',
       severity: 'error',
-      from: { path: '^(apps|packages)', pathNot: '^packages/testing/|/test/' },
+      from: { path: '^(apps|packages)', pathNot: '^packages/testing/|/(test|e2e)/' },
       to: { path: '^packages/testing' },
     },
     {

@@ -1,11 +1,19 @@
-import { randomBytes } from 'node:crypto';
 import { type Actor, newId } from '@churngrid/contract';
 import { connect, type Db, migrate, prepareRoles, schema, type Tenant } from '@churngrid/db';
-import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import postgres from 'postgres';
+import { PASSWORD, postgresServer } from './containers.ts';
+import { makeDatabase } from './database.ts';
 
+export { PASSWORD, THEIR_HOST, vaultServer } from './containers.ts';
 export { startObjects, startReader } from './services.ts';
 export { SoftKey, type SoftKeyFaults } from './soft-key.ts';
+export {
+  fillTheirs,
+  startGuard,
+  startPostgres,
+  type TestGuard,
+  type TheirDatabase,
+} from './theirs.ts';
 
 export const ACTOR: Actor = { kind: 'person', id: 'usr_test', route: 'Console', address: null };
 
@@ -20,25 +28,24 @@ export interface TestDatabase {
   stop(): Promise<void>;
 }
 
-/** A real PostgreSQL with the real roles and migrations. It is removed when the tests end. */
+/** A database of its own on the shared server, with the real roles and migrations. It is dropped when the tests end. */
 export async function startDatabase(): Promise<TestDatabase> {
-  const container = await new PostgreSqlContainer('postgres:18-alpine').start();
-  const secret = () => randomBytes(18).toString('base64url');
-  const passwords = { owner: secret(), app: secret(), privacy: secret() };
-  const admin = container.getConnectionUri();
+  // The roles belong to the whole server, so every test has to use the same passwords
+  const passwords = { owner: PASSWORD, app: PASSWORD, privacy: PASSWORD };
+  const { admin, drop } = await makeDatabase(await postgresServer());
   const as = (user: string, password: string) => {
     const url = new URL(admin);
     url.username = user;
     url.password = password;
     return url.toString();
   };
-  await prepareRoles(admin, passwords);
   const urls = {
     admin,
     owner: as('churngrid_owner', passwords.owner),
     app: as('churngrid_app', passwords.app),
     privacy: as('churngrid_privacy', passwords.privacy),
   };
+  await oneAtATime(admin, () => prepareRoles(admin, passwords));
   await migrate(urls.owner);
   const db = connect(urls.app, { max: 20 });
   return {
@@ -54,9 +61,24 @@ export async function startDatabase(): Promise<TestDatabase> {
     },
     stop: async () => {
       await db.close();
-      await container.stop();
+      await drop();
     },
   };
+}
+
+/** Roles are shared by every database, and two that change one at the same moment would fail. */
+export async function oneAtATime(admin: string, work: () => Promise<unknown>): Promise<void> {
+  const url = new URL(admin);
+  url.pathname = '/postgres';
+  const server = postgres(url.toString(), { max: 1 });
+  try {
+    await server.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(1)`;
+      await work();
+    });
+  } finally {
+    await server.end();
+  }
 }
 
 /** A made-up organisation with one workspace. */

@@ -4,13 +4,17 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./sample": "./src/sample.ts",
+    "./sample-database": "./src/sample-database.ts",
+    "./workbook": "./src/workbook.ts"
   },
   "dependencies": {
     "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",
-    "@testcontainers/postgresql": "^12.2.3",
+    "@churngrid/egress": "workspace:*",
+    "@churngrid/tokens": "workspace:*",
     "postgres": "^4.3.0",
-    "testcontainers": "^12.2.3"
+    "selfsigned": "^5.4.0"
   }
 }

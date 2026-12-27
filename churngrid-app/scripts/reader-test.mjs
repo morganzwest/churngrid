@@ -26,7 +26,7 @@ run(
   ],
 );
 run(
-  ...['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:size=3g', '--memory', '5g'],
+  ...['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:size=3g', '--memory', '5g', '--cpus', '2'],
   ...['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--env', 'CHURNGRID_LARGE'],
   ...['churngrid-reader-tests', '/env/bin/python', '-B', '-m', 'pytest', '-p', 'no:cacheprovider'],
   ...(process.argv.length > 2 ? process.argv.slice(2) : ['tests']),

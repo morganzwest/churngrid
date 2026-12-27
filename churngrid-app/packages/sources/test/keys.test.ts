@@ -15,6 +15,15 @@ it.each([
     ],
     ['Client ID', 'client_id', 'clientId'],
   ],
+  [
+    'the plain ID of one table that others call by its name',
+    [
+      { name: 'Invoices', ...table(['id', 'id', true], ['company_id', 'id']) },
+      { name: 'companies', ...table(['id', 'id', true], ['name']) },
+      { name: 'access', ...table(['id', 'id', true], ['companyId', 'id']) },
+    ],
+    ['company_id', 'id', 'companyId'],
+  ],
   ['its own ID when nothing is shared', [table(['name'], ['ref', 'id', true])], ['ref']],
   [
     'an ID without repeats before one with',

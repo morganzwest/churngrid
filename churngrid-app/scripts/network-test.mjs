@@ -222,6 +222,16 @@ const tests = {
     () => throughGuard('example.com', 443, passage('example.com', 443)),
     (got) => got.includes('200 Connected'),
   ],
+  'the reader knows whose certificates to trust outside (needs the internet)': [
+    async () =>
+      (
+        await python(
+          'reader',
+          `from churngrid_contract.models import DatabasePass\nfrom churngrid_reader.way_out import _trust, through_guard\ngiven = DatabasePass(kind="postgres", host="example.com", port=443, database="x", user="x", password="x", authority=None, guard="http://guard:8080", token="${passage('example.com', 443)}")\nprint(_trust(None).wrap_socket(through_guard(given), server_hostname="example.com").version())`,
+        )
+      ).output,
+    (got) => /^TLSv1\.[23]$/.test(got),
+  ],
   'nothing runs as root or can write to its own program': [
     async () =>
       (

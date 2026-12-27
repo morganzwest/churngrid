@@ -1,4 +1,4 @@
-import { type ColumnPlan, type FileChoices, type Refusal, ROLES } from '@churngrid/contract';
+import { type ColumnPlan, type FileChoices, type Mark, type Refusal, ROLES } from '@churngrid/contract';
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, customType, integer, jsonb, pgSchema, smallint, text, timestamp } from 'drizzle-orm/pg-core';
 
@@ -147,10 +147,36 @@ export const uploadPieces = churngrid.table('upload_pieces', {
   receipt: text('receipt'),
 });
 
+export const connections = churngrid.table('connections', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  person: text('person').notNull(),
+  kind: text('kind', { enum: ['postgres'] }).notNull(),
+  host: text('host').notNull(),
+  port: integer('port').notNull(),
+  database: text('database').notNull(),
+  username: text('username').notNull(),
+  authority: text('authority'),
+  credential: text('credential').notNull(),
+  status: text('status', { enum: ['testing', 'ready', 'refused', 'used'] })
+    .notNull()
+    .default('testing'),
+  problem: jsonb('problem').$type<{ field: string; refusal: Refusal }>(),
+  jobId: text('job_id'),
+  createdAt: when('created_at').defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).default(sql`now() + interval '24 hours'`),
+});
+export const connectionTries = churngrid.table('connection_tries', {
+  orgId: text('org_id').notNull(),
+  what: bytes('what').notNull(),
+  count: integer('count').notNull(),
+  until: when('until'),
+});
+
 export const sources = churngrid.table('sources', {
   id: text('id').primaryKey(),
   ...inWorkspace,
-  kind: text('kind', { enum: ['file'] }).notNull(),
+  kind: text('kind', { enum: ['file', 'postgres'] }).notNull(),
   name: text('name').notNull(),
   detail: text('detail').notNull().default(''),
   settings: jsonb('settings').notNull().default({}),
@@ -163,7 +189,14 @@ export const sources = churngrid.table('sources', {
   syncedAt: timestamp('synced_at', { withTimezone: true }),
   removedAt: timestamp('removed_at', { withTimezone: true }),
   clearedAt: timestamp('cleared_at', { withTimezone: true }),
+  connectionId: text('connection_id'),
 });
+export interface Synced {
+  copy: string;
+  mark: Mark;
+  /** When every row was last asked for, and not only those that changed. */
+  wholeAt: string;
+}
 export const sourceTables = churngrid.table('source_tables', {
   id: text('id').primaryKey(),
   ...inWorkspace,
@@ -172,6 +205,8 @@ export const sourceTables = churngrid.table('source_tables', {
   name: text('name'),
   label: text('label').notNull(),
   key: text('key'),
+  /** Where the next copy can go on from, if the last one is still the one in `copy`. */
+  synced: jsonb('synced').$type<Synced>(),
 });
 export const schemaVersions = churngrid.table('schema_versions', {
   ...inWorkspace,

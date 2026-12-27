@@ -11,7 +11,7 @@ export const useAt = () => {
   const { organisation, workspace } = useHere();
   return `/organisations/${organisation.id}/workspaces/${workspace.id}`;
 };
-const wait = (ms: number, signal: AbortSignal) =>
+export const wait = (ms: number, signal: AbortSignal) =>
   new Promise<void>((done) => {
     const timer = setTimeout(done, ms);
     signal.addEventListener('abort', () => {

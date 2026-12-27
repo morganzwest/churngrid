@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
-import { Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
+import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
@@ -27,8 +27,12 @@ class Counted extends Uploads {
 }
 /** Nothing here gets as far as a file. */
 const services = () => {
-  const parts = { db: t.db, store: {} as Store };
-  return { uploads: new Counted(parts), sources: new Sources(parts, new Copies(parts.store)) };
+  const parts = { db: t.db, store: {} as Store, vault: new Vault(new LocalKey(randomBytes(32))) };
+  return {
+    connections: new Connections(parts),
+    uploads: new Counted(parts),
+    sources: new Sources(parts, new Copies(parts.store)),
+  };
 };
 let n = 0;
 beforeAll(async () => {
@@ -281,6 +285,12 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/audit/people': 'audit',
       'POST /workspaces/:workspace/audit/check': 'audit',
       'POST /workspaces/:workspace/audit/copy': 'audit',
+      'GET /workspaces/:workspace/connections': 'build',
+      'POST /workspaces/:workspace/connections': 'build',
+      'GET /workspaces/:workspace/connections/one': 'build',
+      'POST /workspaces/:workspace/connections/drop': 'build',
+      'POST /workspaces/:workspace/sources/sync': 'build',
+      'POST /workspaces/:workspace/sources/reconnect': 'build',
       'GET /workspaces/:workspace/sources': 'read',
       'GET /workspaces/:workspace/sources/one': 'read',
       'POST /workspaces/:workspace/sources': 'build',

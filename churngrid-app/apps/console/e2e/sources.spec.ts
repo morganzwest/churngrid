@@ -1,22 +1,10 @@
 import { broken, clientRows, clients, large, renamedColumn, workbook } from './files.ts';
-import { signedIn } from './people.ts';
+import { dialog, slow, started, title } from './sources.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
 test.use({ expected: [/status of (403|404|422|503)|ERR_FAILED|ERR_INTERNET_DISCONNECTED/] });
 test.setTimeout(90_000);
 
-const title = (page: Page) => page.getByRole('heading', { level: 1 });
-const slow = { timeout: 45_000 };
-const started = async (page: Page) => {
-  await signedIn(page);
-  await page.getByRole('button', { name: 'New workspace' }).click();
-  await page.getByRole('dialog').getByLabel('Name').fill('UK clients');
-  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByText('No data yet')).toBeVisible();
-  await page.getByRole('link', { name: 'Add a source' }).click();
-  await expect(title(page)).toHaveText('Sources');
-};
-const dialog = (page: Page) => page.getByRole('dialog');
 const copies = (page: Page) =>
   page.getByRole('region', { name: 'Dated copies' }).getByRole('row').filter({ hasText: /v\d/ });
 const upload = async (page: Page, path: string) => {
@@ -32,8 +20,10 @@ test('a spreadsheet export becomes a source with a dated copy', async ({ page })
   await expect(page.getByText('No sources yet')).toBeVisible();
   await looksRight(page);
   await page.getByRole('button', { name: 'Add your first source' }).click();
-  await expect(dialog(page).getByRole('button', { name: /^Upload a file/ })).toBeFocused();
+  await expect(dialog(page).getByRole('button', { name: /^PostgreSQL/ })).toBeFocused();
   await looksRight(page);
+  await page.keyboard.press('Tab');
+  await expect(dialog(page).getByRole('button', { name: /^Upload a file/ })).toBeFocused();
   await page.keyboard.press('Enter');
   await looksRight(page);
 

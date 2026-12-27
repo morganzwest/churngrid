@@ -58,6 +58,13 @@ export async function save(path: string, body: object, token: string, name: stri
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** Puts the focus on a control, with whatever is said beneath it in sight. */
+export function goTo(control: Element | null | undefined): void {
+  (control as HTMLElement | null | undefined)?.focus();
+  // Once what is said there has been drawn
+  requestAnimationFrame(() => control?.closest('.f')?.scrollIntoView({ block: 'nearest' }));
+}
+
 /** Runs one form: busy while it waits, each fault beside its field, and the focus on the first of them. */
 export function useForm(form: RefObject<HTMLFormElement | null>) {
   const [busy, setBusy] = useState(false);
@@ -67,8 +74,7 @@ export function useForm(form: RefObject<HTMLFormElement | null>) {
   const show = (next: Record<string, string>, text = '') => {
     setFaults(next);
     setMessage(text);
-    const first = [...(form.current?.elements ?? [])].find((e) => (e as HTMLInputElement).name in next);
-    (first as HTMLElement | undefined)?.focus();
+    goTo([...(form.current?.elements ?? [])].find((e) => (e as HTMLInputElement).name in next));
   };
   const run = async (work: () => Promise<void>) => {
     if (running.current) return;

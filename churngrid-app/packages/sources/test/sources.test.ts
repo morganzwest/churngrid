@@ -1,12 +1,23 @@
 /** From a file on somebody's computer to a source with dated copies, with everything real in between. */
 import { randomBytes } from 'node:crypto';
-import { Fault, newId } from '@churngrid/contract';
+import { newId } from '@churngrid/contract';
 import { eq, schema } from '@churngrid/db';
 import { Busy } from '@churngrid/egress';
 import type { Worker } from '@churngrid/queue';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PIECE, tidy } from '../src/index.ts';
-import { everything, looked, type Started, send, settled, somebody, start, trail, type Workspace } from './start.ts';
+import {
+  everything,
+  fault,
+  looked,
+  type Started,
+  send,
+  settled,
+  somebody,
+  start,
+  trail,
+  type Workspace,
+} from './start.ts';
 
 let s: Started;
 let worker: Worker;
@@ -27,11 +38,6 @@ afterEach(() => expect(s.log.filter((e) => e.event === 'poll-failed')).toEqual([
 
 const CLIENTS =
   'client_id,client_name,email,seats,active\nC-1,Aldermere Dental,a@aldermere.example,12,yes\nC-2,Brightwick Legal,b@brightwick.example,,no\nC-3,Corrin Vets,c@corrin.example,7,yes\n';
-const fault = (work: Promise<unknown>) =>
-  work.then(
-    () => undefined,
-    (e: Fault) => (e instanceof Fault ? (e.errors[0]?.message ?? e.message) : String(e)),
-  );
 const add = async (text = CLIENTS, name = 'Clients', file = 'clients.csv') => {
   const upload = await send(s, who, file, Buffer.from(text));
   const tables = everything(await looked(s, who, upload));
@@ -179,9 +185,9 @@ describe('a source', () => {
     if (!table) throw new Error('No table');
     const attempt = (tables: (typeof table)[], name = 'More') => fault(s.sources.add(who, { upload, name, tables }));
     expect(await attempt([])).toBe('Choose at least one table.');
-    expect(await attempt([{ ...table, name: 'other' }])).toContain('not the tables of this file');
-    expect(await attempt([table, table])).toContain('not the tables of this file');
-    expect(await attempt([{ ...table, columns: table.columns.slice(1) }])).toContain('not the tables of this file');
+    expect(await attempt([{ ...table, name: 'other' }])).toContain('not the tables that were found');
+    expect(await attempt([table, table])).toContain('not the tables that were found');
+    expect(await attempt([{ ...table, columns: table.columns.slice(1) }])).toContain('not the tables that were found');
     expect(await attempt([{ ...table, columns: table.columns.map((c) => ({ ...c, keep: false })) }])).toContain(
       'Keep at least one column',
     );
