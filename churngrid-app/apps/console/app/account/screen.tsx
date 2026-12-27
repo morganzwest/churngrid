@@ -15,8 +15,8 @@ import {
   useTheme,
   useToast,
 } from '@churngrid/ui';
+import { Mobile } from '@churngrid/ui/icons';
 import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
-import { Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAgain } from '../../lib/again.tsx';
 import { ask, type Refused, useForm } from '../../lib/ask.ts';
@@ -92,7 +92,7 @@ export function Screen() {
               <div className="stack">
                 <div className="row">
                   <Button
-                    icon={Smartphone}
+                    icon={Mobile}
                     onClick={() =>
                       open(async () => ({ key: await ask<NewKey>('/auth/second-step/begin', {}, me.token) }))
                     }
@@ -152,6 +152,7 @@ export function Screen() {
                 { title: 'Address', cell: (s) => s.address ?? 'Not known' },
                 {
                   title: 'Change',
+                  actions: true,
                   cell: (s) =>
                     s.here ? (
                       <span className="muted small">At the top of this page</span>

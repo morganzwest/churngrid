@@ -14,10 +14,11 @@ import {
   TextField,
   useToast,
 } from '@churngrid/ui';
-import { Compass, Ellipsis, FileUp, Pencil, Trash2 } from 'lucide-react';
+import { Compass, Ellipsis, FileUp, Key, Pencil, Refresh, Trash } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DatabaseForm, useDatabase } from '../../../../../lib/add-database.tsx';
 import { FileSteps, useAt, useFile } from '../../../../../lib/add-file.tsx';
 import { ask, Refused, useForm, valuesOf } from '../../../../../lib/ask.ts';
 import { Moment } from '../../../../../lib/frame.tsx';
@@ -34,7 +35,7 @@ export function Screen() {
   const say = useToast();
   const [source, setSource] = useState<SourcePage>();
   const [problem, setProblem] = useState<Refused>();
-  const [open, setOpen] = useState<'file' | 'rename' | 'remove'>();
+  const [open, setOpen] = useState<'file' | 'sign-in' | 'rename' | 'remove'>();
   const [busy, setBusy] = useState(false);
   const read = useCallback(
     () =>
@@ -92,6 +93,18 @@ export function Screen() {
       setOpen(undefined);
     }
   };
+  const sync = async () => {
+    setBusy(true);
+    try {
+      await ask(`${at}/sources/sync`, { id }, me.token);
+      await read();
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      say(e.message, 'bad');
+    }
+    setBusy(false);
+  };
+  const wait = why ?? (syncing ? 'Wait until this copy has finished.' : undefined);
   return (
     <>
       <Head
@@ -100,21 +113,26 @@ export function Screen() {
         actions={
           <>
             <Status source={source} />
-            <Button
-              icon={FileUp}
-              why={why ?? (syncing ? 'Wait until this copy has finished.' : undefined)}
-              onClick={() => setOpen('file')}
-            >
-              Replace the file
-            </Button>
+            {source.kind === 'file' ? (
+              <Button icon={FileUp} why={wait} onClick={() => setOpen('file')}>
+                Replace the file
+              </Button>
+            ) : (
+              <Button icon={Refresh} why={wait} busy={busy && !open} onClick={sync}>
+                Sync now
+              </Button>
+            )}
             <Menu
               button={{ icon: Ellipsis, label: 'More' }}
               items={[
                 { label: 'Rename', icon: Pencil, onSelect: () => setOpen('rename'), why },
+                ...(source.kind === 'file'
+                  ? []
+                  : [{ label: 'Change the sign-in', icon: Key, onSelect: () => setOpen('sign-in'), why: wait }]),
                 'line',
                 {
                   label: 'Remove source',
-                  icon: Trash2,
+                  icon: Trash,
                   onSelect: () => setOpen('remove'),
                   why,
                 },
@@ -133,7 +151,7 @@ export function Screen() {
           {source.problem.text}
         </Message>
       )}
-      <Card title="Columns and sample rows" flush>
+      <Card title="Columns" flush>
         {source.tables.length > 1 ? (
           <Tabs
             label="Tables"
@@ -183,6 +201,7 @@ export function Screen() {
         </Card>
       </div>
       <Replace open={open === 'file'} source={source} onClose={() => setOpen(undefined)} done={read} />
+      <Reconnect open={open === 'sign-in'} source={source} onClose={() => setOpen(undefined)} done={read} />
       <Rename open={open === 'rename'} source={source} onClose={() => setOpen(undefined)} done={read} />
       <Dialog
         open={open === 'remove'}
@@ -293,6 +312,53 @@ function Rename({ open, source, onClose, done }: Part) {
           <TextField name="name" defaultValue={source.name} maxLength={120} data-first />
         </Field>
       </form>
+    </Dialog>
+  );
+}
+
+/** Another address or another sign-in. Its tables were settled before, so it is used as soon as it works. */
+function Reconnect({ open, source, onClose, done }: Part) {
+  const { me } = useHere();
+  const at = useAt();
+  const say = useToast();
+  const database = useDatabase();
+  const [after, setAfter] = useState<{ field: string; message: string }>();
+  const { connection, drop } = database;
+  const ready = open && connection?.status === 'ready' ? connection.id : '';
+  const id = source.id;
+  const asked = useRef('');
+  useEffect(() => {
+    if (!ready || asked.current === ready) return;
+    asked.current = ready;
+    ask(`${at}/sources/reconnect`, { id, connection: ready }, me.token).then(
+      async () => {
+        drop(true);
+        setAfter(undefined);
+        onClose();
+        say('The new sign-in works, and the tables are being copied');
+        await done();
+      },
+      (e: Refused) => {
+        drop();
+        setAfter(e.problem.errors?.[0] ?? { field: 'host', message: e.message });
+      },
+    );
+  }, [ready, at, id, me.token, drop, onClose, say, done]);
+  const close = () => {
+    drop();
+    setAfter(undefined);
+    onClose();
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={close}
+      wide
+      title="Change the sign-in"
+      about="It is tried first, and must lead to the same tables. The copies so far stay as they are."
+      footer={<Button onClick={close}>Close</Button>}
+    >
+      <DatabaseForm database={database} source={id} after={after} />
     </Dialog>
   );
 }

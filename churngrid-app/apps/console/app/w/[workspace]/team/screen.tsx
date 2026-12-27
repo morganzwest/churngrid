@@ -14,7 +14,7 @@ import {
   type Tone,
   useToast,
 } from '@churngrid/ui';
-import { Check, Plus } from 'lucide-react';
+import { Check, Plus } from '@churngrid/ui/icons';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAgain } from '../../../../lib/again.tsx';
@@ -208,6 +208,7 @@ export function Screen() {
               },
               {
                 title: 'Change',
+                actions: true,
                 cell: (r) => (
                   <span className="row">
                     {r.is === 'invitation' && !fixed(r) && (
@@ -259,7 +260,7 @@ export function Screen() {
               cell: (p: { roles: readonly Role[] }) =>
                 p.roles.includes(role) ? (
                   <>
-                    <Check className="ic" aria-hidden />
+                    <Check className="ic" />
                     <span className="sr">Yes</span>
                   </>
                 ) : (

@@ -1,6 +1,6 @@
 'use client';
 import { Button, Logo, Message, ThemeButton } from '@churngrid/ui';
-import { LogOut } from 'lucide-react';
+import { LogOut } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useState } from 'react';

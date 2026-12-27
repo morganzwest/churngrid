@@ -1,12 +1,12 @@
 'use client';
-import { LoaderCircle, type LucideIcon } from 'lucide-react';
 import type { ComponentPropsWithRef, ReactNode } from 'react';
+import { Busy, type Icon } from './icons.tsx';
 
 type Common = {
   /** One primary button on a screen or dialog. Danger only for what removes or cannot be undone. */
   kind?: 'primary' | 'plain' | 'danger';
   small?: boolean;
-  icon?: LucideIcon;
+  icon?: Icon;
   /** Says so, turns, and cannot be pressed twice. */
   busy?: boolean;
   /** Why it cannot be used, such as the role that can (FR-3). */
@@ -14,10 +14,10 @@ type Common = {
 };
 export type ButtonProps = Common &
   Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-label'> &
-  ({ children: ReactNode; label?: never } | { children?: never; label: string; icon: LucideIcon });
+  ({ children: ReactNode; label?: never } | { children?: never; label: string; icon: Icon });
 
 export function Button({ kind, small, icon, busy, why, label, children, className, ...rest }: ButtonProps) {
-  const Icon = busy ? LoaderCircle : icon;
+  const Icon = busy ? Busy : icon;
   const classes = ['btn', kind, small && 'sm', !children && 'icon', className].filter(Boolean).join(' ');
   return (
     <button
@@ -29,7 +29,7 @@ export function Button({ kind, small, icon, busy, why, label, children, classNam
       aria-busy={busy || undefined}
       title={why ?? label ?? rest.title}
     >
-      {Icon && <Icon className={busy ? 'ic spin' : 'ic'} aria-hidden />}
+      {Icon && <Icon className={busy ? 'ic spin' : 'ic'} />}
       {children && <span>{children}</span>}
     </button>
   );

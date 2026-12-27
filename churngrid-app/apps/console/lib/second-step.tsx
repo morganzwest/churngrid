@@ -1,6 +1,6 @@
 'use client';
 import { Button, useToast } from '@churngrid/ui';
-import { Copy, Download } from 'lucide-react';
+import { Copy, Download } from '@churngrid/ui/icons';
 import { useRef } from 'react';
 import { Refused, useForm } from './ask.ts';
 import { QrCode } from './qr.tsx';

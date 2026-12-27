@@ -1,7 +1,7 @@
 'use client';
-import { Search, X } from 'lucide-react';
 import { type ComponentPropsWithRef, type CSSProperties, type ReactNode, useId, useRef } from 'react';
 import { useField } from './field.tsx';
+import { Search, X } from './icons.tsx';
 import { useValue } from './value.ts';
 
 type Kept = 'onChange' | 'value' | 'defaultValue' | 'type' | 'id';
@@ -43,7 +43,7 @@ export function SearchBox(props: TextValue & { placeholder?: string; name?: stri
   const input = useRef<HTMLInputElement>(null);
   return (
     <span className="srch">
-      <Search className="ic" aria-hidden />
+      <Search className="ic" />
       <input
         {...field}
         ref={input}
@@ -64,7 +64,7 @@ export function SearchBox(props: TextValue & { placeholder?: string; name?: stri
           input.current?.focus();
         }}
       >
-        <X className="ic" aria-hidden />
+        <X className="ic" />
       </button>
     </span>
   );

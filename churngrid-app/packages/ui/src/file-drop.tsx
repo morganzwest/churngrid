@@ -1,6 +1,6 @@
 'use client';
-import { FileUp } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
+import { FileUp } from './icons.tsx';
 
 /** Takes one file, dropped or chosen. The real file input is underneath, so a keyboard and a phone work too. */
 export function FileDrop(props: {
@@ -49,7 +49,7 @@ export function FileDrop(props: {
           e.target.value = '';
         }}
       />
-      <FileUp className="ic lg" aria-hidden />
+      <FileUp className="ic lg" />
       <strong>{props.title ?? 'Drop a file here, or choose one'}</strong>
       <span className="muted small">{props.children}</span>
       <span className="btn" aria-hidden="true">

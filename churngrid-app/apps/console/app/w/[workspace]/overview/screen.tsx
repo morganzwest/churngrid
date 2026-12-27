@@ -1,6 +1,6 @@
 'use client';
 import { Card, Empty, Head, Message } from '@churngrid/ui';
-import { Database } from 'lucide-react';
+import { Database } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';

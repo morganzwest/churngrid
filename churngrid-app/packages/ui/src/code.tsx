@@ -1,7 +1,7 @@
 'use client';
-import { Copy } from 'lucide-react';
 import { Button } from './button.tsx';
 import { highlight, type Language } from './highlight.ts';
+import { Copy } from './icons.tsx';
 import { useToast } from './overlay.tsx';
 
 /** Code is always coloured and can always be copied (FR-8). */

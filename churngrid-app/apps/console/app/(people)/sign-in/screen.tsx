@@ -1,6 +1,6 @@
 'use client';
 import { Button, Field, Message, TextField } from '@churngrid/ui';
-import { Fingerprint } from 'lucide-react';
+import { Fingerprint } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef } from 'react';

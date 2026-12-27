@@ -6,8 +6,8 @@ import {
   Card,
   Code,
   Dialog,
-  Dropdown,
   Empty,
+  Filters,
   Head,
   KeyValues,
   LinkButton,
@@ -17,7 +17,7 @@ import {
   Tabs,
   useToast,
 } from '@churngrid/ui';
-import { Download, Lock, ScrollText, Search, ShieldCheck } from 'lucide-react';
+import { Download, Ledger, Lock, Search, Shield } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ask, Refused, save } from '../../../../lib/ask.ts';
@@ -186,7 +186,7 @@ function Trail({ at, name }: { at: string; name: string }) {
   return (
     <div className="stack">
       <div className="row">
-        <Button icon={ShieldCheck} busy={busy === 'check'} onClick={check}>
+        <Button icon={Shield} busy={busy === 'check'} onClick={check}>
           Check the chain
         </Button>
         <Button icon={Download} busy={busy === 'copy'} onClick={copy}>
@@ -196,30 +196,29 @@ function Trail({ at, name }: { at: string; name: string }) {
       {checked && <Result checked={checked} />}
       {problem && <Message tone="bad">{problem.message}</Message>}
       <Card title={name} flush>
-        <div className="filters inset">
+        <Filters
+          onClear={clear}
+          filters={[
+            {
+              label: 'Kind',
+              value: filter.group,
+              onChange: (group) => choose({ group }),
+              options: [
+                { value: '', label: 'Any kind' },
+                ...Object.keys(AUDIT_GROUPS).map((g) => ({ value: g, label: g })),
+              ],
+            },
+            {
+              label: 'Person',
+              value: filter.actor,
+              onChange: (actor) => choose({ actor }),
+              options: [{ value: '', label: 'Anyone' }, ...people.map((p) => ({ value: p.id, label: p.name }))],
+            },
+            { label: 'When', value: filter.days, onChange: (days) => choose({ days }), options: DAYS },
+          ]}
+        >
           <SearchBox label="Search the audit trail" value={typed} onChange={setTyped} />
-          <Dropdown
-            label="Kind"
-            value={filter.group}
-            onChange={(group) => choose({ group })}
-            options={[
-              { value: '', label: 'Any kind' },
-              ...Object.keys(AUDIT_GROUPS).map((g) => ({ value: g, label: g })),
-            ]}
-          />
-          <Dropdown
-            label="Person"
-            value={filter.actor}
-            onChange={(actor) => choose({ actor })}
-            options={[{ value: '', label: 'Anyone' }, ...people.map((p) => ({ value: p.id, label: p.name }))]}
-          />
-          <Dropdown label="When" value={filter.days} onChange={(days) => choose({ days })} options={DAYS} />
-          {filtered && (
-            <Button kind="plain" small onClick={clear}>
-              Clear filters
-            </Button>
-          )}
-        </div>
+        </Filters>
         {!found && !problem && <Moment />}
         {found?.entries.length === 0 &&
           (filtered ? (
@@ -227,7 +226,7 @@ function Trail({ at, name }: { at: string; name: string }) {
               Try fewer filters.
             </Empty>
           ) : (
-            <Empty icon={ScrollText} title="Nothing has happened here yet">
+            <Empty icon={Ledger} title="Nothing has happened here yet">
               Everything done in this workspace will be listed. Sign-ins and team changes are under the other tab.
             </Empty>
           ))}

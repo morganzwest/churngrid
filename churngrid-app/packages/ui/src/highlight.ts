@@ -1,5 +1,5 @@
 /** Colours code. Small on purpose: only the languages that ChurnGrid shows. */
-export type Language = 'json' | 'bash' | 'python' | 'js';
+export type Language = 'json' | 'bash' | 'python' | 'js' | 'sql';
 export type Tone = 'k' | 's' | 'n' | 'l' | 'p' | 'f' | 'c';
 
 const RULES: Record<Language, [RegExp, Tone][]> = {
@@ -33,6 +33,12 @@ const RULES: Record<Language, [RegExp, Tone][]> = {
     [/\b\d+(?:\.\d+)?\b/y, 'n'],
     [/\b\w+(?=\()/y, 'f'],
     [/\b\w+(?=:)/y, 'p'],
+  ],
+  sql: [
+    [/--.*/y, 'c'],
+    [/'(?:''|[^'])*'/y, 's'],
+    [/\b(?:create|role|login|password|grant|usage|select|on|all|tables|in|schema|to)\b/iy, 'k'],
+    [/\b\d+(?:\.\d+)?\b/y, 'n'],
   ],
 };
 

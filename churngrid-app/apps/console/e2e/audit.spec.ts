@@ -27,12 +27,19 @@ test('the audit trail is read, filtered, checked and downloaded', async ({ page 
   await expect(table.getByText('Marta Ellis').first()).toBeVisible();
   await looksRight(page);
 
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await pick(page, 'Kind', 'Settings');
   await expect(rows).toHaveCount(2);
   await page.getByRole('searchbox', { name: 'Search the audit trail' }).fill('workspace');
   await expect(rows).toHaveCount(1);
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await pick(page, 'Person', 'Marta Ellis');
   await pick(page, 'When', 'Last day');
+  await expect(rows).toHaveCount(1);
+  await looksRight(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('group', { name: 'Filters' })).toBeHidden();
+  await page.getByRole('button', { name: 'Remove the filter Person: Marta Ellis' }).click();
   await expect(rows).toHaveCount(1);
   await looksRight(page);
 

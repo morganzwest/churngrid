@@ -1,7 +1,7 @@
 'use client';
-import { ChevronDown } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useRef, useState } from 'react';
 import { useField } from './field.tsx';
+import { ChevronDown } from './icons.tsx';
 import { List, moved } from './list.tsx';
 import { matching, type Option, plain, SEARCH_FROM } from './search.ts';
 import { useValue } from './value.ts';
@@ -143,7 +143,7 @@ export function Dropdown(props: {
         onKeyDown={onKeyDown}
       >
         <span className={chosen ? 'ddt' : 'ddt ph'}>{chosen?.label ?? props.placeholder}</span>
-        <ChevronDown className="ic" aria-hidden />
+        <ChevronDown className="ic" />
       </button>
       {open && (
         <List

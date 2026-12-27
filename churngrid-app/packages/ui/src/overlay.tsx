@@ -1,5 +1,4 @@
 'use client';
-import { CircleAlert, CircleCheck, type LucideIcon, X } from 'lucide-react';
 import {
   createContext,
   type KeyboardEvent,
@@ -12,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { Button, type ButtonProps } from './button.tsx';
+import { CircleAlert, CircleCheck, type Icon, X } from './icons.tsx';
 import { usePopup } from './popup.ts';
 
 /** The browser's own dialog holds the focus and hides the page behind from a screen reader. */
@@ -75,7 +75,7 @@ export type MenuItem =
   | {
       label: string;
       note?: string;
-      icon?: LucideIcon;
+      icon?: Icon;
       onSelect: () => void;
       disabled?: boolean;
       why?: string | undefined;
@@ -169,7 +169,7 @@ export function Menu({
                   item.onSelect();
                 }}
               >
-                {Icon && <Icon className="ic" aria-hidden />}
+                {Icon && <Icon className="ic" />}
                 <span>
                   {item.label}
                   {item.note && <small>{item.note}</small>}
@@ -215,7 +215,7 @@ export function Toasts(props: { children: ReactNode }) {
       <div ref={box} className="toasts" popover="manual" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className="toast">
-            {t.bad ? <CircleAlert className="ic" aria-hidden /> : <CircleCheck className="ic" aria-hidden />}
+            {t.bad ? <CircleAlert className="ic" /> : <CircleCheck className="ic" />}
             <span>{t.text}</span>
           </div>
         ))}

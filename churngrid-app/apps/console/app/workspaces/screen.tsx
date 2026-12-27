@@ -1,7 +1,7 @@
 'use client';
 import { can, whoCan } from '@churngrid/contract';
 import { Button, Card, Empty, Head } from '@churngrid/ui';
-import { Box, Building2, Plus } from 'lucide-react';
+import { Box, Company, Plus } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useState } from 'react';
 import { Frame, Moment } from '../../lib/frame.tsx';
@@ -56,7 +56,7 @@ export function Screen() {
       })}
       {organisations?.length === 0 && (
         <Card>
-          <Empty icon={Building2} title="You do not belong to an organisation">
+          <Empty icon={Company} title="You do not belong to an organisation">
             You may have been removed. Ask an Owner to invite you again.
           </Empty>
         </Card>

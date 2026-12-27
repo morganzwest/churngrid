@@ -1,6 +1,6 @@
 'use client';
 import { Button, CodeBoxes, Dialog, Field, LinkButton, Message, TextField } from '@churngrid/ui';
-import { Fingerprint } from 'lucide-react';
+import { Fingerprint } from '@churngrid/ui/icons';
 import { useState } from 'react';
 import { ask, Refused } from './ask.ts';
 import type { Me } from './me.ts';

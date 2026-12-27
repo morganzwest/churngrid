@@ -1,5 +1,5 @@
-import { CircleAlert, CircleCheck, Info, type LucideIcon, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { CircleAlert, CircleCheck, type Icon, Info, TriangleAlert } from './icons.tsx';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'acc';
 
@@ -44,11 +44,11 @@ export function Card(props: {
 }
 
 /** Colour never stands alone: a badge always has words, and usually an icon. */
-export function Badge(props: { tone?: Tone; icon?: LucideIcon; children: ReactNode }) {
+export function Badge(props: { tone?: Tone; icon?: Icon; children: ReactNode }) {
   const Icon = props.icon;
   return (
     <span className={props.tone ? `badge ${props.tone}` : 'badge'}>
-      {Icon && <Icon className="ic" aria-hidden />}
+      {Icon && <Icon className="ic" />}
       {props.children}
     </span>
   );
@@ -60,7 +60,7 @@ export function Message(props: { tone: Tone; title?: ReactNode; children?: React
   const Icon = ICONS[props.tone];
   return (
     <div className={`box ${props.tone}`} role={props.tone === 'bad' ? 'alert' : undefined}>
-      <Icon className="ic" aria-hidden />
+      <Icon className="ic" />
       <div>
         <p>
           {props.title && <strong>{props.title}</strong>}
@@ -74,11 +74,11 @@ export function Message(props: { tone: Tone; title?: ReactNode; children?: React
 }
 
 /** A list with nothing in it says what to do next (FR-2). */
-export function Empty(props: { icon: LucideIcon; title: string; children: ReactNode; actions?: ReactNode }) {
+export function Empty(props: { icon: Icon; title: string; children: ReactNode; actions?: ReactNode }) {
   const Icon = props.icon;
   return (
     <div className="empty">
-      <Icon className="ic" aria-hidden />
+      <Icon className="ic" />
       <p className="title">{props.title}</p>
       <p>{props.children}</p>
       {props.actions && <div className="row centre">{props.actions}</div>}
@@ -91,6 +91,19 @@ export function KeyValues(props: { items: readonly (readonly [name: string, valu
     <dl className="kv">
       {props.items.map(([name, value]) => [<dt key={name}>{name}</dt>, <dd key={`${name} value`}>{value}</dd>])}
     </dl>
+  );
+}
+
+/** Key figures in one line, for a page where the list below matters more. */
+export function Strip(props: { items: readonly { name: string; value: ReactNode }[] }) {
+  return (
+    <p className="strip">
+      {props.items.map((i) => (
+        <span key={i.name}>
+          <b>{i.value}</b> {i.name}
+        </span>
+      ))}
+    </p>
   );
 }
 

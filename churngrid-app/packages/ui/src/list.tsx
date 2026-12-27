@@ -1,6 +1,6 @@
 'use client';
-import { Check, Search } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useRef } from 'react';
+import { Check, Search } from './icons.tsx';
 import { usePopup } from './popup.ts';
 import { marked, type Option, SHOW_MOST } from './search.ts';
 
@@ -57,7 +57,7 @@ export function List(props: {
     <div ref={popup} className="ddp" popover="manual">
       {search && (
         <div className="ddq">
-          <Search className="ic" aria-hidden />
+          <Search className="ic" />
           <input
             ref={find}
             type="text"
@@ -100,7 +100,7 @@ export function List(props: {
                 {after}
               </span>
               {o.note && <small>{o.note}</small>}
-              {props.chosen !== undefined && <Check className="ic" aria-hidden />}
+              {props.chosen !== undefined && <Check className="ic" />}
             </div>
           );
         })}

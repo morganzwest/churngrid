@@ -1,7 +1,7 @@
 'use client';
-import { ChevronsUpDown, type LucideIcon, Menu as MenuIcon, Moon, Sun, X } from 'lucide-react';
 import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from './button.tsx';
+import { ChevronsUpDown, type Icon, Menu as MenuIcon, Moon, Sun, X } from './icons.tsx';
 import { Menu, type MenuItem } from './overlay.tsx';
 
 export function Logo() {
@@ -35,7 +35,7 @@ export function Switcher(props: { name: string; note: string; items: readonly Me
             <b>{props.name}</b>
             <small>{props.note}</small>
           </span>
-          <ChevronsUpDown className="ic" aria-hidden />
+          <ChevronsUpDown className="ic" />
         </button>
       )}
     />
@@ -45,7 +45,7 @@ export function Switcher(props: { name: string; note: string; items: readonly Me
 export interface Place {
   title: string;
   href: string;
-  icon: LucideIcon;
+  icon: Icon;
   /** Something is waiting there. */
   count?: number;
 }
@@ -106,7 +106,7 @@ export function Shell(props: {
                   }
                   onClick={() => setOpen(false)}
                 >
-                  <p.icon className="ic" aria-hidden />
+                  <p.icon className="ic" />
                   {p.title}
                   {p.count ? (
                     <span className="count">

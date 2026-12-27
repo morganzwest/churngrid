@@ -1,9 +1,9 @@
 'use client';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from './button.tsx';
 import { addDays, addMonths, longDay, monthName, readDay, today, weekday, weeksOf, writeDay } from './dates.ts';
 import { useField } from './field.tsx';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from './icons.tsx';
 import { usePopup } from './popup.ts';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -73,7 +73,7 @@ export function DateField(props: {
         disabled={props.disabled}
         onClick={() => setOpen(!open)}
       >
-        <CalendarIcon className="ic" aria-hidden />
+        <CalendarIcon className="ic" />
       </button>
       {open && (
         <MonthPopup

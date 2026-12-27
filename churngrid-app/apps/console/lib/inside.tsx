@@ -1,18 +1,7 @@
 'use client';
 import { can } from '@churngrid/contract';
 import { Card, Empty, Head, Menu, Message, Shell, Switcher, useToast } from '@churngrid/ui';
-import {
-  Box,
-  Check,
-  CircleUser,
-  Compass,
-  Database,
-  LayoutDashboard,
-  LogOut,
-  Plus,
-  ScrollText,
-  Users,
-} from 'lucide-react';
+import { Box, Check, Compass, Dashboard, Database, Ledger, LogOut, Plus, User, Users } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { createContext, type ReactNode, useContext, useState } from 'react';
@@ -77,9 +66,9 @@ export function Inside({ children }: { children: ReactNode }) {
         link={Link}
         current={path}
         groups={[
-          { title: 'Work', places: [{ title: 'Overview', href: `${at}/overview`, icon: LayoutDashboard }] },
+          { title: 'Work', places: [{ title: 'Overview', href: `${at}/overview`, icon: Dashboard }] },
           { title: 'Data', places: [{ title: 'Sources', href: `${at}/sources`, icon: Database }] },
-          { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: ScrollText }] },
+          { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: Ledger }] },
           { title: 'Organisation', places: [{ title: 'Team', href: `${at}/team`, icon: Users }] },
         ]}
         notice={problem && <Message tone="bad">{problem}</Message>}
@@ -98,16 +87,16 @@ export function Inside({ children }: { children: ReactNode }) {
               ...(can(organisation.role, 'workspace')
                 ? [{ label: 'New workspace', icon: Plus, onSelect: () => setAdding(organisation) }]
                 : []),
-              { label: 'All workspaces', icon: LayoutDashboard, onSelect: () => router.push('/workspaces') },
+              { label: 'All workspaces', icon: Dashboard, onSelect: () => router.push('/workspaces') },
             ]}
           />
         }
         tools={
           <Menu
-            button={{ kind: 'plain', icon: CircleUser, label: 'Your account' }}
+            button={{ kind: 'plain', icon: User, label: 'Your account' }}
             items={[
               { heading: me.name },
-              { label: 'Your account', icon: CircleUser, onSelect: () => router.push('/account') },
+              { label: 'Your account', icon: User, onSelect: () => router.push('/account') },
               { label: 'Sign out', icon: LogOut, onSelect: signOut },
             ]}
           />

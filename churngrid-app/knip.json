@@ -19,7 +19,7 @@
       "project": ["**/*.{ts,tsx,mjs}"]
     },
     "packages/ui": {
-      "entry": ["test/**/*.test.ts"],
+      "entry": ["icons.mjs", "test/**/*.test.ts"],
       "ignoreDependencies": ["@fontsource-variable/hanken-grotesk", "@fontsource/space-mono"]
     }
   }

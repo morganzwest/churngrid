@@ -9,6 +9,8 @@ export interface Column<T> {
   number?: boolean;
   /** Takes a whole line of the card on a phone. */
   wide?: boolean;
+  /** What can be done with the row. Shown only on the row somebody points at or reaches with the keyboard. */
+  actions?: boolean;
   /** Can be sorted by this name. */
   sort?: string;
 }
@@ -52,7 +54,7 @@ export function Table<T>(props: {
                       {on && (sorting.down ? ' ↓' : ' ↑')}
                     </button>
                   ) : (
-                    c.title
+                    <span className={c.actions ? 'sr' : undefined}>{c.title}</span>
                   )}
                 </th>
               );
@@ -70,8 +72,8 @@ export function Table<T>(props: {
               {props.columns.map((c, i) => (
                 <td
                   key={c.title}
-                  className={c.number ? 'num' : c.wide ? 'wide' : undefined}
-                  data-l={i === 0 ? '' : c.title}
+                  className={c.number ? 'num' : c.wide ? 'wide' : c.actions ? 'acts' : undefined}
+                  data-l={i === 0 || c.actions ? '' : c.title}
                 >
                   {c.cell(row)}
                 </td>

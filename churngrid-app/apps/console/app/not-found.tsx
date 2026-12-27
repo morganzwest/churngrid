@@ -1,5 +1,5 @@
 import { Empty } from '@churngrid/ui';
-import { Search } from 'lucide-react';
+import { Search } from '@churngrid/ui/icons';
 
 export default function NotFound() {
   return (

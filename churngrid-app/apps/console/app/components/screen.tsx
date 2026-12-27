@@ -16,6 +16,7 @@ import {
   Field,
   Figures,
   FileDrop,
+  Filters,
   Head,
   KeyValues,
   LineChart,
@@ -29,6 +30,7 @@ import {
   Segmented,
   Shell,
   Slider,
+  Strip,
   Suggest,
   Switcher,
   Table,
@@ -51,10 +53,10 @@ import {
   Pencil,
   Plus,
   Save,
-  Trash2,
+  Trash,
   TriangleAlert,
   X,
-} from 'lucide-react';
+} from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
 
@@ -200,7 +202,7 @@ export function Screen() {
                 { label: 'Rename', icon: Pencil, onSelect: example },
                 { label: 'Copy', icon: Copy, onSelect: example },
                 'line',
-                { label: 'Remove', icon: Trash2, onSelect: example },
+                { label: 'Remove', icon: Trash, onSelect: example },
               ]}
             />
           </Row>
@@ -496,14 +498,69 @@ function Clients() {
   const [by, setBy] = useState('chance');
   const [down, setDown] = useState(true);
   const [page, setPage] = useState(0);
+  const [text, setText] = useState('');
+  const [risk, setRisk] = useState('all');
+  const [value, setValue] = useState('all');
+  const toast = useToast();
   const size = 8;
-  const rows = CLIENTS.toSorted((a, b) => {
+  const found = CLIENTS.filter(
+    (c) =>
+      c.name.toLowerCase().includes(text.trim().toLowerCase()) &&
+      (risk === 'all' || (risk === 'high') === c.chance >= 0.4) &&
+      (value === 'all' || c.value >= 1000),
+  );
+  const changed = (set: (v: string) => void) => (v: string) => {
+    set(v);
+    setPage(0);
+  };
+  const clear = () => {
+    setText('');
+    setRisk('all');
+    setValue('all');
+    setPage(0);
+  };
+  const rows = found.toSorted((a, b) => {
     const order =
       by === 'name' ? a.name.localeCompare(b.name) : by === 'value' ? a.value - b.value : a.chance - b.chance;
     return down ? -order : order;
   });
   return (
-    <Card title="Tables" about="On a phone each row becomes a card." flush>
+    <Card title="Tables" about="Point at a row for what can be done with it. On a phone each row becomes a card." flush>
+      <div className="inset">
+        <Strip
+          items={[
+            { name: 'clients', value: CLIENTS.length },
+            { name: 'at high risk', value: CLIENTS.filter((c) => c.chance >= 0.4).length },
+            { name: 'a month', value: pounds(CLIENTS.reduce((sum, c) => sum + c.value, 0)) },
+          ]}
+        />
+      </div>
+      <Filters
+        onClear={clear}
+        filters={[
+          {
+            label: 'Risk',
+            value: risk,
+            onChange: changed(setRisk),
+            options: [
+              { value: 'all', label: 'Any risk' },
+              { value: 'high', label: 'High' },
+              { value: 'low', label: 'Low' },
+            ],
+          },
+          {
+            label: 'A month',
+            value,
+            onChange: changed(setValue),
+            options: [
+              { value: 'all', label: 'Any amount' },
+              { value: 'more', label: '£1,000 or more' },
+            ],
+          },
+        ]}
+      >
+        <SearchBox label="Search clients" value={text} onChange={changed(setText)} />
+      </Filters>
       <Table
         label="Clients"
         rows={rows.slice(page * size, (page + 1) * size)}
@@ -533,9 +590,18 @@ function Clients() {
           },
           { title: 'Chance', number: true, sort: 'chance', cell: (c) => percent(c.chance) },
           { title: 'A month', number: true, sort: 'value', cell: (c) => pounds(c.value) },
+          {
+            title: 'Open',
+            actions: true,
+            cell: (c) => (
+              <Button small onClick={() => toast('Only an example')}>
+                Open<span className="sr"> {c.name}</span>
+              </Button>
+            ),
+          },
         ]}
       />
-      <Pager page={page} size={size} total={CLIENTS.length} onPage={setPage} />
+      <Pager page={page} size={size} total={found.length} onPage={setPage} />
     </Card>
   );
 }

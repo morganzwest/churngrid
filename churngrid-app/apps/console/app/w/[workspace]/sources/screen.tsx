@@ -1,7 +1,7 @@
 'use client';
 import { can, whoCan } from '@churngrid/contract';
 import { Badge, Button, Card, Empty, Head, Message, Table } from '@churngrid/ui';
-import { Database, Plus } from 'lucide-react';
+import { Database, Plus } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
