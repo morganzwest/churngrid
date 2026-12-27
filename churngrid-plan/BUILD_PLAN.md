@@ -118,7 +118,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D23 | When, as well as whether | The same method also learns the outcome within 30, 60, 90 and 180 days. The question's own window stays the main score | A date is never predicted. A forecast can be built from the chances |
 | D24 | "Did it work?" | Contacted clients are compared with similar ones nobody had contacted, on the same day, with a likely range | It is called a link and never proof, because people chose whom to contact |
 | D25 | Email and PDF | Email shows IDs instead of names if the workspace chooses. A finished report never changes | Both are outside ChurnGrid once sent, so they hold as little as is useful |
-| D26 | One set of controls | Every button, dropdown, toggle, date and slider is ChurnGrid's own, from one package (4.4) | No screen uses the browser's own dropdown or date picker |
+| D26 | One set of controls | Every button, dropdown, toggle, date and slider is ChurnGrid's own, from one package (4.5) | No screen uses the browser's own dropdown or date picker |
 
 ### 2.2 Why a TypeScript front and a Python engine
 
@@ -234,7 +234,7 @@ The prototype is the reference for layout, wording and behaviour. A screen is fi
 | | Settings | `settings` | Question and bands, Workspace, Team, Sign-on and SCIM, Connections, Privacy |
 | | Your account | `account` | Second step, recovery codes, passkeys, trusted devices, sessions, weekly emails |
 
-Everywhere: the workspace and question switchers, Find (Ctrl K), notifications, light and dark, your menu. Find also opens **Components**, the page in 4.4. The product has it in development builds only.
+Everywhere: the workspace and question switchers, Find (Ctrl K), notifications, light and dark, your menu. Find also opens **Components**, the page in 4.5. The product has it in development builds only.
 
 ### 4.2 Rules for every screen
 
@@ -274,7 +274,27 @@ The prototype really does the cleaning, joining, point-in-time facts, training, 
 | Past contacts in "Did it work?" | Made up, with a known effect built in | Your own finished actions |
 | Exports | Copy to the clipboard | Copy, or a file download |
 
-### 4.4 Controls
+| Adding a source | A tick for each table | A tick, a type and examples for each column too, and a say in how the file is read (FR-43) |
+| Trouble with a connection | One simulated failure | Each cause beside the field it is about, a certificate authority of your own, and the SQL for a sign-in that can only read |
+
+### 4.4 The look: Crisp
+
+Compact, square and quiet, shown on the design style page (`style/`), which first compared four versions. The prototype's style sheet holds the same values as the product's, in one block at the top.
+
+| | Mouse | Finger, or under 820 px |
+|---|---|---|
+| Height of a button or field, and of a small one | 30 and 24 px | 44 and 40 px |
+| Text, and small text | 14 and 13 px | 16 px in fields, so that phones do not zoom |
+| Space above and below a table row | 4 px | 9 px |
+| Corners | 3 to 4 px | The same |
+
+- **FR-166** **Status in a list** is a coloured dot and a word. The filled label is only for the status of the page itself.
+- **FR-167** **What can be done with a row** shows on the row somebody points at or reaches by keyboard, and always on a touch screen.
+- **FR-168** **Filters** sit behind one button. Each one in use is a chip that can be removed by itself.
+- **FR-169** **Key figures on a list page** are one line of text. The large ones are for the Overview.
+- **FR-170** **Icons** are the outlines of IBM Carbon (Apache-2.0), copied in by a script, always beside a word unless the control has a name of its own. The package itself is not installed, because it reports its use.
+
+### 4.5 Controls
 
 One package draws every control, and the **Components** page in the prototype shows each one in every state: normal, pointed at, focused, pressed, chosen, wrong, not available and working. A control that is not on that page does not exist yet, and is added there before a screen uses it.
 
@@ -409,7 +429,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 
 ### 6.3 Types and profile
 
-- **FR-41** Each column gets a type from a sample of up to 200,000 rows spread across the table: number, date, yes or no, category, ID, text, long text or empty. A type is chosen if at least 95% of filled values fit. The rest become blank and are counted, with examples shown.
+- **FR-41** Each column gets a type from a sample of up to 200,000 rows spread across the table: number, date, yes or no, category, ID, text, long text or empty. A type is chosen if at least 95% of filled values fit. The rest become blank and are counted, with examples shown. A yes-or-no column with a third word, however rare, is a category, because "notice" beside "active" and "left" matters most. Values that look like codes, and numbers in a column named as an ID, are IDs even when they repeat.
 - **FR-42** Dates such as 03/04/2025 are ambiguous. The column is searched for a value that settles it (a first part over 12). If none does, day first is assumed for a UK organisation, and the preview says so and can be changed.
 - **FR-43** The preview shows, for each column: what it holds, share blank, number of different values, and examples. Columns that look like contact details, card numbers or national insurance numbers are flagged and left out by default.
 
@@ -747,7 +767,7 @@ The reader and the engine are separate programs in separate images. The reader h
 4. The engine runs `prepare` for one pair, scores it, explains it and answers.
 5. The API stores the score, adds the audit entry and replies.
 
-Copies are split into 256 parts by a hash of the record ID, so fetching one record's related rows reads one small part of each table and not the whole of it.
+Copies are split into up to 256 parts by a hash of the record ID, and fewer for a small table, so fetching one record's related rows reads one small part of each table and not the whole of it.
 
 ### 11.3 How a long job runs
 
@@ -776,7 +796,7 @@ churngrid-app/
 │   ├── ledger/             audit chain
 │   ├── egress/             outbound guard and client
 │   ├── storage/            encrypted object storage
-│   ├── ui/                 design tokens and every control in 4.4
+│   ├── ui/                 design tokens and every control in 4.5
 │   └── testing/            tenants, sample companies, isolation suite
 ├── python/
 │   ├── contract/           generated from packages/contract, never edited
@@ -806,9 +826,10 @@ Boundaries checked in CI: only `packages/db` opens a database connection; only `
 | Console | Next.js, React, the prototype's own style sheet, components matching the prototype, charts drawn as SVG |
 | API | Node, Hono, zod, Drizzle, pino |
 | Sign-in | Our own accounts and sessions, `@simplewebauthn/server`, `@node-saml/node-saml`, our own SCIM |
-| Engine | Python 3.13, Polars, DuckDB, PyArrow, XGBoost, Pydantic, FastAPI, `python-calamine` with `defusedxml` checks for XLSX |
-| Database drivers | `psycopg` 3, `PyMySQL`, `python-tds` |
-| Tests | Vitest, Playwright, axe, pytest, Hypothesis, Testcontainers |
+| Engine | Python 3.13, Polars, DuckDB, PyArrow, XGBoost, Pydantic, FastAPI |
+| Reader | Python 3.13, PyArrow, and Python's own zip and XML parsers for XLSX, read as a stream |
+| Database drivers | `pg8000`, `PyMySQL`, `python-tds` |
+| Tests | Vitest, Playwright, axe, pytest, Hypothesis, and a few small servers in Docker that every test shares |
 
 Exact versions are pinned when each is added. Task T0.1 checks they are current and maintained.
 
@@ -1549,7 +1570,7 @@ Accept: killing a worker mid-job loses nothing. An expired or altered token is r
 Tests: failure injection. Deps: T0.3, T0.4.
 
 **T0.9 · Design system and shell · M**
-Goal: `packages/ui` from the prototype: colours, type, every control in 4.4, tables that become cards, dialogs, charts, navigation, light and dark, and the Components page.
+Goal: `packages/ui` from the prototype: colours, type, the look in 4.4, every control in 4.5, tables that become cards, dialogs, charts, navigation, light and dark, and the Components page.
 Accept: the Components page matches the prototype at 360 and 1440 px in both themes, by keyboard, with no axe findings (FR-162 to FR-165). A lint rule refuses a browser dropdown or date picker anywhere else.
 Tests: visual and accessibility. Deps: T0.1.
 
@@ -1593,7 +1614,7 @@ Accept: the messy sample gives the same types as the prototype. Contact details 
 Tests: property tests on dates, numbers and mixed columns. Deps: T2.1.
 
 **T2.3 · Copies · M**
-Goal: dated copies in 256 parts, fingerprints, shared unchanged parts, reading one record quickly (FR-44, 11.2).
+Goal: dated copies in parts, fingerprints, shared unchanged parts, reading one record quickly (FR-44, 11.2).
 Accept: one record's related rows from a 20-million-row table in under 50 ms once warm.
 Tests: benchmark, same rows give the same fingerprint. Deps: T0.6, T2.2.
 

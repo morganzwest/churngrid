@@ -45,6 +45,15 @@
   const toYes = v => { if (isBlank(v)) return null; const s = String(v).trim().toLowerCase(); return YES.has(s) ? 1 : NO.has(s) ? 0 : null; };
 
   /* ---------- profiling: work out what each column holds ---------- */
+  const NO_ANSWER = new Set(['?', '-', 'n/a', 'na', 'n/k', 'none', 'null', 'unknown', 'not known', 'not sure', 'tbc', '#n/a']);
+  /* Something to join by, and never to add up or average */
+  function isId(name, vals, distinct, sample, number) {
+    if (sample.some(v => String(v).length >= 40) || sample.filter(v => /[.,]\d/.test(String(v))).length >= 0.05 * sample.length) return false;
+    const many = distinct > 40;
+    if ((/(^|_|\b)(id|ref|code|no|number|key|crn)$/i.test(name) && distinct > 0.9 * vals.length) || (many && /(^|_|\b)(id|ref)$|[a-z]Id$/i.test(name))) return true;
+    if (number) return /^(account|booking|case|contract|invoice|job|order|policy|ticket)$/i.test(name) && distinct === vals.length && distinct > 10;
+    return many && sample.filter(v => /^[A-Za-z][A-Za-z0-9/_.-]*\d[A-Za-z0-9/_.-]*$/.test(String(v).trim())).length >= 0.95 * sample.length;
+  }
   function profile(table) {
     const n = table.rows.length;
     return table.cols.map((name, j) => {
@@ -54,10 +63,10 @@
       const pDate = share(v => typeof v === 'number' ? nameIsDate && toDay(v) !== null : toDay(v) !== null), pNum = share(v => !Number.isNaN(toNum(v))), pYes = share(v => toYes(v) !== null);
       let type = 'text';
       if (!vals.length) type = 'empty';
-      else if (pYes > 0.95 && distinct.size <= 4) type = 'yesno';
+      else if (pYes > 0.95 && distinct.size <= 4 && [...distinct].every(v => toYes(v) !== null || NO_ANSWER.has(v.toLowerCase()))) type = 'yesno';
       else if (pDate > 0.8) type = 'date';
+      else if (isId(name, vals, distinct.size, sample, pNum > 0.9)) type = 'id';
       else if (pNum > 0.9) type = 'number';
-      else if (distinct.size > 0.9 * vals.length && sample.every(v => String(v).length < 40) && /(^|_|\b)(id|ref|code|no|number|key)$/i.test(name)) type = 'id';
       else if (share(v => String(v).length > 28) > 0.5 && distinct.size > 12) type = 'longtext';
       else if (distinct.size <= 40 || distinct.size < vals.length * 0.1) type = 'category';
       const bad = type === 'date' ? vals.filter(v => toDay(v) === null).length : type === 'number' ? vals.filter(v => Number.isNaN(toNum(v))).length : 0;

@@ -2,7 +2,7 @@
 'use strict';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 const LOGO = `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor">${[[3, 8], [9, 8], [3, 14], [9, 14], [15, 14], [3, 2], [9, 2]].map(([x, y]) => `<rect x="${x}" y="${y + 1}" width="5" height="5" rx="1.2"/>`).join('')}</g><rect x="17" y="2" width="5" height="5" rx="1.2" fill="#ff7a59"/></svg>`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plural = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many || one + 's'}`;
@@ -24,10 +24,10 @@ const F = {
 const attr = o => Object.entries(o).map(([k, v]) => v === false || v === null || v === undefined ? '' : v === true ? ` ${k}` : ` ${k}="${esc(v)}"`).join('');
 function btn(text, act, o = {}) { // o: arg, kind, icon, sm, disabled, why, submit
   const locked = act && !may(act), off = o.disabled || locked;
-  return `<button type="${o.submit ? 'submit' : 'button'}" class="btn ${o.kind || ''} ${o.sm ? 'sm' : ''} ${text ? '' : 'icon'}"${attr({ 'data-do': o.submit ? null : act, 'data-arg': o.arg, disabled: !!off, 'aria-label': o.label, 'aria-haspopup': o.menu ? 'menu' : null, title: locked ? `Your role (${roleName()}) cannot do this` : o.why || o.label })}>${o.icon ? ic(o.icon, o.busy ? 'spin' : '') : ''}${text ? `<span>${esc(text)}</span>` : ''}</button>`;
+  return `<button type="${o.submit ? 'submit' : 'button'}" class="btn ${o.kind || ''} ${o.sm ? 'sm' : ''} ${text ? '' : 'icon'}"${attr({ 'data-do': o.submit ? null : act, 'data-arg': o.arg, disabled: !!off, 'aria-label': o.label, 'aria-haspopup': o.menu ? 'menu' : null, 'aria-expanded': o.expanded === undefined ? null : String(o.expanded), title: locked ? `Your role (${roleName()}) cannot do this` : o.why || o.label })}>${o.icon ? ic(o.icon, o.busy ? 'spin' : '') : ''}${text ? `<span>${esc(text)}</span>` : ''}</button>`;
 }
 const link = (text, act, arg) => `<button type="button" class="link" data-do="${act}" data-arg="${esc(arg ?? '')}">${esc(text)}</button>`;
-const badge = (t, tone = '', icon) => `<span class="badge ${tone}">${icon ? ic(icon) : ''}${esc(t)}</span>`;
+const badge = (t, tone = '', icon) => `<span class="badge ${tone}${t === '' ? ' only' : ''}">${icon ? ic(icon) : ''}${esc(t)}</span>`;
 const box = (tone, icon, html) => `<div class="box ${tone}">${ic(icon)}<div>${html}</div></div>`;
 const card = (title, desc, body, actions = '', cls = '') => `<section class="card ${cls}">${title ? `<header><div><h2>${title}</h2>${desc ? `<p>${desc}</p>` : ''}</div>${actions ? `<div class="row">${actions}</div>` : ''}</header>` : ''}${body}</section>`;
 const head = (title, desc, actions = '', crumb = '') => `<div class="head"><div>${crumb ? `<div class="crumb">${crumb}</div>` : ''}<h1 tabindex="-1">${title}</h1>${desc ? `<p>${desc}</p>` : ''}</div>${actions ? `<div class="row">${actions}</div>` : ''}</div>`;
@@ -37,11 +37,14 @@ const inp = (id, value, o = {}) => `<input${attr({ id, name: o.name || id, value
 const sw = (act, arg, on, label) => `<input type="checkbox" role="switch" class="sw" data-ch="${act}" data-arg="${esc(arg)}" aria-label="${esc(label)}"${on ? ' checked' : ''}${may(act) ? '' : ' disabled'}>`;
 const tabs = (key, items, cur) => `<div class="tabs" role="tablist">${items.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === cur}" data-do="tab" data-arg="${key}:${k}">${esc(t)}</button>`).join('')}</div>`;
 const seg = (key, items, cur) => `<div class="seg" role="group">${items.map(([k, t]) => `<button type="button" aria-pressed="${String(k) === String(cur)}" data-do="tab" data-arg="${key}:${k}">${esc(t)}</button>`).join('')}</div>`;
+/* key figures in one line, for pages where the list matters more */
+const strip = L => `<div class="strip">${L.filter(Boolean).map(([v, t]) => `<span><b>${v}</b> ${t}</span>`).join('')}</div>`;
 const kv = o => `<dl class="kv">${o.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 const hash = h => `<code title="${esc(h)}">${esc(String(h).slice(0, 12))}</code>`;
-/* table(cols, rows): cols = [title, cell(row), {num, l, sort}] */
+/* table(cols, rows): cols = [title, cell(row), {num, l, sort, stay}]. Buttons at the end of a row wait for the pointer unless stay */
 function table(cols, rows, o = {}) {
-  return `<div class="scroll"><table class="${o.cards === false ? '' : 'cards'} ${o.dense ? 'dense' : ''}"><thead><tr>${cols.map(([t, , c = {}]) => { const s = c.sort && o.sort, on = s && o.sort.key === c.sort; return `<th scope="col" class="${c.num ? 'num' : ''}"${on ? ` aria-sort="${o.sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${s ? `<button type="button" data-do="sort" data-arg="${o.sort.name}:${c.sort}">${t}${on ? (o.sort.dir > 0 ? ' ↑' : ' ↓') : ''}</button>` : t}</th>`; }).join('')}</tr></thead><tbody>${rows.map(r => `<tr${o.row ? ` class="click" ${o.row(r)}` : ''}>${cols.map(([t, f, c = {}], i) => `<td class="${c.num ? 'num' : c.wide ? 'wide' : ''}" data-l="${i === 0 || c.l === '' ? '' : esc(c.l || (t.includes('<') ? '' : t))}">${f(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const last = cols.at(-1), acts = rows.length && last[0] === '' && !last[2]?.stay && rows.some(r => last[1](r).includes('class="btn'));
+  return `<div class="scroll"><table class="${o.cards === false ? '' : 'cards'} ${o.dense ? 'dense' : ''}"><thead><tr>${cols.map(([t, , c = {}]) => { const s = c.sort && o.sort, on = s && o.sort.key === c.sort; return `<th scope="col" class="${c.num ? 'num' : ''}"${on ? ` aria-sort="${o.sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${s ? `<button type="button" data-do="sort" data-arg="${o.sort.name}:${c.sort}">${t}${on ? (o.sort.dir > 0 ? ' ↑' : ' ↓') : ''}</button>` : t}</th>`; }).join('')}</tr></thead><tbody>${rows.map(r => `<tr${o.row ? ` class="click" ${o.row(r)}` : ''}>${cols.map(([t, f, c = {}], i) => `<td class="${c.num ? 'num' : c.wide ? 'wide' : acts && i === cols.length - 1 ? 'acts' : ''}" data-l="${i === 0 || c.l === '' ? '' : esc(c.l || (t.includes('<') ? '' : t))}">${f(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 const pager = (key, page, size, total) => total > size ? `<div class="pager"><span>${F.n(page * size + 1)} to ${F.n(Math.min(total, (page + 1) * size))} of ${F.n(total)}</span><span class="row">${btn('Previous', 'page', { arg: key + ':-1', sm: 1, disabled: !page })}${btn('Next', 'page', { arg: key + ':1', sm: 1, disabled: (page + 1) * size >= total })}</span></div>` : '';
 

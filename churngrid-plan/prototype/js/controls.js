@@ -1,7 +1,6 @@
 /* Core controls: dropdown, suggest box, date field, search box and slider.
    One popup, one set of keys. A dropdown with more than SEARCH_FROM options gets a search box. */
 'use strict';
-ICONS.calendar = '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>';
 const SEARCH_FROM = 5, SHOW_MOST = 100, SUGGEST = {};
 const plain = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const pairOf = x => Array.isArray(x) ? x : [x, x];
@@ -113,3 +112,9 @@ document.addEventListener('keydown', e => {
 function typeTo(k) { const s = $('.ddq input', dd.pop); if (s) { s.focus(); s.value += k; dd.q = s.value; drawList(); return placeDD(); } if (Date.now() - typedAt > 700) typed = ''; typedAt = Date.now(); typed += plain(k); setTimeout(() => { if (Date.now() - typedAt >= 690) typed = ''; }, 700); const i = dd.shown.findIndex(x => plain(x.t).startsWith(typed)); if (i >= 0) moveOpt(i); }
 document.addEventListener('focusin', e => { if (dd && !dd.wrap.contains(e.target)) closeDD(); });
 addEventListener('scroll', e => { if (dd && !dd.pop.contains(e.target)) placeDD(); }, true); addEventListener('resize', placeDD);
+
+/* One Filter button, and a chip for each filter in use. L = [key, label, value, options]; the first option means none. */
+const filterBar = (k, search, L) => {
+  const none = o => String(pairOf(o[0])[0]), on = L.filter(([, , v, o]) => v && String(v) !== none(o)), open = U.fopen === k;
+  return `<div class="filters inset">${search}<span class="fbox">${btn('Filter', 'fopen', { arg: k, icon: 'filter', expanded: open })}${open ? `<div class="fpanel" role="group" aria-label="Filters">${L.map(([f, l, v, o]) => field(l, sel('f-' + f, v, o, { ch: 'filter', arg: k + ':' + f }), { id: 'f-' + f })).join('')}<div class="row">${btn('Clear all', 'clearfilter', { arg: k, kind: 'plain', sm: 1, disabled: !on.length })}${btn('Done', 'fopen', { arg: k, sm: 1 })}</div></div>` : ''}</span>${on.map(([f, l, v, o]) => { const t = pairOf(o.find(x => String(pairOf(x)[0]) === String(v)) || v)[1]; return `<span class="chip" data-k="${f}"><span>${esc(t)}</span><button type="button" data-do="unfilter" data-arg="${k}:${f}" aria-label="Remove the filter ${esc(l)}: ${esc(t)}">${ic('x')}</button></span>`; }).join('')}</div>`;
+};

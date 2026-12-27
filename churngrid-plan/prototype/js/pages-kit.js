@@ -6,7 +6,7 @@ A.kitset = (k, el) => { kitv(k); U.kit[k] = el.type === 'checkbox' ? el.checked 
 A.kitbusy = async () => { U.kit = { ...U.kit, busy: true }; render(); await sleep(1600); U.kit.busy = false; render(); toast('Saved'); };
 A.kitdemo = () => toast('This button is only an example');
 A.kitdialog = () => openDialog('kit');
-A.kitmenu = (_, el) => openMenu(el, '<h4>Actions</h4>' + mi('Rename', 'kitdemo', '', 'pencil') + mi('Copy', 'kitdemo', '', 'copy') + '<hr>' + mi('Remove', 'kitdemo', '', 'trash-2'));
+A.kitmenu = (_, el) => openMenu(el, '<h4>Actions</h4>' + mi('Rename', 'kitdemo', '', 'pencil') + mi('Copy', 'kitdemo', '', 'copy') + '<hr>' + mi('Remove', 'kitdemo', '', 'trash'));
 D.kit = () => ({ title: 'An example dialog', desc: 'Lists open above the dialog and Escape closes the list first.', body: `<div class="fields">${field('Account manager', sel('kd1', 'Marta Ellis', KITP, {}), { id: 'kd1' })}${field('Due', dateBox('kd2', E.iso(E.today() + 7)), { id: 'kd2' })}</div>`, foot: btn('Cancel', 'close') + btn('Done', 'close', { kind: 'primary' }) });
 const KITP = ['Marta Ellis', 'Tom Ashdown', 'Priya Nair', 'Owen Carter', 'Lena Fischer', 'Sam Doyle', 'Zoë Hart', 'Ravi Menon'];
 const kitRow = (name, html) => `<div class="kit"><h3>${name}</h3><div class="row">${html}</div></div>`;
@@ -16,7 +16,7 @@ V.components = () => head('Components', 'Every control ChurnGrid uses, in every 
     ${kitRow('With an icon', btn('Add a source', 'kitdemo', { icon: 'plus' }) + btn('Download', 'kitdemo', { icon: 'download', kind: 'primary' }) + btn('', 'kitdemo', { icon: 'pencil', label: 'Rename' }) + btn('', 'kitdemo', { icon: 'x', kind: 'plain', label: 'Dismiss' }))}
     ${kitRow('Small, for tables', btn('Approve', 'kitdemo', { sm: 1, kind: 'primary' }) + btn('Edit', 'kitdemo', { sm: 1 }) + btn('Skip', 'kitdemo', { sm: 1, kind: 'plain' }) + btn('', 'kitdemo', { sm: 1, icon: 'copy', label: 'Copy' }))}
     ${kitRow('Not available', btn('Save changes', 'kitdemo', { kind: 'primary', disabled: 1 }) + btn('Cancel', 'kitdemo', { disabled: 1 }) + btn('Remove', 'kitdemo', { kind: 'danger', disabled: 1 }))}
-    ${kitRow('Working', btn(kitv('busy') ? 'Saving' : 'Try saving', 'kitbusy', { kind: 'primary', icon: kitv('busy') ? 'loader-circle' : 'save', busy: kitv('busy'), disabled: kitv('busy') }))}
+    ${kitRow('Working', btn(kitv('busy') ? 'Saving' : 'Try saving', 'kitbusy', { kind: 'primary', icon: kitv('busy') ? 'busy' : 'save', busy: kitv('busy'), disabled: kitv('busy') }))}
     ${kitRow('Menu', btn('Actions', 'kitmenu', { icon: 'ellipsis', menu: 1 }))}</div>`)
   + card('Dropdowns', 'Up to five options open as a plain list. More than five get a search box. Arrow keys, Home, End, Enter and Escape all work.', `<div class="fields">
     ${field('Plan', sel('k1', kitv('plan'), ['Starter', 'Standard', 'Premium', 'Enterprise'], { ch: 'kitset', arg: 'plan' }), { id: 'k1', hint: 'Four options, so no search.' })}
