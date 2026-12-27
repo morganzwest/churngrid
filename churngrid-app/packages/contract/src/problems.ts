@@ -28,6 +28,25 @@ export const PROBLEMS = {
 } as const satisfies Record<string, { status: number; title: string }>;
 export type ProblemKind = keyof typeof PROBLEMS;
 
+/** Thrown by whatever does the work, for the person who asked. The API turns it into a `Problem`. */
+export class Fault extends Error {
+  override readonly name = 'Fault';
+  readonly kind: ProblemKind;
+  readonly errors: { field: string; message: string }[];
+  /** Seconds to wait before trying again. */
+  readonly wait: number | undefined;
+  constructor(
+    kind: ProblemKind,
+    message: string,
+    more: { errors?: { field: string; message: string }[]; wait?: number } = {},
+  ) {
+    super(message);
+    this.kind = kind;
+    this.errors = more.errors ?? [];
+    this.wait = more.wait;
+  }
+}
+
 export const problem = (kind: ProblemKind, detail: string, errors?: { field: string; message: string }[]): Problem => ({
   type: `https://docs.churngrid.example/problems/${kind}`,
   title: PROBLEMS[kind].title,

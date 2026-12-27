@@ -71,26 +71,27 @@ def copy(body: dict[str, Any], report: Report) -> dict[str, Any]:
 def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:
     given, plan = asked.file, asked.plan
     choices = asked.choices.model_dump(exclude_unset=True)
-    if asked.table is not None:
-        choices["table"] = asked.table
     # Plain values. Some of them are wrapped in classes of their own
     key, last = (plan.model_dump(include={"key", "last"})[name] for name in ("key", "last"))
+    if (table := asked.model_dump(include={"table"})["table"]) is not None:
+        choices["table"] = table
     known = {column.name for column in plan.columns}
+    kept = {column.name for column in plan.columns if column.keep}
     seen: set[str] = set()
-    new = Profile()
+    found = Profile()
     notes: dict[str, Any] = {}
     with fetch_sealed(given, LARGEST) as file, tempfile.TemporaryFile() as scratch:
         made = Copy(plan.columns, key, scratch)
         # Reading is most of the work, and writing the parts is the rest
-        for table, batch in read(file, given.key, given.size or 0, choices, lambda p: report(p * 8 // 10)):
-            notes = table.notes
+        for part, batch in read(file, given.key, given.size or 0, choices, lambda p: report(p * 8 // 10)):
+            notes = part.notes
             seen.update(batch.schema.names)
             made.add(batch)
-            if added := [name for name in batch.schema.names if name not in known]:
-                new.add(batch.select(added))
+            found.add(batch)
+        columns = found.result()["columns"]
         shape = {
             "missing": [column.name for column in plan.columns if column.keep and column.name not in seen],
-            "added": new.result()["columns"] if new.rows else [],
+            "added": [column for column in columns if column["name"] not in known],
         }
         if shape["missing"]:
             return {"shape": shape}
@@ -99,6 +100,11 @@ def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:
     return {
         "copied": {
             "rows": counts.rows,
+            "columns": [
+                {key: column[key] for key in ("name", "blank", "distinct", "more")}
+                for column in columns
+                if column["name"] in kept
+            ],
             "no_key": counts.no_key,
             "skipped": notes["skipped"],
             "shortened": notes["shortened"],

@@ -15,12 +15,14 @@ import {
   Empty,
   Field,
   Figures,
+  FileDrop,
   Head,
   KeyValues,
   LineChart,
   Menu,
   Message,
   Pager,
+  Pick,
   Progress,
   Reasons,
   SearchBox,
@@ -44,6 +46,7 @@ import {
   Database,
   Download,
   Ellipsis,
+  FileUp,
   Layers,
   Pencil,
   Plus,
@@ -430,6 +433,21 @@ export function Screen() {
               ['Fingerprint', <code key="f">9f2c41d07ab3</code>],
             ]}
           />
+        </div>
+      </Card>
+
+      <Card title="Files and large choices" about="A file can be dropped, or chosen with the keyboard.">
+        <div className="stack">
+          <Pick
+            onPick={example}
+            options={[
+              { value: 'file', icon: FileUp, title: 'Upload a file', note: 'XLSX, CSV, TSV, Parquet or JSON Lines' },
+              { value: 'postgres', icon: Database, title: 'PostgreSQL', note: 'Read-only database sign-in' },
+            ]}
+          />
+          <FileDrop accept={['.csv']} onFile={example}>
+            CSV, up to 5 GB. Nothing is sent from this page.
+          </FileDrop>
         </div>
       </Card>
 

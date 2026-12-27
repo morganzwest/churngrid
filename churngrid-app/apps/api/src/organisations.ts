@@ -1,6 +1,22 @@
 import type { Auth, Place } from '@churngrid/auth';
-import { AUDIT_GROUPS, type AuditGroup, type Permission, ROLES } from '@churngrid/contract';
+import {
+  AUDIT_GROUPS,
+  type AuditGroup,
+  ColumnType,
+  FileChoices,
+  type Permission,
+  ROLES,
+  Writing,
+} from '@churngrid/contract';
+import type { Sources, Uploads } from '@churngrid/sources';
 import { z } from 'zod';
+
+/** What the routes are made of. */
+export interface Services {
+  auth: Auth;
+  sources: Sources;
+  uploads: Uploads;
+}
 
 const text = z.string().max(400);
 const nothing = z.strictObject({});
@@ -11,7 +27,7 @@ interface Route<T> {
   needs: Permission;
   form: z.ZodType<T>;
   /** Whatever it gives is sent as JSON, except a response of its own. */
-  run: (auth: Auth, place: Place, form: T) => Promise<object>;
+  run: (services: Services, place: Place, form: T) => Promise<object>;
 }
 const route = <T>(needs: Permission, form: z.ZodType<T>, run: Route<T>['run']) =>
   // Each form is checked by its own route, so the list as a whole does not need to know its type
@@ -28,54 +44,133 @@ const trail: Record<string, Route<unknown>> = {
   'GET /audit': route(
     'audit',
     z.strictObject({ ...filter, before: z.coerce.number().int().positive().optional() }),
-    (auth, place, form) => auth.trail.read(place, form),
+    ({ auth }, place, form) => auth.trail.read(place, form),
   ),
-  'GET /audit/people': route('audit', nothing, (auth, place) => auth.trail.people(place)),
-  'POST /audit/check': route('audit', nothing, (auth, place) => auth.trail.check(place)),
+  'GET /audit/people': route('audit', nothing, ({ auth }, place) => auth.trail.people(place)),
+  'POST /audit/check': route('audit', nothing, ({ auth }, place) => auth.trail.check(place)),
   'POST /audit/copy': route(
     'audit',
     z.strictObject(filter),
-    async (auth, place, form) =>
+    async ({ auth }, place, form) =>
       new Response(await auth.trail.copy(place, form), { headers: { 'content-type': 'application/x-ndjson' } }),
   ),
+};
+/** Whose workspace it is. The route has opened one, so there is one. */
+export const inside = ({ tenant }: Place) => {
+  const { workspaceId } = tenant;
+  if (workspaceId === undefined) throw new Error('This belongs to a workspace');
+  return { ...tenant, workspaceId };
+};
+const source = z.strictObject({ id: text });
+const columns = z
+  .array(z.strictObject({ name: z.string().max(80), type: ColumnType, writing: Writing, keep: z.boolean() }))
+  .min(1)
+  .max(200);
+/** Where data comes from (FR-32 to FR-48). */
+const sources: Record<string, Route<unknown>> = {
+  'GET /sources': route('read', nothing, ({ sources }, place) => sources.list(inside(place))),
+  'GET /sources/one': route('read', source, async ({ auth, sources }, place, form) => {
+    const page = await sources.one(inside(place), form.id);
+    const names = await auth.trail.names(
+      place,
+      page.shapes.map((s) => s.person),
+    );
+    return { ...page, shapes: page.shapes.map((s) => ({ ...s, person: names[s.person] ?? 'No longer known' })) };
+  }),
+  'POST /sources': route(
+    'build',
+    z.strictObject({
+      upload: text,
+      name: text,
+      tables: z.array(z.strictObject({ name: z.string().max(200).nullable(), columns })).max(200),
+    }),
+    ({ sources }, place, form) => sources.add(inside(place), form),
+  ),
+  'POST /sources/replace': route(
+    'build',
+    z.strictObject({ id: text, upload: text }),
+    async ({ sources }, place, form) => {
+      await sources.replace(inside(place), form);
+      return { started: true };
+    },
+  ),
+  'POST /sources/rename': route('build', z.strictObject({ id: text, name: text }), async ({ sources }, place, form) => {
+    await sources.rename(inside(place), form);
+    return { renamed: true };
+  }),
+  'POST /sources/remove': route('build', source, async ({ sources }, place, form) => {
+    await sources.remove(inside(place), form.id);
+    return { removed: true };
+  }),
+  'POST /uploads': route(
+    'build',
+    z.strictObject({
+      name: text,
+      size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+      modified: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    }),
+    ({ uploads }, place, form) => uploads.start(inside(place), form),
+  ),
+  'GET /uploads/one': route('build', source, ({ uploads }, place, form) => uploads.state(inside(place), form.id)),
+  'POST /uploads/finish': route('build', source, async ({ uploads }, place, form) => {
+    await uploads.finish(inside(place), form.id);
+    return { finished: true };
+  }),
+  'POST /uploads/look': route(
+    'build',
+    z.strictObject({ id: text, choices: FileChoices }),
+    async ({ uploads }, place, form) => {
+      await uploads.again(inside(place), form.id, form.choices);
+      return { looking: true };
+    },
+  ),
+  'POST /uploads/drop': route('build', source, async ({ uploads }, place, form) => {
+    await uploads.drop(inside(place), form.id);
+    return { dropped: true };
+  }),
 };
 const inWorkspace = (routes: Record<string, Route<unknown>>) =>
   Object.fromEntries(Object.entries(routes).map(([name, r]) => [name.replace(' ', ' /workspaces/:workspace'), r]));
 
 /** Everything under `/api/organisations/:org`. A test calls each of these as every role and compares it with the matrix. */
 export const ROUTES: Record<string, Route<unknown>> = {
-  'GET /team': route('read', nothing, (auth, place) => auth.organisations.team(place)),
-  'POST /leave': route('read', nothing, async (auth, place) => {
+  'GET /team': route('read', nothing, ({ auth }, place) => auth.organisations.team(place)),
+  'POST /leave': route('read', nothing, async ({ auth }, place) => {
     await auth.organisations.leave(place);
     return { left: true };
   }),
-  'POST /workspaces': route('workspace', z.strictObject({ name: text, about: text }), (auth, place, form) =>
+  'POST /workspaces': route('workspace', z.strictObject({ name: text, about: text }), ({ auth }, place, form) =>
     auth.organisations.addWorkspace(place, form),
   ),
   'POST /invitations': route(
     'team',
     z.strictObject({ name: text, email: text, role: z.enum(ROLES) }),
-    async (auth, place, form) => {
+    async ({ auth }, place, form) => {
       await auth.organisations.invite(place, form);
       return { invited: true };
     },
   ),
-  'POST /invitations/again': route('team', id, async (auth, place, form) => {
+  'POST /invitations/again': route('team', id, async ({ auth }, place, form) => {
     await auth.organisations.inviteAgain(place, form.id);
     return { invited: true };
   }),
-  'POST /invitations/withdraw': route('team', id, async (auth, place, form) => {
+  'POST /invitations/withdraw': route('team', id, async ({ auth }, place, form) => {
     await auth.organisations.withdraw(place, form.id);
     return { withdrawn: true };
   }),
-  'POST /members/role': route('team', z.strictObject({ id: text, role: z.enum(ROLES) }), async (auth, place, form) => {
-    await auth.organisations.setRole(place, form.id, form.role);
-    return { changed: true };
-  }),
-  'POST /members/remove': route('team', id, async (auth, place, form) => {
+  'POST /members/role': route(
+    'team',
+    z.strictObject({ id: text, role: z.enum(ROLES) }),
+    async ({ auth }, place, form) => {
+      await auth.organisations.setRole(place, form.id, form.role);
+      return { changed: true };
+    },
+  ),
+  'POST /members/remove': route('team', id, async ({ auth }, place, form) => {
     await auth.organisations.remove(place, form.id);
     return { removed: true };
   }),
   ...trail,
   ...inWorkspace(trail),
+  ...inWorkspace(sources),
 };

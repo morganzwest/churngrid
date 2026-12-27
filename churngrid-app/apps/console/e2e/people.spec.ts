@@ -88,7 +88,7 @@ test('a code, a recovery code and a trusted device each sign in', async ({ page,
   const email = await confirmed(page);
   await signIn(page, email);
   await expect(page).toHaveURL('/second-step');
-  const { key, codes } = await setUp(page);
+  const { key, codes, used } = await setUp(page);
   await context.clearCookies();
 
   await signIn(page, email);
@@ -98,7 +98,7 @@ test('a code, a recovery code and a trusted device each sign in', async ({ page,
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('Enter all six digits.')).toBeVisible();
   // The one that set the app up cannot be used again, and the boxes are emptied for the next
-  await page.keyboard.type(code(key));
+  await page.keyboard.type(used);
   await page.keyboard.press('Enter');
   await expect(page.getByText('or it was used already')).toBeVisible();
   await expect(page.getByLabel('Digit 1')).toBeFocused();

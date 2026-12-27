@@ -1,4 +1,5 @@
-import { ROLES } from '@churngrid/contract';
+import { type ColumnPlan, type FileChoices, type Refusal, ROLES } from '@churngrid/contract';
+import { sql } from 'drizzle-orm';
 import { bigint, boolean, customType, integer, jsonb, pgSchema, smallint, text, timestamp } from 'drizzle-orm/pg-core';
 
 /** The tables as TypeScript sees them. The SQL in ../migrations is what makes them. A test keeps the two the same. */
@@ -114,4 +115,83 @@ export const schedules = churngrid.table('schedules', {
   lease: text('lease'),
   leaseUntil: timestamp('lease_until', { withTimezone: true }),
   lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
+});
+
+const inWorkspace = { orgId: text('org_id').notNull(), workspaceId: text('workspace_id').notNull() };
+export const uploads = churngrid.table('uploads', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  person: text('person').notNull(),
+  name: text('name').notNull(),
+  size: bigint('size', { mode: 'number' }).notNull(),
+  modified: bigint('modified', { mode: 'number' }).notNull(),
+  piece: integer('piece').notNull(),
+  storage: text('storage').notNull(),
+  keyVersion: integer('key_version').notNull(),
+  salt: bytes('salt').notNull(),
+  status: text('status', { enum: ['sending', 'looking', 'ready', 'refused', 'used'] })
+    .notNull()
+    .default('sending'),
+  look: integer('look').notNull().default(0),
+  choices: jsonb('choices').$type<FileChoices>().notNull().default({}),
+  jobId: text('job_id'),
+  problem: jsonb('problem').$type<Refusal>(),
+  createdAt: when('created_at').defaultNow(),
+  expiresAt: when('expires_at').default(sql`now() + interval '24 hours'`),
+});
+export const uploadPieces = churngrid.table('upload_pieces', {
+  ...inWorkspace,
+  uploadId: text('upload_id').notNull(),
+  number: integer('number').notNull(),
+  fingerprint: bytes('fingerprint').notNull(),
+  receipt: text('receipt'),
+});
+
+export const sources = churngrid.table('sources', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  kind: text('kind', { enum: ['file'] }).notNull(),
+  name: text('name').notNull(),
+  detail: text('detail').notNull().default(''),
+  settings: jsonb('settings').notNull().default({}),
+  status: text('status', { enum: ['syncing', 'ok', 'failed', 'changed'] })
+    .notNull()
+    .default('syncing'),
+  problem: jsonb('problem').$type<Refusal>(),
+  jobId: text('job_id'),
+  createdAt: when('created_at').defaultNow(),
+  syncedAt: timestamp('synced_at', { withTimezone: true }),
+  removedAt: timestamp('removed_at', { withTimezone: true }),
+  clearedAt: timestamp('cleared_at', { withTimezone: true }),
+});
+export const sourceTables = churngrid.table('source_tables', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  sourceId: text('source_id').notNull(),
+  position: integer('position').notNull(),
+  name: text('name'),
+  label: text('label').notNull(),
+  key: text('key'),
+});
+export const schemaVersions = churngrid.table('schema_versions', {
+  ...inWorkspace,
+  sourceId: text('source_id').notNull(),
+  number: integer('number').notNull(),
+  /** The columns of each table, by its ID. */
+  tables: jsonb('tables').$type<Record<string, ColumnPlan[]>>().notNull(),
+  change: text('change').notNull(),
+  person: text('person').notNull(),
+  createdAt: when('created_at').defaultNow(),
+});
+export const snapshots = churngrid.table('snapshots', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  sourceId: text('source_id').notNull(),
+  number: integer('number').notNull(),
+  shape: integer('shape').notNull(),
+  rows: bigint('rows', { mode: 'number' }).notNull(),
+  fingerprint: bytes('fingerprint').notNull(),
+  /** By the table's ID. `at` is the copy its list of parts is with, which is an earlier one if nothing changed. */
+  tables: jsonb('tables').$type<Record<string, { rows: number; fingerprint: string; at: string }>>().notNull(),
+  takenAt: when('taken_at').defaultNow(),
 });

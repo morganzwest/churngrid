@@ -3,6 +3,7 @@ import { Auth, breachedList } from '@churngrid/auth';
 import { connect } from '@churngrid/db';
 import { Inside, Outside } from '@churngrid/egress';
 import { Mailer } from '@churngrid/mail';
+import { Copies, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
 import {
@@ -117,6 +118,7 @@ export function makeParts(s: Settings) {
     if (answer.status !== 200) throw new Error('No list');
     return answer.body;
   });
+  const store = new Store({ s3, bucket: s.CHURNGRID_S3_FILES, vault, db });
   return {
     db,
     auth: new Auth({ db, vault, anchors, address: s.CHURNGRID_ADDRESS, breached }),
@@ -124,7 +126,9 @@ export function makeParts(s: Settings) {
     tokens,
     outside,
     vault,
-    store: new Store({ s3, bucket: s.CHURNGRID_S3_FILES, vault, db }),
+    store,
+    uploads: new Uploads({ db, store }),
+    sources: new Sources({ db, store }, new Copies(store)),
     anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),
     reader: new Inside(s.CHURNGRID_READER),

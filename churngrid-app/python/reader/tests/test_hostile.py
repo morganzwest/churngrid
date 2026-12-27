@@ -301,8 +301,8 @@ def test_nothing_the_program_says_is_believed_without_checking(monkeypatch: pyte
 
 
 def test_the_program_that_opens_files_loads_nothing_it_does_not_need() -> None:
-    """Not the messages, nor the way to storage."""
+    """Not the messages, nor the way to storage. (On Linux Arrow loads `ssl` by itself, for its own way to storage.)"""
     ask = "import sys, churngrid_reader.parse; print(*sys.modules)"
     loaded = subprocess.run([sys.executable, "-c", ask], capture_output=True, text=True, check=True).stdout.split()
-    for unwanted in ("churngrid_contract", "pydantic", "churngrid_service.files", "ssl", "http.client"):
+    for unwanted in ("churngrid_contract", "pydantic", "churngrid_service.files", "http.client", "urllib.request"):
         assert unwanted not in loaded

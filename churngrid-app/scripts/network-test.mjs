@@ -252,12 +252,12 @@ const tests = {
     async () => {
       for (let i = 0; i < 20; i++) {
         const output = await psql('select name from churngrid.schedules where last_ok_at is not null order by name');
-        if (output.split('\n').length === 3) return output.replaceAll('\n', ' ');
+        if (output.split('\n').length === 4) return output.replaceAll('\n', ' ');
         await new Promise((r) => setTimeout(r, 500));
       }
       return (await run(['logs', 'worker'])).output.slice(-1500);
     },
-    (got) => got === 'anchor-audit tidy-people wrap-keys',
+    (got) => got === 'anchor-audit tidy-people tidy-sources wrap-keys',
   ],
 };
 

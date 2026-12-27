@@ -10,6 +10,10 @@ export type Refs = Record<string, Json>;
 export class CannotDo extends Error {
   override readonly name = 'CannotDo';
 }
+/** Thrown when there is no room for the work yet. It waits a little, and this does not count as a try. */
+export class NotYet extends Error {
+  override readonly name = 'NotYet';
+}
 /** The person asked for the work to stop, or another worker has taken it over. */
 class Stopped extends Error {}
 
@@ -74,7 +78,13 @@ export interface Handler {
   /** `save` runs in the same transaction that marks the job as done, so either both happen or neither does. */
   run(work: Work): Promise<{ result?: Json; save?: (tx: Tx) => Promise<void> }>;
   /** For the audit entry when it does not end well. In the same transaction as the ending. */
-  stopped?(tx: Tx, tenant: Required<Tenant>, how: 'failed' | 'cancelled', problem: string | null): Promise<void>;
+  stopped?(
+    tx: Tx,
+    tenant: Required<Tenant>,
+    how: 'failed' | 'cancelled',
+    problem: string | null,
+    refs: Refs,
+  ): Promise<void>;
 }
 export interface Schedule {
   everySeconds: number;
@@ -240,7 +250,7 @@ export class Worker {
 
     const end = (how: 'failed' | 'cancelled', problem: string | null) =>
       db.withTenant(tenant, async (tx) => {
-        await handler?.stopped?.(tx, tenant, how, problem);
+        await handler?.stopped?.(tx, tenant, how, problem, row.refs as Refs);
         await change(tx, { ...done, status: how, problem });
       });
     try {
@@ -270,6 +280,16 @@ export class Worker {
         else if (error instanceof CannotDo) {
           await end('failed', error.message);
           say('failed', 'CannotDo');
+        } else if (error instanceof NotYet) {
+          await db.withTenant(tenant, (tx) =>
+            change(tx, {
+              ...free,
+              status: 'waiting',
+              tries: sql`greatest(0, ${jobs.tries} - 1)`,
+              runAfter: sql`now() + make_interval(secs => ${this.#o.againMs / 1000})`,
+            }),
+          );
+          say('again', 'NotYet');
         } else if (row.tries >= row.mostTries) {
           await end('failed', UNKNOWN);
           say('failed', nameOf(error));

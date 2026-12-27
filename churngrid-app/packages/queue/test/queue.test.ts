@@ -11,6 +11,7 @@ import {
   enqueue,
   type Handler,
   job,
+  NotYet,
   Worker,
   type WorkerLog,
   type WorkerOptions,
@@ -151,6 +152,23 @@ describe('when something goes wrong', () => {
     const id = await add('never');
     await ends(id, 'failed');
     expect([tries, (await see(id))?.problem]).toEqual([1, 'The table has no dates.']);
+  });
+  it('waits for a place as often as it takes, and still has all its tries', async () => {
+    let asked = 0;
+    work({
+      look: {
+        async run() {
+          asked++;
+          if (asked <= 6) throw new NotYet();
+          if (asked <= 8) throw new Error('A real fault');
+          return {};
+        },
+      },
+    });
+    const id = await add('look', { mostTries: 3 });
+    await ends(id, 'done');
+    expect(asked).toBe(9);
+    expect((await see(id))?.tries).toBe(3);
   });
   it('loses nothing when the worker is killed in the middle', async () => {
     const notes = join(mkdtempSync(join(tmpdir(), 'churngrid-queue-')), 'notes');

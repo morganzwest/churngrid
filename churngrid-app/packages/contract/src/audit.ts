@@ -26,6 +26,8 @@ export const AUDIT_TYPES = [
   'goal.deleted',
   'bands.saved',
   'source.added',
+  'source.changed',
+  'source.refused',
   'source.synced',
   'source.failed',
   'source.approved',

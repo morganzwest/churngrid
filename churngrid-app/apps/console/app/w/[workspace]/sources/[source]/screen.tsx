@@ -1,0 +1,348 @@
+'use client';
+import { can, whoCan } from '@churngrid/contract';
+import {
+  Button,
+  Card,
+  Dialog,
+  Empty,
+  Field,
+  Head,
+  Menu,
+  Message,
+  Table,
+  Tabs,
+  TextField,
+  useToast,
+} from '@churngrid/ui';
+import { Compass, Ellipsis, FileUp, Pencil, Trash2 } from 'lucide-react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { FileSteps, useAt, useFile } from '../../../../../lib/add-file.tsx';
+import { ask, Refused, useForm, valuesOf } from '../../../../../lib/ask.ts';
+import { Moment } from '../../../../../lib/frame.tsx';
+import { useHere } from '../../../../../lib/inside.tsx';
+import { KINDS, many, number, type SourcePage, type SourceTable, share, TYPES } from '../../../../../lib/sources.ts';
+import { ago, moment } from '../../../../../lib/time.ts';
+import { Status } from '../screen.tsx';
+
+export function Screen() {
+  const { me, organisation, workspace } = useHere();
+  const { source: id } = useParams<{ source: string }>();
+  const at = useAt();
+  const router = useRouter();
+  const say = useToast();
+  const [source, setSource] = useState<SourcePage>();
+  const [problem, setProblem] = useState<Refused>();
+  const [open, setOpen] = useState<'file' | 'rename' | 'remove'>();
+  const [busy, setBusy] = useState(false);
+  const read = useCallback(
+    () =>
+      ask<SourcePage>(`${at}/sources/one?id=${encodeURIComponent(id)}`).then(
+        (s) => {
+          setSource(s);
+          setProblem(undefined);
+        },
+        (e: Refused) => setProblem(e),
+      ),
+    [at, id],
+  );
+  useEffect(() => {
+    read();
+  }, [read]);
+  const syncing = source?.status === 'syncing';
+  useEffect(() => {
+    if (!syncing) return;
+    const again = setInterval(read, 1500);
+    return () => clearInterval(again);
+  }, [syncing, read]);
+  const list = `/w/${workspace.id}/sources`;
+  const above = <Link href={list}>Sources</Link>;
+  if (problem?.problem.status === 404)
+    return (
+      <>
+        <Head title="Source not found" above={above} />
+        <Card>
+          <Empty
+            icon={Compass}
+            title="There is nothing at this address"
+            actions={
+              <Link className="btn primary" href={list}>
+                See your sources
+              </Link>
+            }
+          >
+            The source may have been removed.
+          </Empty>
+        </Card>
+      </>
+    );
+  if (!source) return problem ? <Message tone="bad">{problem.message}</Message> : <Moment />;
+  const why = can(organisation.role, 'build') ? undefined : whoCan('build');
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await ask(`${at}/sources/remove`, { id }, me.token);
+      say(`${source.name} removed`);
+      router.push(list);
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      say(e.message, 'bad');
+      setBusy(false);
+      setOpen(undefined);
+    }
+  };
+  return (
+    <>
+      <Head
+        title={source.name}
+        above={above}
+        actions={
+          <>
+            <Status source={source} />
+            <Button
+              icon={FileUp}
+              why={why ?? (syncing ? 'Wait until this copy has finished.' : undefined)}
+              onClick={() => setOpen('file')}
+            >
+              Replace the file
+            </Button>
+            <Menu
+              button={{ icon: Ellipsis, label: 'More' }}
+              items={[
+                { label: 'Rename', icon: Pencil, onSelect: () => setOpen('rename'), why },
+                'line',
+                {
+                  label: 'Remove source',
+                  icon: Trash2,
+                  onSelect: () => setOpen('remove'),
+                  why,
+                },
+              ]}
+            />
+          </>
+        }
+      >
+        {KINDS[source.kind]}
+        {source.detail && `, ${source.detail}`}.{' '}
+        {source.syncedAt ? `Last synced ${ago(source.syncedAt)}.` : 'Its first copy is being made.'}
+      </Head>
+      {problem && <Message tone="bad">{problem.message}</Message>}
+      {source.problem && (
+        <Message tone={source.status === 'changed' ? 'warn' : 'bad'} title={`${source.problem.title}.`}>
+          {source.problem.text}
+        </Message>
+      )}
+      <Card title="Columns and sample rows" flush>
+        {source.tables.length > 1 ? (
+          <Tabs
+            label="Tables"
+            tabs={source.tables.map((t) => ({ id: t.id, title: t.label, content: <Columns table={t} /> }))}
+          />
+        ) : (
+          source.tables.map((t) => <Columns key={t.id} table={t} />)
+        )}
+      </Card>
+      <div className="cols">
+        <Card title="Copies" about="Each is dated and never changed." flush>
+          {source.copies.length === 0 ? (
+            <p className="muted inset">The first one is on its way.</p>
+          ) : (
+            <Table
+              label="Dated copies"
+              dense
+              rows={source.copies}
+              rowKey={(c) => c.id}
+              columns={[
+                { title: 'Copy', cell: (c) => `v${c.number}` },
+                { title: 'Taken', cell: (c) => moment(c.at) },
+                { title: 'Rows', number: true, cell: (c) => number(c.rows) },
+                { title: 'Shape', cell: (c) => `v${c.shape}` },
+                {
+                  title: 'Fingerprint',
+                  cell: (c) => <code title={c.fingerprint}>{c.fingerprint.slice(0, 12)}</code>,
+                },
+              ]}
+            />
+          )}
+        </Card>
+        <Card title="Shape history" about="Every time the columns changed." flush>
+          <div className="list">
+            {source.shapes.map((s) => (
+              <div key={s.number}>
+                <strong>v{s.number}</strong>
+                <div className="grow">
+                  {s.change}
+                  <div className="muted small">
+                    {moment(s.at)}, {s.person}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+      <Replace open={open === 'file'} source={source} onClose={() => setOpen(undefined)} done={read} />
+      <Rename open={open === 'rename'} source={source} onClose={() => setOpen(undefined)} done={read} />
+      <Dialog
+        open={open === 'remove'}
+        onClose={() => setOpen(undefined)}
+        title={`Remove ${source.name}?`}
+        about="Its copies are deleted after 30 days. The audit trail stays."
+        footer={
+          <>
+            <Button onClick={() => setOpen(undefined)}>Cancel</Button>
+            <Button kind="danger" busy={busy} onClick={remove}>
+              Remove
+            </Button>
+          </>
+        }
+      />
+    </>
+  );
+}
+
+function Columns({ table: t }: { table: SourceTable }) {
+  const notes = [
+    t.leftOut.length > 0 && `Not copied: ${t.leftOut.join(', ')}.`,
+    t.skipped > 0 &&
+      `${many(t.skipped, 'row')} had more values than headings and ${t.skipped === 1 ? 'was' : 'were'} left out.`,
+    t.shortened > 0 && `${many(t.shortened, 'long value')} cut to 4,000 characters.`,
+  ].filter(Boolean);
+  return (
+    <>
+      <Table
+        label={`Columns of ${t.label}`}
+        dense
+        rows={t.columns}
+        rowKey={(c) => c.name}
+        columns={[
+          { title: 'Column', cell: (c) => <strong className="wrap">{c.name}</strong> },
+          { title: 'Holds', cell: (c) => TYPES[c.type] },
+          { title: 'Blank', cell: (c) => (c.blank === null || t.rows === null ? '–' : share(c.blank, t.rows)) },
+          {
+            title: 'Different values',
+            number: true,
+            cell: (c) => (c.distinct === null ? '–' : `${number(c.distinct)}${c.more ? '+' : ''}`),
+          },
+          {
+            title: 'Examples',
+            wide: true,
+            cell: (c) => (
+              <span className="muted wrap">
+                {c.examples.map((e) => e.slice(0, 34)).join(', ') || '–'}
+                {c.misfits > 0 && (
+                  <span className="line small">
+                    {many(c.misfits, 'value')} did not fit and {c.misfits === 1 ? 'is' : 'are'} blank
+                  </span>
+                )}
+              </span>
+            ),
+          },
+        ]}
+      />
+      {notes.length > 0 && <p className="muted small inset">{notes.join(' ')}</p>}
+    </>
+  );
+}
+
+interface Part {
+  open: boolean;
+  source: SourcePage;
+  onClose: () => void;
+  done: () => Promise<void>;
+}
+function Rename({ open, source, onClose, done }: Part) {
+  const { me } = useHere();
+  const at = useAt();
+  const say = useToast();
+  const form = useRef<HTMLFormElement>(null);
+  const { busy, faults, message, run } = useForm(form);
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Rename source"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button kind="primary" type="submit" form="rename" busy={busy}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="rename"
+        ref={form}
+        className="stack"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          const { name = '' } = valuesOf(form.current);
+          run(async () => {
+            await ask(`${at}/sources/rename`, { id: source.id, name }, me.token);
+            onClose();
+            say(`Now called ${name.trim()}`);
+            await done();
+          });
+        }}
+      >
+        {message && <Message tone="bad">{message}</Message>}
+        <Field label="Name" error={faults.name}>
+          <TextField name="name" defaultValue={source.name} maxLength={120} data-first />
+        </Field>
+      </form>
+    </Dialog>
+  );
+}
+
+/** A newer version of the same file. There is nothing to choose, because its columns were settled before. */
+function Replace({ open, source, onClose, done }: Part) {
+  const { me } = useHere();
+  const at = useAt();
+  const say = useToast();
+  const file = useFile();
+  const [fault, setFault] = useState('');
+  const { upload, drop } = file;
+  const ready = open && upload?.status === 'ready' ? upload.id : '';
+  const id = source.id;
+  // Once, as soon as it has been read
+  const asked = useRef('');
+  useEffect(() => {
+    if (!ready || asked.current === ready) return;
+    asked.current = ready;
+    ask(`${at}/sources/replace`, { id, upload: ready }, me.token).then(
+      async () => {
+        drop(true);
+        onClose();
+        say('The new file is being copied');
+        await done();
+      },
+      (e: Refused) => {
+        drop();
+        setFault(e.problem.errors?.[0]?.message ?? e.message);
+      },
+    );
+  }, [ready, at, id, me.token, drop, onClose, say, done]);
+  const close = () => {
+    drop();
+    setFault('');
+    onClose();
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={close}
+      wide
+      title="Replace the file"
+      about={`A newer version of ${source.detail || 'the file'}, with the same tables and columns. The copies so far stay as they are.`}
+      footer={<Button onClick={close}>Close</Button>}
+    >
+      <div className="stack">
+        {fault && !file.sending && !upload && <Message tone="bad">{fault}</Message>}
+        {ready ? <Moment /> : <FileSteps file={file} />}
+      </div>
+    </Dialog>
+  );
+}

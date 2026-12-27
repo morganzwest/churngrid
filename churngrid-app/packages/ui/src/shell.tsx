@@ -54,7 +54,7 @@ type LinkProps = {
   className?: string;
   children: ReactNode;
   onClick?: () => void;
-  'aria-current'?: 'page' | undefined;
+  'aria-current'?: 'page' | 'true' | undefined;
 };
 
 /** The frame around every screen after signing in: where you are, where you can go, and light or dark. */
@@ -100,7 +100,10 @@ export function Shell(props: {
                 <Link
                   key={p.href}
                   href={p.href}
-                  aria-current={p.href === props.current ? 'page' : undefined}
+                  // A page of its own underneath still belongs to this place
+                  aria-current={
+                    p.href === props.current ? 'page' : props.current.startsWith(`${p.href}/`) ? 'true' : undefined
+                  }
                   onClick={() => setOpen(false)}
                 >
                   <p.icon className="ic" aria-hidden />

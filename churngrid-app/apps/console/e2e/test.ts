@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { test as base, expect, type Page } from '@playwright/test';
 
@@ -32,6 +33,7 @@ export const faults = async (page: Page) => {
   return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
 };
 /** Nothing sticks out of the screen, and nothing is hard to use with a screen reader. */
+let pictures = 0;
 export const looksRight = async (page: Page) => {
   // Between two pages there is no title for a moment
   await expect(page).toHaveTitle(/ChurnGrid/);
@@ -40,5 +42,10 @@ export const looksRight = async (page: Page) => {
   // Inside a workspace only the main part scrolls. Anything that slips out of it makes a blank page underneath
   const under = () => (document.querySelector('.shell') ? document.documentElement.scrollHeight - innerHeight : 0);
   expect(await page.evaluate(under)).toBeLessThanOrEqual(0);
+  // PICTURES=folder keeps every screen that was checked, for somebody to look at
+  const { PICTURES } = process.env;
+  const { title, project } = test.info();
+  const name = [project.name, title.slice(0, 24), String(pictures++).padStart(2, '0')].join(' ').replaceAll(' ', '-');
+  if (PICTURES) await page.screenshot({ path: join(PICTURES, `${name}.png`) });
 };
 export const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 820;

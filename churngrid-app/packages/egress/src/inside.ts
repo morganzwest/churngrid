@@ -2,6 +2,11 @@ import { type IncomingMessage, request } from 'node:http';
 import { createInterface } from 'node:readline';
 import { EngineAbout, JobEvent } from '@churngrid/contract';
 
+/** Every place at the service is taken. Nothing is wrong, and asking again a little later is all there is to do. */
+export class Busy extends Error {
+  override readonly name = 'Busy';
+}
+
 /** ChurnGrid's own services on the private network: the engine and the reader. Nothing here can reach the outside. */
 export class Inside {
   readonly #at: URL;
@@ -44,6 +49,7 @@ export class Inside {
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
     const answer = await this.#ask('POST', '/jobs', headers, JSON.stringify(input), options.signal);
     try {
+      if (answer.statusCode === 503) throw new Busy('Every place is taken');
       for await (const line of createInterface({ input: answer, crlfDelay: Number.POSITIVE_INFINITY })) {
         const event = JobEvent.parse(JSON.parse(line));
         if (event.type === 'progress') options.progress?.(event.percent ?? 0);

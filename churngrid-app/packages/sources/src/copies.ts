@@ -9,7 +9,8 @@ export type Row = Record<string, Value>;
 /** Where one table of a copy is kept. A part that did not change is still in the copy that first wrote it. */
 export interface Place {
   table: string;
-  key: string;
+  /** Null when rows could not be split up by anything, and then no record can be asked for. */
+  key: string | null;
   parts: { snapshot: string }[];
 }
 
@@ -50,17 +51,39 @@ export class Copies {
     options: { columns?: string[]; most?: number } = {},
   ): Promise<Row[]> {
     const wanted = record.trim();
-    const part = partOf(wanted, place.parts.length);
+    const { key } = place;
+    if (!wanted || !key) return [];
+    const { columns, most = 10_000 } = options;
+    const chosen = columns && [...new Set([key, ...columns])];
+    return this.#read(tenant, place, partOf(wanted, place.parts.length), most, chosen, { key, wanted });
+  }
+
+  /** A few rows, to show what a table looks like. */
+  async some(tenant: Required<Tenant>, place: Place, most: number): Promise<Row[]> {
+    for (const part of place.parts.keys()) {
+      const rows = await this.#read(tenant, place, part, most);
+      if (rows.length > 0) return rows;
+    }
+    return [];
+  }
+
+  async #read(
+    tenant: Required<Tenant>,
+    place: Place,
+    part: number,
+    most: number,
+    columns?: string[],
+    only?: { key: string; wanted: string },
+  ): Promise<Row[]> {
     const snapshot = place.parts[part]?.snapshot;
-    if (!wanted || !snapshot) return [];
+    if (!snapshot) return [];
     const name = `${tenant.orgId}/${tenant.workspaceId}/${snapshot}/${place.table}/${part}`;
     const file = await this.#file(tenant, name, { kind: 'snapshot', snapshot, table: place.table, part });
     const out: Row[] = [];
-    const most = options.most ?? 10_000;
     let rowStart = 0;
     for (const [number, group] of file.meta.row_groups.entries()) {
       const rowEnd = rowStart + Number(group.num_rows);
-      if (mayHold(group, place.key, wanted)) {
+      if (!only || mayHold(group, only.key, only.wanted)) {
         const { from, to } = extent(group);
         const bytes = await this.#group(`${name}/${number}`, () => file.read(from, to));
         const found = await parquetReadObjects({
@@ -69,10 +92,10 @@ export class Copies {
           rowStart,
           rowEnd,
           compressors: { ZSTD: (input, length) => zstdDecompressSync(input, { maxOutputLength: length }) },
-          ...(options.columns ? { columns: [...new Set([place.key, ...options.columns])] } : {}),
+          ...(columns ? { columns } : {}),
         });
         for (const row of found) {
-          if (row[place.key] !== wanted) continue;
+          if (only && row[only.key] !== only.wanted) continue;
           out.push(plain(row));
           if (out.length >= most) return out;
         }

@@ -1,0 +1,92 @@
+import type { ColumnFlag, ColumnType, FileChoices, FileProfile, Refusal } from '@churngrid/contract';
+import { CircleAlert, CircleCheck, RefreshCw, TriangleAlert } from 'lucide-react';
+
+/** What the API says about a source. Times arrive as text. */
+export interface SourceRow {
+  id: string;
+  kind: 'file';
+  name: string;
+  detail: string;
+  status: 'syncing' | 'ok' | 'failed' | 'changed';
+  problem: Refusal | null;
+  progress: number;
+  tables: string[];
+  rows: number | null;
+  copy: number | null;
+  syncedAt: string | null;
+}
+export interface SourceTable {
+  id: string;
+  label: string;
+  rows: number | null;
+  key: string | null;
+  columns: {
+    name: string;
+    type: ColumnType;
+    blank: number | null;
+    distinct: number | null;
+    more: boolean;
+    misfits: number;
+    examples: string[];
+  }[];
+  leftOut: string[];
+  skipped: number;
+  shortened: number;
+}
+export interface SourcePage extends Omit<SourceRow, 'tables'> {
+  tables: SourceTable[];
+  copies: { id: string; number: number; at: string; rows: number; shape: number; fingerprint: string }[];
+  shapes: { number: number; change: string; person: string; at: string }[];
+}
+export interface UploadState {
+  id: string;
+  name: string;
+  status: 'sending' | 'looking' | 'ready' | 'refused' | 'used';
+  progress: number;
+  choices: FileChoices;
+  problem: Refusal | null;
+  found: FileProfile | null;
+}
+
+export const KINDS = { file: 'File' } as const;
+export const TYPES: Record<ColumnType, string> = {
+  number: 'Number',
+  date: 'Date',
+  yes_no: 'Yes or no',
+  category: 'Category',
+  id: 'ID',
+  text: 'Text',
+  long_text: 'Long text',
+  empty: 'Empty',
+};
+/** Why a column is left out unless somebody ticks it (FR-43). */
+export const FLAGS: Record<ColumnFlag, string> = {
+  email: 'Email addresses',
+  phone: 'Phone numbers',
+  person: 'Names of people',
+  address: 'Addresses',
+  birth: 'Dates of birth',
+  card: 'Card numbers',
+  national_insurance: 'National insurance numbers',
+};
+export const STATUS = {
+  ok: { tone: 'ok', icon: CircleCheck, words: 'Working' },
+  syncing: { tone: 'info', icon: RefreshCw, words: 'Syncing' },
+  failed: { tone: 'bad', icon: CircleAlert, words: 'Last sync failed' },
+  changed: { tone: 'warn', icon: TriangleAlert, words: 'Changed shape' },
+} as const;
+
+export const number = (n: number) => n.toLocaleString('en-GB');
+export const many = (n: number, word: string) => `${number(n)} ${word}${n === 1 ? '' : 's'}`;
+/** A share for people. Never "0%" for something that is there, or "100%" for something that is not quite all. */
+export function share(part: number, whole: number): string {
+  if (!whole || !part) return 'None';
+  const percent = (100 * part) / whole;
+  if (percent < 1) return 'Under 1%';
+  if (percent > 99 && part < whole) return 'Over 99%';
+  return `${Math.round(percent)}%`;
+}
+export function size(bytes: number): string {
+  const [unit, word] = bytes >= 1e9 ? [1e9, 'GB'] : bytes >= 1e6 ? [1e6, 'MB'] : [1e3, 'KB'];
+  return `${(bytes / unit).toLocaleString('en-GB', { maximumFractionDigits: unit === 1e3 ? 0 : 1 })} ${word}`;
+}

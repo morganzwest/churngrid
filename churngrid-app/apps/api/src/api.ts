@@ -4,9 +4,14 @@ import { makeApi } from './app.ts';
 import { makeParts, readSettings } from './settings.ts';
 
 const settings = readSettings();
-const { auth, db } = makeParts(settings);
+const { db, ...services } = makeParts(settings);
 const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
-const app = makeApi({ auth, address: settings.CHURNGRID_ADDRESS, proxies: settings.CHURNGRID_PROXIES, log: say });
+const app = makeApi({
+  ...services,
+  address: settings.CHURNGRID_ADDRESS,
+  proxies: settings.CHURNGRID_PROXIES,
+  log: say,
+});
 const server = serve({ fetch: app.fetch, port: settings.CHURNGRID_PORT, hostname: settings.CHURNGRID_LISTEN }, () =>
   say({ event: 'ready' }),
 );

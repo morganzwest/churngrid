@@ -1,15 +1,15 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { type Auth, AuthFault, type From, type Session, type SignedIn, TooBusy } from '@churngrid/auth';
+import { AuthFault, type From, type Place, type Session, type SignedIn, TooBusy } from '@churngrid/auth';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@churngrid/auth/passkeys';
-import { can, PERMISSIONS, type ProblemKind, problem, whoCan } from '@churngrid/contract';
+import { can, Fault, PERMISSIONS, type Permission, type ProblemKind, problem, whoCan } from '@churngrid/contract';
+import { PIECE } from '@churngrid/sources';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { ROUTES } from './organisations.ts';
+import { inside, ROUTES, type Services } from './organisations.ts';
 
-export interface ApiOptions {
-  auth: Auth;
+export interface ApiOptions extends Services {
   /** Where people open ChurnGrid. A change asked for by any other site is refused. */
   address: string;
   /** How many proxies of our own stand in front. The address of a person is read that many places from the end. */
@@ -53,6 +53,11 @@ const FORMS = {
 const SAFE = { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' } as const;
 /** Tied to one session, and useless without it. A page on another site can read neither. */
 const tokenFor = (secret: string) => createHmac('sha256', secret).update('churngrid csrf').digest('base64url');
+/** The only thing that is not sent as JSON: one piece of a file. */
+const PIECES = '/api/organisations/:org/workspaces/:workspace/uploads/:upload/pieces/:number';
+const aPiece = (c: C) => c.req.method === 'PUT' && /^\/api\/organisations\/.+\/pieces\/\d{1,4}$/.test(c.req.path);
+/** Each is held in memory until storage has it, so only so many at once in one process. */
+const PIECES_AT_ONCE = 24;
 const same = (a: string, b: string) => {
   const [x, y] = [Buffer.from(a), Buffer.from(b)];
   return x.length === y.length && timingSafeEqual(x, y);
@@ -89,6 +94,10 @@ export function makeApi(options: ApiOptions) {
       c.header('retry-after', '5');
       return refuse(c, 'too-many-requests', 'Many people are signing in at this moment. Try again in a few seconds.');
     }
+    if (error instanceof Fault) {
+      if (error.wait) c.header('retry-after', String(error.wait));
+      return refuse(c, error.kind, error.message, error.errors.length ? error.errors : undefined);
+    }
     if (error instanceof AuthFault) {
       if (error.wait) c.header('retry-after', String(error.wait));
       const kind = {
@@ -118,12 +127,13 @@ export function makeApi(options: ApiOptions) {
       status: 413,
       headers: { 'content-type': 'application/problem+json' },
     });
-  app.use(bodyLimit({ maxSize: 64 * 1024, onError: tooLarge }));
+  const [small, large] = [64 * 1024, PIECE].map((maxSize) => bodyLimit({ maxSize, onError: tooLarge }));
+  app.use((c, next) => (aPiece(c) ? large : small)?.(c, next) ?? next());
   // A browser always says which site a change came from, and no page can alter it
   app.use(async (c, next) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
-      const json = c.req.header('content-type')?.split(';')[0]?.trim() === 'application/json';
-      if (c.req.header('origin') !== origin || !json)
+      const type = c.req.header('content-type')?.split(';')[0]?.trim();
+      if (c.req.header('origin') !== origin || type !== (aPiece(c) ? 'application/octet-stream' : 'application/json'))
         return refuse(c, 'not-allowed', 'Changes can only be made from ChurnGrid itself.');
     }
     return next();
@@ -251,18 +261,41 @@ export function makeApi(options: ApiOptions) {
   app.get('/api/organisations', signedIn('full'), async (c) =>
     c.json({ organisations: await auth.organisations.list(c.get('session'), from(c)) }),
   );
+  /** Opens the organisation and perhaps a workspace in it, if this person's role may do this there. */
+  const enter = async (c: C, needs: Permission, org: string, workspace?: string): Promise<Place | Response> => {
+    let place = await auth.organisations.enter(c.get('session'), org, from(c));
+    if (place && workspace !== undefined) place = await auth.organisations.open(place, workspace);
+    if (!place) return refuse(c, 'not-found', 'There is nothing at this address.');
+    if (can(place.role, needs)) return place;
+    await auth.organisations.denied(place, PERMISSIONS[needs].allows);
+    return refuse(c, 'not-allowed', whoCan(needs));
+  };
+  let pieces = 0;
+  app.put(PIECES, signedIn('full'), async (c) => {
+    const place = await enter(c, 'build', c.req.param('org'), c.req.param('workspace'));
+    if (place instanceof Response) return place;
+    if (pieces >= PIECES_AT_ONCE)
+      throw new Fault('too-many-requests', 'Many files are arriving at this moment.', { wait: 2 });
+    pieces++;
+    try {
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      await options.uploads.piece(inside(place), c.req.param('upload'), Number(c.req.param('number')), bytes);
+    } finally {
+      pieces--;
+    }
+    return c.json({ kept: true });
+  });
   for (const [name, { needs, form, run }] of Object.entries(ROUTES)) {
     const [method = '', path = ''] = name.split(' ');
     app.on(method, `/api/organisations/:org${path}`, signedIn('full'), async (c) => {
-      let place = await auth.organisations.enter(c.get('session'), c.req.param('org') ?? '', from(c));
-      if (place && path.includes(':workspace'))
-        place = await auth.organisations.open(place, c.req.param('workspace') ?? '');
-      if (!place) return refuse(c, 'not-found', 'There is nothing at this address.');
-      if (!can(place.role, needs)) {
-        await auth.organisations.denied(place, PERMISSIONS[needs].allows);
-        return refuse(c, 'not-allowed', whoCan(needs));
-      }
-      const answer = await run(auth, place, method === 'GET' ? understood(form, c.req.query()) : await read(c, form));
+      const workspace = path.includes(':workspace') ? (c.req.param('workspace') ?? '') : undefined;
+      const place = await enter(c, needs, c.req.param('org') ?? '', workspace);
+      if (place instanceof Response) return place;
+      const answer = await run(
+        options,
+        place,
+        method === 'GET' ? understood(form, c.req.query()) : await read(c, form),
+      );
       return answer instanceof Response ? answer : c.json(answer);
     });
   }

@@ -220,6 +220,9 @@ importers:
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../../packages/queue
+      '@churngrid/sources':
+        specifier: workspace:*
+        version: link:../../packages/sources
       '@churngrid/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -418,22 +421,31 @@ importers:
       '@churngrid/db':
         specifier: workspace:*
         version: link:../db
-      '@churngrid/storage':
-        specifier: workspace:*
-        version: link:../storage
-      hyparquet:
-        specifier: ^1.35.3
-        version: 1.35.3
-    devDependencies:
       '@churngrid/egress':
         specifier: workspace:*
         version: link:../egress
-      '@churngrid/testing':
+      '@churngrid/ledger':
         specifier: workspace:*
-        version: link:../testing
+        version: link:../ledger
+      '@churngrid/queue':
+        specifier: workspace:*
+        version: link:../queue
+      '@churngrid/storage':
+        specifier: workspace:*
+        version: link:../storage
       '@churngrid/tokens':
         specifier: workspace:*
         version: link:../tokens
+      hyparquet:
+        specifier: ^1.35.3
+        version: 1.35.3
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
       '@churngrid/vault':
         specifier: workspace:*
         version: link:../vault

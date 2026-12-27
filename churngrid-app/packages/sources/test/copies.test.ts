@@ -106,7 +106,7 @@ describe('a copy', () => {
     const rows = await copies.rows(harbour, place, ' Client 7 ');
     expect(rows).toHaveLength(10);
     expect(new Set(rows.map((r) => r.client))).toEqual(new Set(['Client 7']));
-    const first = rows.find((r) => r.ticket_id === 'T-' + rows[0]?.ticket_id?.toString().slice(2));
+    const first = rows.find((r) => r.ticket_id === rows[0]?.ticket_id);
     expect(first).toMatchObject({ opened_on: expect.stringMatching(/^2025-03-\d\d$/), urgent: true });
     expect(await copies.rows(harbour, place, 'Zoë & Łódź Ltd')).toEqual([
       { ticket_id: 'T-x', client: 'Zoë & Łódź Ltd', opened_on: null, hours: null, urgent: null },

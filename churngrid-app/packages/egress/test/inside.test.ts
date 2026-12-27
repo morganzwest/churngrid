@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { newId } from '@churngrid/contract';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Inside } from '../src/index.ts';
+import { Busy, Inside } from '../src/index.ts';
 
 /** Our TypeScript client and tokens against the real Python server. */
 const keys = makeTokenKeys();
@@ -69,6 +69,15 @@ describe('a private service', () => {
       }
     };
     await expect.poll(alive, { timeout: 5000 }).toBe(false);
+  });
+  it('says when every place is taken, which is not a fault', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'churngrid-inside-'));
+    const stop = new AbortController();
+    const notes = ['one', 'two'].map((n) => join(folder, n));
+    for (const note of notes) engine.job(token('drift'), { note }, { signal: stop.signal }).catch(() => {});
+    await expect.poll(() => notes.every((n) => existsSync(n)), { timeout: 20_000 }).toBe(true);
+    await expect(engine.job(token('train'), { a: 1, b: 1 })).rejects.toThrow(Busy);
+    stop.abort();
   });
   it('is only ever on the private network', () => {
     expect(() => new Inside('https://engine.example')).toThrow('private network');

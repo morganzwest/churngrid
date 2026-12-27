@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
+import { Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
+import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -14,6 +16,20 @@ let t: TestDatabase;
 let auth: Auth;
 let app: ReturnType<typeof makeApi>;
 const log: object[] = [];
+/** The pieces of files that got as far as the service, which is tested with real storage by itself. */
+const pieces: { org: string; person: string; upload: string; number: number; bytes: number }[] = [];
+let hold: Promise<void> | undefined;
+class Counted extends Uploads {
+  override async piece(tenant: Parameters<Uploads['piece']>[0], upload: string, number: number, bytes: Uint8Array) {
+    await hold;
+    pieces.push({ org: tenant.orgId, person: tenant.actor.id, upload, number, bytes: bytes.length });
+  }
+}
+/** Nothing here gets as far as a file. */
+const services = () => {
+  const parts = { db: t.db, store: {} as Store };
+  return { uploads: new Counted(parts), sources: new Sources(parts, new Copies(parts.store)) };
+};
 let n = 0;
 beforeAll(async () => {
   t = await startDatabase();
@@ -25,7 +41,7 @@ beforeAll(async () => {
     evenMs: 0,
     passwordCost: QUICK,
   });
-  app = makeApi({ auth, address: HOME, log: (entry) => log.push(entry) });
+  app = makeApi({ auth, ...services(), address: HOME, log: (entry) => log.push(entry) });
 });
 afterAll(() => t?.stop());
 beforeEach(() => {
@@ -220,6 +236,7 @@ describe('your account', () => {
 });
 
 describe('every route in an organisation', () => {
+  const PIECES = 'PUT /workspaces/:workspace/uploads/:upload/pieces/:number';
   /** Somebody signed in with both steps. */
   const person = async () => {
     const cookie = (await signIn(await account())).set.split(';')[0] ?? '';
@@ -244,7 +261,8 @@ describe('every route in an organisation', () => {
     const there = app.routes
       .filter((r) => r.path.startsWith('/api/organisations/') && r.method !== 'ALL')
       .map((r) => `${r.method} ${r.path.replace('/api/organisations/:org', '')}`);
-    expect([...new Set(there)].sort()).toEqual(Object.keys(ROUTES).sort());
+    // The one that is not JSON is tested by itself, below
+    expect([...new Set(there)].sort()).toEqual([...Object.keys(ROUTES), PIECES].sort());
     // Written out a second time on purpose. A route with the wrong permission has to be wrong in both places
     expect(Object.fromEntries(Object.entries(ROUTES).map(([route, { needs }]) => [route, needs]))).toEqual({
       'GET /team': 'read',
@@ -263,6 +281,17 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/audit/people': 'audit',
       'POST /workspaces/:workspace/audit/check': 'audit',
       'POST /workspaces/:workspace/audit/copy': 'audit',
+      'GET /workspaces/:workspace/sources': 'read',
+      'GET /workspaces/:workspace/sources/one': 'read',
+      'POST /workspaces/:workspace/sources': 'build',
+      'POST /workspaces/:workspace/sources/replace': 'build',
+      'POST /workspaces/:workspace/sources/rename': 'build',
+      'POST /workspaces/:workspace/sources/remove': 'build',
+      'POST /workspaces/:workspace/uploads': 'build',
+      'GET /workspaces/:workspace/uploads/one': 'build',
+      'POST /workspaces/:workspace/uploads/finish': 'build',
+      'POST /workspaces/:workspace/uploads/look': 'build',
+      'POST /workspaces/:workspace/uploads/drop': 'build',
     });
   });
   it('lets each role do exactly what the matrix says', async () => {
@@ -281,7 +310,9 @@ describe('every route in an organisation', () => {
       // Asked with a form that is not valid, so nothing really happens. Leaving takes an empty one, so it comes last
       for (const [route, { needs }] of Object.entries(ROUTES).filter(([r]) => r !== 'POST /leave')) {
         const { status } = await call(route, org, headers, { wrong: true }, workspace);
-        expect(status, `${role} ${route}`).toBe(can(role, needs) ? (route.startsWith('GET') ? 200 : 422) : 403);
+        // Those that read one thing are asked without saying which
+        const good = route.startsWith('GET') && !route.endsWith('/one') ? 200 : 422;
+        expect(status, `${role} ${route}`).toBe(can(role, needs) ? good : 403);
       }
     }
     const refused = await t.asAdmin(
@@ -332,6 +363,56 @@ describe('every route in an organisation', () => {
         status,
       );
   });
+  it('takes a piece of a file from those who may build, and only as one', async () => {
+    const { headers, org, workspace } = await person();
+    const put = (body: Uint8Array | string, more: Record<string, string> = {}, at = org, number = '3') =>
+      app.request(`/api/organisations/${at}/workspaces/${workspace}/uploads/up_1/pieces/${number}`, {
+        method: 'PUT',
+        body: body as Exclude<RequestInit['body'], undefined>,
+        headers: { origin: HOME, 'content-type': 'application/octet-stream', ...headers, ...more },
+      });
+    pieces.length = 0;
+    expect((await put(new Uint8Array(PIECE))).status).toBe(200);
+    expect(pieces).toMatchObject([{ org, upload: 'up_1', number: 3, bytes: PIECE }]);
+    expect((await put(new Uint8Array(PIECE + 1))).status).toBe(413);
+    for (const more of [
+      { 'content-type': 'application/json' },
+      { origin: 'https://evil.example' },
+      { 'x-churngrid-token': 'x'.repeat(43) },
+    ])
+      expect((await put('x', more)).status).toBe(403);
+    expect((await put('x', { cookie: '' })).status).toBe(401);
+    expect((await put('x', {}, newId('organisation'))).status).toBe(404);
+    // A longer body is only for this address
+    for (const number of ['x', '12345', '3/4']) expect((await put('x', {}, org, number)).status).toBe(403);
+    expect(pieces).toHaveLength(1);
+
+    let go = () => {};
+    hold = new Promise((done) => {
+      go = done;
+    });
+    const refused: Response[] = [];
+    const many = Array.from({ length: 30 }, async () => {
+      const answer = await put('x');
+      if (answer.status === 429) refused.push(answer);
+      return answer;
+    });
+    await expect.poll(() => refused.length, { timeout: 20_000 }).toBe(6);
+    expect(refused[0]?.headers.get('retry-after')).toBe('2');
+    go();
+    hold = undefined;
+    const all = (await Promise.all(many)).map((a) => a.status);
+    expect(all.filter((s) => s === 200)).toHaveLength(24);
+
+    await t.asAdmin(async (admin) => {
+      const id = newId('user');
+      await admin`insert into churngrid.users (id, email, name) values (${id}, ${`second${n}@harbour.example`}, 'Stand In')`;
+      await admin`insert into churngrid.memberships (org_id, user_id, role) values (${org}, ${id}, 'owner')`;
+      await admin`update churngrid.memberships m set role = 'manager' from churngrid.users u
+                   where u.id = m.user_id and m.org_id = ${org} and u.name = 'Marta Ellis'`;
+    });
+    expect((await put('x')).status).toBe(403);
+  });
   it('needs a full session', async () => {
     const cookie = (await signIn(await account())).set.split(';')[0] ?? '';
     const { token } = await json(await app.request('/api/me', { headers: { cookie } }));
@@ -379,7 +460,7 @@ describe('every request', () => {
   });
   it('that fails inside says so without details, and writes down only the kind', async () => {
     const broken = { signIn: () => Promise.reject(new RangeError('secret words')) } as unknown as Auth;
-    const answer = await makeApi({ auth: broken, address: HOME, log: (e) => log.push(e) }).request(
+    const answer = await makeApi({ auth: broken, ...services(), address: HOME, log: (e) => log.push(e) }).request(
       '/api/auth/sign-in',
       {
         method: 'POST',

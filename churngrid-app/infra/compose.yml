@@ -140,7 +140,7 @@ services:
       dockerfile: python.Dockerfile
       additional_contexts: { project: ../python/reader, shared: ../python }
       args: { HOME_FOLDER: churngrid-app/python/reader, MODULE: churngrid_reader }
-    environment: { CHURNGRID_TOKEN_PUBLIC_KEY: "${CHURNGRID_TOKEN_PUBLIC_KEY:?}" }
+    environment: { CHURNGRID_TOKEN_PUBLIC_KEY: "${CHURNGRID_TOKEN_PUBLIC_KEY:?}", TMPDIR: /scratch }
     networks: [reader]
     tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid,nodev"]
     # On a disk, because uploads can be larger than the memory. Only encrypted files are ever written here

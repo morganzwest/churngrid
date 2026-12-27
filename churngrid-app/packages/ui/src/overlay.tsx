@@ -72,7 +72,14 @@ export function Dialog(props: {
 }
 
 export type MenuItem =
-  | { label: string; note?: string; icon?: LucideIcon; onSelect: () => void; disabled?: boolean; why?: string }
+  | {
+      label: string;
+      note?: string;
+      icon?: LucideIcon;
+      onSelect: () => void;
+      disabled?: boolean;
+      why?: string | undefined;
+    }
   | { heading: string }
   | 'line';
 

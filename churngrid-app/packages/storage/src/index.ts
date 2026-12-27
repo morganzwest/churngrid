@@ -1,12 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   type S3Client,
   S3ServiceException,
+  UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -17,6 +21,7 @@ import {
   DamagedFile,
   decrypt,
   encrypt,
+  encryptPart,
   type FileKey,
   HEADER,
   header,
@@ -25,7 +30,7 @@ import {
   readHeader,
   unlock,
 } from './format.ts';
-import { folderOf, type Item, pathOf } from './path.ts';
+import { copyFolder, folderOf, type Item, looksFolder, pathOf } from './path.ts';
 
 export { LockedAnchors } from './anchors.ts';
 export { connectStorage } from './connect.ts';
@@ -39,6 +44,17 @@ export class NoSuchFile extends Error {
 export class AlreadyThere extends Error {
   override readonly name = 'AlreadyThere';
 }
+
+/** A file that arrives in parts, perhaps over days. All of it can be written down between them: it holds no key. */
+export interface Arriving {
+  item: Item;
+  /** The storage's own name for it. */
+  upload: string;
+  version: number;
+  salt: Uint8Array;
+}
+const missing = (error: unknown) =>
+  error instanceof S3ServiceException && (error.name === 'NoSuchUpload' || error.$metadata.httpStatusCode === 404);
 
 /** Files, encrypted with the organisation's own key before they leave this process. */
 export class Store {
@@ -188,6 +204,75 @@ export class Store {
     );
   }
 
+  /** Starts a file that arrives in parts. Nothing can be read until `finish`. */
+  async begin(tenant: Tenant, item: Item): Promise<Arriving> {
+    const path = pathOf(tenant, item);
+    const { version, salt } = await this.#newKey(tenant, path);
+    const { UploadId } = await this.#s3.send(new CreateMultipartUploadCommand({ Bucket: this.#bucket, Key: path }));
+    if (!UploadId) throw new Error('Storage did not start the file');
+    return { item, upload: UploadId, version, salt };
+  }
+
+  /**
+   * Adds part `number`, counted from 0, which begins at `from`. Sending the same part twice is safe, and sending
+   * another in its place is not: both would be encrypted with one nonce. Whoever calls this makes sure of that.
+   */
+  async add(
+    tenant: Tenant,
+    file: Arriving,
+    part: { number: number; from: number; bytes: Uint8Array; last: boolean },
+  ): Promise<string> {
+    const path = pathOf(tenant, file.item);
+    const key = await this.#db.withTenant(tenant, (tx) =>
+      this.#vault.fileKey(tx, tenant.orgId, file.version, path, file.salt),
+    );
+    const { ETag } = await this.#s3.send(
+      new UploadPartCommand({
+        Bucket: this.#bucket,
+        Key: path,
+        UploadId: file.upload,
+        PartNumber: part.number + 1,
+        Body: encryptPart({ version: file.version, salt: file.salt, key }, part.from, part.bytes, part.last),
+      }),
+    );
+    if (!ETag) throw new Error('Storage did not keep the part');
+    return ETag;
+  }
+
+  /** Puts the parts together. `receipts` are what `add` gave, in order. Asking again after it worked is safe. */
+  async finish(tenant: Tenant, file: Arriving, receipts: string[]): Promise<void> {
+    const path = pathOf(tenant, file.item);
+    await this.#s3
+      .send(
+        new CompleteMultipartUploadCommand({
+          Bucket: this.#bucket,
+          Key: path,
+          UploadId: file.upload,
+          MultipartUpload: { Parts: receipts.map((ETag, i) => ({ ETag, PartNumber: i + 1 })) },
+        }),
+      )
+      .catch(async (error) => {
+        if (!missing(error)) throw error;
+        // Its parts are gone, because the file is already whole. If it is not there either, this throws
+        await this.#open(tenant, path);
+      });
+  }
+
+  /** Forgets the parts of a file that was never finished. */
+  async giveUp(tenant: Tenant, file: Arriving): Promise<void> {
+    await this.#s3
+      .send(
+        new AbortMultipartUploadCommand({
+          Bucket: this.#bucket,
+          Key: pathOf(tenant, file.item),
+          UploadId: file.upload,
+        }),
+      )
+      .catch((error) => {
+        if (!missing(error)) throw error;
+      });
+  }
+
   /** Whether storage answers, for a health check. */
   async ready(): Promise<void> {
     await this.#s3.send(new ListObjectsV2Command({ Bucket: this.#bucket, MaxKeys: 1 }));
@@ -195,6 +280,17 @@ export class Store {
 
   async remove(tenant: Tenant, item: Item): Promise<void> {
     await this.#removeAll(pathOf(tenant, item), true);
+  }
+
+  /** Everything one copy wrote, or one table of it. Later copies may still use its parts. */
+  async removeCopy(tenant: Tenant, snapshot: string, table?: string): Promise<number> {
+    return this.#removeAll(copyFolder(tenant, snapshot, table), false);
+  }
+
+  /** An upload and everything that was found in it. */
+  async removeUpload(tenant: Tenant, upload: string): Promise<void> {
+    await this.remove(tenant, { kind: 'upload', upload });
+    await this.#removeAll(looksFolder(tenant, upload), false);
   }
 
   /** Every file of a workspace. Gives back how many there were. */
@@ -250,7 +346,7 @@ export class Store {
     const answer = await this.#s3
       .send(new GetObjectCommand({ Bucket: this.#bucket, Key: path, ...(Range ? { Range } : {}) }))
       .catch((error) => {
-        if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) throw new NoSuchFile(path);
+        if (missing(error)) throw new NoSuchFile(path);
         throw error;
       });
     if (!answer.Body) throw new DamagedFile();

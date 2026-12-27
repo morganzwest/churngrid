@@ -1,0 +1,385 @@
+'use client';
+import type { ColumnType, FileChoices, FileProfile, TableProfile } from '@churngrid/contract';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Dialog,
+  Dropdown,
+  Field,
+  LinkButton,
+  Message,
+  Pick,
+  Table,
+  TextField,
+  useToast,
+} from '@churngrid/ui';
+import { FileUp } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { type ReactNode, useId, useRef, useState } from 'react';
+import { FileSteps, useAt, useFile } from './add-file.tsx';
+import { ask, useForm } from './ask.ts';
+import { useHere } from './inside.tsx';
+import { FLAGS, many, number, share, TYPES, type UploadState } from './sources.ts';
+
+interface Column {
+  name: string;
+  type: ColumnType;
+  writing: TableProfile['columns'][number]['writing'];
+  keep: boolean;
+}
+interface ChosenTable {
+  on: boolean;
+  open: boolean;
+  columns: Column[];
+}
+const suggested = (found: FileProfile): ChosenTable[] =>
+  found.tables.map((t) => ({
+    on: true,
+    open: found.tables.length === 1,
+    // Contact details, card numbers and the like stay out unless somebody asks for them (FR-43)
+    columns: t.columns.map(({ name, type, writing, flag }) => ({ name, type, writing, keep: !flag })),
+  }));
+
+/** The four moves of adding a source: its kind, the way in, the tables and a name (FR-32). */
+export function AddSource({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [kind, setKind] = useState<'file'>();
+  const file = useFile();
+  const close = (used = false) => {
+    file.drop(used);
+    setKind(undefined);
+    onClose();
+  };
+  const back = () => {
+    // From the tables to the file, and from there to the kinds
+    if (file.sending || file.upload) file.drop();
+    else setKind(undefined);
+  };
+  const ready = file.upload?.status === 'ready' && file.upload.found ? file.upload : undefined;
+  return (
+    <Dialog
+      open={open}
+      onClose={close}
+      wide
+      title={kind ? 'Upload a file' : 'Add a source'}
+      about={kind ? undefined : 'Anything that holds a table.'}
+      footer={
+        <>
+          {kind && <Button onClick={back}>Back</Button>}
+          <Button onClick={() => close()}>Close</Button>
+        </>
+      }
+    >
+      {!kind && (
+        <Pick
+          onPick={setKind}
+          options={[
+            { value: 'file', icon: FileUp, title: 'Upload a file', note: 'XLSX, CSV, TSV, Parquet or JSON Lines' },
+          ]}
+        />
+      )}
+      {kind && !ready && <FileSteps file={file} />}
+      {kind && ready && (
+        <Choose
+          key={`${ready.id} ${JSON.stringify(ready.choices)}`}
+          upload={ready}
+          again={file.again}
+          done={() => close(true)}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+const SEPARATORS = [
+  { value: ',', label: 'Comma' },
+  { value: ';', label: 'Semicolon' },
+  { value: '\t', label: 'Tab' },
+  { value: '|', label: 'Vertical bar' },
+];
+const ENCODINGS = [
+  { value: 'utf-8', label: 'UTF-8' },
+  { value: 'windows-1252', label: 'Windows-1252, from older programs' },
+  { value: 'utf-16-le', label: 'UTF-16' },
+  { value: 'utf-16-be', label: 'UTF-16, high byte first' },
+];
+
+/** What a person should know before they rely on this file. */
+function notesOn(found: FileProfile): ReactNode[] {
+  const named = (t: TableProfile) => (found.tables.length > 1 && t.name ? `“${t.name}”: ` : '');
+  const out: ReactNode[] = [];
+  for (const t of found.tables) {
+    if (t.heading_row && t.heading_row > 1)
+      out.push(`${named(t)}the headings are on row ${t.heading_row}, so the rows above were skipped.`);
+    if (t.skipped)
+      out.push(
+        `${named(t)}${many(t.skipped, 'row')} had more values than headings and ${t.skipped === 1 ? 'was' : 'were'} left out (${t.skipped_rows
+          .slice(0, 5)
+          .map((n) => `row ${number(n)}`)
+          .join(', ')}${t.skipped > 5 ? ' and more' : ''}).`,
+      );
+    if (t.shortened) out.push(`${named(t)}${many(t.shortened, 'long value')} will be cut to 4,000 characters.`);
+  }
+  if (found.unread)
+    out.push(`${many(found.unread, 'character')} could not be read. Try another way of writing text below.`);
+  for (const l of found.left_out) out.push(`“${l.name}” was left out. ${l.why}`);
+  return out.map((n) => (typeof n === 'string' ? n.charAt(0).toUpperCase() + n.slice(1) : n));
+}
+
+function Choose(props: { upload: UploadState; again: (choices: FileChoices) => Promise<void>; done: () => void }) {
+  const { me, workspace } = useHere();
+  const at = useAt();
+  const say = useToast();
+  const router = useRouter();
+  const { upload } = props;
+  const found = upload.found as FileProfile;
+  const [tables, setTables] = useState(() => suggested(found));
+  const form = useRef<HTMLFormElement>(null);
+  const { busy, faults, message, run } = useForm(form);
+  const change = (i: number, to: Partial<ChosenTable>) =>
+    setTables((now) => now.map((t, n) => (n === i ? { ...t, ...to } : t)));
+  const on = tables.filter((t) => t.on).length;
+  const notes = notesOn(found);
+  return (
+    <form
+      ref={form}
+      className="stack"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        const name = String(new FormData(e.currentTarget).get('name') ?? '');
+        run(async () => {
+          const { id } = await ask<{ id: string }>(
+            `${at}/sources`,
+            {
+              upload: upload.id,
+              name,
+              tables: tables.flatMap((t, i) =>
+                t.on ? [{ name: found.tables[i]?.name ?? null, columns: t.columns }] : [],
+              ),
+            },
+            me.token,
+          );
+          props.done();
+          say(`${name.trim()} added, ${many(on, 'table')}`);
+          router.push(`/w/${workspace.id}/sources/${id}`);
+        });
+      }}
+    >
+      {message && <Message tone="bad">{message}</Message>}
+      {faults.tables && <Message tone="bad">{faults.tables}</Message>}
+      {notes.length > 0 && (
+        <Message tone="warn">
+          {notes.slice(0, 6).map((n, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the notes never move
+            <span key={i} className="line">
+              {n}
+            </span>
+          ))}
+          {notes.length > 6 && <span className="line">And {many(notes.length - 6, 'more note')}.</span>}
+        </Message>
+      )}
+      <h3>Choose tables</h3>
+      <div className="stack">
+        {found.tables.map((t, i) => {
+          const chosen = tables[i];
+          if (!chosen) return null;
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the tables never move, and one may have no name
+            <OneTable key={i} table={t} chosen={chosen} file={upload.name} onChange={(to) => change(i, to)} />
+          );
+        })}
+      </div>
+      <ReadAgain found={found} choices={upload.choices} again={props.again} />
+      <Field label="Name this source" error={faults.name}>
+        <TextField name="name" defaultValue={upload.name.slice(0, 120)} maxLength={120} />
+      </Field>
+      <div className="row">
+        <Button kind="primary" type="submit" busy={busy} why={on ? undefined : 'Choose at least one table.'}>
+          Add {many(on, 'table')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function OneTable(props: {
+  table: TableProfile;
+  chosen: ChosenTable;
+  file: string;
+  onChange: (to: Partial<ChosenTable>) => void;
+}) {
+  const { table, chosen, onChange } = props;
+  const id = useId();
+  const name = table.name ?? props.file;
+  const names = table.columns.slice(0, 6).map((c) => c.name);
+  const set = (column: string, to: Partial<Column>) =>
+    onChange({ columns: chosen.columns.map((c) => (c.name === column ? { ...c, ...to } : c)) });
+  const flagged = table.columns.filter((c) => c.flag).length;
+  type Both = TableProfile['columns'][number] & { chosen: Column };
+  const rows = table.columns.flatMap((c, i): Both[] =>
+    chosen.columns[i] ? [{ ...c, chosen: chosen.columns[i] }] : [],
+  );
+  return (
+    <div className="stack sm">
+      <Checkbox checked={chosen.on} onChange={(on) => onChange({ on })}>
+        <strong className="wrap">{name}</strong>{' '}
+        <span className="muted small wrap">
+          {many(table.rows, 'row')}, {many(table.columns.length, 'column')}: {names.join(', ')}
+          {table.columns.length > names.length && '…'}
+        </span>
+      </Checkbox>
+      <p className="small">
+        <LinkButton aria-expanded={chosen.open} aria-controls={id} onClick={() => onChange({ open: !chosen.open })}>
+          {chosen.open ? 'Hide the columns' : 'Look at the columns'}
+          <span className="sr"> of {name}</span>
+        </LinkButton>
+        {flagged > 0 && <span className="muted">. {many(flagged, 'column')} left out for privacy</span>}
+      </p>
+      <div id={id} hidden={!chosen.open}>
+        {chosen.open && (
+          <Table<Both>
+            label={`Columns of ${name}`}
+            dense
+            rows={rows}
+            rowKey={(c) => c.name}
+            columns={[
+              {
+                title: 'Copy',
+                cell: (c) => (
+                  <Checkbox checked={c.chosen.keep} disabled={!chosen.on} onChange={(keep) => set(c.name, { keep })}>
+                    <strong className="wrap">{c.name}</strong>
+                  </Checkbox>
+                ),
+              },
+              {
+                title: 'Holds',
+                cell: (c) => (
+                  <Dropdown
+                    label={`What ${c.name} holds`}
+                    value={c.chosen.type}
+                    disabled={!chosen.on || !c.chosen.keep}
+                    options={(Object.keys(TYPES) as ColumnType[])
+                      .filter((t) => t !== 'empty' || c.type === 'empty')
+                      .map((t) => ({ value: t, label: TYPES[t] }))}
+                    onChange={(to) =>
+                      set(c.name, {
+                        type: to as ColumnType,
+                        // As it was found, or the usual way here for a column that was not taken for dates
+                        writing: to === c.type ? c.writing : to === 'date' ? { day_first: true } : {},
+                      })
+                    }
+                  />
+                ),
+              },
+              { title: 'Blank', cell: (c) => share(c.blank, table.rows) },
+              { title: 'Different', number: true, cell: (c) => `${number(c.distinct)}${c.more ? '+' : ''}` },
+              {
+                title: 'Examples',
+                wide: true,
+                cell: (c) => (
+                  <Examples
+                    column={c}
+                    dayFirst={c.chosen.type === 'date' ? c.chosen.writing.day_first : undefined}
+                    onDayFirst={(day_first) => set(c.name, { writing: { ...c.chosen.writing, day_first } })}
+                  />
+                ),
+              },
+            ]}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Examples(props: {
+  column: TableProfile['columns'][number];
+  dayFirst: boolean | undefined;
+  onDayFirst: (on: boolean) => void;
+}) {
+  const { column: c } = props;
+  return (
+    <div className="stack sm">
+      <span className="muted wrap">{c.examples.map((e) => e.slice(0, 40)).join(', ') || 'Nothing in it'}</span>
+      {c.flag && <Badge tone="warn">{FLAGS[c.flag]}, left out unless ticked</Badge>}
+      {props.dayFirst !== undefined && (
+        <span className="stack sm">
+          {c.assumed && <span className="small">Nothing says which comes first, so this is assumed.</span>}
+          <Dropdown
+            label={`Order of day and month in ${c.name}`}
+            value={props.dayFirst ? 'day' : 'month'}
+            options={[
+              { value: 'day', label: 'Day first, 31/12' },
+              { value: 'month', label: 'Month first, 12/31' },
+            ]}
+            onChange={(v) => props.onDayFirst(v === 'day')}
+          />
+        </span>
+      )}
+      {c.misfits > 0 && (
+        <span className="small">
+          {many(c.misfits, 'value')} will be blank, such as{' '}
+          {c.misfit_examples.map((e) => `“${e.slice(0, 30)}”`).join(', ')}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** For when the separator, the way of writing text or the heading row was worked out wrongly (FR-38). */
+function ReadAgain(props: {
+  found: FileProfile;
+  choices: FileChoices;
+  again: (choices: FileChoices) => Promise<void>;
+}) {
+  const { found, choices } = props;
+  const heading = found.tables.length === 1 ? found.tables[0]?.heading_row : null;
+  const [separator, setSeparator] = useState<string>(found.separator ?? '');
+  const [encoding, setEncoding] = useState<string>(found.encoding ?? '');
+  const [row, setRow] = useState(heading ? String(heading) : '');
+  const [fault, setFault] = useState('');
+  if (!found.separator && !found.encoding && !heading) return null;
+  const go = () => {
+    const at = Number(row);
+    if (heading && !(Number.isInteger(at) && at >= 1 && at <= 1000)) return setFault('Enter a row from 1 to 1,000.');
+    setFault('');
+    return props.again({
+      ...choices,
+      ...(found.separator && separator !== found.separator ? { separator: separator as ',' } : {}),
+      ...(found.encoding && encoding !== found.encoding ? { encoding: encoding as 'utf-8' } : {}),
+      ...(heading && at !== heading ? { heading_row: at } : {}),
+    });
+  };
+  const same =
+    separator === (found.separator ?? '') &&
+    encoding === (found.encoding ?? '') &&
+    row === (heading ? String(heading) : '');
+  return (
+    <details className="more">
+      <summary>Not what you expected? Change how the file is read</summary>
+      <div className="fields">
+        {found.separator && (
+          <Field label="Between values">
+            <Dropdown options={SEPARATORS} value={separator} onChange={setSeparator} />
+          </Field>
+        )}
+        {found.encoding && (
+          <Field label="Way of writing text">
+            <Dropdown options={ENCODINGS} value={encoding} onChange={setEncoding} />
+          </Field>
+        )}
+        {heading && (
+          <Field label="Row with the headings" error={fault || undefined}>
+            <TextField value={row} onChange={setRow} inputMode="numeric" maxLength={4} />
+          </Field>
+        )}
+      </div>
+      <div className="row">
+        <Button onClick={go} why={same ? 'Change something above first.' : undefined}>
+          Read it again
+        </Button>
+      </div>
+    </details>
+  );
+}

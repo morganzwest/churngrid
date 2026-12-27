@@ -12,7 +12,7 @@ import pyarrow.parquet as pq
 import pytest
 from churngrid_contract.models import ColumnPlan
 from churngrid_service.sealed import decrypt, encrypt
-from files import KEY, START
+from files import KEY, START, sheet, workbook
 from test_jobs import storage  # noqa: F401
 
 from churngrid_reader import copying
@@ -32,7 +32,14 @@ class Made:
     """One copy of a file, through the job itself and the stand-in for storage."""
 
     def __init__(
-        self, place, contents: bytes, columns: list, key: str | None, name: str, last: list[str] | None = None
+        self,
+        place,
+        contents: bytes,
+        columns: list,
+        key: str | None,
+        name: str,
+        last: list[str] | None = None,
+        table: str | None = None,
     ) -> None:
         self.files, url = place
         self.files["/in"] = b"".join(encrypt([contents], KEY, START))
@@ -53,7 +60,7 @@ class Made:
                 "do": "copy",
                 "file": {"url": f"{url}/in", "key": lock, "size": len(contents), "headers": {}},
                 "choices": {},
-                "table": None,
+                "table": table,
                 "plan": {"columns": columns, "key": key, "last": last or [], "parts": parts},
             },
             self.steps.append,
@@ -89,6 +96,22 @@ HEAD = "ticket_id,client_id,opened_on,hours,urgent"
 
 def text(rows: list[str]) -> bytes:
     return "\n".join([HEAD, *rows]).encode()
+
+
+def test_a_sheet_is_copied_by_its_name(storage) -> None:  # noqa: F811
+    book = workbook(
+        {
+            "Clients": sheet([["client_id", "seats"], ["C-1", 12], ["C-2", 4]]),
+            "Tickets & calls": sheet([["ticket_id", "hours"], ["T-1", 1.5], ["T-2", 2]]),
+        }
+    )
+    made = Made(
+        storage, book, plan({"ticket_id": "id", "hours": "number"}), "ticket_id", "book", table="Tickets & calls"
+    )
+    assert sorted(made.rows(), key=lambda r: r["ticket_id"]) == [
+        {"ticket_id": "T-1", "hours": 1.5},
+        {"ticket_id": "T-2", "hours": 2.0},
+    ]
 
 
 def test_every_column_has_its_type(storage) -> None:  # noqa: F811

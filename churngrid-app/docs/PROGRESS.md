@@ -21,6 +21,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 | T2.1 Safe file reading                   | Done         | Five kinds of file, 37 hostile files and 2,000 damaged ones. 1 GB of CSV takes 37 seconds and 126 MB of memory. The sandbox itself needs Linux, so its tests run in a container. On Windows and macOS files are read without it, for development only                      |
 | T2.2 Types and profile                   | Done         | Eight types, checked against a piece of the prototype's untidy sample. Seven kinds of contact detail or secret number are flagged                                                                                                                                          |
 | T2.3 Copies                              | Done         | Typed Parquet in parts, and only the parts that changed are written. From a made-up table of 20 million rows, one record takes 4 ms once warm and 18 ms from disk                                                                                                          |
+| T2.4 Upload and Sources pages            | Done         | A file is sent in pieces, and a lost connection or a closed page carries on from there. Preview, corrections, sources, dated copies and shape history. A workbook is read to the end. Settling a changed shape comes with T2.6                                             |
 
 ## Differences from the plan
 
@@ -56,3 +57,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **A small table has fewer than 256 parts,** and one of up to 50,000 rows has a single part. Otherwise every sync of a short table would write 256 tiny files.
 - **A copy has the fingerprint of its rows, not of its files,** so the same rows give the same one whatever order they came in and whichever program version wrote them.
 - **What somebody searched for in the trail is not written down when they download it,** only that they searched, because it may be a name (FR-112).
+- **The preview also lists every column,** with a tick, its type and its examples, and lets somebody say how the file should be read. The prototype only had a tick for each table.
+- **Each copy has a short list of its parts beside them in storage,** encrypted like the rest. The database keeps only the count of rows and the fingerprint, so a table of 20 million rows stays one small row there.
+- **A sync that finds nothing new makes no new copy.** The page then shows when it was last checked.
+- **The first piece of an upload is a few bytes longer than the others,** because the file's header goes in front of it. S3, MinIO and SeaweedFS accept that. A store that wants every piece the same size, such as Cloudflare R2, would refuse it.

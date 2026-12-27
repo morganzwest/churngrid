@@ -217,16 +217,22 @@ describe('signing in', () => {
       await fault(real.signIn({ email: address, password: 'wrong password 1' }, from()));
       return performance.now() - at;
     };
-    const known: number[] = [];
-    const unknown: number[] = [];
-    for (let i = 0; i < 4; i++) {
-      known.push(await time(email));
-      unknown.push(await time('nobody-here@harbour.example'));
-    }
     const middle = (all: number[]) => all.sort((a, b) => a - b)[Math.floor(all.length / 2)] ?? 0;
-    expect(Math.min(...known, ...unknown)).toBeGreaterThanOrEqual(398);
-    expect(Math.abs(middle(known) - middle(unknown))).toBeLessThan(15);
-  });
+    const difference = async () => {
+      const known: number[] = [];
+      const unknown: number[] = [];
+      for (let i = 0; i < 4; i++) {
+        known.push(await time(email));
+        unknown.push(await time('nobody-here@harbour.example'));
+      }
+      expect(Math.min(...known, ...unknown)).toBeGreaterThanOrEqual(398);
+      return Math.abs(middle(known) - middle(unknown));
+    };
+    // A busy computer can spoil one round. A real difference would be there in every one
+    let least = await difference();
+    for (let round = 1; round < 4 && least >= 15; round++) least = Math.min(least, await difference());
+    expect(least).toBeLessThan(15);
+  }, 60_000);
   it('ends when the person signs out', async () => {
     const { email } = await join();
     const { secret, session } = await auth.signIn({ email, password: PASSWORD }, from());

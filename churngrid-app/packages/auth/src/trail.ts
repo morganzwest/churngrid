@@ -18,7 +18,7 @@ import type { Place } from './organisations.ts';
 const PAGE = 25;
 const LINES_AT_ONCE = 1000;
 const DAY = 24 * 60 * 60_000;
-const { invitations, workspaces } = schema;
+const { invitations, sources, workspaces } = schema;
 type Filter = Omit<Wanted, 'upTo'>;
 
 /** The audit trail as people read it. An entry holds only IDs (FR-112), so the names are looked up each time. */
@@ -35,6 +35,10 @@ export class Trail {
       const found = await read(tx, filter, PAGE + 1);
       return { entries: await this.#named(tx, found.slice(0, PAGE)), more: found.length > PAGE };
     });
+  }
+  /** What the IDs of people and things in this organisation stand for. */
+  async names(place: Place, ids: string[]): Promise<Record<string, string>> {
+    return Object.fromEntries(await this.#in(place, (tx) => namesOf(tx, ids)));
   }
   /** For the list to choose from. */
   async people(place: Place): Promise<{ people: { id: string; name: string }[] }> {
@@ -138,6 +142,10 @@ async function namesOf(tx: Tx, all: string[]): Promise<Map<string, string>> {
       .select({ id: invitations.id, name: invitations.name })
       .from(invitations)
       .where(inArray(invitations.id, ids('inv')))),
+    ...(await tx
+      .select({ id: sources.id, name: sources.name })
+      .from(sources)
+      .where(inArray(sources.id, ids('src')))),
   ];
   return new Map(found.map((f) => [f.id, f.name]));
 }

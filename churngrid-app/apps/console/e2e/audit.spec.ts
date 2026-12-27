@@ -70,8 +70,11 @@ test('a long trail turns its pages', async ({ page }) => {
   const table = page.getByRole('region', { name: 'Entries' });
   const rows = table.locator('tbody tr');
   for (let i = 1; i <= 27; i++) {
+    // Each says how many entries there were, so no two are the same
+    const last = i > 1 ? await rows.first().innerText() : '';
     await check.click();
-    await expect(rows.first()).toContainText(`${i}`);
+    await expect(rows).toHaveCount(Math.min(i, 25));
+    await expect.poll(() => rows.first().innerText()).not.toBe(last);
     await expect(check).toBeEnabled();
   }
   await expect(rows).toHaveCount(25);

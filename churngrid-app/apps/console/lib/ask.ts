@@ -18,9 +18,12 @@ export class Refused extends Error {
 
 async function send(path: string, body?: object, token?: string): Promise<Response> {
   const headers = { 'content-type': 'application/json', ...(token ? { 'x-churngrid-token': token } : {}) };
+  return reach(path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : {});
+}
+async function reach(path: string, how: RequestInit): Promise<Response> {
   try {
     // biome-ignore lint/style/noRestrictedGlobals: in a browser, and only ever to our own address
-    return await fetch(`/api${path}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : {});
+    return await fetch(`/api${path}`, how);
   } catch {
     throw new Refused({ status: 0, detail: 'ChurnGrid cannot be reached. Check your connection and try again.' });
   }
@@ -34,6 +37,13 @@ export async function ask<T = unknown>(path: string, body?: object, token?: stri
   const said = await answer.json().catch(() => undefined);
   if (answer.ok && said !== undefined) return said as T;
   throw refused(answer.status, said);
+}
+
+/** Sends one piece of a file. */
+export async function sendBytes(path: string, bytes: ArrayBuffer, token: string, signal: AbortSignal): Promise<void> {
+  const headers = { 'content-type': 'application/octet-stream', 'x-churngrid-token': token };
+  const answer = await reach(path, { method: 'PUT', headers, body: bytes, signal });
+  if (!answer.ok) throw refused(answer.status, await answer.json().catch(() => undefined));
 }
 
 /** Asks for a file and hands it to the browser to save. */

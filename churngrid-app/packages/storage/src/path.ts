@@ -4,6 +4,8 @@ import type { Tenant } from '@churngrid/db';
 /** Everything that is kept as a file. Nobody outside this package writes or reads a path (SEC-3). */
 export type Item =
   | { kind: 'snapshot'; snapshot: string; table: string; part: number }
+  /** Which parts one table of a copy is made of, some of them in earlier copies. */
+  | { kind: 'manifest'; snapshot: string; table: string }
   | { kind: 'dataset'; dataset: string }
   | {
       kind: 'model';
@@ -11,7 +13,9 @@ export type Item =
       file: 'manifest' | 'model' | 'within-30' | 'within-60' | 'within-90' | 'within-180';
     }
   | { kind: 'report'; report: string; file: 'report.json' | 'report.pdf' }
-  | { kind: 'upload'; upload: string };
+  | { kind: 'upload'; upload: string }
+  /** What was found in an upload. There is another after each correction. */
+  | { kind: 'look'; upload: string; number: number };
 
 export const PARTS = 256;
 const MODEL_FILES = ['manifest', 'model', 'within-30', 'within-60', 'within-90', 'within-180'];
@@ -28,6 +32,12 @@ export function folderOf(tenant: Tenant): string {
   return `org/${id('organisation', tenant.orgId)}/ws/${id('workspace', tenant.workspaceId)}/`;
 }
 
+/** The folder of one copy, or of one table in it. */
+export const copyFolder = (tenant: Tenant, snapshot: string, table?: string) =>
+  `${folderOf(tenant)}snapshots/${id('snapshot', snapshot)}/${table ? `${id('table', table)}/` : ''}`;
+
+export const looksFolder = (tenant: Tenant, upload: string) => `${folderOf(tenant)}looks/${id('upload', upload)}/`;
+
 export function pathOf(tenant: Tenant, item: Item): string {
   const folder = folderOf(tenant);
   switch (item.kind) {
@@ -36,6 +46,8 @@ export function pathOf(tenant: Tenant, item: Item): string {
       const part = String(item.part).padStart(3, '0');
       return `${folder}snapshots/${id('snapshot', item.snapshot)}/${id('table', item.table)}/part-${part}.parquet`;
     }
+    case 'manifest':
+      return `${folder}snapshots/${id('snapshot', item.snapshot)}/${id('table', item.table)}/manifest.json`;
     case 'dataset':
       return `${folder}datasets/${id('dataset', item.dataset)}/rows.parquet`;
     case 'model':
@@ -44,5 +56,9 @@ export function pathOf(tenant: Tenant, item: Item): string {
       return `${folder}reports/${id('report', item.report)}/${oneOf(REPORT_FILES, item.file)}`;
     case 'upload':
       return `${folder}uploads/${id('upload', item.upload)}`;
+    case 'look':
+      if (!Number.isInteger(item.number) || item.number < 1 || item.number > 1000)
+        throw new Error('There is no such look');
+      return `${folder}looks/${id('upload', item.upload)}/${item.number}.json`;
   }
 }

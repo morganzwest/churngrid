@@ -17,7 +17,7 @@ import { anchorAll, append, compareWithAnchors } from '@churngrid/ledger';
 import { makeTenant, startDatabase, startObjects, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { decrypt, encrypt, type FileKey, HEADER, PIECE } from '../src/format.ts';
+import { decrypt, encrypt, encryptPart, type FileKey, HEADER, PIECE } from '../src/format.ts';
 import { connectStorage, type Item, LockedAnchors, prepareBuckets, Store } from '../src/index.ts';
 import { pathOf } from '../src/path.ts';
 
@@ -62,6 +62,24 @@ describe('the file format', () => {
     for (const [what, bytes] of Object.entries(altered))
       await expect(open(bytes, f.key), what).rejects.toThrow('damaged');
     await expect(open(locked, randomBytes(32))).rejects.toThrow('damaged');
+  });
+  it('is the same when it is made in parts', async () => {
+    const f = file();
+    for (const size of [0, 1, PIECE * 2, PIECE * 4, PIECE * 4 + 9]) {
+      const bytes = randomBytes(size);
+      const parts: Buffer[] = [];
+      for (let from = 0; from === 0 || from < size; from += PIECE * 2) {
+        const part = bytes.subarray(from, from + PIECE * 2);
+        parts.push(encryptPart(f, from, part, from + part.length === size));
+      }
+      expect(Buffer.concat(parts).equals(await gather(encrypt(of(bytes), f))), `${size}`).toBe(true);
+    }
+    for (const [from, length, last] of [
+      [5, PIECE, false],
+      [0, PIECE + 1, false],
+      [0, 0, false],
+    ] as const)
+      expect(() => encryptPart(f, from, randomBytes(length), last)).toThrow('whole pieces');
   });
   it('is the same one Python reads', async () => {
     // Fixed on purpose: the Python tests open this file and must write exactly the same bytes
@@ -219,6 +237,30 @@ describe('stored files', () => {
     expect((await store.readAll(harbour, to)).equals(bytes)).toBe(true);
     // The same pass does not replace what is there
     expect(run().status).not.toBe(0);
+  });
+  it('can arrive in parts, in any order and more than once', async () => {
+    const item: Item = { kind: 'upload', upload: newId('upload') };
+    const size = 6 * 1024 * 1024;
+    const bytes = randomBytes(size * 2 + 77);
+    const arriving = await store.begin(harbour, item);
+    const part = (number: number) => ({
+      number,
+      from: number * size,
+      bytes: bytes.subarray(number * size, (number + 1) * size),
+      last: number === 2,
+    });
+    const receipts: string[] = [];
+    for (const n of [2, 0, 1, 0]) receipts[n] = await store.add(harbour, arriving, part(n));
+    await expect(store.readAll(harbour, item)).rejects.toThrow();
+    await store.finish(harbour, arriving, receipts);
+    await store.finish(harbour, arriving, receipts);
+    expect((await store.readAll(harbour, item)).equals(bytes)).toBe(true);
+    expect((await store.pass(harbour, item)).size).toBe(bytes.length);
+
+    const other = await store.begin(harbour, { kind: 'upload', upload: newId('upload') });
+    await store.add(harbour, other, part(0));
+    for (let i = 0; i < 2; i++) await store.giveUp(harbour, other);
+    await expect(store.finish(harbour, other, receipts)).rejects.toThrow();
   });
   it('all go with their workspace, and nobody else’s do', async () => {
     const tenant = await makeTenant(t.db, 'Fernhill Gyms');

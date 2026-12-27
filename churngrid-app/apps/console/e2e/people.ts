@@ -45,11 +45,12 @@ export const code = (key: string, steps = 0) => codeAt(key, stepAt(new Date()) +
 export const setUp = async (page: Page) => {
   const key = await readKey(page);
   await page.getByLabel('Digit 1').click();
-  await page.keyboard.type(code(key));
+  const used = code(key);
+  await page.keyboard.type(used);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Save your recovery codes');
   const codes = await page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').allTextContents();
-  return { key, codes };
+  return { key, codes, used };
 };
 export const alert = (page: Page) => page.locator('main').getByRole('alert');
 /** Somebody new, signed in with both steps and looking at their workspaces. */

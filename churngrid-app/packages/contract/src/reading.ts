@@ -160,9 +160,17 @@ export const CopiedPart = z
   .meta({ id: 'CopiedPart' });
 export type CopiedPart = z.infer<typeof CopiedPart>;
 
+/** What the source page says about a column. It holds nothing out of the rows themselves. */
+export const ColumnStats = z
+  .strictObject({ name: ColumnName, blank: count, distinct: count, more: z.boolean() })
+  .meta({ id: 'ColumnStats' });
+export type ColumnStats = z.infer<typeof ColumnStats>;
+
 export const Copied = z
   .strictObject({
     rows: count,
+    // Only the ones that were copied
+    columns: z.array(ColumnStats).max(200),
     // Rows with nothing in the key column
     no_key: count,
     skipped: count,

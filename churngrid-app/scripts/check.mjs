@@ -55,7 +55,11 @@ const run = ([command, ...args]) =>
     child.on('close', (status) => done({ ok: status === 0, output, seconds: (Date.now() - at) / 1000 }));
   });
 
-// Some tests measure time, and would fail on a machine that is asked to do everything at once
+// Some tests measure time, and would fail on a machine that is asked to do everything at once.
+// The browsers fill a machine by themselves, so they come after everything else
+const BROWSERS = 'Console in a browser';
+const browsers = checks[BROWSERS];
+delete checks[BROWSERS];
 const waiting = Object.entries(checks).reverse();
 const results = [];
 const next = async () => {
@@ -66,7 +70,9 @@ const next = async () => {
     results.push({ name, ...result });
   }
 };
-await Promise.all(Array.from({ length: Math.max(3, Math.min(8, Math.floor(availableParallelism() / 2))) }, next));
+await Promise.all(Array.from({ length: Math.max(3, Math.min(6, Math.floor(availableParallelism() / 2))) }, next));
+waiting.push([BROWSERS, browsers]);
+await next();
 const failed = results.filter((r) => !r.ok);
 for (const r of failed) console.log(`\n--- ${r.name} ---\n${r.output.trim().slice(-6000)}`);
 console.log(

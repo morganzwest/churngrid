@@ -64,6 +64,16 @@ class High(RootModel[str]):
     root: Annotated[str, Field(max_length=80)]
 
 
+class ColumnStats(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=80, min_length=1)]
+    blank: Annotated[int, Field(ge=0, le=9007199254740991)]
+    distinct: Annotated[int, Field(ge=0, le=9007199254740991)]
+    more: bool
+
+
 class Misfit(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -342,6 +352,7 @@ class Copied(Message):
         extra="forbid",
     )
     rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    columns: Annotated[list[ColumnStats], Field(max_length=200)]
     no_key: Annotated[int, Field(ge=0, le=9007199254740991)]
     skipped: Annotated[int, Field(ge=0, le=9007199254740991)]
     shortened: Annotated[int, Field(ge=0, le=9007199254740991)]

@@ -1,0 +1,84 @@
+/** Everything a source needs, as in an installation: the database, storage, the reader and the worker. */
+import { randomBytes } from 'node:crypto';
+import { newId } from '@churngrid/contract';
+import { type Db, schema, type Tenant } from '@churngrid/db';
+import { Inside } from '@churngrid/egress';
+import { read } from '@churngrid/ledger';
+import { Worker, type WorkerLog } from '@churngrid/queue';
+import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
+import { startDatabase, startObjects, startReader } from '@churngrid/testing';
+import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
+import { LocalKey, Vault } from '@churngrid/vault';
+import { expect } from 'vitest';
+import { type Chosen, Copies, handlers, type Parts, Sources, Uploads } from '../src/index.ts';
+
+export type Workspace = Required<Tenant>;
+export async function start() {
+  const keys = makeTokenKeys();
+  const [t, objects, reader] = await Promise.all([startDatabase(), startObjects(), startReader(keys.publicKey)]);
+  const s3 = connectStorage(objects.connection);
+  await prepareBuckets(s3, { files: 'files', anchors: 'anchors' });
+  const store = new Store({ s3, bucket: 'files', vault: new Vault(new LocalKey(randomBytes(32))), db: t.db });
+  const parts: Parts = {
+    db: t.db,
+    store,
+    reader: new Inside(reader.address),
+    tokens: new TokenMaker(keys.privateKey),
+  };
+  const log: WorkerLog[] = [];
+  const work = () =>
+    new Worker({ db: t.db, handlers: handlers(parts), pollMs: 50, againMs: 100, log: (e) => log.push(e) }).start();
+  const copies = new Copies(store);
+  return {
+    t,
+    s3,
+    store,
+    parts,
+    log,
+    work,
+    copies,
+    uploads: new Uploads(parts),
+    sources: new Sources(parts, copies),
+    stop: () => Promise.all([t.stop(), objects.stop(), reader.stop()]),
+  };
+}
+export type Started = Awaited<ReturnType<typeof start>>;
+
+/** A made-up organisation with one workspace, and a person of its own. */
+export async function somebody(db: Db): Promise<Workspace> {
+  const tenant = {
+    orgId: newId('organisation'),
+    workspaceId: newId('workspace'),
+    actor: { kind: 'person', id: newId('user'), route: 'Console', address: null },
+  } as const;
+  const { orgId, workspaceId } = tenant;
+  await db.withTenant({ orgId, actor: tenant.actor }, async (tx) => {
+    await tx.insert(schema.organisations).values({ id: orgId, name: 'Harbour IT Support' });
+    await tx.insert(schema.workspaces).values({ id: workspaceId, orgId, name: 'UK clients' });
+  });
+  return tenant;
+}
+
+export const send = async (s: Started, who: Workspace, name: string, bytes: Buffer, modified = 1) => {
+  const { id, piece, have } = await s.uploads.start(who, { name, size: bytes.length, modified });
+  for (let n = 0; n * piece < bytes.length; n++)
+    if (!have.includes(n)) await s.uploads.piece(who, id, n, bytes.subarray(n * piece, (n + 1) * piece));
+  await s.uploads.finish(who, id);
+  return id;
+};
+export const looked = async (s: Started, who: Workspace, id: string) => {
+  await expect.poll(async () => (await s.uploads.state(who, id)).status, { timeout: 20_000 }).not.toBe('looking');
+  return s.uploads.state(who, id);
+};
+/** Every table, with the columns as the preview suggests them. */
+export const everything = (state: Awaited<ReturnType<typeof looked>>): Chosen[] =>
+  (state.found?.tables ?? []).map((t) => ({
+    name: t.name,
+    columns: t.columns.map(({ name, type, writing, flag }) => ({ name, type, writing, keep: !flag })),
+  }));
+export const settled = async (s: Started, who: Workspace, id: string) => {
+  await expect.poll(async () => (await s.sources.one(who, id)).status, { timeout: 20_000 }).not.toBe('syncing');
+  return s.sources.one(who, id);
+};
+export const trail = async (s: Started, who: Workspace) =>
+  (await s.t.db.withTenant(who, (tx) => read(tx, {}, 50))).map((e) => e.text);

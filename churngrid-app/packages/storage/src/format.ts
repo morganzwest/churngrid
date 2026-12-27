@@ -92,6 +92,20 @@ export async function* encrypt(source: AsyncIterable<Uint8Array>, file: FileKey)
   for await (const { piece, last } of pieces(source, PIECE)) yield lock(file.key, number++, last, piece);
 }
 
+/** Some of a file's pieces on their own, for one that arrives in parts. Every part but the last has whole pieces. */
+export function encryptPart(file: FileKey, from: number, bytes: Uint8Array, last: boolean): Buffer {
+  if (from % PIECE !== 0 || (!last && (bytes.length === 0 || bytes.length % PIECE !== 0)))
+    throw new RangeError('A part is made of whole pieces');
+  const out = from === 0 ? [header(file)] : [];
+  let at = 0;
+  do {
+    const end = Math.min(bytes.length, at + PIECE);
+    out.push(lock(file.key, (from + at) / PIECE, last && end === bytes.length, bytes.subarray(at, end)));
+    at = end;
+  } while (at < bytes.length);
+  return Buffer.concat(out);
+}
+
 /** Gives out only what has been checked. Whoever reads it must reach the end before trusting that it is whole. */
 export async function* decrypt(source: AsyncIterable<Uint8Array>, key: Uint8Array): AsyncGenerator<Buffer> {
   let number = 0;
