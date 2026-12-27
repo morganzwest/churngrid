@@ -19,7 +19,7 @@ export const test = base.extend<{ quiet: undefined; expected: RegExp[]; address:
     async ({ page, expected }, use) => {
       const said: string[] = [];
       page.on('console', (m) => {
-        if (m.type() === 'error' || m.type() === 'warning') said.push(m.text());
+        if (m.type() === 'error' || m.type() === 'warning') said.push(`${m.text()} ${m.location().url}`);
       });
       page.on('pageerror', (e) => said.push(String(e)));
       await use(undefined);

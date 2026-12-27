@@ -16,7 +16,9 @@ pnpm dev:up         # local database, storage and traces, with made-up data only
 pnpm db:migrate     # makes the roles and tables
 ```
 
-To look at it, run `pnpm try` and open `http://localhost:53000`. It uses a throwaway database and shows the emails it would have sent.
+To look at it, run `pnpm try` and open `http://localhost:53000`. It uses a throwaway database and shows the emails it would have sent. [docs/TRYING.md](docs/TRYING.md) goes through everything that works, with the records of a made-up firm.
+
+The tests need a few small servers in Docker: a database, object storage and a key service. They start when a test first asks for them, are shared by every test, use less than 750 MB together, and go away three minutes after the last one.
 
 | Local service       | Address                                 |
 | ------------------- | --------------------------------------- |
@@ -42,7 +44,7 @@ To look at it, run `pnpm try` and open `http://localhost:53000`. It uses a throw
 | `apps/console`      | The website. `/components` shows every control, in development only                                                 |
 | `apps/api`          | The API, the background worker, and the program that prepares a new version                                         |
 | `apps/guard`        | The guard as a program                                                                                              |
-| `packages/testing`  | A real throwaway database and made-up tenants for tests                                                             |
+| `packages/testing`  | Throwaway servers and made-up tenants for tests, and a made-up firm with three years of records                     |
 | `python/contract`   | The generated Python classes                                                                                        |
 | `packages/sources`  | Where data comes from: uploads, copies, and reading one record out of a copy                                        |
 | `python/service`    | What the reader and the engine share: tokens, encrypted files, and a limited process for each job                   |

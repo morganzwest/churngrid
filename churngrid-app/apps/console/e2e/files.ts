@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { crc32 } from 'node:zlib';
+import { makeWorkbook } from '@churngrid/testing/workbook';
 
 /** Made-up files, written to a folder of their own because a browser remembers when a file was last changed. */
 const folder = mkdtempSync(join(tmpdir(), 'churngrid-files-'));
@@ -42,59 +42,6 @@ export const broken = () =>
 export const large = (name: string) =>
   write(name, `client_id,note\n${Array.from({ length: 180_000 }, (_, i) => `C-${i},${'x'.repeat(90)}\n`).join('')}`);
 
-/** A small workbook with a sheet for each table, not compressed. */
-export function workbook(name: string, sheets: Record<string, (string | number)[][]>): string {
-  const xml = (body: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${body}`;
-  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-  const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-  const packages = 'http://schemas.openxmlformats.org/package/2006';
-  const names = Object.keys(sheets);
-  const cell = (v: string | number) =>
-    typeof v === 'number' ? `<c><v>${v}</v></c>` : `<c t="inlineStr"><is><t>${v}</t></is></c>`;
-  const files: Record<string, string> = {
-    '[Content_Types].xml': xml(
-      `<Types xmlns="${packages}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${names.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
-    ),
-    '_rels/.rels': xml(
-      `<Relationships xmlns="${packages}/relationships"><Relationship Id="rId1" Type="${office}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    ),
-    'xl/workbook.xml': xml(
-      `<workbook xmlns="${main}" xmlns:r="${office}"><sheets>${names.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
-    ),
-    'xl/_rels/workbook.xml.rels': xml(
-      `<Relationships xmlns="${packages}/relationships">${names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${office}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`,
-    ),
-    ...Object.fromEntries(
-      Object.values(sheets).map((rows, i) => [
-        `xl/worksheets/sheet${i + 1}.xml`,
-        xml(
-          `<worksheet xmlns="${main}"><sheetData>${rows.map((r) => `<row>${r.map(cell).join('')}</row>`).join('')}</sheetData></worksheet>`,
-        ),
-      ]),
-    ),
-  };
-  const parts: Buffer[] = [];
-  const list: Buffer[] = [];
-  let at = 0;
-  for (const [path, text] of Object.entries(files)) {
-    const [title, body] = [Buffer.from(path), Buffer.from(text)];
-    const about = Buffer.alloc(26);
-    about.writeUInt16LE(20, 0);
-    about.writeUInt32LE(crc32(body), 10);
-    about.writeUInt32LE(body.length, 14);
-    about.writeUInt32LE(body.length, 18);
-    about.writeUInt16LE(title.length, 22);
-    const local = Buffer.concat([Buffer.from('PK\x03\x04'), about, title, body]);
-    const place = Buffer.alloc(14);
-    place.writeUInt32LE(at, 10);
-    list.push(Buffer.concat([Buffer.from('PK\x01\x02\x14\x00'), about, place, title]));
-    parts.push(local);
-    at += local.length;
-  }
-  const end = Buffer.alloc(18);
-  end.writeUInt16LE(list.length, 4);
-  end.writeUInt16LE(list.length, 6);
-  end.writeUInt32LE(Buffer.concat(list).length, 8);
-  end.writeUInt32LE(at, 12);
-  return write(name, Buffer.concat([...parts, ...list, Buffer.from('PK\x05\x06'), end]));
-}
+/** A small workbook with a sheet for each table. */
+export const workbook = (name: string, sheets: Record<string, (string | number)[][]>) =>
+  write(name, makeWorkbook(Object.entries(sheets).map(([title, rows]) => ({ name: title, rows }))));

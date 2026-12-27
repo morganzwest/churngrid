@@ -1,0 +1,146 @@
+# Trying ChurnGrid
+
+This goes through everything that works today: accounts, workspaces, a team, bringing in data and the audit trail. It takes about 40 minutes. **ChurnGrid does not predict anything yet.** That comes next, with the same firm and the same data.
+
+You play Marta Ellis, who runs Harbour IT Support, a made-up firm that looks after computers for about 460 small companies in the south of England.
+
+## Start it
+
+You need Docker Desktop open, and a phone with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or any other). In a terminal, in this folder:
+
+```bash
+pnpm install    # once
+pnpm sample     # once: writes the firm's files into sample-data/
+pnpm try
+```
+
+After one or two minutes it says "Ready". These are the three pages you need:
+
+| Page                              | What it is                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| <http://localhost:53000>          | ChurnGrid                                                                            |
+| <http://localhost:53002>          | The emails it would have sent. Nothing leaves your computer. Reload to see a new one |
+| <http://localhost:53002/customer> | The firm's own database, with its sign-in and two buttons that change it             |
+
+Leave the terminal open. **When it stops, everything you did is gone**, and you begin again at step 1. Use made-up details only.
+
+## The files
+
+`pnpm sample` writes three folders into `sample-data/`. They look like what a firm's own systems export, untidiness included.
+
+| File                      | From                | Rows   | What is untidy about it                                                                                                                       |
+| ------------------------- | ------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clients.csv`             | The client database | 617    | Three clients entered twice, a test client, "Active", "active" and "Live", sectors spelled several ways, contact details that should stay out |
+| `contracts.xlsx`          | A shared workbook   | 2,248  | A title above the headings, a price list on a second sheet, and a hidden sheet                                                                |
+| `invoices.csv`            | The accounts        | 16,560 | Knows clients by an account code such as `FERN001`, not by the client ID. Names are written differently. Credit notes                         |
+| `support-tickets.csv`     | The helpdesk        | 54,154 | Three in a hundred have no client ID                                                                                                          |
+| `satisfaction-survey.tsv` | A survey tool       | 1,722  | Only a company name, typed by hand, and one broken line                                                                                       |
+
+The first folder was exported on 27 November 2026, the second on 24 December, and the third holds files with something wrong.
+
+## 1. Make an account
+
+1. Open ChurnGrid and choose to make an account. Organisation `Harbour IT Support`, name `Marta Ellis`, email `marta@harbour.example`, and a password of at least 12 characters, such as four unrelated words.
+2. Open the emails page and follow the link. Press "Confirm my email", then sign in.
+3. Scan the QR code with your authenticator app and type the six digits.
+4. Save the recovery codes. Each one signs you in once if you lose your phone.
+
+**Try to break it:** a password such as `password1234`, a wrong code, the link in the email a second time.
+
+## 2. Make a workspace
+
+Press "New workspace", call it `UK clients`, and create it. The Overview says that there is no data yet.
+
+## 3. Bring in the files
+
+Go to Sources, press "Add a source", then "Upload a file". Start with `clients.csv` from the first folder. Before anything is copied you see what ChurnGrid makes of it. Check that:
+
+- **Client ID** and **Accounts Ref** hold an ID, **Monthly Fee** a number although it is written `£1,253.45`, and **Client Since** a date with the day first.
+- **Contact Email** and **Contact Phone** are not ticked. Contact details stay out unless you ask for them.
+- Any type can be changed, and any column left out.
+
+Name it `Clients` and add it. A few seconds later its page shows the columns, copy `v1` and the first shape. Then add the other four in the same way:
+
+| File                      | What you should see                                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contracts.xlsx`          | The headings are on row 4. "Workings" was left out because it is hidden. Two tables. "Renews Itself" is a category, because some say "Monthly" |
+| `invoices.csv`            | **Account** holds an ID, although it repeats                                                                                                   |
+| `support-tickets.csv`     | The largest, about 8 MB. **Reopened** holds yes or no, and **Rating** is mostly blank, as it is in real life                                   |
+| `satisfaction-survey.tsv` | One row had more values than headings and was left out. It says which row                                                                      |
+
+## 4. Bring in newer files
+
+1. Open `Clients`, press "Replace the file" and choose `clients.csv` from the second folder. There is a copy `v2` with 622 rows, and `v1` stays as it was.
+2. Do the same for `Satisfaction survey`. Nobody was asked in December, so nothing changed: there is no new copy, and the audit trail says "Synced. Nothing had changed".
+
+## 5. Files with something wrong
+
+Use the third folder. ChurnGrid should say what is wrong in words you would send to a colleague.
+
+| File                            | Where                           | What you should see                                                                                                     |
+| ------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `clients, a column renamed.csv` | "Replace the file" on `Clients` | "Changed shape", and which column has gone. The last good copy stays in use. Replace it with the right file to carry on |
+| `clients, cut off.csv`          | "Add a source"                  | A quotation mark is never closed, and the line it starts on                                                             |
+| `clients, with a password.xlsx` | "Add a source"                  | It is an older file or has a password, and what to do about it                                                          |
+
+Then try files of your own making: a photo renamed to `.csv`, an empty file, a workbook with ten sheets. Closing the page in the middle of a large upload should also be harmless: choose the same file again and it carries on.
+
+## 6. Connect a database
+
+1. Open the firm's database page. In ChurnGrid, "Add a source", then "PostgreSQL". Copy the host, port, database, user and password across, and press "Test and list tables".
+2. It refuses, because nobody it knows has signed the certificate. Copy the certificate into the field that has opened, and test again.
+3. Three tables appear. Look at the columns of each, name it `Harbour database`, and add them.
+4. Press "Sync now". Nothing has changed, so there is no new copy.
+5. On the database page press "Let a week pass", then "Sync now" again. Copy `v2` has the new tickets, invoices and clients. Only rows that changed are asked for.
+6. Press "Rename a column", then sync. The source stops with "Changed shape" and keeps its last good copy. Give the column its name back, and sync once more.
+
+**Try to break it:** a wrong password (five in a row and ChurnGrid stops trying for 15 minutes, so that it cannot lock the account), or `127.0.0.1` or `localhost` as the host.
+
+## 7. Invite somebody
+
+1. In Team, invite `Tom Ashdown`, `tom@harbour.example`, as a Viewer. The email appears on the emails page.
+2. Open its link in a **private window**, or you will still be Marta. Choose a password and add a second entry to your authenticator app.
+3. Tom can look at things and change nothing. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once.
+4. Try to leave as Marta. An organisation always keeps one Owner.
+
+## 8. Read the audit trail
+
+Everything above is in it. Search, use the Filter button, and open an entry. "Check the chain" works out every fingerprint again, and "Download" gives you the same entries as a file. The second tab has sign-ins and team changes.
+
+## 9. Your account and the look of it
+
+Click the person at the top right. Change the colours, see where you are signed in, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
+
+## What is not there yet
+
+- **Predictions**, and everything around them: the data map, risk scores, reasons, reports, actions, versions. The prototype, in the `churngrid` repository, shows how they will look.
+- **Schedules.** A sync only runs when you press the button.
+- **Settling a changed column.** ChurnGrid stops and says which one has gone. Saying "it is the same column" is the next thing to be built.
+- **HubSpot**, API keys, company sign-on, and most settings.
+- **Real emails.** They only appear on the emails page.
+- It keeps nothing after it stops when it is started with `pnpm try`.
+
+## What to look out for
+
+The most useful things to write down are a sentence you had to read twice, a moment when you did not know what to do next, anything slow, and anything the data clearly says that ChurnGrid got wrong.
+
+---
+
+## What is hidden in the data
+
+_Leave this until predictions work, if you would like to judge them fairly._
+
+Each client was simulated month by month. Something happened to them first, and only afterwards did it show in the tickets, invoices or surveys. By 27 November 2026, 154 clients had left:
+
+| Why they really left                                     | Clients | Where it shows                                                                        |
+| -------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------- |
+| A bad spell of service                                   | 63      | More tickets, slower first replies, reopened tickets, lower ratings and survey scores |
+| They were trying out another firm                        | 23      | Hardly any tickets, and no answer to surveys                                          |
+| Money was short                                          | 20      | Invoices paid weeks later, and fewer people covered                                   |
+| Their account manager, Callum Reid, left on 13 June 2025 | 9       | "Manager Since" in the months after that                                              |
+| The price rise of April 2025                             | 5       | The monthly fee                                                                       |
+| No particular reason, or a company that closed           | 34      | Nowhere. Nobody could have known, so no model should claim to                         |
+
+People mostly leave when a contract is about to end, and small clients leave more readily than large ones. Two things are traps. **Leaving Reason** and **Status** are only filled in once somebody has gone, so a model that uses them is cheating, and ChurnGrid has to notice. **How They Found Us** and **Payment Method** mean nothing at all.
+
+A simple model that learns from the first two years and is tested on the months after puts just over half of those who then left into its riskiest tenth. ChurnGrid should do at least as well.

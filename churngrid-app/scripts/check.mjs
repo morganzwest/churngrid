@@ -1,5 +1,6 @@
 // Runs the checks side by side and prints only what failed. `--fast` leaves out the ones that need Docker or the network.
 import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { delimiter, resolve } from 'node:path';
 
@@ -23,21 +24,22 @@ const checks = {
   'Python tests: service': uv('service', 'pytest', 'python/service'),
   'Python tests: reader': uv('reader', 'pytest', '-c', 'python/reader/pyproject.toml', 'python/reader'),
   'Contract, token and guard tests': ['vitest', 'run', 'packages/contract', 'packages/tokens', 'packages/egress'],
-  'Interface tests': ['vitest', 'run', 'packages/ui'],
+  'Interface and sample tests': ['vitest', 'run', 'packages/ui', 'packages/testing'],
   'Console in a browser': ['pnpm', '--filter', '@churngrid/console', 'exec', 'playwright', 'test'],
-  ...(fast
-    ? {}
-    : {
-        'Database, audit and vault tests': ['vitest', 'run', 'packages/db', 'packages/ledger', 'packages/vault'],
-        'Accounts tests': ['vitest', 'run', 'packages/auth'],
-        'API and email tests': ['vitest', 'run', 'apps/api', 'packages/mail'],
-        'Queue tests': ['vitest', 'run', 'packages/queue'],
-        'Reader, shut in on Linux': ['node', 'scripts/reader-test.mjs'],
-        'Storage tests': ['vitest', 'run', 'packages/storage'],
-        'Sources tests': ['vitest', 'run', 'packages/sources'],
-        'Known faults in packages': ['pnpm', 'audit', '--audit-level', 'moderate'],
-      }),
 };
+// One after another, because they share a small database server
+const withDocker = fast
+  ? {}
+  : {
+      'Database, audit and vault tests': ['vitest', 'run', 'packages/db', 'packages/ledger', 'packages/vault'],
+      'Accounts tests': ['vitest', 'run', 'packages/auth'],
+      'API and email tests': ['vitest', 'run', 'apps/api', 'packages/mail'],
+      'Queue tests': ['vitest', 'run', 'packages/queue'],
+      'Reader, shut in on Linux': ['node', 'scripts/reader-test.mjs'],
+      'Storage tests': ['vitest', 'run', 'packages/storage'],
+      'Sources tests': ['vitest', 'run', 'packages/sources'],
+    };
+if (!fast) checks['Known faults in packages'] = ['pnpm', 'audit', '--audit-level', 'moderate'];
 
 const env = { ...process.env, NO_COLOR: '1' };
 const path = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
@@ -62,19 +64,25 @@ const browsers = checks[BROWSERS];
 delete checks[BROWSERS];
 const waiting = Object.entries(checks).reverse();
 const results = [];
-const next = async () => {
-  for (let check = waiting.shift(); check; check = waiting.shift()) {
+const next = async (from = waiting) => {
+  for (let check = from.shift(); check; check = from.shift()) {
     const [name, command] = check;
     const result = await run(command);
     console.log(`${result.ok ? 'ok    ' : 'FAILED'} ${name} (${result.seconds.toFixed(1)}s)`);
     results.push({ name, ...result });
   }
 };
-await Promise.all(Array.from({ length: Math.max(3, Math.min(6, Math.floor(availableParallelism() / 2))) }, next));
+const lanes = Math.max(3, Math.min(5, Math.floor(availableParallelism() / 2)));
+await Promise.all([next(Object.entries(withDocker)), ...Array.from({ length: lanes }, () => next())]);
 waiting.push([BROWSERS, browsers]);
 await next();
 const failed = results.filter((r) => !r.ok);
-for (const r of failed) console.log(`\n--- ${r.name} ---\n${r.output.trim().slice(-6000)}`);
+if (failed.length) mkdirSync('test-results', { recursive: true });
+for (const r of failed) {
+  const all = `test-results/${r.name.toLowerCase().replaceAll(/\W+/g, '-')}.txt`;
+  writeFileSync(all, r.output);
+  console.log(`\n--- ${r.name} (all of it: ${all}) ---\n${r.output.trim().slice(-6000)}`);
+}
 console.log(
   `\n${results.length - failed.length} of ${results.length} checks passed in ${((Date.now() - started) / 1000).toFixed(0)}s`,
 );

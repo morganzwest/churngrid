@@ -1,13 +1,14 @@
-// Starts the console exactly as it ships, on this machine only
+// Starts the console exactly as it ships, on this machine only. Its port and the API's can be given
 import { cpSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+const [port = '53010', api = '53011'] = process.argv.slice(2);
 const at = (path) => fileURLToPath(new URL(`../.next/${path}`, import.meta.url));
 cpSync(at('static'), at('standalone/apps/console/.next/static'), { recursive: true });
 Object.assign(process.env, {
-  PORT: '53010',
+  PORT: port,
   HOSTNAME: 'localhost',
-  CHURNGRID_API: 'http://127.0.0.1:53011',
+  CHURNGRID_API: `http://127.0.0.1:${api}`,
   CHURNGRID_COMPONENTS: 'on',
   NODE_ENV: 'production',
 });

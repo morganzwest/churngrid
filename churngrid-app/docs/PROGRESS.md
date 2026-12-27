@@ -22,6 +22,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 | T2.2 Types and profile                   | Done         | Eight types, checked against a piece of the prototype's untidy sample. Seven kinds of contact detail or secret number are flagged                                                                                                                                          |
 | T2.3 Copies                              | Done         | Typed Parquet in parts, and only the parts that changed are written. From a made-up table of 20 million rows, one record takes 4 ms once warm and 18 ms from disk                                                                                                          |
 | T2.4 Upload and Sources pages            | Done         | A file is sent in pieces, and a lost connection or a closed page carries on from there. Preview, corrections, sources, dated copies and shape history. A workbook is read to the end. Settling a changed shape comes with T2.6                                             |
+| T2.5 PostgreSQL                          | Done         | Test and list tables, then copy, over TLS and only through the guard. A sync asks for changed rows only, and ends up the same as a whole read. Tried on versions 13 and 18 in containers, not on a hosted one such as Amazon RDS                                           |
 
 ## Differences from the plan
 
@@ -59,5 +60,11 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **What somebody searched for in the trail is not written down when they download it,** only that they searched, because it may be a name (FR-112).
 - **The preview also lists every column,** with a tick, its type and its examples, and lets somebody say how the file should be read. The prototype only had a tick for each table.
 - **Each copy has a short list of its parts beside them in storage,** encrypted like the rest. The database keeps only the count of rows and the fingerprint, so a table of 20 million rows stays one small row there.
+- **PostgreSQL is read with `pg8000`,** which is written in Python, so a hostile server has no C code to attack. Rows arrive as one `copy` stream.
+- **A sync counts the rows as well as asking for changed ones,** because a deleted row says nothing. If the numbers do not add up, or some rows have no date, every row is read. Every row is also read once a week, which puts right a change that left no trace.
+- **A yes-or-no column with a rare third word is a category.** The plan lets one value in twenty be blank, but "notice" beside "active" and "left" is the one that matters most.
+- **An ID that repeats is still an ID,** when it looks like a code or its name says so. Otherwise the client of each invoice would be a category with hundreds of values.
+- **Icons are IBM Carbon's outlines, copied in by a script,** not Lucide. Their package is not installed, because it reports its use to IBM. The notice is in `packages/ui/THIRD-PARTY.md`.
+- **The tests share a few small servers,** which they start themselves, instead of one container for each test file.
 - **A sync that finds nothing new makes no new copy.** The page then shows when it was last checked.
 - **The first piece of an upload is a few bytes longer than the others,** because the file's header goes in front of it. S3, MinIO and SeaweedFS accept that. A store that wants every piece the same size, such as Cloudflare R2, would refuse it.
