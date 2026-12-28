@@ -139,6 +139,9 @@ grant update (reason, refusal) on churngrid.promotions to churngrid_privacy;
 grant delete, update (records, high_records, medium_records, value, unvalued, results, rows)
   on churngrid.runs to churngrid_privacy;
 
+-- For a record that was erased while HubSpot waited for its score. There, that can be the ID itself
+grant update (object_id) on churngrid.hubspot_calls to churngrid_app;
+
 -- As it was, with one rule more: an erasure or a clearing changes files that everything else reads, so nothing else of its
 -- workspace runs beside it. An erasure that waits lets nothing new begin. A clearing takes its turn when nobody is at work
 create or replace function churngrid.job_claim(p_kinds text[], p_lease text, p_seconds integer, p_share integer)

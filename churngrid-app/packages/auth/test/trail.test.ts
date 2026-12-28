@@ -52,11 +52,16 @@ describe('the audit trail', () => {
     const { place } = await owner();
     const { tenant } = place;
     await on.auth.organisations.denied(place, 'Delete a workspace or a question');
-    const [last] = await on.t.db.withTenant(tenant, (tx) => read(tx, {}, 1));
-    if (!last) throw new Error('Nothing was written');
-    const text = beginning(tenant.orgId, last.seq, Buffer.from(last.hash, 'hex'));
-    const { version, mark } = await on.t.db.withTenant(tenant, (tx) => on.vault.mark(tx, tenant.orgId, text));
     await on.auth.organisations.denied(place, 'Delete a workspace or a question');
+    /** Signs the entry before the newest, as it is now. */
+    const sign = () =>
+      on.t.db.withTenant(tenant, async (tx) => {
+        const last = (await read(tx, {}, 2))[1];
+        if (!last) throw new Error('Nothing was written');
+        const text = beginning(tenant.orgId, last.seq, Buffer.from(last.hash, 'hex'));
+        return { last, ...(await on.vault.mark(tx, tenant.orgId, text)) };
+      });
+    let { last, version, mark } = await sign();
     const keeper = connect(on.t.urls.privacy, { max: 1 });
     const clear = (seq: number) =>
       keeper.withTenant(tenant, (tx) => tx.execute(sql`select churngrid.ledger_clear(${seq}, ${version}, ${mark})`));
@@ -64,6 +69,8 @@ describe('the audit trail', () => {
       cause: { message: 'Entries of the last 12 months stay' },
     });
     await ageTrail(on.t, tenant.orgId, 400);
+    // Their fingerprints are others now, because the day is part of them
+    ({ last, version, mark } = await sign());
     await clear(last.seq);
     expect(await on.auth.trail.check(place)).toMatchObject({ ok: true });
     await expect(clear(last.seq + 100)).rejects.toThrow();
