@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FILE, type Read } from './call.ts';
+import { BooksError, FILE, type Read } from './call.ts';
 import type { Service } from './service.ts';
 
 /** Written by Google's public documentation (docs/GOOGLE-SHEETS.md). Nothing here has met the real service yet. */
@@ -11,7 +11,9 @@ const WORKBOOK = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sh
 
 const File = z.object({ name: z.string(), mimeType: z.string(), trashed: z.boolean().optional() });
 const About = z.object({ user: z.object({ permissionId: z.string().regex(/^[\w-]{1,100}$/) }) });
-const about = (read: Read, id: string) => read(`${DRIVE}/files/${id}?fields=name,mimeType,trashed`, File);
+// Without the last of these, Google says that a sheet in a shared drive does not exist
+const about = (read: Read, id: string) =>
+  read(`${DRIVE}/files/${id}?fields=name,mimeType,trashed&supportsAllDrives=true`, File);
 
 /** One sheet, which somebody chooses at Google while they approve ChurnGrid (FR-175). */
 export interface Sheets extends Service {
@@ -53,8 +55,11 @@ export const sheets: Sheets = {
     return { id: named, name: name.trim() || 'Google sheet', account: user.permissionId };
   },
   still: async (read, id) => !(await about(read, id)).trashed,
-  workbook: (read, id) =>
-    read(`${DRIVE}/files/${id}/export?mimeType=${encodeURIComponent(WORKBOOK)}`, FILE, { accept: '*/*' }),
+  async workbook(read, id) {
+    // Google may go on giving out what somebody has thrown away
+    if ((await about(read, id)).trashed) throw new BooksError('denied');
+    return read(`${DRIVE}/files/${id}/export?mimeType=${encodeURIComponent(WORKBOOK)}`, FILE, { accept: '*/*' });
+  },
 
   /** This ends every approval of the same person, so it is not for one that led to no sheet. */
   async end(line, _, { refresh }, _read, id) {

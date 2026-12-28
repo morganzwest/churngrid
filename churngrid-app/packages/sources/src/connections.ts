@@ -95,7 +95,9 @@ export class Connections {
     const where = region === null || folder === null ? {} : { region, folder };
     // Whoever uses a key at Amazon gave its address, and the form asks for a key because of that
     const at = region !== null && isRole(user) ? '' : host;
-    return { ...known, now: { host: at, port, database, user, authority: authority ?? '', ...where } };
+    // Nobody signs in with what stands there for an approval. For a sheet that is open to anybody, it is as good as a link
+    const name = isApproved(row.kind) ? '' : user;
+    return { ...known, now: { host: at, port, database, user: name, authority: authority ?? '', ...where } };
   }
 
   /** Seals the password and asks for a first look, which signs in and lists the tables. */
@@ -366,16 +368,30 @@ const SHEET_PAGE = /^\/spreadsheets\/(u\/\d+\/)?d\/(?!e\/)[^/]+(\/(edit|view|pre
 function checkLink(given: string): URL {
   const link = given.trim();
   if (!link) throw wrong('link', 'Paste the link.');
-  if (/^http:/i.test(link)) throw wrong('link', 'ChurnGrid only connects over https.');
+  if (/^http:/i.test(link))
+    throw wrong(
+      'link',
+      'This link starts with http, which is not encrypted. Try the same link with https:// at the start.',
+    );
   const url = URL.canParse(link) ? new URL(link) : undefined;
-  if (url?.protocol !== 'https:') throw wrong('link', 'This is not a link. It starts with https://');
-  if (link.length > LONGEST_LINK) throw wrong('link', 'This link is too long.');
+  if (url?.protocol !== 'https:')
+    throw wrong('link', 'This is not a whole link. Copy all of it, from https:// to the end.');
+  if (link.length > LONGEST_LINK || url.hostname.length > 253) throw wrong('link', 'This link is too long.');
   if (url.username || url.password) throw wrong('link', 'Leave out the name and the password in front of the server.');
-  if (!portOk('web', Number(url.port || 443))) throw wrong('link', 'This port belongs to another kind of service.');
+  if (!portOk('web', Number(url.port || 443)))
+    throw wrong(
+      'link',
+      'ChurnGrid cannot use the number after the name of the server. Ask whoever gave you the link for one without it.',
+    );
   if (url.hostname === 'docs.google.com' && SHEET_PAGE.test(url.pathname))
     throw wrong(
       'link',
       'This is the page on which people edit the sheet. Connect it as Google Sheets instead, or make a link with the steps below.',
+    );
+  if (url.hostname === 'docs.google.com' && /\/pub(html)?$/.test(url.pathname) && !url.searchParams.has('output'))
+    throw wrong(
+      'link',
+      'This link shows the sheet as a web page. Publish it again, and choose “Comma-separated values (.csv)”.',
     );
   // It is for a browser, and no server ever hears it
   url.hash = '';

@@ -47,6 +47,8 @@ export type Read = <T>(url: string, shape: z.ZodType<T>, headers?: Record<string
 
 /** One answer holds up to a thousand invoices. */
 const MOST = 32 * 1024 * 1024;
+/** A file is made while ChurnGrid waits for it. */
+const MAKING = 2 * 60_000;
 const TRIES = 8;
 /** So often nobody answers before that is taken for what it is. */
 const TRIES_AWAY = 4;
@@ -100,11 +102,9 @@ export class Line {
         signal?.throwIfAborted();
         const authorization = `Bearer ${await access(another)}`;
         another = false;
-        const answer = await this.#send({
-          method: 'GET',
-          url,
-          headers: { accept: 'application/json', ...headers, authorization },
-        }).catch((error) => {
+        const asked = { method: 'GET', url, headers: { accept: 'application/json', ...headers, authorization } };
+        const making = (shape as z.ZodType) === FILE ? MAKING : undefined;
+        const answer = await this.#send(asked, making).catch((error) => {
           if (!(error instanceof BooksError)) throw error;
           return error;
         });
@@ -137,9 +137,9 @@ export class Line {
     if (answer.status >= 300 && answer.status !== 404) throw problemOf(answer);
   }
 
-  async #send(request: Parameters<Outside['send']>[1]): Promise<Answer> {
+  async #send(request: Parameters<Outside['send']>[1], wait?: number): Promise<Answer> {
     try {
-      return await this.#outside.send(this.behalf, request, MOST);
+      return await this.#outside.send(this.behalf, request, MOST, wait);
     } catch (error) {
       if (error instanceof EgressError) throw new BooksError(error.problem === 'answer-too-large' ? 'unclear' : 'away');
       throw error;
@@ -162,7 +162,7 @@ const pause = (ms: number, signal?: AbortSignal) =>
 const problemOf = ({ status, body }: Answer) => {
   // Google says no to many things with the same number
   const reason = status === 403 || status === 404 ? /"reason":\s*"(\w+)"/.exec(body)?.[1] : undefined;
-  if (reason && /rateLimitExceeded$/i.test(reason)) return new BooksError('busy');
+  if (reason && /(rate|daily)LimitExceeded$/i.test(reason)) return new BooksError('busy');
   if (reason === 'exportSizeLimitExceeded') return new BooksError('too-many');
   if (reason === 'accessNotConfigured') return new BooksError('app');
   if (reason === 'notFound') return new BooksError('denied');

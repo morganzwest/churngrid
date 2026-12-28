@@ -448,15 +448,9 @@ export class Sources {
   /** Another address, or the sign-in entered again (FR-34). It must hold the same tables. */
   async reconnect(tenant: Workspace, form: { id: string; connection: string }): Promise<void> {
     const next = await this.#database(tenant, form.connection);
-    await this.#in(tenant, async (tx) => {
+    const after = await this.#in(tenant, async (tx) => {
       const source = await here(tx, form.id);
       if (source.kind !== next.kind) throw gone();
-      const lost = (await tables_(tx, form.id)).find((t) => !next.found.tables.some((f) => f.name === t.name));
-      if (lost)
-        throw isFetched(source.kind)
-          ? wrong('link', `There is no table called “${lost.label}” here.`)
-          : wrong('database', `There is no table called “${lost.label}” here that the sign-in may read.`);
-      await claim(tx, form.id);
       const [old] = await tx
         .select()
         .from(connections)
@@ -466,14 +460,35 @@ export class Sources {
           'not-allowed',
           `This source is “${old.database}” in ${APPROVED[old.kind]}, and you approved “${next.detail}”. Connect the same ${old.kind === 'sheets' ? 'sheet' : 'company'}, or add the other one as a source of its own.`,
         );
+      const tables = await tables_(tx, form.id);
+      const lost = tables.find((t) => !next.found.tables.some((f) => f.name === t.name));
+      if (lost)
+        throw source.kind === 'sheets'
+          ? wrong(
+              'link',
+              `This sheet has no tab called “${lost.label}” that can be read. Give the tab its old name back in Google Sheets, or show it again. Then connect again.`,
+            )
+          : source.kind === 'link'
+            ? wrong('link', `The file at this link has no table called “${lost.label}”. Use a link to the same table.`)
+            : wrong('database', `There is no table called “${lost.label}” here that the sign-in may read.`);
+      await claim(tx, form.id);
       await tx.update(sources).set({ detail: next.detail }).where(eq(sources.id, form.id));
       // It may be another database, where the last copy says nothing about what has changed
       await tx.update(sourceTables).set({ synced: null }).where(eq(sourceTables.sourceId, form.id));
-      // What somebody corrected in the first preview goes on (FR-177)
-      if (old) await tx.update(connections).set({ choices: old.choices }).where(eq(connections.id, form.connection));
+      // What somebody corrected in the first preview goes on (FR-177). The rows above the headings may have gone, though,
+      // and then all the columns were found without that
+      if (old && isFetched(old.kind)) {
+        const shape = await shapeOf(tx, form.id);
+        const found = tables.every((t) => {
+          const now = next.found.tables.find((f) => f.name === t.name)?.columns ?? [];
+          return shape.tables[t.id]?.every((c) => now.some((n) => n.name === c.name));
+        });
+        const { encoding } = old.choices;
+        const choices = found ? (encoding ? { encoding } : {}) : old.choices;
+        await tx.update(connections).set({ choices }).where(eq(connections.id, form.connection));
+      }
       await next.take(tx, form.id);
-      // The approval is the same one over there, so it is not given back
-      if (old) await forget(this.#o, tx, tenant, old);
+      const after = old && (await forget(this.#o, tx, tenant, old));
       await append(tx, tenant, {
         type: 'source.changed',
         text: isApproved(source.kind)
@@ -483,7 +498,10 @@ export class Sources {
             : 'Sign-in changed',
         ref: form.id,
       });
+      return after;
     });
+    // Somebody else may have approved it now. The approval before is given back, unless it is the same one over there
+    await after?.();
   }
 
   /** A newer version of the same file. Its columns are compared with the last ones while it is copied. */

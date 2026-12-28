@@ -5,7 +5,7 @@ import { Flow } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useAt, wait } from './add-file.tsx';
-import { ask, goTo, useForm, valuesOf } from './ask.ts';
+import { ask, goTo, Refused, useForm, valuesOf } from './ask.ts';
 import { Moment } from './frame.tsx';
 import { useHere } from './inside.tsx';
 import type { AboutSignIn, ConnectionState } from './sources.ts';
@@ -52,18 +52,26 @@ export function useDatabase() {
     },
     [at, me.token],
   );
-  const follow = useCallback(
+  /** What came of it, or nothing when somebody has gone on meanwhile. */
+  const settled = useCallback(
     async (id: string, mine: AbortController) => {
-      open.current = id;
       for (;;) {
         const state = await ask<ConnectionState>(`${at}/connections/one?id=${id}`);
         if (mine.signal.aborted) return;
-        if (state.status !== 'testing') return setConnection(state);
+        if (state.status !== 'testing') return state;
         await wait(500, mine.signal);
         if (mine.signal.aborted) return;
       }
     },
     [at],
+  );
+  const follow = useCallback(
+    async (id: string, mine: AbortController) => {
+      open.current = id;
+      const state = await settled(id, mine);
+      if (state) setConnection(state);
+    },
+    [settled],
   );
   const begin = async (path: string, given: object) => {
     drop();
@@ -86,8 +94,17 @@ export function useDatabase() {
     going.current?.abort();
     const mine = new AbortController();
     going.current = mine;
-    await ask(`${at}/connections/again`, { id: open.current, choices }, me.token);
-    await follow(open.current, mine);
+    const read = async (choices: FileChoices) => {
+      await ask(`${at}/connections/again`, { id: open.current, choices }, me.token);
+      return settled(open.current, mine);
+    };
+    const state = await read(choices);
+    if (state?.status !== 'refused') return state && setConnection(state);
+    // Back to how it was, so that nobody has to begin again because of one wrong number
+    const before = await read(connection?.choices ?? {});
+    if (before?.status !== 'ready') return before && setConnection(before);
+    const why = state.problem ? ` ${state.problem.refusal.title}.` : '';
+    throw new Refused({ status: 422, detail: `That did not work.${why} Nothing was changed. Check it and try again.` });
   };
   /** Goes on with one that somebody approved over there. */
   const resume = useCallback(

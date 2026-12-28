@@ -333,7 +333,9 @@ export class Store {
 
   /** What was found in an upload or a database. It quotes a few rows of it. */
   async removeLooks(tenant: Tenant, of: string): Promise<void> {
-    await this.#removeAll(looksFolder(tenant, of));
+    const folder = looksFolder(tenant, of);
+    await this.#giveUpAll(folder);
+    await this.#removeAll(folder);
   }
 
   /** Whatever a scoring run has written. */
@@ -343,15 +345,19 @@ export class Store {
 
   /** Records that were sent together, and their answers. */
   async removeBatch(tenant: Tenant, batch: string): Promise<void> {
-    const Prefix = batchFolder(tenant, batch);
-    // Whoever wrote one may have died half way, and its parts are in no list of files
+    const folder = batchFolder(tenant, batch);
+    await this.#giveUpAll(folder);
+    await this.#removeAll(folder);
+  }
+
+  /** Whoever wrote a file may have died half way, and its parts are in no list of files. */
+  async #giveUpAll(Prefix: string): Promise<void> {
     const { Uploads = [] } = await this.#s3.send(new ListMultipartUploadsCommand({ Bucket: this.#bucket, Prefix }));
     for (const { Key, UploadId } of Uploads)
       if (Key?.startsWith(Prefix))
         await this.#s3.send(new AbortMultipartUploadCommand({ Bucket: this.#bucket, Key, UploadId })).catch((error) => {
           if (!missing(error)) throw error;
         });
-    await this.#removeAll(Prefix);
   }
 
   /** Every file of a workspace. Gives back how many there were. */

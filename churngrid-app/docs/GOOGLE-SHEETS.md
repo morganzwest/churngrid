@@ -9,8 +9,10 @@ Written on 28 December 2026 from Google's public documentation. **Nothing here h
 - Every copy fetches the whole sheet as a workbook, in one call, so all tabs are of the same moment and dates are really dates. The reader then opens it like a file that somebody uploads. Hidden tabs and tabs without a table are left out, and the dialog says which.
 - The workbook is kept encrypted while it is read, and deleted right after.
 - A sheet can be copied every hour. That is one call each time.
-- Once a day ChurnGrid looks whether it can still read the sheet. If it was deleted, is no longer shared, or the approval was taken back, the source says so and is not copied by itself any more.
-- Removing the source deletes the tokens. It ends the approval at Google too, unless another source of the installation lives by the same Google account.
+- A tab that was renamed or hidden stops the copy, and the source says which one it was. With its old name back, the next copy works.
+- Every copy looks first whether the sheet is in the bin, because Google may go on giving it out. Once a day ChurnGrid also looks whether it can still read the sheet. If it was deleted, is no longer shared, or the approval was taken back, the source says so and is not copied by itself any more.
+- Removing the source deletes the tokens. It ends the approval at Google too, unless another source of the installation lives by the same Google account. The same happens to the approval before when somebody else connects the sheet again.
+- The ID of the sheet is kept beside the sealed tokens, and is not sealed itself. For a sheet that is open to anybody with the link, whoever knows the ID can open it. ChurnGrid never shows it.
 - Only reading calls leave for Google Drive and Google Sheets. The one way out (`packages/egress/src/client.ts`) refuses any other before it is sent, except the ones that ask for tokens or end them.
 
 ## Setting it up
@@ -36,7 +38,7 @@ In the [Google Cloud console](https://console.cloud.google.com):
 | Which sheet       | `trigger_onepick=true` shows Google's own file picker inside the sign-in, and `picked_file_ids` comes back with the code ([picker][picker]). ChurnGrid then asks what the file is, and takes only a Google sheet that is not in the bin              |
 | How long it lasts | An access token about an hour. A refresh token until nobody has used it for six months, somebody takes it back, or the same account has more than 100 for the app. Google gives no new one when it is used, so ChurnGrid keeps the first             |
 | The sheet         | `GET /drive/v3/files/{id}/export` as XLSX ([export][export]), up to 10 MB. A larger one is refused by Google, and ChurnGrid says what to do instead                                                                                                  |
-| Whether it stands | `GET /drive/v3/files/{id}` with its name, its type and whether it is in the bin                                                                                                                                                                      |
+| Whether it stands | `GET /drive/v3/files/{id}` with its name, its type and whether it is in the bin. `supportsAllDrives=true` is needed for a sheet in a shared drive                                                                                                    |
 | Limits            | Quotas are per minute, and an export uses a small part of one ([limits][limits]). Google says "too many" with 403 as well as with 429. ChurnGrid tells the two kinds of 403 apart by the reason in the answer, and waits a minute                    |
 | Giving it back    | `POST oauth2.googleapis.com/revoke`. That ends everything the person has approved for the app, not only one sheet. So ChurnGrid keeps the ID of the account (`permissionId`) beside each connection, and ends an approval only with the last of them |
 
@@ -48,16 +50,18 @@ In the [Google Cloud console](https://console.cloud.google.com):
 4. Approve a second sheet with the same account. Does the first source go on working?
 5. Remove one of the two sources, and then the other. Does "Third-party apps" in the Google account show ChurnGrid until the second is gone, and not after?
 6. Put the sheet in the bin. Then take it back out, and stop sharing it with the person who approved. Does ChurnGrid notice both within a day?
-7. What does Google answer for a sheet above 10 MB? ChurnGrid expects 403 with the reason `exportSizeLimitExceeded`.
+7. What does Google answer for a sheet above 10 MB? ChurnGrid expects 403 with the reason `exportSizeLimitExceeded`. And does one just below that arrive within two minutes, which is how long ChurnGrid waits?
 8. Copy a sheet with dates, percentages, amounts in pounds, formulas, merged cells, a filter and a hidden tab, and compare 20 rows.
-9. Does an account that belongs to a company let its people approve ChurnGrid? Its administrator can forbid that, and then what does the person see?
+9. Connect a sheet that is in a shared drive, and copy it.
+10. Does an account that belongs to a company let its people approve ChurnGrid? Its administrator can forbid that, and then what does the person see?
 
 # Links to a file
 
-A link needs no app and no account. ChurnGrid fetches it like a browser that is not signed in, up to 200 MB and for ten minutes at most, and says nothing about who is asking.
+A link needs no app and no account. ChurnGrid fetches it like a browser that is not signed in, up to 200 MB and for ten minutes at most, and says nothing about who is asking. A server that sends less than about 20 KB in a second is not waited for.
 
 - Whoever has the link can read the file, so the link is sealed like a password. It is never shown again, and never written to a log, the audit trail or a job. Only the name of its server is.
 - Shared files are often behind another address, so up to five redirects are followed. Each has to be `https`, and each goes past the outbound guard like the first. Nothing that a server sent, such as a cookie, is taken along to the next.
+- An answer has to say how long it is, or where it ends. Otherwise a file that broke off half way would look like all of it.
 - A web page, such as one to sign in on, is refused as that. What is in the answer decides, because some servers call a real file a page.
 - A Google sheet can be [published as a CSV][publish], which gives such a link. Anybody who gets hold of it can read the tab. The form says so, and connecting the sheet is safer.
 

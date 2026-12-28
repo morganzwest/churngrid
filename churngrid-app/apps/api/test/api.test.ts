@@ -950,7 +950,7 @@ describe('secrets', () => {
       );
       return rows.flat().map((r) => String(r.row));
     });
-    expect(Object.keys(planted)).toHaveLength(16);
+    expect(Object.keys(planted)).toHaveLength(18);
     for (const [name, secret] of Object.entries(planted))
       for (const form of forms(secret)) {
         expect(

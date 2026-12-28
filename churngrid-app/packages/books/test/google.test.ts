@@ -52,6 +52,13 @@ describe('approving', () => {
     expect(o.there.asked).toHaveLength(asked);
   });
 
+  it('finds a sheet in a shared drive too', async () => {
+    o.there.chosen = [{ ...madeUpSheet(), shared: true }];
+    const { id } = await connected();
+    expect(await sheets.still(o.read(), id)).toBe(true);
+    expect((await sheets.workbook(o.read(), id)).length).toBeGreaterThan(1000);
+  });
+
   it('goes on with the token from before, because Google gives no other', async () => {
     const { id } = await connected();
     const { refresh, access } = o.tokens;
@@ -67,6 +74,8 @@ describe('approving', () => {
     const { id } = await connected();
     Object.assign(o.there.files.get(id) ?? {}, { trashed: true });
     expect(await sheets.still(o.read(), id)).toBe(false);
+    // Google would still give it out
+    expect(await problem(sheets.workbook(o.read(), id))).toBe('denied');
     o.there.files.delete(id);
     expect(await problem(sheets.still(o.read(), id))).toBe('denied');
   });
@@ -112,6 +121,8 @@ it('never lets a call out that would write in a sheet or in Drive', async () => 
     'PATCH https://www.googleapis.com/drive/v3/files/made-up',
     'DELETE https://www.googleapis.com/drive/v3/files/made-up',
     'POST https://drive.googleapis.com/v3/files',
+    'POST https://content-sheets.googleapis.com/v4/spreadsheets/made-up:batchUpdate',
+    'POST https://docs.googleapis.com/v1/documents/made-up:batchUpdate',
     'PUT https://sheets.googleapis.com/v4/spreadsheets/made-up/values/A1',
     'POST https://sheets.googleapis.com./v4/spreadsheets/made-up:batchUpdate',
     'POST https://oauth2.googleapis.com/tokeninfo',

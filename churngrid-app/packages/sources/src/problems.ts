@@ -90,7 +90,7 @@ export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
   'web-page': {
     field: 'link',
     title: 'This link gives a web page, not a file',
-    text: 'It may lead to a sign-in page. Open it in a private window: it should download the file without asking who you are.',
+    text: 'It leads to a page that shows the file, or to one that asks who you are. Use the link that downloads the file itself. To check it, open it in a private window: the download should start at once.',
   },
   'broken-off': {
     field: 'host',
@@ -242,7 +242,7 @@ const books = (name: string): Partial<Record<ConnectProblem, Refusal>> => ({
 const SHEET: Partial<Record<ConnectProblem, Refusal>> = {
   'sign-in-refused': {
     title: 'Google does not let ChurnGrid read this sheet',
-    text: 'The approval was taken back or has run out, or the sheet was deleted or is no longer shared with whoever approved it. Connect it again, and choose the same sheet.',
+    text: 'The approval was taken back or has run out, or the sheet was deleted or is no longer shared with whoever approved it. If it was deleted, take it out of the bin in Google Drive first. If it is no longer shared, ask its owner to share it again. Then connect it again, and choose the same sheet.',
   },
   'no-answer': { title: 'Google did not answer', text: 'Try again in a few minutes.' },
   'too-many-connections': { title: 'Google asks ChurnGrid to wait', text: 'Try again in a few minutes.' },
@@ -254,21 +254,28 @@ const SHEET: Partial<Record<ConnectProblem, Refusal>> = {
     title: 'This sheet is too large',
     text: 'Google gives out sheets of up to 10 MB. Put the tables that ChurnGrid needs in a sheet of their own, or download the sheet and add it as a file.',
   },
+  'broken-off': {
+    title: 'The sheet could not be read to the end',
+    text: 'Nothing is wrong with your approval. Try again in a few minutes.',
+  },
 };
 /** And for a link, where there is nothing to fill in but the link itself. */
 const LINK: Partial<Record<ConnectProblem, Refusal>> = {
-  'name-not-found': { title: 'No server has this name', text: 'Check the link for typing mistakes.' },
+  'name-not-found': {
+    title: 'No server has this name',
+    text: 'The server may have gone, or the link has a typing mistake. Ask whoever gave you the link for a new one.',
+  },
   'address-refused': {
     title: 'This address is not allowed',
-    text: 'The link leads into a private network. ChurnGrid refuses that, to protect the servers it runs on.',
+    text: 'The link leads into a private network. ChurnGrid refuses that, to protect the servers it runs on. Use a link that works outside your office, or upload the file instead.',
   },
   'no-answer': {
     title: 'The server did not answer',
-    text: 'Check the link for typing mistakes, and try again in a few minutes.',
+    text: 'Try again in a few minutes. If it goes on like this, ask whoever gave you the link.',
   },
   'certificate-refused': {
     title: 'The certificate of the server is not trusted',
-    text: 'It is for another name, it has expired, or nobody ChurnGrid knows has signed it.',
+    text: 'It is for another name, it has expired, or nobody ChurnGrid knows has signed it. Ask whoever runs that server to put it right, or upload the file instead.',
   },
   'sign-in-refused': {
     title: 'The server does not give this file to ChurnGrid',
@@ -276,7 +283,7 @@ const LINK: Partial<Record<ConnectProblem, Refusal>> = {
   },
   'no-such-database': {
     title: 'There is no file at this link',
-    text: 'Check it for typing mistakes. It may also have been withdrawn.',
+    text: 'It may have been moved or withdrawn, or the link has a typing mistake. Ask whoever gave you the link for a new one.',
   },
   'too-many-connections': { title: 'The server asks ChurnGrid to wait', text: 'Try again in a few minutes.' },
   busy: { title: 'The server has a problem at the moment', text: 'Try again in a few minutes.' },
@@ -288,7 +295,10 @@ const LINK: Partial<Record<ConnectProblem, Refusal>> = {
     title: 'This file is too large',
     text: 'ChurnGrid fetches up to 200 MB from a link. Upload the file instead, or put it in a bucket.',
   },
-  'broken-off': { title: 'The connection broke off', text: 'The server stopped half way. Try again in a few minutes.' },
+  'broken-off': {
+    title: 'The connection broke off',
+    text: 'The server stopped half way, or it does not say where the file ends. Try again in a few minutes. If it goes on like this, upload the file instead.',
+  },
 };
 /** What to say about a failure, and beside which part of the form. */
 export function problemOf(
@@ -305,11 +315,15 @@ export function problemOf(
   const { field, ...refusal } = own[failed] ?? CONNECT[failed];
   return { field, refusal };
 }
+/** Trying a link once more does not help with these. */
+const ANOTHER: ConnectProblem[] = [
+  ...(['sign-in-refused', 'no-such-database', 'web-page'] as const),
+  ...(['sent-elsewhere', 'address-refused', 'name-not-found'] as const),
+];
 /** Whether a source stays as it is until somebody approves it again, or pastes another link. */
 export const needsSomebody = (kind: string, problem: Refusal | null) =>
   problem !== null &&
   (isApproved(kind)
     ? problem.title === problemOf('sign-in-refused', { kind, username: '' }).refusal.title
-    : kind === 'link' &&
-      [LINK['sign-in-refused'], LINK['no-such-database'], CONNECT['web-page']].some((r) => r?.title === problem.title));
+    : kind === 'link' && ANOTHER.some((failed) => problem.title === (LINK[failed] ?? CONNECT[failed]).title));
 export const isRole = (user: string) => user.startsWith('arn:');

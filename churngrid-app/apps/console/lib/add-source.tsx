@@ -223,6 +223,9 @@ function Choose(props: {
   const { found, from } = props;
   const [tables, setTables] = useState(() => suggested(found));
   const form = useRef<HTMLFormElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Whatever had the focus before has gone
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const { busy, faults, message, run } = useForm(form);
   const change = (i: number, to: Partial<ChosenTable>) =>
     setTables((now) => now.map((t, n) => (n === i ? { ...t, ...to } : t)));
@@ -268,7 +271,9 @@ function Choose(props: {
           {notes.length > 6 && <span className="line">And {many(notes.length - 6, 'more note')}.</span>}
         </Message>
       )}
-      <h3>Choose tables</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        Choose tables
+      </h3>
       {found.tables.length > MANY && <SearchBox label="Search the tables" value={search} onChange={setSearch} />}
       <span className="sr" role="status">
         {search.trim() && `${many(found.tables.filter(shown).length, 'table')} found`}

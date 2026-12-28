@@ -280,6 +280,13 @@ describe('stored files', () => {
     await store.finish(harbour, left.arriving, [left.receipt]);
     expect((await store.readAll(harbour, batch(other, 'records.jsonl'))).equals(part.bytes)).toBe(true);
   });
+  it('that was fetched for a connection goes too, when whoever fetched it died half way', async () => {
+    const connection = newId('connection');
+    const arriving = await store.begin(harbour, { kind: 'fetched', connection });
+    const receipt = await store.add(harbour, arriving, { number: 0, from: 0, bytes: randomBytes(100), last: true });
+    await store.removeLooks(harbour, connection);
+    await expect(store.finish(harbour, arriving, [receipt])).rejects.toThrow();
+  });
   it('all go with their workspace, and nobody else’s do', async () => {
     const tenant = await makeTenant(t.db, 'Fernhill Gyms');
     const kept = dataset();

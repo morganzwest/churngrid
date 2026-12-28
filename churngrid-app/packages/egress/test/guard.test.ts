@@ -71,6 +71,8 @@ beforeAll(async () => {
         response.writeHead(200, { 'content-length': 50_000 }).write('x'.repeat(20_000));
         return setTimeout(() => response.destroy(), 50);
       }
+      if (request.url === '/cut')
+        return response.socket?.end('HTTP/1.1 200 OK\r\nconnection: close\r\n\r\nid,name\n1,a\n2,');
       if (request.url === '/drip') {
         const more = setInterval(() => response.write('x'), 20);
         return response.on('close', () => clearInterval(more));
@@ -167,9 +169,14 @@ describe('a link to a file', () => {
   it('ends when there is too much of it, when it breaks off, and when nothing comes', async () => {
     expect(await problem(fetched('/file', { most: 1024 * 1024 }))).toBe('answer-too-large');
     expect(await problem(fetched('/half'))).toBe('connection-failed');
+    // Without a length nobody can tell that some of it is missing
+    expect(await problem(fetched('/cut'))).toBe('connection-failed');
     expect(await problem(fetched('/quiet', {}, 200))).toBe('timed-out');
     // One that sends a little all the time does not hold a job for ever
-    expect(await problem(fetched('/drip', { whole: 300 }, 200))).toBe('timed-out');
+    expect(await problem(fetched('/drip', { whole: 300, slowest: 0 }, 200))).toBe('timed-out');
+    const began = Date.now();
+    expect(await problem(fetched('/drip', {}, 200))).toBe('timed-out');
+    expect(Date.now() - began).toBeLessThan(2000);
   });
 });
 

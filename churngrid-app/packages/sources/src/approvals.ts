@@ -275,7 +275,7 @@ export class Approvals {
 /** Somebody approved nothing, or more than one, and nothing says which they mean. */
 function notOne(kind: ApprovedKind): string {
   if (kind === 'sheets')
-    return 'ChurnGrid needs one Google sheet, and you chose none or several. Connect it again, and choose one there. An Excel file in Drive has to be saved as a Google sheet first.';
+    return 'ChurnGrid needs one Google sheet, and you chose none or several. Connect it again, and choose one there. An Excel file in Drive has to be saved as a Google sheet first. ChurnGrid kept nothing of this approval, but it stays in your Google account until you remove ChurnGrid there, which ends it for every sheet.';
   const again =
     kind === 'sage'
       ? 'Connect it again, and sign in to Sage as somebody who can open only the company you want.'
@@ -299,7 +299,7 @@ function said(kind: ApprovedKind, error: unknown): unknown {
   if (error.problem === 'app')
     return new Fault(
       'not-allowed',
-      `${name} did not accept ChurnGrid itself. Tell whoever runs ChurnGrid for you that the client ID or secret may be wrong.`,
+      `${name} did not accept ChurnGrid itself. Tell whoever runs ChurnGrid for you that the client ID or secret may be wrong${kind === 'sheets' ? ', or that the Google Drive API may not be turned on' : ''}.`,
     );
   if (error.problem === 'unclear' || error.problem === 'denied')
     return new Fault(

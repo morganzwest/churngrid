@@ -1,4 +1,5 @@
 /** Google Sheets and links, which give a whole file each time. Both against stand-ins, through a real guard and reader. */
+import { randomInt } from 'node:crypto';
 import { APPROVED_AT } from '@churngrid/books';
 import { eq, schema } from '@churngrid/db';
 import { Outside } from '@churngrid/egress';
@@ -32,6 +33,8 @@ beforeEach(async () => {
   google.withdraw();
   Object.assign(google, { fault: undefined, allows: Number.POSITIVE_INFINITY, most: 10 * 1024 * 1024 });
   google.chosen = [madeUpSheet()];
+  // Google knows one approval for each person, so nobody is in two tests
+  google.person = String(randomInt(10 ** 12, 10 ** 13));
   google.asked.length = server.asked.length = 0;
   server.files.clear();
   who = await somebody(their.s.t.db);
@@ -64,6 +67,7 @@ describe('Google Sheets', () => {
     });
   };
   const connect = async () => looked((await finish()).id);
+  const ends = () => google.asked.filter((a) => a.includes('/revoke')).length;
   const exports = () => google.asked.filter((a) => a.includes('/export')).length;
   const nextDay = async () => {
     await their.s.t.asAdmin((sql) => sql`update churngrid.connections set check_at = now() where check_at is not null`);
@@ -83,7 +87,7 @@ describe('Google Sheets', () => {
       ['Client', 'text'],
       ['Signed on', 'date'],
       ['Monthly fee', 'number'],
-      ['Status', 'category'],
+      ['Status', 'yes_no'],
     ]);
     expect(await leftBehind(state.id)).toBe(false);
     google.asked.length = 0;
@@ -143,14 +147,13 @@ describe('Google Sheets', () => {
   });
 
   it('end an approval at Google only with the last sheet of the same person', async () => {
-    const ends = () => google.asked.filter((a) => a.includes('/revoke')).length;
     const one = await add(await connect(), 'One');
     google.chosen = [madeUpSheet(3, 'Another sheet (made up)')];
     const two = await add(await connect(), 'Two');
     // Somebody of the same account comes back without a sheet. Theirs go on all the same
     google.chosen = [];
     expect(await fault(finish())).toBe(
-      'ChurnGrid needs one Google sheet, and you chose none or several. Connect it again, and choose one there. An Excel file in Drive has to be saved as a Google sheet first.',
+      'ChurnGrid needs one Google sheet, and you chose none or several. Connect it again, and choose one there. An Excel file in Drive has to be saved as a Google sheet first. ChurnGrid kept nothing of this approval, but it stays in your Google account until you remove ChurnGrid there, which ends it for every sheet.',
     );
     await their.s.sources.remove(who, one.id);
     expect(ends()).toBe(0);
@@ -158,6 +161,41 @@ describe('Google Sheets', () => {
     await their.s.sources.remove(who, two.id);
     expect(ends()).toBe(1);
     expect(await sealed()).toHaveLength(0);
+  });
+
+  it('are not copied any more once they are in the bin, although Google still gives them out', async () => {
+    const { id } = await add(await connect());
+    Object.assign(google.chosen[0] ?? {}, { trashed: true });
+    expect(await their.sync(id)).toMatchObject({ status: 'failed', ended: true, dueAt: null, copy: 1 });
+  });
+
+  it('say which tab was renamed, and go on when it has its old name back', async () => {
+    const { id } = await add(await connect());
+    const [clients] = google.chosen[0]?.tabs ?? [];
+    Object.assign(clients ?? {}, { name: 'Clients 2026' });
+    const page = await their.sync(id);
+    expect(page).toMatchObject({ status: 'failed', copy: 1 });
+    expect(page.problem?.title).toBe('A tab that is copied is no longer there');
+    expect(page.problem?.text).toContain('“Clients” was renamed, hidden or removed.');
+    expect(page.dueAt).not.toBeNull();
+    const other = await connect();
+    expect(await fault(their.s.sources.reconnect(who, { id, connection: other.id }))).toMatch(
+      /^This sheet has no tab called “Clients” that can be read/,
+    );
+    Object.assign(clients ?? {}, { name: 'Clients' });
+    expect(await their.sync(id)).toMatchObject({ status: 'ok', problem: null });
+  });
+
+  it('end the approval of whoever had connected them before, when somebody else does it again', async () => {
+    const { id } = await add(await connect());
+    // The same person once more. Google knows one approval for each
+    await their.s.sources.reconnect(who, { id, connection: (await connect()).id });
+    expect(await settled(their.s, who, id)).toMatchObject({ status: 'ok' });
+    expect(ends()).toBe(0);
+    google.person = String(randomInt(10 ** 12, 10 ** 13));
+    await their.s.sources.reconnect(who, { id, connection: (await connect()).id });
+    expect(await settled(their.s, who, id)).toMatchObject({ status: 'ok' });
+    expect(ends()).toBe(1);
   });
 
   it('say so when Google gives no file that large', async () => {
@@ -242,11 +280,17 @@ describe('a link', () => {
   it('is checked before anybody is asked', async () => {
     const said = (link: string) => fault(their.s.connections.link(who, { link }));
     expect(await said(' ')).toBe('Paste the link.');
-    expect(await said('http://files.harbour.example/a.csv')).toBe('ChurnGrid only connects over https.');
+    expect(await said('http://files.harbour.example/a.csv')).toMatch(
+      /^This link starts with http, which is not encrypted/,
+    );
     for (const none of ['files.harbour.example/a.csv', 'ftp://files.harbour.example/a.csv', 'file:///etc/passwd'])
-      expect(await said(none)).toBe('This is not a link. It starts with https://');
+      expect(await said(none)).toMatch(/^This is not a whole link/);
     expect(await said('https://somebody:word@files.harbour.example/a.csv')).toMatch(/^Leave out the name/);
-    expect(await said('https://files.harbour.example:5432/a.csv')).toMatch(/^This port belongs/);
+    expect(await said('https://files.harbour.example:5432/a.csv')).toMatch(/^ChurnGrid cannot use the number/);
+    expect(await said(`https://${'a.'.repeat(130)}example/a.csv`)).toBe('This link is too long.');
+    expect(await said('https://docs.google.com/spreadsheets/d/e/made-up/pubhtml')).toMatch(
+      /^This link shows the sheet as a web page/,
+    );
     for (const page of ['d/made-up/edit?usp=sharing#gid=0', 'u/1/d/made-up/view', 'd/made-up'])
       expect(await said(`https://docs.google.com/spreadsheets/${page}`)).toMatch(
         /^This is the page on which people edit/,
@@ -299,5 +343,11 @@ describe('a link', () => {
     expect(await settled(their.s, who, id)).toMatchObject({ status: 'ok', ended: false, copy: 2, rows: 30 });
     expect(await trail(their.s, who)).toContain('Link changed');
     expect(await sealed()).toHaveLength(1);
+
+    // And another without the lines above its headings, which nobody has to correct
+    server.files.set('/clean.csv', file(csv(400)));
+    const clean = await open('https://files.harbour.example/clean.csv');
+    await their.s.sources.reconnect(who, { id, connection: clean.id });
+    expect(await settled(their.s, who, id)).toMatchObject({ status: 'ok', copy: 3, rows: 30 });
   });
 });

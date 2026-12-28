@@ -221,6 +221,12 @@ def test_every_sheet_is_a_table_and_the_rest_are_explained() -> None:
     assert list(got.tables) == ["Clients", "Tickets"]
     assert got.whole.left_out == [("Old", "It is hidden."), ("Notes", "There are no rows under the headings.")]
     assert list(Read(made, choices={"table": "Tickets"}).tables) == ["Tickets"]
+    for gone in ("Old", "Clients 2026"):
+        with pytest.raises(RefusedError, match="A tab that is copied is no longer there") as refused:
+            Read(made, choices={"table": gone})
+        assert f"“{gone}” was renamed" in refused.value.text
+    with pytest.raises(RefusedError, match="no rows"):
+        Read(made, choices={"table": "Notes"})
 
 
 def test_a_cell_far_away_costs_nothing() -> None:

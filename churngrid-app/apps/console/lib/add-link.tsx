@@ -1,8 +1,8 @@
 'use client';
 import { Button, Field, Message, TextField } from '@churngrid/ui';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { useDatabase } from './add-database.tsx';
-import { useForm, valuesOf } from './ask.ts';
+import { goTo, useForm, valuesOf } from './ask.ts';
 
 /** A link that gives a file to whoever has it. That makes it a password, so it is never shown again (FR-176). */
 export function LinkForm(props: {
@@ -15,6 +15,9 @@ export function LinkForm(props: {
   const { busy, faults, message, run } = useForm(form);
   const refused = connection?.problem?.refusal;
   const failed = refused ? `${refused.title}. ${refused.text}` : props.after;
+  useEffect(() => {
+    if (failed && !busy) goTo(form.current?.elements.namedItem('link') as HTMLElement | null);
+  }, [failed, busy]);
   return (
     <form
       ref={form}
@@ -33,7 +36,7 @@ export function LinkForm(props: {
       >
         <TextField
           name="link"
-          maxLength={4000}
+          maxLength={10_000}
           spellCheck={false}
           autoCapitalize="none"
           autoComplete="off"

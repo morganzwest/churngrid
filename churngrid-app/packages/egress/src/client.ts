@@ -49,14 +49,19 @@ export interface Download {
   headers: Answer['headers'];
   body: AsyncIterable<Buffer>;
 }
-const DOWNLOAD = { redirects: 5, most: 200 * 1024 * 1024, whole: 10 * 60_000 };
+const DOWNLOAD = {
+  ...{ redirects: 5, most: 200 * 1024 * 1024, whole: 10 * 60_000 },
+  /** In bytes for each millisecond, after a while. One that sends a little now and then would hold up everybody else. */
+  slowest: 20,
+};
 
 /**
  * Somebody's books and sheets are only ever read, whatever an approval would allow (FR-139, FR-175). The guard cannot
  * see inside a connection, so this is where a call that would write is stopped, whoever wrote it. Not every address of
  * Google's is here, because keys of an installation may be kept there.
  */
-const THEIRS = /(^|\.)(xero|intuit|sage|sageone)\.com\.?$|^(www|drive|sheets|oauth2)\.googleapis\.com\.?$/;
+const THEIRS =
+  /(^|\.)(xero|intuit|sage|sageone)\.com\.?$|^(www|content|oauth2|(content-)?(drive|sheets|docs))\.googleapis\.com\.?$/;
 /** Asks for tokens or gives an approval back, which is no part of what is read. */
 const APPROVALS = [
   /^POST identity\.xero\.com\/connect\/token$/,
@@ -132,8 +137,8 @@ export class Outside {
   }
 
   /** One HTTPS request. A redirect is an error, because it would lead somewhere that was not agreed. */
-  async send(behalf: Behalf, r: Outgoing, most = 10 * 1024 * 1024): Promise<Answer> {
-    const { answer, stop, stopped } = await this.#open(behalf, r, this.#wait);
+  async send(behalf: Behalf, r: Outgoing, most = 10 * 1024 * 1024, wait = this.#wait): Promise<Answer> {
+    const { answer, stop, stopped } = await this.#open(behalf, r, wait);
     const status = answer.statusCode ?? 0;
     if (status >= 300 && status < 400) throw stop('redirect-refused');
     const chunks: Buffer[] = [];
@@ -152,7 +157,7 @@ export class Outside {
    * place where a redirect is followed (SEC-21). Each goes past the guard like the first, and takes nothing along.
    */
   async download(behalf: Behalf, link: string, limits: Partial<typeof DOWNLOAD> = {}): Promise<Download> {
-    const { redirects, most, whole: wait } = { ...DOWNLOAD, ...limits };
+    const { redirects, most, whole: wait, slowest } = { ...DOWNLOAD, ...limits };
     const until = Date.now() + wait;
     let url = link;
     for (let i = 0; i <= redirects; i++) {
@@ -168,11 +173,17 @@ export class Outside {
         url = new URL(next, url).href;
         continue;
       }
+      // Nothing says where it ends, so one that broke off half way would look like all of it
+      if (status === 200 && !headers['content-length'] && !headers['transfer-encoding'])
+        throw stop('connection-failed');
+      const [began, quiet] = [Date.now(), this.#wait];
       async function* body() {
         let size = 0;
         for await (const chunk of whole(answer, stop, stopped)) {
           size += chunk.length;
           if (size > most) throw stop('answer-too-large');
+          const took = Date.now() - began;
+          if (took > quiet && size < took * slowest) throw stop('timed-out');
           yield chunk;
         }
       }
@@ -206,7 +217,8 @@ export class Outside {
         socket.destroy();
         return over;
       };
-      const timer = setTimeout(() => stop('timed-out'), all);
+      const until = Date.now() + all;
+      let timer = setTimeout(() => stop('timed-out'), Math.min(quiet, all));
       const tls = tlsConnect({
         socket,
         // The name is still checked against the certificate, although the guard chose the address
@@ -227,6 +239,8 @@ export class Outside {
       });
       asked.on('response', (answer) => {
         answered = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => stop('timed-out'), until - Date.now());
         done({ answer, stop, stopped: () => over });
       });
       asked.on('error', () => stop('connection-failed'));

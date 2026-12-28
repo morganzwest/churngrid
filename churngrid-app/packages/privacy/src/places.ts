@@ -68,7 +68,7 @@ export const TABLES: Record<string, Place> = {
   },
   upload_pieces: { plain: `${OURS} upload_id number receipt`, held: { fingerprint: 'delete' } },
   connections: {
-    plain: `id ${OURS} person kind host port database username region folder authority credential status problem job_id created_at expires_at check_at`,
+    plain: `id ${OURS} person kind host port database username region folder authority credential status problem job_id created_at expires_at check_at account choices`,
   },
   approval_trips: { plain: `hash ${OURS} person kind created_at` },
   connection_tries: { plain: 'org_id what count until' },
@@ -215,7 +215,7 @@ export const FILES: Record<Item['kind'], Rule | 'plain' | 'temporary'> = {
   report: 'clean',
   upload: 'delete',
   look: 'clean',
-  invoices: 'temporary',
+  fetched: 'temporary',
   names: 'temporary',
   export: 'delete',
 };

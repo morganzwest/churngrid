@@ -327,8 +327,11 @@ const fromFetched = (o: Parts, work: Work, row: Connection): Ask => {
   const books = isBooks(row.kind);
   const which = async (table: Table) => {
     fetched ??= gather(o, work, row);
+    await fetched;
+    // A new pass for each, because the ones before may have waited long for a place
+    const file = await o.store.pass(work.tenant, { kind: 'fetched', connection: row.id }, PASS);
     // The invoices are ours, and are one table without a name
-    return { file: (await fetched).file, choices: row.choices, table: books ? null : table.name };
+    return { file, choices: row.choices, table: books ? null : table.name };
   };
   return {
     copy: async (table, plan) => ({ do: 'copy', ...(await which(table)), plan }),
@@ -371,7 +374,7 @@ const copy = (o: Parts, copied: Copied): Handler => ({
         const how = upload
           ? fromFile(o, tenant, upload, refs)
           : (fetched ?? fromDatabase(o, work, connection, last?.shape === from.shape.number, before));
-        const outcome = await work.stage<Outcome>(table.id, async () => {
+        const make = async (): Promise<Outcome> => {
           const made = await copyTable(o, work, {
             snapshot,
             table,
@@ -389,7 +392,9 @@ const copy = (o: Parts, copied: Copied): Handler => ({
             throw new TryAgain(problem.title);
           }
           return made;
-        });
+        };
+        // A sheet that is fetched again may have changed, so no tab of the one before is kept
+        const outcome = connection?.kind === 'sheets' ? await make() : await work.stage(table.id, make);
         if ('done' in outcome) {
           tables[table.id] = outcome.done;
           continue;

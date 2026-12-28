@@ -74,7 +74,7 @@ export function ApprovalForm(props: {
     );
   const why =
     about && !about.apps.includes(kind)
-      ? `${name} cannot be connected here yet. Ask whoever runs ChurnGrid for you to set it up. Until then, you can ${kind === 'sheets' ? 'publish the sheet as a CSV and add it as a link, or download it and upload the file' : 'export your invoices and upload the file'}.`
+      ? `${name} cannot be connected here yet. Ask whoever runs ChurnGrid for you to set it up. Until then, ${kind === 'sheets' ? 'download the sheet and upload the file. You can also publish it and add it as a link, but then anybody who has the link can read it' : 'you can export your invoices and upload the file'}.`
       : undefined;
   return (
     <div className="stack">

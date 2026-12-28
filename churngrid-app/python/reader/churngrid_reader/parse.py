@@ -154,10 +154,16 @@ def _workbook(file: BinaryIO, size: int, choices: dict[str, Any], out: Out) -> N
         else:
             _end(out, notes)
             found += 1
+    wanted = choices.get("table")
+    if not found and not first and wanted is not None:
+        raise RefusedError(
+            "A tab that is copied is no longer there",
+            f"“{wanted}” was renamed, hidden or removed. Give it its old name back or show it again. Then try again.",
+        )
     if not found:
         raise (
             first
-            if first and (len(book.sheets) == 1 or choices.get("first"))
+            if first and (len(book.sheets) == 1 or choices.get("first") or wanted is not None)
             else RefusedError("No tables were found in this workbook", "A sheet needs headings with data under them.")
         )
 

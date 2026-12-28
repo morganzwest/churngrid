@@ -14,6 +14,8 @@ export interface MadeUpSheet {
   tabs: Sheet[];
   trashed?: boolean;
   mimeType?: string;
+  /** In a shared drive, which only those find who say that they know about such drives. */
+  shared?: boolean;
 }
 /** The clients of a small firm and their tickets, as people keep them: a title above the headings, and real dates. */
 export function madeUpSheet(clients = 40, name = 'Harbour client list (made up)'): MadeUpSheet {
@@ -107,7 +109,8 @@ export async function startGoogle() {
     if (url.pathname === '/drive/v3/about') return { status: 200, body: { user: { permissionId: person } } };
     const [, id = '', action] = /^\/drive\/v3\/files\/([\w-]+)(\/export)?$/.exec(url.pathname) ?? [];
     const sheet = opened.get(person)?.has(id) ? google.files.get(id) : undefined;
-    if (!sheet) return no(404, 'notFound');
+    const everywhere = action || url.searchParams.get('supportsAllDrives') === 'true';
+    if (!sheet || (sheet.shared && !everywhere)) return no(404, 'notFound');
     const { name, trashed = false, mimeType = 'application/vnd.google-apps.spreadsheet' } = sheet;
     if (!action) return { status: 200, body: { name, mimeType, trashed } };
     const body = makeWorkbook(sheet.tabs);

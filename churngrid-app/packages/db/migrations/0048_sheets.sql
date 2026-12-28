@@ -10,8 +10,8 @@ alter table churngrid.connections
   add constraint connections_port_check check (port between 1024 and 65535
     or (kind in ('s3', 'hubspot', 'xero', 'quickbooks', 'sage', 'sheets', 'link') and port = 443)),
   -- Whose approval it is at Google, which can only end all of a person's at once
-  add column account text check (length(account) between 1 and 200),
-  add constraint connections_account_check check ((kind = 'sheets') = (account is not null)),
+  add column account text constraint connections_account_check
+    check ((kind = 'sheets') = (account is not null) and length(account) between 1 and 200),
   -- What somebody corrected in the preview of a sheet or a link
   add column choices jsonb not null default '{}' check (jsonb_typeof(choices) = 'object');
 grant update (choices) on churngrid.connections to churngrid_app;
