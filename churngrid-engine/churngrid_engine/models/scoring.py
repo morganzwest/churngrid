@@ -102,7 +102,7 @@ def one(version: Version, facts: Facts, move: Sequence[MoveItem]) -> dict[str, A
             }
             for at in np.argsort(-np.abs(points), kind="stable")
         ],
-        "warnings": _unusual(version, values),
+        "warnings": unusual(version, values),
     }
 
 
@@ -125,8 +125,8 @@ def _moved(rows: pl.DataFrame, facts: dict[str, Fact], move: Sequence[MoveItem])
     return rows.with_columns(changed)
 
 
-def _unusual(version: Version, values: Sequence[Any]) -> list[dict[str, str]]:
-    """What it never saw while it learned (FR-81)."""
+def unusual(version: Version, values: Sequence[Any]) -> list[dict[str, str]]:
+    """What it never saw while it learned (FR-81). `values` is one for each of its facts."""
     found = []
     for fact, known, value in zip(version.manifest.facts, version.manifest.known, values, strict=True):
         if value is None:

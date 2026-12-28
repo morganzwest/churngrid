@@ -7,7 +7,8 @@ import pytest
 from churngrid_contract.models import OneRecord
 from firm import BILLS, CALLS, CLIENTS, DETAILS, Row, alone, asked, data_map, recipe, shapes
 
-from churngrid_engine.prepare import RecordRefusedError, facts_of_one, gather
+from churngrid_engine.facts import RECORD
+from churngrid_engine.prepare import RecordRefusedError, facts_of_one, facts_of_some, gather
 
 TODAY = date(2026, 12, 1)
 CLIENT: Row = {
@@ -205,3 +206,28 @@ def test_what_the_model_never_saw_known_stays_unknown() -> None:
     assert (facts[f"{BILLS}:count:90"], facts[f"{BILLS}:since"]) == (None, 3)
     facts, _ = send({}, rows)
     assert facts[f"{BILLS}:count:90"] == 1
+
+
+def test_many_at_once_get_what_each_gets_alone() -> None:
+    def bills(*days: int) -> list[Row]:
+        return [{"ref": "x", "sent": TODAY - timedelta(days=n), "amount": n + 1} for n in days]
+
+    details = [{"tier": "Gold", "sites": 2}, {"tier": "Silver", "sites": 3, "debit": True}]
+    calls = [{"on": TODAY - timedelta(days=3), "minutes": 1}]
+    some = [
+        alone({**CLIENT, "id": "R9"}, {BILLS: bills(3, 5, 100), DETAILS: details[:1], CALLS: calls}),
+        alone({**CLIENT, "id": "R2", "staff": "many"}, {BILLS: bills(1)}),
+        alone({**CLIENT, "id": "R1", "ref": ""}, {BILLS: [], DETAILS: details}),
+        alone({**CLIENT, "id": "R3", "staff": None}, {BILLS: bills(7)}, unmatched=[CALLS, BILLS]),
+        alone({**CLIENT, "id": "R4"}, {}),
+        alone({**CLIENT, "id": " "}, {}),
+    ]
+    facts, taken = facts_of_some(data_map(), recipe(), TABLES, some, TODAY, ())
+    assert facts is not None
+    assert taken.right == [0, 2, 3, 4]
+    assert taken.refused == {1: refused(some[1]), 5: refused(some[5])}
+    together = {row[RECORD]: row for row in facts.rows.iter_rows(named=True)}
+    for place, warnings in zip(taken.right, taken.warnings, strict=True):
+        own, said = facts_of_one(data_map(), recipe(), TABLES, some[place], TODAY, ())
+        assert together[some[place].record_id] == own.rows.row(0, named=True)
+        assert warnings == said

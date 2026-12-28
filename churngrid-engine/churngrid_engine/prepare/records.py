@@ -1,6 +1,6 @@
 """The tables of one question, cleaned, matched and sorted, ready to say what was known on any day (FR-61)."""
 
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import cached_property
@@ -297,10 +297,12 @@ def as_numbers(series: pl.Series) -> np.ndarray:
 
 @dataclass(frozen=True)
 class Sent:
-    """The rows were sent together with their record, so nothing has to be matched (FR-119)."""
+    """The rows were sent together with their record, so nothing has to be matched (FR-119). A record goes by
+    its place among those that were sent."""
 
-    # Tables whose rows cannot be told
-    unmatched: Collection[str] = ()
+    # For each table the record of each of its rows, and the records whose rows cannot be told
+    whose: Mapping[str, Sequence[int]] = field(default_factory=dict)
+    unmatched: Mapping[str, Sequence[int]] = field(default_factory=dict)
     # What each table can speak for, where that is not always
     first: Mapping[str, int] = field(default_factory=dict)
     until: Mapping[str, int] = field(default_factory=dict)
@@ -545,9 +547,13 @@ def whose(
 ) -> tuple[np.ndarray, np.ndarray]:
     """The number of the record of each row, or -1, and which records have an ID that tells them."""
     if sent is not None:
-        told = join.table not in sent.unmatched
-        own = copies[-1].select(is_id(pl.col(called("text", join.main))))[0, 0]
-        return np.full(rows.height, 0 if told else -1), np.array([told and join.by == "id" and own is True])
+        number = number_of(main.records, copies[-1][called("text", asked.map.id)])
+        own = copies[-1].select(is_id(pl.col(called("text", join.main))).fill_null(False)).to_series()
+        told = np.ones(len(number), bool)
+        told[np.array(sent.unmatched.get(join.table, ()), np.int64)] = False
+        known = np.zeros(len(main.records), bool)
+        known[number] = told & own.to_numpy() & (join.by == "id")
+        return np.where(told, number, -1)[np.array(sent.whose.get(join.table, ()), np.int64)], known
     values = rows[called("text", join.column)]
     match = asked.match(join, copies, values, asked.has("tidy_ids"))
     to = values.to_frame(VALUE).join(match.values, on=VALUE, how="left", maintain_order="left")[RECORD]

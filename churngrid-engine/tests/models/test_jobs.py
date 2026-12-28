@@ -214,3 +214,65 @@ def test_one_opens_a_version_while_the_others_wait(storage: Storage, made: tuple
     with ThreadPoolExecutor(8) as many:
         found = list(many.map(lambda _: kept.version("A", given), range(8)))
     assert len(asked) == 1 and all(version is found[0] for version in found)
+
+
+def test_records_that_are_sent_together_get_what_each_gets_alone(
+    storage: Storage, made: tuple[Body, Body], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, version = made
+    # In several rounds
+    monkeypatch.setattr(jobs, "TOGETHER", 4)
+    asked = one_of(data, version, next(iter(rows_of(LATE).values())))
+    number = next(c["name"] for c in data["tables"][0]["columns"] if c["type"] == "number")
+    ones = [one_of(data, version, row)["one"] for row in rows_of(LATE).values()][:9]
+    ones[2] = {**ones[2], "record": {**ones[2]["record"], number: "many"}}
+    ones[4] = {**ones[4], "record": {**ones[4]["record"], number: 1e6}}
+    ones[7] = ones[0]
+    lines = [{"row": n + 1, "id": one["record_id"], "one": one} for n, one in enumerate(ones)]
+    lines.append({"row": 10, "id": None, "problems": [{"field": None, "message": "Not a record."}]})
+    contents = b"".join(json.dumps(line).encode() + b"\n" for line in lines)
+    storage.files["/sent"] = storage.sealed(contents)
+    body = {key: asked[key] for key in ("bundle", "map", "recipe", "tables", "as_of")}
+    body |= {"do": "sent", "records": storage.given("sent", len(contents)), "results": storage.given("got")}
+    besides = {"field": None, "message": "Nobody has answered about this one."}
+    body["besides"] = {"said": besides, "rows": [3, 6]}
+    said: list[int] = []
+    done = jobs.score(body, lambda percent, doing=None: said.append(percent))
+    assert (done["scored"], done["refused"]) == (7, 3)
+    assert said == sorted(said)
+    table = pl.read_parquet(io.BytesIO(held(storage, "got")))
+    assert table["row"].to_list() == list(range(1, 11))
+    problems = {row: json.loads(p) for row, p in table.select("row", "problems").iter_rows() if p}
+    assert problems == {
+        3: [{"field": number, "message": "Enter a number."}],
+        8: [{"field": None, "message": "This ID was sent before, as number 1."}],
+        10: [{"field": None, "message": "Not a record."}],
+    }
+    for row in table.filter(pl.col("probability").is_not_null()).iter_rows(named=True):
+        own = jobs.score_one(claims(), {**asked, "one": ones[row["row"] - 1]})["score"]
+        assert row["probability"] == pytest.approx(own["probability"], abs=1e-9)
+        more = [besides] if row["row"] == 6 else []
+        assert json.loads(row["warnings"]) == own["warnings"] + more
+        points = {reason["fact"]: reason["points"] for reason in own["reasons"]}
+        assert points == pytest.approx(
+            {f["key"]: row[f"points_{i}"] for i, f in enumerate(done["facts"])}, abs=1e-6
+        )
+
+
+def test_large_records_come_in_smaller_rounds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(jobs, "TOGETHER", 3)
+    monkeypatch.setattr(jobs, "BYTES_TOGETHER", 10)
+    lines = [b"1\n", b"2\n", b"3\n", b"4 is long\n", b"5\n"]
+    assert list(jobs._rounds(io.BytesIO(b"".join(lines)))) == [lines[:3], lines[3:4], lines[4:]]
+
+
+def test_nobody_right_among_those_sent(storage: Storage, made: tuple[Body, Body]) -> None:
+    data, version = made
+    asked = one_of(data, version, next(iter(rows_of(LATE).values())))
+    contents = b'{"row": 1, "id": "", "problems": [{"field": "ID", "message": "Enter an ID."}]}\n'
+    storage.files["/sent"] = storage.sealed(contents)
+    body = {key: asked[key] for key in ("bundle", "map", "recipe", "tables", "as_of")}
+    body |= {"do": "sent", "records": storage.given("sent", len(contents)), "results": storage.given("got")}
+    done = jobs.score(body, quiet)
+    assert (done["scored"], done["refused"], done["starting_point"]) == (0, 1, None)
+    assert pl.read_parquet(io.BytesIO(held(storage, "got")))["row"].to_list() == [1]

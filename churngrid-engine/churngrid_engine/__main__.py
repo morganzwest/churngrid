@@ -9,7 +9,7 @@ from churngrid_engine.models.jobs import score_one
 JOBS = {
     "prepare": ("churngrid_engine.prepare.jobs:run", Limits(seconds=900)),
     "train": ("churngrid_engine.models.jobs:train_version", Limits()),
-    "score": ("churngrid_engine.models.jobs:score_everybody", Limits(seconds=900)),
+    "score": ("churngrid_engine.models.jobs:score", Limits(seconds=900)),
     "watch": ("churngrid_engine.watching.jobs:run", Limits(seconds=900)),
 }
 

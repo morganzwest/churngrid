@@ -1,23 +1,33 @@
 """The one function that works out facts (FR-60), for training, for everyone and for one record alike."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from datetime import date
+from itertools import chain
 from typing import Protocol
 
 import numpy as np
 import polars as pl
-from churngrid_contract.models import DataMap, Fact, OneRecord, Prepared, Recipe, Warning
+from churngrid_contract.models import (
+    CompanyAnswer,
+    DataMap,
+    Fact,
+    JevAnswers,
+    OneRecord,
+    Prepared,
+    Recipe,
+    Warning,
+)
 
 from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, RECORD, Facts, History
 
 from .at import At
 from .months import month_of
-from .records import Asked, Ready, Sent, day_number, day_of_number, gather, notes_of, number_of, reach
+from .records import Asked, Ready, Sent, day_number, day_of_number, gather, number_of, reach
 from .rows import Own, rows_today
-from .sending import RecordRefusedError, sent
+from .sending import RecordRefusedError, Taken, sent
 from .steps import CLEANING
-from .tables import called
+from .tables import Kind, Table, called
 
 # How many reference dates there are, one in each month (FR-62)
 DATES = 24
@@ -162,6 +172,25 @@ def records_today(asked: Prepared) -> pl.DataFrame:
     ).sort(RECORD)
 
 
+def details_of(data_map: DataMap, main: Table) -> pl.DataFrame:
+    """What `records_today` says about each, for records that were sent."""
+    wants: dict[str, tuple[Kind, str | None]] = {
+        RECORD: ("text", data_map.id),
+        "name": ("text", data_map.name),
+        "owner": ("text", data_map.owner),
+        "money": ("number", data_map.money),
+        "term": ("number", data_map.term),
+    }
+    rows = main.newest([(kind, column) for kind, column in wants.values() if column in main.types])
+    return rows.select(
+        (pl.col(called(kind, column)) if column in main.types else pl.lit(None, _EMPTY[kind])).alias(name)
+        for name, (kind, column) in wants.items()
+    )
+
+
+_EMPTY: dict[Kind, pl.DataType] = {"text": pl.String(), "number": pl.Float64()}
+
+
 class Shape(Protocol):
     """A table without its copies: what a model keeps of the tables it learned from."""
 
@@ -178,25 +207,50 @@ def facts_of_one(
     as_of: date,
     learned: Sequence[Fact],
 ) -> tuple[Facts, list[Warning]]:
-    """One record that brings its own rows (FR-80, FR-119). `learned` is the facts of the model, which say
-    since when each is known."""
-    asked = Asked(as_of, data_map, recipe, {}, {}, one.companies or (), notes_of(one.jev))
-    given, warnings = sent(data_map, asked.joins, tables, one, as_of)
+    """One record that brings its own rows (FR-80, FR-119)."""
+    facts, taken = facts_of_some(data_map, recipe, tables, [one], as_of, learned)
+    if facts is None:
+        raise RecordRefusedError(taken.refused[0])
+    return facts, taken.warnings[0]
+
+
+def facts_of_some(
+    data_map: DataMap,
+    recipe: Recipe,
+    tables: Sequence[Shape],
+    some: Sequence[OneRecord],
+    as_of: date,
+    learned: Sequence[Fact],
+    companies: Iterable[CompanyAnswer] = (),
+    jev: Iterable[JevAnswers] = (),
+) -> tuple[Facts | None, Taken]:
+    """Records that bring their own rows, each with an ID of its own. There are no facts if all of them are
+    refused. `learned` is the facts of the model, which say since when each is known."""
+    # Several can be the same company
+    answers = {each.number: each for each in chain(companies, *(one.companies or () for one in some))}
+    notes: dict[str, dict[str, int]] = {}
+    for said in chain(jev, *(one.jev or () for one in some)):
+        notes.setdefault(said.step, {}).update(said.answers)
+    asked = Asked(as_of, data_map, recipe, {}, {}, list(answers.values()), notes)
+    taken = sent(data_map, asked.joins, tables, some, as_of)
+    if not taken.right:
+        return None, taken
     steps, known = {step.id: step for step in recipe.steps}, {fact.key: fact for fact in learned}
     first = {
         fact.table: day_number(fact.known_from) - back
         for fact in learned
         if fact.table and fact.known_from and fact.step in steps and (back := reach(steps[fact.step]))
     }
-    first |= {rows.table: day_number(rows.first) for rows in one.related if rows.first}
-    until = {rows.table: day_number(min(rows.until, as_of)) for rows in one.related if rows.until}
-    ready = gather(
-        replace(asked, tables=given), Sent([table.root for table in one.unmatched or ()], first, until)
-    )
+    # Only one that is read out of the copies says these, and it comes by itself
+    first |= {rows.table: day_number(rows.first) for one in some for rows in one.related if rows.first}
+    until = {
+        rows.table: day_number(min(rows.until, as_of)) for one in some for rows in one.related if rows.until
+    }
+    ready = gather(replace(asked, tables=taken.tables), Sent(taken.whose, taken.unmatched, first, until))
     made = prepare(
         ready, ready.main.records.to_frame(RECORD).with_columns(pl.lit(as_of).alias(AS_OF)), now=True
     )
-    return Facts(tuple(known.get(fact.key, fact) for fact in made.facts), made.rows), warnings
+    return Facts(tuple(known.get(fact.key, fact) for fact in made.facts), made.rows), taken
 
 
 def days_of(ready: Ready) -> dict[str, tuple[date, date]]:
@@ -213,8 +267,10 @@ __all__ = [
     "Ready",
     "RecordRefusedError",
     "days_of",
+    "details_of",
     "everyone",
     "facts_of_one",
+    "facts_of_some",
     "facts_today",
     "gather",
     "history",

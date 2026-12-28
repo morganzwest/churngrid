@@ -1,7 +1,8 @@
-"""One record that was sent, checked against the data map (FR-81) and laid out like a copy of the tables."""
+"""Records that were sent, checked against the data map (FR-81) and laid out like a copy of the tables."""
 
 import re
 from collections.abc import Collection, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -16,28 +17,75 @@ from .wording import label
 # Nobody reads more than this many at once
 MOST = 50
 
+type Problem = tuple[str, str]
+type Shapes = Mapping[str, tuple[str, Mapping[str, str]]]
+type Rows = Mapping[str, Sequence[Mapping[str, Any]]]
+
 
 class RecordRefusedError(CannotDoError):
     def __init__(self, errors: Sequence[tuple[str, str]]) -> None:
         super().__init__("The record has problems.")
-        self.errors = list(errors)[:MOST]
+        self.errors = errors
+
+
+@dataclass(frozen=True)
+class Taken:
+    """What can be scored of some records that were sent. A record goes by its place among all of them."""
+
+    # Laid out like a copy. The main table has one row for each that is right, in the order of `right`
+    tables: dict[str, Table]
+    right: list[int]
+    # For each joined table the place in `right` that each of its rows belongs to, and those it cannot tell
+    whose: dict[str, list[int]]
+    unmatched: dict[str, list[int]]
+    # One list for each in `right`
+    warnings: list[list[Warning]]
+    refused: dict[int, list[Problem]]
 
 
 def sent(
-    data_map: DataMap, joins: Collection[str], tables: Sequence[Any], one: OneRecord, today: date
-) -> tuple[dict[str, Table], list[Warning]]:
+    data_map: DataMap, joins: Collection[str], tables: Sequence[Any], some: Sequence[OneRecord], today: date
+) -> Taken:
     """`joins` is the tables that the recipe uses."""
     shapes = {t.table: (t.name, {c.name: c.type for c in t.columns}) for t in tables}
     if data_map.main not in shapes:
         raise CannotDoError("The model does not know the main table of its data map.")
-    if not one.record_id.strip():
-        raise RecordRefusedError([(data_map.id, "Enter an ID.")])
     name, types = shapes[data_map.main]
     # Whatever it is kept as, the ID is sent as text
     shapes[data_map.main] = name, {**types, data_map.id: "text"}
-    given: dict[str, list[Mapping[str, Any]]] = {data_map.main: [{**one.record, data_map.id: one.record_id}]}
-    given |= {join.table: [] for join in data_map.joins if join.table in shapes}
-    errors: list[tuple[str, str]] = []
+    known = [data_map.main, *(join.table for join in data_map.joins if join.table in shapes)]
+    rows: dict[str, list[dict[str, Any]]] = {table: [] for table in known}
+    made = Taken({}, [], {table: [] for table in known[1:]}, {table: [] for table in known[1:]}, [], {})
+    for place, one in enumerate(some):
+        given, errors = _given(data_map, shapes, known, one, today)
+        if errors:
+            made.refused[place] = errors[:MOST]
+            continue
+        number = len(made.right)
+        made.right.append(place)
+        made.warnings.append(_warnings(data_map, joins, shapes, given, one, today))
+        for table, own in given.items():
+            types = shapes[table][1]
+            rows[table] += [_plain(row, types) for row in own]
+            if table != data_map.main:
+                made.whose[table] += [number] * len(own)
+        for table in one.unmatched or ():
+            made.unmatched.setdefault(table.root, []).append(number)
+    for table, own in rows.items():
+        name, types = shapes[table]
+        made.tables[table] = held(table, name, types, [(today, frame_of(own, types))])
+    return made
+
+
+def _given(
+    data_map: DataMap, shapes: Shapes, known: Sequence[str], one: OneRecord, today: date
+) -> tuple[Rows, list[Problem]]:
+    """Its rows by table, and everything that is wrong with them."""
+    if not one.record_id.strip():
+        return {}, [(data_map.id, "Enter an ID.")]
+    given: dict[str, list[Mapping[str, Any]]] = {table: [] for table in known}
+    given[data_map.main].append({**one.record, data_map.id: one.record_id})
+    errors: list[Problem] = []
     for related in one.related:
         # One table may come in several parts
         if related.table in given and related.table != data_map.main:
@@ -51,14 +99,12 @@ def sent(
     # What is stored already was accepted as it is, and everyone is scored with it
     if not one.stored:
         errors += _impossible(data_map, one, today)
-    if errors:
-        raise RecordRefusedError(errors)
-    made = {}
-    for table, rows in given.items():
-        name, types = shapes[table]
-        made[table] = held(
-            table, name, types, [(today, frame_of([_plain(row, types) for row in rows], types))]
-        )
+    return given, errors
+
+
+def _warnings(
+    data_map: DataMap, joins: Collection[str], shapes: Shapes, given: Rows, one: OneRecord, today: date
+) -> list[Warning]:
     warnings = _missing(data_map, shapes[data_map.main][1], one)
     unmatched = {table.root for table in one.unmatched or ()}
     warnings += [
@@ -68,7 +114,7 @@ def sent(
     ]
     if _already(data_map, one, today):
         warnings.append(_warning(data_map.outcome.column, "The outcome of this record has happened already."))
-    return made, warnings
+    return warnings
 
 
 def _plain(row: Mapping[str, Any], types: Mapping[str, str]) -> dict[str, Any]:
