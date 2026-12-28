@@ -150,8 +150,8 @@ These could not be confirmed from public documentation. Each has a task that set
 | Which permission HubSpot's callback needs. Its pages do not agree | The workflow could wait for ever | Expiry of one hour on every waiting action, after which the workflow carries on | T8.1 |
 | Whether renewing gives a new HubSpot refresh token. One is said to last until the app is removed | Lost connections | Store a replaced refresh token whenever one arrives, and say so when a connection ends | T8.1 |
 | Whether HubSpot signs workflow actions with version 2 only, as documented, or with version 3 too | Version 2 holds no time, so an old request cannot be told from a new one | Check version 3 when it is there and version 2 otherwise. The callback ID stops a repeat (FR-136) | T8.1 |
-| Jev's retention period, processing agreement, and any UK or EU region | Whether personal text may be sent at all | Off by default. Text is masked. The switch says plainly where text goes | T8.6 |
-| How well Jev's stated confidence matches reality | Whether it can be used as a fact | Use the chosen option's probability, and let the leak and value checks judge the result | T8.6 |
+| How long Jev keeps text, and whether it has a UK or EU region. Its public pages name neither. There is a processing agreement, and keeping nothing can be agreed on request (`docs/JEV.md` of `churngrid-app`) | Whether personal text may be sent at all | Off by default. Text is masked. The switch says plainly where text goes | T8.6 |
+| How well Jev's stated confidence matches reality | Whether it can be used as a fact | Use the likeliest answer as the fact, show its probability when a question is tried, and let the leak and value checks judge the result | T8.6 |
 | Whether QuickBooks and Sage offer a read-only permission | ChurnGrid may be given more than it needs. QuickBooks' public pages show none. Sage's are unclear | The connector contains no code that can write, and the guard allows only reading calls to those addresses | T8.8 |
 | Xero's exact read-only permission names, and how long each company's tokens last | Connections could stop, or ask for too much | Ask for invoices and contacts only, store a replaced refresh token every time, tell someone as soon as a connection ends | T8.8 |
 | Current call limits and prices of all three | A first copy of many years of invoices could take days, or cost money | Work to the limits in 6.1, read changes only, and show the expected time before starting | T8.8 |
@@ -510,12 +510,13 @@ Jev is TypeSafe's decision model. It reads a piece of text and answers a set que
 - **FR-58** A question is one of three kinds: yes or no ("Does the client sound unhappy?"), a choice, or a score from 1 to 5. It is tried on real notes, with answers and cost shown, before it is added.
 - **FR-59** Rules that always apply:
   - Off until an Owner or Admin allows it in the workspace, after reading where the text goes. It uses the organisation's own key.
-  - Names, emails and phone numbers are masked first. Only the mapped text column is sent.
+  - Names, emails and phone numbers are masked first, as far as ChurnGrid recognises them, and every screen says that a name can slip through. Only the mapped text column is sent.
   - The model version is pinned (`jev-1.16.0`), never the moving `latest` name. A change of version makes a new recipe version, because the answers may change.
-  - Answers are kept by hash of text, question and model version, so the same note is never paid for twice.
+  - Answers are kept by hash of text, question and model version, so the same note is never paid for twice. One whose answer is lost on the way stays unknown. Answers are kept when Jev is switched off.
   - A monthly limit in pounds. When it is reached, new text counts as unknown and someone is told.
   - The answer is read as data. Text in a note that tries to give instructions can sway one answer about one note, and nothing else (T-14).
   - Jev never answers whether a client will leave, and is not asked for sums, dates or counting.
+  - A question that was switched off is still asked while the version that is live learned from it. The screens say so.
 
 ### 7.5 One function, one meaning
 
@@ -754,8 +755,8 @@ flowchart TB
 |---|---|---|---|
 | **Console** (Next.js, React) | Draws the screens. Calls only the API | No | No |
 | **API** (TypeScript) | Sign-in, permissions, tenancy, versions, audit, public API, HubSpot endpoint | Can unseal, for one job at a time | Only through the guard |
-| **Worker** (TypeScript) | Runs jobs from the queue, gives work to the engine, sends webhooks and email, asks Companies House | As API | Only through the guard |
-| **Reader** (Python) | Opens untrusted files, reads customer sources, asks Jev | Receives one credential for one job, in memory | Only through the guard |
+| **Worker** (TypeScript) | Runs jobs from the queue, gives work to the engine, sends webhooks and email, asks Companies House and Jev | As API | Only through the guard |
+| **Reader** (Python) | Opens untrusted files, reads customer sources | Receives one credential for one job, in memory | Only through the guard |
 | **Engine** (Python) | Prepares, trains, scores, forecasts, explains, measures drift | No | Never |
 | **Outbound guard** | Checks every address, pins it, connects | No | Yes. It is the only part that can |
 | **PostgreSQL** | Accounts, settings, versions, scores, audit, queue | Sealed values only | No |
@@ -873,7 +874,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `api_keys`, `webhooks`, `webhook_calls` | Outside access. Keys as hashes, secrets and addresses sealed |
 | `hubspot_connections`, `hubspot_maps`, `hubspot_calls` | HubSpot account, record type to question, and log |
 | `accounting_connections` | Xero, QuickBooks and Sage: company, sealed tokens, when each ends |
-| `outside_services`, `jev_answers`, `company_answers` | Jev and Companies House: sealed key, limit, spend and kept answers |
+| `outside_services`, `jev_answers`, `jev_spend`, `company_answers` | Jev and Companies House: sealed key, limit, spend and kept answers |
 | `ledger_entries`, `ledger_heads` | The audit chains |
 | `erasures`, `suppressed_ids` | Erasure requests, and keyed hashes of IDs that must not come back |
 | `notifications`, `idempotency_keys`, `jobs` | Housekeeping |
@@ -1075,7 +1076,6 @@ The action's definition, as in the prototype. An app has one for every account, 
 | Path | Role | Does |
 |---|---|---|
 | `POST /ingest/test`, `/ingest/tables`, `/ingest/copy`, `/ingest/parse` | Ingest | Test a source, list tables, make a copy, read a file |
-| `POST /enrich/jev` | Ingest | Read notes with Jev |
 | `POST /match/ids`, `/match/names` | Ingest | Suggest join columns and match rates, and likely names |
 | `POST /model/check`, `/model/train` | Model | Readiness and leak checks, training |
 | `POST /model/score`, `/model/score-many` | Model | One record, or a run |
