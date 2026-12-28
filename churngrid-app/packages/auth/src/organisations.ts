@@ -1,7 +1,21 @@
 import { newId, ROLE_NAMES, type Role } from '@churngrid/contract';
-import { and, asc, eq, gt, inArray, isNotNull, ne, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import {
+  and,
+  asc,
+  enterWorkspace,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  ne,
+  schema,
+  sql,
+  type Tenant,
+  type Tx,
+} from '@churngrid/db';
 import { asPeople, authenticators, links, mails, sessions, users } from '@churngrid/db/people';
 import { append } from '@churngrid/ledger';
+import { firstQuestion } from '@churngrid/settings';
 import {
   AuthFault,
   badLink,
@@ -105,6 +119,8 @@ export class Organisations {
       if (!made[0])
         throw fields([{ field: 'name', message: 'This organisation already has a workspace with that name.' }]);
       await append(tx, place.tenant, { type: 'workspace.created', text: 'Workspace created', ref: id });
+      await enterWorkspace(tx, id);
+      await firstQuestion(tx, { ...place.tenant, workspaceId: id });
       return { id };
     });
   }

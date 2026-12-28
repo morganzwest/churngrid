@@ -1,4 +1,4 @@
 export { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 export { migrate, prepareRoles } from './migrate.ts';
 export * as schema from './schema.ts';
-export { connect, type Db, type Tenant, type Tx } from './tenant.ts';
+export { connect, type Db, enterWorkspace, type Tenant, type Tx } from './tenant.ts';

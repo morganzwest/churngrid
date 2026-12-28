@@ -312,6 +312,9 @@ importers:
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../ledger
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
       '@churngrid/vault':
         specifier: workspace:*
         version: link:../vault
@@ -442,6 +445,22 @@ importers:
       '@churngrid/db':
         specifier: workspace:*
         version: link:../db
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/settings:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
     devDependencies:
       '@churngrid/testing':
         specifier: workspace:*

@@ -36,6 +36,11 @@ export function connect(url: string, options: { max?: number } = {}): Db {
   return overClient(client);
 }
 
+/** From here on, this transaction is inside a workspace that it has just made in its own organisation. */
+export async function enterWorkspace(tx: Tx, workspaceId: string): Promise<void> {
+  await tx.execute(sql`select set_config('app.workspace_id', ${idOf('workspace').parse(workspaceId)}, true)`);
+}
+
 /** Kept apart so that a test can look at the same connection afterwards. Not exported from the package. */
 export function overClient(client: postgres.Sql): Db {
   const db = make(client);

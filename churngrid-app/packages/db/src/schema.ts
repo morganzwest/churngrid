@@ -315,3 +315,61 @@ export const apiKeys = churngrid.table('api_keys', {
   usedAt: timestamp('used_at', { withTimezone: true }),
   refused: jsonb('refused').$type<Record<string, string>>().notNull().default({}),
 });
+export const goals = churngrid.table('goals', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  createdAt: when('created_at').defaultNow(),
+});
+export const settingVersions = churngrid.table('setting_versions', {
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  kind: text('kind', { enum: ['question', 'bands', 'policy', 'map', 'recipe'] }).notNull(),
+  number: integer('number').notNull(),
+  body: jsonb('body').notNull(),
+  note: text('note').notNull(),
+  fingerprint: bytes('fingerprint').notNull(),
+  mapNumber: integer('map_number'),
+  person: text('person').notNull(),
+  createdAt: when('created_at').defaultNow(),
+});
+export const settingDrafts = churngrid.table('setting_drafts', {
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  kind: text('kind', { enum: ['map', 'recipe'] }).notNull(),
+  body: jsonb('body').notNull(),
+  person: text('person').notNull(),
+  changedAt: when('changed_at').defaultNow(),
+});
+export const nameLinks = churngrid.table('name_links', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  tableId: text('table_id').notNull(),
+  name: text('name').notNull(),
+  record: text('record'),
+  person: text('person').notNull(),
+  decidedAt: when('decided_at').defaultNow(),
+  /** The map versions it belongs to: from the first, up to and without the second. */
+  since: integer('since'),
+  until: integer('until'),
+  /** The draft leaves it out. */
+  dropped: boolean('dropped').notNull().default(false),
+});
+export const matchCounts = churngrid.table('match_counts', {
+  ...inWorkspace,
+  what: bytes('what').notNull(),
+  copies: bytes('copies').notNull(),
+  tableId: text('table_id').notNull(),
+  result: jsonb('result').notNull(),
+  countedAt: when('counted_at').defaultNow(),
+});
+export const nameGuesses = churngrid.table('name_guesses', {
+  ...inWorkspace,
+  what: bytes('what').notNull(),
+  position: integer('position').notNull(),
+  name: text('name').notNull(),
+  rows: bigint('rows', { mode: 'number' }).notNull(),
+  close: text('close', { enum: ['same', 'close', 'possible', 'several', 'none'] }).notNull(),
+  /** Closest first. `alike` is out of a hundred. */
+  records: jsonb('records').$type<{ id: string; name: string; alike: number }[]>().notNull(),
+});

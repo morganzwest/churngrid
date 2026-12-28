@@ -88,7 +88,10 @@ describe('the audit trail', () => {
     const { id } = await on.auth.organisations.addWorkspace(a.place, { name: 'UK clients', about: '' });
     const inside = (await on.auth.organisations.open(a.place, id)) as Place;
     await on.auth.organisations.denied(inside, 'something');
-    expect((await on.auth.trail.read(inside, {})).entries.map((e) => e.text)).toEqual(['Refused: something']);
+    expect((await on.auth.trail.read(inside, {})).entries.map((e) => e.text)).toEqual([
+      'Refused: something',
+      'Question added: Clients who may leave',
+    ]);
     const [made] = (await on.auth.trail.read(a.place, { group: 'Settings' })).entries;
     expect(made).toMatchObject({ text: 'Workspace created', about: 'UK clients' });
     expect(await on.auth.organisations.open(b.place, id)).toBeUndefined();
