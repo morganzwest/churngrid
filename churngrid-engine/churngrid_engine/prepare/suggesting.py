@@ -17,6 +17,14 @@ DETAILS = 8
 MOST = 300
 AVERAGES = 2
 _AFTERWARDS = re.compile(r"reason|leaving|exit|cancel|churn|closed|^status$|stage", re.IGNORECASE)
+# Company Number, company_no, CompanyReg, Companies House No, CRN or Registration number, and never the company's name
+COMPANY_NUMBER = "|".join(
+    [
+        r"compan(y|ies)[ _-]*(house|num|reg|no(?![a-z]))",
+        r"(?<![a-z])crn(?![a-z])",
+        r"registration[ _-]*(num|no(?![a-z]))",
+    ]
+)
 _AN_ID = re.compile(r"(^|_)id$|[a-z]Id$", re.IGNORECASE)
 
 
@@ -78,7 +86,7 @@ def _steps(seen: Seen) -> Iterator[dict[str, Any]]:
         # Until a name is approved, nothing would come of it
         if seen.asked.usable(join) and (join.by == "id" or seen.matches[join.table][1].approved):
             yield from _dated(seen, join) if join.date else _details(seen, join)
-    if company := _first(main.types, None, r"company_n|companies_house|crn|registration"):
+    if company := _first(main.types, None, COMPANY_NUMBER):
         yield {"kind": "companies", "column": company, "on": False}
 
 

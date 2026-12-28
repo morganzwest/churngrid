@@ -180,7 +180,7 @@ def facts_of_one(
 ) -> tuple[Facts, list[Warning]]:
     """One record that brings its own rows (FR-80, FR-119). `learned` is the facts of the model, which say
     since when each is known."""
-    asked = Asked(as_of, data_map, recipe, {}, {})
+    asked = Asked(as_of, data_map, recipe, {}, {}, one.companies or ())
     given, warnings = sent(data_map, asked.joins, tables, one, as_of)
     steps, known = {step.id: step for step in recipe.steps}, {fact.key: fact for fact in learned}
     first = {

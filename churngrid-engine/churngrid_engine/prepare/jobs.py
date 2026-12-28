@@ -87,11 +87,11 @@ def _shown(given: ShowRequest) -> dict[str, Any]:
     title = kind.title(step, asked)[:300]
     about = {"step": step.model_dump(), "title": title, "why": why[:1000], "count": count}
     out: dict[str, Any] = {"step": about, **kind.show(step, seen)}
-    if step.kind not in ("companies", "jev") and (fact := kind.fact(step, alone)):
+    if step.kind != "jev" and (facts := kind.facts(step, alone)):
         ready = gather(alone)
         made = prepare(ready, everyone(ready).sort(RECORD).head(FEW))
-        made = Facts((fact,), made.rows)
-        out |= {"facts": [fact.model_dump(mode="json")], "rows": _rows(ready, made)}
+        made = Facts(tuple(facts), made.rows)
+        out |= {"facts": [fact.model_dump(mode="json") for fact in facts], "rows": _rows(ready, made)}
     return _said(Shown, out)
 
 

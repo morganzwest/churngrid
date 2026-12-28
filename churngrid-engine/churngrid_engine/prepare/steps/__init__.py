@@ -3,6 +3,7 @@
 from churngrid_service.errors import CannotDoError
 
 from .blanks import Blanks
+from .companies import Companies
 from .count import Count
 from .dates import Dates
 from .dedupe import Dedupe
@@ -36,8 +37,8 @@ STEPS: dict[str, StepKind] = {
     "since": Since(),
     "mean": Mean(),
     "lookup": Lookup(),
-    # Their facts will come from tables that the app adds. Until then they can be suggested, not switched on
-    "companies": NotYet(),
+    "companies": Companies(),
+    # Its facts will come from answers that the app adds. Until then it cannot be switched on
     "jev": NotYet(),
 }
 
@@ -48,9 +49,7 @@ CLEANING = frozenset({"dedupe", "tidy_ids", "spellings"})
 
 def is_on(step: Step) -> bool:
     if step.on and isinstance(STEPS[step.kind], NotYet):
-        raise CannotDoError(
-            "Outside data and Jev are not available yet. Switch those steps off in the recipe."
-        )
+        raise CannotDoError("Jev is not available yet. Switch its steps off in the recipe.")
     return step.on
 
 

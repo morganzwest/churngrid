@@ -1,13 +1,14 @@
 """The tables of one question, cleaned, matched and sorted, ready to say what was known on any day (FR-61)."""
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import cached_property
+from typing import Any
 
 import numpy as np
 import polars as pl
-from churngrid_contract.models import DataMap, Fact, Join, Link, Prepared, Recipe
+from churngrid_contract.models import CompanyAnswer, DataMap, Fact, Join, Link, Prepared, Recipe
 from churngrid_service.errors import CannotDoError
 
 from churngrid_engine.facts import RECORD
@@ -33,6 +34,7 @@ class Asked:
     recipe: Recipe
     tables: Mapping[str, Table]
     names: Mapping[str, Sequence[Link]]
+    companies: Sequence[CompanyAnswer] = ()
 
     @staticmethod
     def of(given: Prepared) -> "Asked":
@@ -42,6 +44,7 @@ class Asked:
             given.recipe,
             {table.table: stored(table) for table in given.tables},
             {names.table: names.links for names in given.names},
+            given.companies or (),
         )
 
     @cached_property
@@ -94,11 +97,12 @@ class Asked:
 
     @cached_property
     def works(self) -> list[tuple[Step, Fact]]:
-        """The steps that work something out, each with its fact."""
+        """The steps that work something out, each with a fact of its own."""
         return [
             (step, fact)
             for step in self.recipe.steps
-            if is_on(step) and (fact := STEPS[step.kind].fact(step, self))
+            if is_on(step)
+            for fact in STEPS[step.kind].facts(step, self)
         ]
 
     def match(self, join: Join, main: Sequence[pl.DataFrame], values: pl.Series, tidy: bool) -> Match:
@@ -215,11 +219,56 @@ class Joined:
 
 
 @dataclass(frozen=True)
+class Register:
+    """What Companies House says, with one place for each number and a last one for all that is not known.
+    Days are counted from 1970, and unknown is NaN."""
+
+    numbers: Mapping[str, int]
+    created: np.ndarray
+    closed: np.ndarray
+    # The days on which it can be told whether accounts were overdue
+    first: np.ndarray
+    last: np.ndarray
+    # When they were: the first such time of every company, then the second, and so on
+    late: Sequence[tuple[np.ndarray, np.ndarray]]
+
+    @staticmethod
+    def of(answers: Sequence[CompanyAnswer]) -> "Register":
+        def days(some: Iterable[Any], missing: float = np.nan) -> np.ndarray:
+            return np.array([*(day_number(d) if d else missing for d in some), np.nan], np.float64)
+
+        times = [answer.late for answer in answers]
+        return Register(
+            {answer.number: i for i, answer in enumerate(answers)},
+            days(a.created for a in answers),
+            days(a.closed for a in answers),
+            days(a.from_ for a in answers),
+            days((a.until for a in answers), np.inf),
+            [
+                (
+                    days(t[i].from_ if i < len(t) else None for t in times),
+                    days((t[i].until if i < len(t) else None for t in times), np.inf),
+                )
+                for i in range(max(map(len, times), default=0))
+            ],
+        )
+
+    def places(self, numbers: pl.Series) -> np.ndarray:
+        """Where each number is, or the last place."""
+        found = numbers.replace_strict(self.numbers, default=len(self.numbers), return_dtype=pl.Int64)
+        return found.to_numpy()
+
+
+@dataclass(frozen=True)
 class Ready:
     asked: Asked
     facts: tuple[Fact, ...]
     main: Main
     joined: Mapping[str, Joined]
+
+    @cached_property
+    def register(self) -> Register:
+        return Register.of(self.asked.companies)
 
     def starts(self) -> pl.Series:
         """The day each record of the newest copy began. Without a start date that is the day of its first row
@@ -295,6 +344,8 @@ _FILLED_LATER, _ENOUGH = 0.2, 20
 def _known(asked: Asked, fact: Fact, main: Main, joined: Mapping[str, Joined]) -> Fact:
     """Since when a fact is certain. For one from a dated table that may be all along."""
     step = next((s for s, made in asked.works if made.key == fact.key), None)
+    if step is not None and STEPS[step.kind].dated:
+        return fact
     table = joined.get(getattr(step, "table", None) or "")
     if table is None or table.span is None:
         return fact.model_copy(update={"known_from": _first_filled(asked, fact, step, main, table)})

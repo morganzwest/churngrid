@@ -181,14 +181,12 @@ def test_a_table_that_is_not_used_makes_no_facts() -> None:
     assert not [key for key in facts(firm([client(1)]), map=changed) if key.startswith(BILLS)]
 
 
-@pytest.mark.parametrize("kind", ["companies", "jev"])
-def test_what_asks_outside_is_not_there_yet(kind: str) -> None:
-    jev = {"table": CALLS, "column": "firm", "name": "Mood", "ask": "yes_no", "question": "Is it?"}
-    more = {"column": "ref"} if kind == "companies" else {**jev, "choices": [], "model": "m", "days": 90}
-    ready = {"recipe": recipe([*STEPS, {"kind": kind, **more, "on": False}])}
-    facts(firm([client(1)]), **ready)
+def test_jev_is_not_there_yet() -> None:
+    jev = {"kind": "jev", "table": CALLS, "column": "firm", "name": "Mood", "ask": "yes_no"}
+    jev |= {"question": "Is it?", "choices": [], "model": "m", "days": 90}
+    facts(firm([client(1)]), recipe=recipe([*STEPS, {**jev, "on": False}]))
     with pytest.raises(CannotDoError, match="not available yet"):
-        facts(firm([client(1)]), recipe=recipe([*STEPS, {"kind": kind, **more}]))
+        facts(firm([client(1)]), recipe=recipe([*STEPS, jev]))
 
 
 def test_the_outcome_is_never_a_fact() -> None:

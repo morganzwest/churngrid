@@ -15,7 +15,7 @@ from golden import CASES, STAFFED, asked
 
 from churngrid_engine.prepare import Asked
 from churngrid_engine.prepare.steps.tenure import Tenure
-from churngrid_engine.prepare.suggesting import describe, suggest
+from churngrid_engine.prepare.suggesting import COMPANY_NUMBER, describe, suggest
 from churngrid_engine.prepare.tables import held
 
 
@@ -133,3 +133,22 @@ def test_without_the_day_of_the_outcome_dated_tables_are_not_used() -> None:
 def test_no_more_steps_than_a_recipe_holds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("churngrid_engine.prepare.suggesting.MOST", 3)
     assert len(suggest(small()).steps) == 3
+
+
+@pytest.mark.parametrize(
+    ("column", "is_one"),
+    [
+        ("Company Number", True),
+        ("company_no", True),
+        ("CompanyRegNo", True),
+        ("Companies House No", True),
+        ("CRN", True),
+        ("Registration number", True),
+        ("company_name", False),
+        ("Company Notes", False),
+        ("Registration date", False),
+        ("mcrnt", False),
+    ],
+)
+def test_a_column_of_company_numbers_is_known_by_its_name(column: str, is_one: bool) -> None:
+    assert bool(re.search(COMPANY_NUMBER, column, re.IGNORECASE)) is is_one
