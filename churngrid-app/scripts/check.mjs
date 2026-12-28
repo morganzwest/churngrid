@@ -128,7 +128,12 @@ const databases = async () => {
   await next(Object.entries(withDocker));
   end();
 };
-await Promise.all([databases(), ...Array.from({ length: lanes }, () => next())]);
+const beside = async () => {
+  const end = await turn('checks');
+  await Promise.all(Array.from({ length: lanes }, () => next()));
+  end();
+};
+await Promise.all([databases(), beside()]);
 // They use the whole product, with its databases
 if (!fast) await next([[BROWSERS, browsers]]);
 const failed = results.filter((r) => !r.ok);
