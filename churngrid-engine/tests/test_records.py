@@ -11,7 +11,8 @@ from firm import BILLS, CALLS, CLIENTS, DETAILS, STEPS, Row, asked, data_map, jo
 
 from churngrid_engine.dataset import fingerprint
 from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, RECORD
-from churngrid_engine.prepare import Asked, days_of, everyone, gather, history, prepare
+from churngrid_engine.prepare import Asked, days_of, everyone, gather, history, prepare, reference_days
+from churngrid_engine.prepare.records import day_number
 from churngrid_engine.prepare.tables import held
 
 TODAY = date(2026, 12, 1)
@@ -272,7 +273,7 @@ def test_a_table_that_stopped_does_not_make_everybody_quiet() -> None:
     ready = gather(asked(TODAY, tables))
     assert days_of(ready)[BILLS] == (MARCH, date(2026, 8, 31))
     # What is learned from the time after it is the same
-    past = history(ready, 30).rows.filter(pl.col(AS_OF) == date(2026, 11, 1))
+    past = history(ready, 30).rows.filter(pl.col(AS_OF) == date(2026, 10, 25))
     assert past[f"{BILLS}:since"].to_list() == [1, 92]
 
 
@@ -422,44 +423,54 @@ def test_a_column_may_be_called_anything(name: str) -> None:
 def test_days_to_learn_from() -> None:
     clients = [
         client(1),
-        client(2, since=date(2026, 7, 2), left=date(2026, 9, 30)),
-        client(3, since=date(2026, 8, 2)),
+        client(2, since=date(2026, 6, 13), left=date(2026, 9, 30)),
+        client(3, since=date(2026, 7, 9)),
     ]
     past = history(gather(asked(TODAY, firm(clients))), 90)
     assert (past.today, past.horizon, past.dated) == (TODAY, 90, True)
     of = {key[0]: rows for key, rows in past.rows.partition_by(RECORD, as_dict=True).items()}
-    # Two years, up to the last day whose 90 days are over. The 2nd of September is the last of those
-    assert of["R1"][AS_OF].to_list()[::23] == [date(2024, 10, 1), date(2026, 9, 1)]
-    assert of["R1"].height == 24
+    # Up to the last one whose 90 days are over. The 2nd of September is the last day of those
+    days = of["R1"][AS_OF].to_list()
+    assert (len(days), days[0], days[-1]) == (24, date(2024, 9, 15), date(2026, 8, 8))
+    # One in each month, each on another day of it, and on every day of the week
+    assert len({(day.year, day.month) for day in days}) == len({day.day for day in days}) == 24
+    assert len({day.weekday() for day in days}) == 7
     # From 30 days after it began, until it left
     assert of["R2"].select(AS_OF, OUTCOME, HAPPENED).rows() == [
-        (date(2026, 8, 1), True, date(2026, 9, 30)),
-        (date(2026, 9, 1), True, date(2026, 9, 30)),
+        (date(2026, 7, 13), True, date(2026, 9, 30)),
+        (date(2026, 8, 8), True, date(2026, 9, 30)),
     ]
-    assert of["R3"][AS_OF].to_list() == [date(2026, 9, 1)]
+    assert of["R3"][AS_OF].to_list() == [date(2026, 8, 8)]
+
+
+def test_the_last_day_allowed_may_be_a_reference_date() -> None:
+    day = day_number(date(2026, 8, 8))
+    assert reference_days(day)[-1] == day
+    assert reference_days(day - 1)[-1] == day_number(date(2026, 7, 13))
 
 
 def test_without_a_start_a_record_began_with_its_first_row() -> None:
     clients = [client(1, since=None), client(2, since=None), client(3)]
-    rows = [bill(i, day) for i in (1, 3) for day in (date(2026, 7, 2), date(2026, 10, 1))]
+    rows = [bill(i, day) for i in (1, 3) for day in (date(2026, 6, 13), date(2026, 10, 1))]
     past = history(gather(asked(TODAY, firm(clients, rows))), 90)
     days = dict(past.rows.group_by(RECORD).agg(pl.col(AS_OF).min()).iter_rows())
     # Nothing at all is known of the second
-    assert days == {"R1": date(2026, 8, 1), "R2": date(2024, 10, 1), "R3": date(2024, 10, 1)}
+    assert days == {"R1": date(2026, 7, 13), "R2": date(2024, 9, 15), "R3": date(2024, 9, 15)}
 
 
 def test_the_edge_of_the_window_after_a_day() -> None:
     clients = [
-        client(1, left=date(2026, 9, 29)),
-        client(2, left=date(2026, 9, 30)),
-        client(3, left=date(2026, 9, 1)),
+        client(1, left=date(2026, 11, 1)),
+        client(2, left=date(2026, 11, 2)),
+        client(3, left=date(2026, 9, 3)),
     ]
-    past = history(gather(asked(TODAY, firm(clients))), 60).rows.filter(pl.col(AS_OF) == date(2026, 8, 1))
-    # 60 days after the 1st of August is the 30th of September
-    assert past.select(RECORD, OUTCOME).rows() == [("R1", True), ("R2", True), ("R3", True)]
-    past = history(gather(asked(TODAY, firm(clients))), 30).rows.filter(pl.col(AS_OF) == date(2026, 9, 1))
-    # Whoever left on the day is not there to ask about
+    past = history(gather(asked(TODAY, firm(clients))), 60).rows.filter(pl.col(AS_OF) == date(2026, 9, 3))
+    # 60 days later is the 2nd of November. Whoever left on the day is not there to ask about
     assert past.select(RECORD, OUTCOME).rows() == [("R1", True), ("R2", True)]
+    past = history(gather(asked(TODAY - timedelta(days=1), firm(clients))), 59).rows
+    # The same day with a window that ends one day earlier
+    past = past.filter(pl.col(AS_OF) == date(2026, 9, 3))
+    assert past.select(RECORD, OUTCOME).rows() == [("R1", True), ("R2", False)]
 
 
 def test_after_its_newest_copy_a_table_is_read_as_of_that_copy() -> None:
@@ -469,9 +480,9 @@ def test_after_its_newest_copy_a_table_is_read_as_of_that_copy() -> None:
     past = history(gather(asked(TODAY, firm([client(1)], [(copied, [*BILLS_OF_OTHERS, *rows])]))), 30)
     since = dict(past.rows.select(AS_OF, f"{BILLS}:since").iter_rows())
     late = dict(past.rows.select(AS_OF, f"{BILLS}:late:paid:180").iter_rows())
-    assert max(since) == date(2026, 11, 1)
-    assert since[date(2026, 5, 1)] == late[date(2026, 5, 1)] == 61
-    assert since[date(2026, 6, 1)] == since[date(2026, 11, 1)] == late[date(2026, 11, 1)] == 80
+    assert max(since) == date(2026, 10, 25)
+    assert since[date(2026, 4, 1)] == late[date(2026, 4, 1)] == 31
+    assert since[date(2026, 5, 23)] == since[date(2026, 10, 25)] == late[date(2026, 10, 25)] == 80
 
 
 def test_of_repeated_details_the_most_complete_counts() -> None:

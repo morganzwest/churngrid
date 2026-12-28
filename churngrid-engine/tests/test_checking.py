@@ -469,9 +469,11 @@ def test_an_average_that_tells_too_well_with_a_yes_or_no_that_has_a_day() -> Non
 
 
 def test_going_quiet_before_leaving_is_no_leak() -> None:
+    """If everybody who leaves is quiet for nearly the whole window, that does tell too much."""
+
     def lost(i: int, row: Row) -> bool:
         gone = client(i, i < 120)["left"]
-        return bool(gone and row["sent"] > gone - timedelta(days=80))
+        return bool(gone and row["sent"] > gone - timedelta(days=40))
 
     rows = [{**row, "amount": 5 + i % 7} for i in range(200) for row in bills(i) if not lost(i, row)]
     assert not [x for x in lines(firm(tables={BILLS: rows})).values() if x["level"] == "stop"]

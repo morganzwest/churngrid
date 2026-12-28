@@ -16,6 +16,7 @@ from churngrid_engine.models.learning import PASSES, sides
 from churngrid_engine.models.methods import LEAF_ROWS, METHODS
 from churngrid_engine.models.splitting import Split, split
 from churngrid_engine.models.training import Trained, _can_learn, train
+from churngrid_engine.prepare import reference_days
 
 from .made_up import DATASET, FACTS, TODAY, asked, history, one_window, quiet
 
@@ -39,6 +40,14 @@ def test_tests_on_later_months_with_a_gap(horizon: int) -> None:
     assert parts.train.filter(pl.col(OUTCOME))[HAPPENED].max() <= first
     assert parts.train.height + parts.gap + parts.test.height == made.rows.height
     assert parts.gap > 0 or horizon == 30
+
+
+@pytest.mark.parametrize(("horizon", "taught"), [(30, 17), (60, 16), (90, 15), (180, 13)])
+def test_most_days_are_left_to_learn_from(horizon: int, taught: int) -> None:
+    days = pl.Series(reference_days(20_500), dtype=pl.Int32).cast(pl.Date)
+    people = pl.DataFrame({RECORD: [f"R{i}" for i in range(30)], OUTCOME: [True] * 30})
+    parts = split(people.join(pl.DataFrame({AS_OF: days}), how="cross"), horizon, dated=True)
+    assert (parts.train[AS_OF].n_unique(), parts.test[AS_OF].n_unique()) == (taught, 6)
 
 
 def test_uses_more_months_when_few_left_but_never_over_half() -> None:

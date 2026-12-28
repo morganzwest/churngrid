@@ -119,7 +119,7 @@ def test_checks(storage: Storage) -> None:
         ("records", "stop"),
         ("outcomes", "stop"),
     ]
-    assert (lines[0].found, lines[0].needed) == (40, 100)
+    assert (lines[0].found, lines[0].needed) == (39, 100)
 
 
 # Datasets
@@ -244,4 +244,4 @@ def test_as_the_service_runs_it(storage: Storage) -> None:
     events = [json.loads(line) for line in done.stdout.splitlines()]
     assert [event["type"] for event in events] == ["progress", "done"], done.stderr
     first = events[-1]["result"]["checks"][0]
-    assert first == {"code": "records", "level": "stop", "found": 40, "needed": 100}
+    assert first == {"code": "records", "level": "stop", "found": 39, "needed": 100}

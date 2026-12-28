@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date
 from typing import Protocol
 
 import numpy as np
@@ -12,13 +12,13 @@ from churngrid_contract.models import DataMap, Fact, OneRecord, Prepared, Recipe
 from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, RECORD, Facts, History
 
 from .at import At
-from .months import add_months
+from .months import month_of
 from .records import Asked, Ready, Sent, day_number, day_of_number, gather, number_of, reach
 from .sending import RecordRefusedError, sent
 from .steps import CLEANING
 from .tables import called
 
-# How many reference dates there are, one on the first of each month (FR-62)
+# How many reference dates there are, one in each month (FR-62)
 DATES = 24
 # How many days old a record has to be to take part
 OLD_ENOUGH = 30
@@ -75,6 +75,15 @@ def history(ready: Ready, horizon: int) -> History:
     return History(facts.facts, rows, horizon, taken, dated)
 
 
+def reference_days(until: int) -> np.ndarray:
+    """The last ones up to a day, as numbers. Mostly five days earlier in the month than the one before, and
+    never past the 27th, which every month has. On the 1st of every month, whatever holds on that day only
+    would be learned. Only the month decides, so a newer copy adds a date and does not move the others."""
+    months = month_of(np.array([until])) + np.arange(-DATES, 1)
+    days = months.astype("datetime64[M]").astype("datetime64[D]").astype(np.int64) + months * 22 % 27
+    return days[days <= until][-DATES:]
+
+
 def _recorded(asked: Asked, newest: pl.DataFrame, taken: date) -> pl.DataFrame:
     """One row for each record whose answer is known, on the day it was recorded. Without a day, as the newest
     copy has it. Not as of today, or the same copies would give other rows tomorrow."""
@@ -94,9 +103,8 @@ def _monthly(ready: Ready, horizon: int, taken: date) -> pl.DataFrame:
     began with its first row in another table. Those before it would be a client who has nothing and never
     leaves."""
     asked, newest = ready.asked, ready.main.newest
-    last = taken - timedelta(days=horizon)
-    first = add_months(np.array([day_number(last.replace(day=1))]), np.arange(1 - DATES, 1))
-    dates = pl.DataFrame({AS_OF: pl.Series(first, dtype=pl.Int32).cast(pl.Date)})
+    days = reference_days(day_number(taken) - horizon)
+    dates = pl.DataFrame({AS_OF: pl.Series(days, dtype=pl.Int32).cast(pl.Date)})
     window = pl.duration(days=horizon)
     return (
         newest.select(
