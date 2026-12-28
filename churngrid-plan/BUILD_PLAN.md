@@ -111,7 +111,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D16 | Jev | Offered as a step that turns text into facts. The organisation's own key, off by default | It never predicts leaving. ChurnGrid works fully without it |
 | D17 | HubSpot | A native HubSpot app with a workflow action, "Send record for evaluation" | HubSpot sends a record type and ID. ChurnGrid pulls every field it needs |
 | D18 | Outside data | UK Companies House only, off by default | Company numbers leave ChurnGrid only when someone allows it |
-| D19 | Sources in version 1 | PostgreSQL, MySQL and MariaDB, SQL Server, Amazon S3 and compatible (R2, MinIO), file upload (XLSX, CSV, TSV, Parquet, JSON Lines), HubSpot, Xero, QuickBooks Online, Sage Accounting | Warehouses and Google Sheets come in 1.1 |
+| D19 | Sources in version 1 | PostgreSQL, MySQL and MariaDB, SQL Server, Amazon S3 and compatible (R2, MinIO), file upload (XLSX, CSV, TSV, Parquet, JSON Lines), HubSpot, Xero, QuickBooks Online, Sage Accounting, Google Sheets, a CSV from a link | Many small firms keep their clients in a shared sheet, so Google Sheets did not wait for 1.1. Warehouses do |
 | D20 | Sign-in | Our own code on Node's cryptography, with known libraries for passkeys, SAML and OpenID Connect. A required second step, passkeys, SAML, OpenID Connect and our own SCIM 2.0 endpoints | Identities stay in our database. Better Auth was the first choice, but it keeps session tokens readable and does not refuse a used code |
 | D21 | Matching tables | On any ID two tables share, tidied for case, zeros and punctuation. With no shared ID, on names, each match approved by a person | A wrong match gives one client another's history, so ChurnGrid never decides alone |
 | D22 | Written to be public | Every repository is written as if anyone can read it: this plan, the app and the engine. No secret, private name or personal detail goes in, not even in history. No protection depends on the code being hidden | Openness cannot be added later, because history cannot be taken back. Publishing itself still waits for O1 |
@@ -156,11 +156,12 @@ These could not be confirmed from public documentation. Each has a task that set
 | How well Jev's stated confidence matches reality | Whether it can be used as a fact | Use the likeliest answer as the fact, show its probability when a question is tried, and let the leak and value checks judge the result | T8.6 |
 | Whether Sage's read-only permission works as described, and that QuickBooks has none | ChurnGrid may be given more than it needs. QuickBooks' public pages show only one permission, for everything. Sage's name `readonly` | The connector contains no code that can write, and only reading calls leave for those addresses | T8.8 |
 | Xero's exact read-only permission names, and how long each company's tokens last | Connections could stop, or ask for too much | Ask to read invoices and contacts only, store a replaced refresh token every time, look once a day whether the approval still stands, and say so on the source as soon as it does not. What the documentation says is in `docs/ACCOUNTING.md` of `churngrid-app` | T8.8 |
-| Current call limits and prices of all three | A first copy of many years of invoices could take days, or cost money | Work to the limits in 6.1. Invoices come a thousand to a call, so a first copy of 100,000 takes a hundred calls and minutes, not days | T8.8 |
+| Whether Google lets somebody choose the file as part of its sign-in when the app is a website. Its pages describe this for apps on a computer or a phone | Nobody could connect a sheet | A link to a CSV does the same job, without Google's sign-in. What has to be tried is in `docs/GOOGLE-SHEETS.md` of `churngrid-app` | T8.9 |
+| Current call limits and prices of all three accounting systems | A first copy of many years of invoices could take days, or cost money | Work to the limits in 6.1. Invoices come a thousand to a call, so a first copy of 100,000 takes a hundred calls and minutes, not days | T8.8 |
 
 ### 2.5 Not in version 1
 
-Warehouses (Snowflake, BigQuery, Redshift), Google Sheets, streaming, writing SQL by hand, outcomes with more than two answers, predicting an amount or an exact date, planned hold-back groups that would prove contact works, custom Python steps, neural networks, bank holidays and other outside data, a mobile app, billing, several currencies in one question, and languages other than British English.
+Warehouses (Snowflake, BigQuery, Redshift), streaming, writing SQL by hand, outcomes with more than two answers, predicting an amount or an exact date, planned hold-back groups that would prove contact works, custom Python steps, neural networks, bank holidays and other outside data, a mobile app, billing, several currencies in one question, and languages other than British English.
 
 ---
 
@@ -275,6 +276,7 @@ The prototype really does the cleaning, joining, point-in-time facts, training, 
 | Comparing versions tested on different months | Warns | Also offers to test the older one again on the newer months (FR-99) |
 | Actions and later training | Actions are recorded | Also notes when many training rows had an action (FR-95) |
 | Xero, QuickBooks and Sage | Simulated approval. Made-up invoices arrive | Real connections, section 6.1 |
+| Google Sheets and links | Simulated. Made-up rows arrive | Real connections, section 6.1 |
 | Whether a version is as good for everyone | The same sums, on the prototype's own data. In one company the builders pay late for a reason that no column knows | The same, by the engine (FR-172) |
 | Weekly digest | Shown on the page. Nothing is sent | Sent by email, with refused addresses and opt-outs handled (FR-149, FR-171) |
 | Monthly report | The PDF is really made, in the browser | Made by the worker, and kept in encrypted storage. It can also be read aloud (FR-160) |
@@ -409,6 +411,8 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 | Xero | OAuth, approved inside Xero | All sales invoices each time, a thousand to a call, so that none that was changed or removed is missed | [Xero's limits](https://developer.xero.com/faq/limits): 60 calls a minute and 5 at once for each company, and 1,000 or 5,000 a day by plan. New apps ask for [invoices only](https://developer.xero.com/faq/granular-scopes) |
 | QuickBooks Online | OAuth, approved inside QuickBooks | All sales invoices each time, and all payments, because only a payment says when an invoice was paid | Its public pages show no read-only permission, see 2.4. The dialog says so. A contact has no number there |
 | Sage Accounting | OAuth, approved inside Sage | All sales invoices each time, two hundred to a call | Tokens last minutes, so renewal is constant. Permission to be confirmed, see 2.4. An approval opens every company of the person who gives it, so only somebody with one company can connect it |
+| Google Sheets | OAuth, approved at Google, where somebody chooses the one sheet | The whole sheet each time, as a workbook, so that dates stay dates | Up to 10 MB, which is the most that Google gives out at once. Google has no permission that only reads one file, see FR-175 |
+| CSV from a link | The link itself, which is sealed like a password | The whole file each time | `https` only, up to 200 MB. XLSX, TSV, JSON Lines and Parquet work too, because the content decides (FR-37) |
 
 - **FR-32** Adding a source is always the same four moves: choose a kind, sign in and test, choose tables, name it. It works the same in the setup guide and on the Sources page.
 - **FR-33** Testing reports the exact stage that failed: name not found, address refused, no answer, certificate not trusted, sign-in refused, nothing readable. It never shows the driver's raw message, which can hold secrets. After five failed sign-ins the source waits 15 minutes, so that ChurnGrid cannot be used to guess passwords or lock out an account.
@@ -417,12 +421,15 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 - **FR-36** ChurnGrid never accepts SQL from a user. Table and column names come from the database's own catalogue and are quoted by the driver.
 - **FR-139** **Accounting systems** are approved in the accounting system itself, so no password or key is typed into ChurnGrid. It copies sales invoices only: who, how much, when due and when paid, and the number the firm gave each contact. A service may send more with a contact, such as its address. That is thrown away at once and never stored. It never asks for payroll, bills or journals, and holds no code that can write. The approval can be withdrawn from either side, and ChurnGrid notices within a day. Whoever runs an installation makes its own app at each service, and one that has none says so.
 - **FR-140** All three arrive as the same table, **Sales invoices** (contact and its number, invoice number, invoice date, due date, paid date, amount, currency, paid or not), so one recipe works with any of them. Contacts rarely carry the client's ID, so they are matched on a shared number where there is one, and otherwise by name with a person's approval (FR-114 to FR-116).
+- **FR-175** **Google Sheets** are approved at Google, and the person who approves chooses one sheet there. ChurnGrid asks for the permission that covers chosen files only, so it cannot see anything else in their Drive. That permission also allows changes, because Google has none that only reads one file. The dialog says so, and ChurnGrid refuses to send anything there but questions (T-24). Every visible tab that holds a table can be copied. The approval can be withdrawn from either side, and ChurnGrid notices within a day, as it does when the sheet was deleted or is no longer shared. Removing the source ends the approval at Google too, unless another source lives by the same Google account, because Google ends all of an account's approvals at once. An installation without an app of its own at Google says so, and points to links.
+- **FR-176** **A link** that gives a CSV is copied like any other source. Whoever has a link can read what it leads to, so it is treated as a password: sealed, never shown again, and only its server is named. Pasting the address of a Google sheet itself says what to do instead. The steps for making a link say plainly that a published sheet can be read by anybody who has it, and that connecting it is safer. A link that gives a web page, such as a sign-in page, is refused as that. ChurnGrid follows a link that leads on to another address, because links to shared files do, under SEC-21.
+- **FR-177** For a sheet and a link, the heading row, the separator and the way of writing text can be corrected in the preview, as for a file (FR-38). What was chosen holds for every later copy.
 
 ### 6.2 Reading files safely
 
 | Check | Limit | What the person sees |
 |---|---|---|
-| Size | 5 GB by upload | The limit, and that a database or S3 suits larger data |
+| Size | 5 GB by upload, 200 MB from a link | The limit, and that a database or S3 suits larger data |
 | Columns | 200 for each table | How many there are, and to remove those not needed |
 | Text in one cell | 4,000 characters kept | A count of shortened cells |
 | Unpacked size of an XLSX | 200 times its packed size, and 4 GB in all | "This workbook is not what it seems" |
@@ -906,7 +913,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `reports`, `report_settings`, `report_people` | Monthly reports: number, month, version, fingerprint, who made it, what it said about contact, and when a record was erased from it. How they are made, and who is told |
 | `api_keys`, `webhooks`, `webhook_calls` | Outside access. Keys as hashes, secrets and addresses sealed |
 | `hubspot_connections`, `hubspot_maps`, `hubspot_calls` | HubSpot account, record type to question, and log |
-| `approval_trips` | Somebody on their way to approve ChurnGrid in an accounting system, for half an hour. The approval itself is a row of `connections`: company, sealed tokens, when it is looked at next |
+| `approval_trips` | Somebody on their way to approve ChurnGrid in an accounting system or at Google, for half an hour. The approval itself is a row of `connections`: company or sheet, sealed tokens, when it is looked at next |
 | `outside_services`, `jev_answers`, `jev_spend`, `company_answers` | Jev and Companies House: sealed key, limit, spend and kept answers |
 | `ledger_entries`, `ledger_heads` | The audit chains |
 | `record_requests` | Requests to export or erase a record. Whom it was about, and which IDs somebody said mean it, are there until it is done, then only a reference and counts |
@@ -1174,8 +1181,8 @@ The action's definition, as in the prototype. An app has one for every account, 
 
 **The way out**
 
-- **SEC-20** Every outside connection goes through the guard: customer databases, S3 endpoints, webhooks, HubSpot, Companies House, Jev, and a company's identity provider and text records. No other container has a route out.
-- **SEC-21** The guard looks the name up itself, checks **every** address it gets, and connects to one it checked, so a name that changes its answer a moment later gains nothing. It refuses private, loopback, link-local, shared, multicast, reserved and cloud metadata ranges in IPv4 and IPv6, including IPv4 written inside IPv6. Redirects are refused. Self-hosted installations can allow named private ranges in their own configuration, never through the console.
+- **SEC-20** Every outside connection goes through the guard: customer databases, S3 endpoints, links, webhooks, HubSpot, Google, Companies House, Jev, and a company's identity provider and text records. No other container has a route out.
+- **SEC-21** The guard looks the name up itself, checks **every** address it gets, and connects to one it checked, so a name that changes its answer a moment later gains nothing. It refuses private, loopback, link-local, shared, multicast, reserved and cloud metadata ranges in IPv4 and IPv6, including IPv4 written inside IPv6. Redirects are refused. The one exception is a link to a file (FR-176): up to five are followed, each only to another `https` address that the guard checks like the first, and nothing that was sent to one is taken along to the next. Self-hosted installations can allow named private ranges in their own configuration, never through the console.
 - **SEC-22** A database port must be 1024 or higher. Web, mail and remote-login ports are refused.
 
 **Untrusted content**
@@ -1203,7 +1210,7 @@ What is worth protecting: customer rows, source credentials, model bundles, the 
 
 | # | Threat | Control | Test | What is left |
 |---|---|---|---|---|
-| **T-1** | Someone enters an internal address as a database host to reach ChurnGrid's own servers (SSRF) | SEC-20 to 22. Networks give the engine no other route | Unsafe-address table of over 100 forms, including names whose answer changes | A public address that belongs to a third party. Limited by five tries and the connection log |
+| **T-1** | Someone enters an internal address as a database host to reach ChurnGrid's own servers (SSRF), or a link that leads on to one | SEC-20 to 22. Networks give the engine no other route | Unsafe-address table of over 100 forms, including names whose answer changes, and a link that leads on to each kind | A public address that belongs to a third party. Limited by five tries and the connection log |
 | **T-2** | A customer database that answers with hostile data to attack the driver | Reader has no other tenant's data, no model and no long-lived secret. Limits on row and field size | Fake server that sends oversized and malformed replies | A fault in a driver, contained to one job |
 | **T-3** | A malicious spreadsheet: zip bomb, entity attack, macro, endless formula | SEC-23, 6.2. Formulas are never worked out | A set of hostile files in CI | A new parser fault, contained by the sandbox |
 | **T-4** | A cell that becomes a formula when an export is opened | SEC-24 | Round trip through every export | – |
@@ -1226,7 +1233,7 @@ What is worth protecting: customer rows, source credentials, model bundles, the 
 | **T-21** | A compromised dependency | SEC-35. No way out from the engine | Planted package that calls home | Zero-day in the outer layer |
 | **T-22** | Rows attached to the wrong client, by a careless match or by a name typed to look like another client's | FR-114 to 116. No match by name without a person, no guessing between two, every decision named and reversible | Tables with colliding IDs, look-alike names and shared names | A person approving in haste. The client page shows which spellings were matched |
 | **T-23** | A digest reaches the wrong person, or is forwarded | FR-149, 159. Active members only, checked again as it is sent. Nobody gets the list of a name that two members have, also when one is suspended. IDs instead of names if chosen. The link needs a sign-in | Someone suspended between choosing and sending, two people with one name, hostile client names | What was in an email that was already sent. Somebody blocked only at the company sign-on, without a directory, stays active here until they are suspended |
-| **T-24** | A stolen accounting connection is used to read or change the books | FR-139, SEC-10. Fewest permissions offered, tokens sealed, no writing code, and the one way out of ChurnGrid refuses any other call to those addresses before it is sent. The guard cannot see it, because it is encrypted | A stand-in server that records any call that would write | QuickBooks grants more than ChurnGrid uses, and Sage opens every company of the person who approves. Withdrawing it in the accounting system ends it at once |
+| **T-24** | A stolen approval is used to read or change the books, or a sheet | FR-139, FR-175, SEC-10. Fewest permissions offered, tokens sealed, no writing code, and the one way out of ChurnGrid refuses any other call to those addresses before it is sent. The guard cannot see it, because it is encrypted | A stand-in server that records any call that would write | QuickBooks grants more than ChurnGrid uses, and Sage opens every company of the person who approves. Google's permission allows changes to the chosen sheets. Withdrawing it over there ends it at once |
 
 ---
 
@@ -1294,7 +1301,7 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 - **FR-155** The audit trail keeps the record's ID, which no longer points to anyone. If a customer's IDs are names or email addresses, they stay readable there, and the page says so before anyone confirms. What somebody typed into the search is not written down, because it can be a name.
 - **FR-156** **Decisions about people.** ChurnGrid suggests who to contact. It must not be used alone for decisions with a legal or similarly serious effect on a person. The terms say so, every score has its reasons, and a person always acts.
 - **FR-157** **Leaving.** Deleting a workspace or organisation removes its data within 30 days and destroys its key. Until then an Owner can cancel.
-- **FR-158** A list of outside services, a processing agreement and a data protection impact assessment template come with the product. Jev, Companies House and the accounting systems are listed as optional. The email service is listed as always used when the digest or notifications are on.
+- **FR-158** A list of outside services, a processing agreement and a data protection impact assessment template come with the product. Jev, Companies House, the accounting systems and Google are listed as optional. The email service is listed as always used when the digest or notifications are on.
 
 ### 15.2 Quality targets
 
@@ -1956,6 +1963,11 @@ Tests: stand-in service. Deps: T3.5, T0.7.
 Goal: settle the accounting rows of 2.4 in test companies, then FR-139 and FR-140. Split into three pull requests.
 Accept: each passes the shared connector tests. A call that would write is refused before it leaves. Withdrawing approval in the accounting system is noticed within a day. A first copy keeps within each system's limits.
 Tests: stand-in servers with limits, paging and expiring tokens. Deps: T2.6, T0.7. A person has to create the test companies.
+
+**T8.9 · Google Sheets and links · M**
+Goal: FR-175 to FR-177, with the approvals of T8.8 and the schedules, copies and shapes of T2.6.
+Accept: each is copied on a schedule, typed, dated and checked for a changed shape. A call that would write is refused before it leaves. A link that leads on to a private address is refused. Withdrawing approval at Google is noticed within a day.
+Tests: stand-in servers for Google and for a link. Deps: T8.8. A person has to try it with a real Google account.
 
 ### Phase 9: Company sign-on, watching and privacy
 

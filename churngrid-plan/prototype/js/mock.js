@@ -61,6 +61,8 @@
       return [t('companies', COLS.companies, u.clients, 'Companies'), t('contacts', ['hs_object_id', 'Company ID', 'firstname', 'lastname', 'email', 'jobtitle', 'lastmodifieddate'], people, 'Contacts'), t('deals', d.cols, d.rows, 'Deals'), t('hubspot_tickets', COLS.tickets, u.tickets, 'Tickets')]; }
     if (['xero', 'quickbooks', 'sage'].includes(type)) { const b = books(type, seed, n); return [t(type + '_invoices', b.cols, b.rows, 'Sales invoices')]; }
     if (type === 's3') return [t('invoices', COLS.invoices, u.invoices, 'invoices/*.parquet'), t('tickets', COLS.tickets, u.tickets, 'tickets/2026.csv'), t('clients', COLS.clients, u.clients, 'exports/clients.csv')];
+    if (type === 'sheets') return [t('clients', COLS.clients, u.clients, 'Clients'), t('tickets', COLS.tickets, u.tickets, 'Tickets')];
+    if (type === 'link') return [clients];
     return [clients, invoices, tickets, staff];
   }
   /* Two tables that do not share the client ID, for trying the harder joins. They use their own random numbers, so nothing else changes. */

@@ -25,7 +25,8 @@ const PEOPLE = {
 const SOURCE_TYPES = {
   postgres: { name: 'PostgreSQL', kind: 'db', port: 5432, icon: 'database', sub: 'Read-only database sign-in' }, mysql: { name: 'MySQL or MariaDB', kind: 'db', port: 3306, icon: 'database', sub: 'Read-only database sign-in' }, sqlserver: { name: 'SQL Server', kind: 'db', port: 1433, icon: 'database', sub: '2016 or later, or Azure SQL' },
   s3: { name: 'Amazon S3 or compatible', kind: 's3', icon: 'cloud', sub: 'Files in a bucket, also at R2 or MinIO' }, file: { name: 'Upload a file', kind: 'file', icon: 'file-up', sub: 'XLSX, CSV, TSV, Parquet or JSON Lines' }, hubspot: { name: 'HubSpot', kind: 'hubspot', icon: 'users', sub: 'Companies, deals, contacts and tickets' },
-  xero: { name: 'Xero', kind: 'books', icon: 'receipt', sub: 'Sales invoices and when they were paid' }, quickbooks: { name: 'QuickBooks Online', kind: 'books', icon: 'receipt', sub: 'Sales invoices and when they were paid' }, sage: { name: 'Sage Accounting', kind: 'books', icon: 'receipt', sub: 'Sales invoices and when they were paid' }
+  xero: { name: 'Xero', kind: 'books', icon: 'receipt', sub: 'Sales invoices and when they were paid' }, quickbooks: { name: 'QuickBooks Online', kind: 'books', icon: 'receipt', sub: 'Sales invoices and when they were paid' }, sage: { name: 'Sage Accounting', kind: 'books', icon: 'receipt', sub: 'Sales invoices and when they were paid' },
+  sheets: { name: 'Google Sheets', kind: 'sheets', icon: 'file', sub: 'One sheet that you choose at Google' }, link: { name: 'CSV from a link', kind: 'link', icon: 'link', sub: 'An https address that gives the file' }
 };
 const PLAYS = ['Call the client', 'Book a service review', 'Offer an early renewal', 'Fix open service issues', 'Review the price'];
 
