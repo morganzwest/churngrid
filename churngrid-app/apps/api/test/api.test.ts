@@ -19,6 +19,7 @@ import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
 import type { TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
+import { Watching } from '@churngrid/watching';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeApi } from '../src/app.ts';
@@ -72,6 +73,7 @@ const services = () => {
     batches: new Batches(parts, copies),
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
     actions: new Actions(parts),
+    watching: new Watching(parts),
   };
 };
 let n = 0;
@@ -450,6 +452,11 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/actions/finish': 'act',
       'POST /workspaces/:workspace/actions/reopen': 'act',
       'POST /workspaces/:workspace/actions/remove': 'act',
+      'GET /workspaces/:workspace/forecast': 'read',
+      'GET /workspaces/:workspace/impact': 'read',
+      'GET /workspaces/:workspace/monitor': 'read',
+      'POST /workspaces/:workspace/monitor/check': 'build',
+      'POST /workspaces/:workspace/monitor/rules': 'config',
       'GET /workspaces/:workspace/sources': 'read',
       'GET /workspaces/:workspace/sources/one': 'read',
       'POST /workspaces/:workspace/sources': 'build',

@@ -6,6 +6,7 @@ import { choose, main, save } from './firm.ts';
 import { mailsTo } from './people.ts';
 import { dialog, slow, started, title } from './sources.ts';
 import { expect, looksRight, type Page, test } from './test.ts';
+import { watching } from './watching.ts';
 
 test.use({ expected: [/status of (404|409|422)/], actionTimeout: 15_000 });
 test.setTimeout(300_000);
@@ -183,6 +184,7 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await expect(title(page)).not.toHaveText('Clients');
   await scoreOne(page);
   await actions(page, base);
+  await watching(page, base);
 });
 
 /** Rows that are in no source, one of them with a problem, and what is left once they are deleted. */

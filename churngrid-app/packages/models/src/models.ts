@@ -6,6 +6,7 @@ import {
   type Method,
   newId,
   type Quality,
+  RESTS,
   type Tested,
   TrainResult,
 } from '@churngrid/contract';
@@ -90,6 +91,65 @@ export interface VersionPage extends VersionRow {
   changes: Change[];
   /** A second person has to approve a version. */
   approval: boolean;
+}
+
+type Ready = State & { map: NonNullable<State['map']>; recipe: NonNullable<State['recipe']> };
+async function begin(
+  tx: Tx,
+  tenant: Workspace,
+  { goal: { id }, question, map, recipe }: Ready,
+  form: Pick<TrainRefs, 'methods' | 'note' | 'suggested'>,
+): Promise<void> {
+  await startTraining(tx, tenant, {
+    goal: id,
+    question,
+    map: map.number,
+    recipe: recipe.number,
+    ...form,
+    // The same settings can still turn out a little differently, so each version starts from a number of its own
+    seed: 7 + (await lastNumber(tx, id)),
+    dataset: newId('dataset'),
+    version: newId('modelVersion'),
+  });
+  await append(tx, tenant, {
+    type: 'model.started',
+    text: `Training${form.suggested ? ' of a suggested version' : ''} started with ${inList(form.methods.map((m) => METHODS[m].toLowerCase()))}`,
+    goal: id,
+    detail: { map: map.number, recipe: recipe.number },
+  });
+}
+
+const DAY = 86_400_000;
+const AFTER_FAILURE = 7;
+/**
+ * Trains a version that the retraining rules suggest, for a person to look at. It never goes live by itself (FR-98). The
+ * engine checks the data before it makes any rows. False when now is not the time.
+ */
+export async function suggest(
+  tx: Tx,
+  tenant: Workspace,
+  form: { goal: string; methods: Method[]; note: string },
+): Promise<boolean> {
+  await hold(tx, form.goal);
+  const state = await stateOf(tx, form.goal);
+  const { map, recipe } = state;
+  if (!map || !recipe || state.behind || asking(state)) return false;
+  const within = (at: Date, days: number) => Date.now() - at.getTime() < days * DAY;
+  const last = await lastJob(tx, 'train', form.goal);
+  if (last && isOpen(last.status)) return false;
+  if (last?.status === 'failed' && within(last.createdAt, AFTER_FAILURE)) return false;
+  // Whoever stopped it does not want it again tomorrow
+  const [stopped] = await tx
+    .select({ at: jobs.createdAt })
+    .from(jobs)
+    .where(and(eq(jobs.kind, 'train'), sql`${jobs.refs} ->> 'goal' = ${form.goal}`, eq(jobs.cancelAsked, true)))
+    .orderBy(desc(jobs.createdAt))
+    .limit(1);
+  if (stopped && within(stopped.at, RESTS)) return false;
+  const [newest] = await rowsOf(tx, form.goal, 1);
+  if (newest && within(newest.at, RESTS)) return false;
+  await begin(tx, tenant, { ...state, map, recipe }, { methods: form.methods, note: form.note, suggested: true });
+  return true;
 }
 
 /** Everything the console asks about training and versions (FR-64 to FR-76, FR-103 to FR-107). */
@@ -218,24 +278,7 @@ export class Models {
       );
       if ((await tx.$count(ledgerEntries, today)) >= TRAININGS_A_DAY)
         throw new Fault('not-allowed', `At most ${TRAININGS_A_DAY} trainings can be started in a day.`);
-      await startTraining(tx, tenant, {
-        goal: id,
-        question: state.question,
-        map: map.number,
-        recipe: recipe.number,
-        methods,
-        // The same settings can still turn out a little differently, so each version starts from a number of its own
-        seed: 7 + (await lastNumber(tx, id)),
-        note,
-        dataset: newId('dataset'),
-        version: newId('modelVersion'),
-      });
-      await append(tx, tenant, {
-        type: 'model.started',
-        text: `Training started with ${inList(methods.map((m) => METHODS[m].toLowerCase()))}`,
-        goal: id,
-        detail: { map: map.number, recipe: recipe.number },
-      });
+      await begin(tx, tenant, { ...state, map, recipe }, { methods, note, suggested: false });
     });
   }
   /** Leaves nothing behind but the entry in the trail (FR-76). */

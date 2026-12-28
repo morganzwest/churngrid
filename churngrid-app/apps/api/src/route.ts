@@ -12,6 +12,7 @@ import type { Notifications } from '@churngrid/notifications';
 import type { Recipes } from '@churngrid/recipes';
 import type { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
 import type { Approvals, Connections, Sources, Uploads } from '@churngrid/sources';
+import type { Watching } from '@churngrid/watching';
 import type { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
 import { PerMinute } from './answers.ts';
@@ -40,6 +41,7 @@ export interface Services {
   single: SingleScores;
   sources: Sources;
   uploads: Uploads;
+  watching: Watching;
   webhooks: Webhooks;
 }
 

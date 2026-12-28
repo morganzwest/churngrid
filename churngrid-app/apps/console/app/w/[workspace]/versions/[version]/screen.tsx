@@ -113,8 +113,10 @@ function ruleOf({ facts, result: { rule } }: VersionPage) {
 /** What somebody has to know before they look at a single number. */
 function Warnings({ page }: { page: VersionPage }) {
   const { question } = page.goal;
-  const { result, quality } = page;
+  const { result, quality, dataset } = page;
   const best = bestOf(page);
+  // Not known for versions from before this was counted
+  const contacted = (dataset.contacted ?? 0) / dataset.rows;
   return (
     <>
       {quality === 'guessing' && (
@@ -149,6 +151,12 @@ function Warnings({ page }: { page: VersionPage }) {
           It learned from {number(result.yes_records)} {question.nouns} who {question.past}
           {result.yes_records >= 100 && `, and only ${number(best.yes_records)} of them were in the test`}. With so few,
           results can swing a lot from one month to the next.
+        </Message>
+      )}
+      {contacted > 0.1 && (
+        <Message tone="info" title="Many of these had an action.">
+          In {percent(contacted)} of the rows it learned from, somebody had contacted the {question.noun} before the
+          outcome was known. If that kept some of them, it takes others like them for safer than they are.
         </Message>
       )}
     </>

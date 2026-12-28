@@ -1819,6 +1819,7 @@ details.more > * + * {
 .line + .line {
   margin-top: 3px;
 }
+div.inset,
 p.inset,
 .row.inset {
   padding: 9px var(--pc) 12px;

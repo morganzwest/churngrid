@@ -2,6 +2,7 @@
 import { can } from '@churngrid/contract';
 import { Card, Empty, Head, Menu, Message, Shell, Switcher, useToast } from '@churngrid/ui';
 import {
+  Activity,
   Box,
   Branch,
   Check,
@@ -13,6 +14,7 @@ import {
   Database,
   File,
   Flow,
+  Growth,
   History,
   Inspect,
   Key,
@@ -22,6 +24,7 @@ import {
   Meter,
   Plus,
   Recipe,
+  Scales,
   Tasks,
   User,
   Users,
@@ -105,6 +108,8 @@ export function Inside({ children }: { children: ReactNode }) {
               { title: 'Overview', href: `${at}/overview`, icon: Dashboard },
               { title: 'Clients', href: `${at}/clients`, icon: Company },
               { title: 'Actions', href: `${at}/actions`, icon: Tasks },
+              { title: 'Did it work?', href: `${at}/impact`, icon: Scales },
+              { title: 'Revenue forecast', href: `${at}/forecast`, icon: Growth },
               { title: 'Reports', href: `${at}/reports`, icon: File },
               { title: 'Score one client', href: `${at}/score`, icon: Meter },
             ],
@@ -124,6 +129,7 @@ export function Inside({ children }: { children: ReactNode }) {
               { title: 'Train', href: `${at}/train`, icon: Chip },
               { title: 'Versions', href: `${at}/versions`, icon: Branch },
               { title: 'Scoring runs', href: `${at}/runs`, icon: History },
+              { title: 'Monitoring', href: `${at}/monitor`, icon: Activity },
             ],
           },
           { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: Ledger }] },

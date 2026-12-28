@@ -265,6 +265,9 @@ importers:
       '@churngrid/vault':
         specifier: workspace:*
         version: link:../../packages/vault
+      '@churngrid/watching':
+        specifier: workspace:*
+        version: link:../../packages/watching
       '@churngrid/webhooks':
         specifier: workspace:*
         version: link:../../packages/webhooks
@@ -664,6 +667,9 @@ importers:
 
   packages/models:
     dependencies:
+      '@churngrid/actions':
+        specifier: workspace:*
+        version: link:../actions
       '@churngrid/contract':
         specifier: workspace:*
         version: link:../contract
@@ -989,6 +995,52 @@ importers:
       '@churngrid/testing':
         specifier: workspace:*
         version: link:../testing
+
+  packages/watching:
+    dependencies:
+      '@churngrid/actions':
+        specifier: workspace:*
+        version: link:../actions
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+      '@churngrid/models':
+        specifier: workspace:*
+        version: link:../models
+      '@churngrid/queue':
+        specifier: workspace:*
+        version: link:../queue
+      '@churngrid/recipes':
+        specifier: workspace:*
+        version: link:../recipes
+      '@churngrid/scores':
+        specifier: workspace:*
+        version: link:../scores
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
+      '@churngrid/sources':
+        specifier: workspace:*
+        version: link:../sources
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@churngrid/egress':
+        specifier: workspace:*
+        version: link:../egress
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@churngrid/webhooks':
+        specifier: workspace:*
+        version: link:../webhooks
 
   packages/webhooks:
     dependencies:

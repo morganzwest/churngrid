@@ -656,6 +656,18 @@ export const actions = churngrid.table('actions', {
   person: text('person').notNull(),
   createdAt: when('created_at').defaultNow(),
 });
+export const LOOKS = ['forecast', 'drift', 'past', 'impact'] as const;
+export const watches = churngrid.table('watches', {
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  look: text('look', { enum: LOOKS }).notNull(),
+  versionId: text('version_id').notNull(),
+  runId: text('run_id').notNull(),
+  runAt: when('run_at'),
+  day: text('day').notNull(),
+  at: when('at').defaultNow(),
+  result: jsonb('result').notNull(),
+});
 export const outsideServices = churngrid.table('outside_services', {
   ...inWorkspace,
   kind: text('kind', { enum: ['companies', 'jev'] }).notNull(),

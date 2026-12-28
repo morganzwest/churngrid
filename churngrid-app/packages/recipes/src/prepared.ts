@@ -37,6 +37,26 @@ export function spread(copies: Copy[]): Copy[] {
   return [start, ...last.slice(1 - MOST_COPIES)];
 }
 
+/**
+ * The last copy up to a day, the one in use, and others between them at even distances. For whatever needs to know what
+ * was in the data all through that time.
+ */
+export function evenly(copies: Copy[], since: string): Copy[] {
+  // Two on one day: the later one
+  const each = [...new Map(copies.map((c) => [c.taken, c])).values()];
+  const from = each.findLastIndex((c) => c.taken <= since);
+  const [first, ...rest] = each.slice(Math.max(0, from));
+  const last = rest.at(-1);
+  if (!first || !last) return first ? [first] : [];
+  const day = (c: Copy) => Date.parse(c.taken);
+  return [
+    first,
+    ...new Map(
+      rest.map((c) => [Math.ceil(((day(c) - day(first)) * (MOST_COPIES - 1)) / (day(last) - day(first))), c]),
+    ).values(),
+  ];
+}
+
 /** The month of the first reference date after a day. As in the engine: one in each month, on a day that only the month decides. */
 function nextDate(day: string): number {
   const [year = 0, month = 0, inside = 0] = day.split('-').map(Number);
@@ -110,6 +130,8 @@ interface Form {
   recipe: Recipe;
   /** With what other systems sent since the last copy. A version never learns from that, because no copy has it. */
   later?: boolean;
+  /** Copies of the main table from all of the time since this day, and not only those that the facts need. */
+  since?: string | undefined;
 }
 /** Everything the engine needs to prepare facts: for training, for everyone and for a preview (FR-60). */
 export const prepared = async (o: Pick<Parts, 'db' | 'store'>, tenant: Workspace, form: Form): Promise<Prepared> =>
@@ -124,7 +146,7 @@ export async function gathered(
   const { map, recipe } = form;
   const { horizon, tables, names, later } = await o.db.withTenant(tenant, async (tx) => ({
     horizon: (await goal(tx, form.goal)).question.horizon,
-    tables: await copiesFor(tx, map),
+    tables: await copiesFor(tx, map, form.since),
     names: await linksIn(tx, form.goal, map, form.mapNumber),
     later: form.later ? await sentLater(tx, map.main, map.id) : undefined,
   }));
@@ -164,7 +186,7 @@ export async function gathered(
   return { data, copies: tables.map(({ table, copies }) => ({ table, copies })) };
 }
 
-async function copiesFor(tx: Tx, map: DataMap) {
+async function copiesFor(tx: Tx, map: DataMap, since?: string) {
   const all = await newest(tx);
   const names = await tableNames(tx);
   const wanted = tablesOf(map).map((id) => {
@@ -191,7 +213,12 @@ async function copiesFor(tx: Tx, map: DataMap) {
       name: (names.get(id) ?? '').slice(0, 200),
       columns: columns.map(({ name, type }) => ({ name, type })),
       // Rows with a date say themselves when they happened
-      copies: dated ? [now] : spread([...copies, now]),
+      copies:
+        since !== undefined && id === map.main
+          ? evenly([...copies, now], since)
+          : dated
+            ? [now]
+            : spread([...copies, now]),
     };
   });
 }

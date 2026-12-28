@@ -44,9 +44,12 @@ The tests need a few small servers in Docker: a database, object storage and a k
 | `packages/notifications` | Tells people what they can do something about, in the console and by email                                          |
 | `packages/settings`      | Questions, and the data maps and recipes that belong to them: versions, drafts and how two of them differ           |
 | `packages/maps`          | What the columns mean, and which rows of other tables belong to which record                                        |
+| `packages/enrich`        | Asks Companies House and Jev for what a table does not say, and keeps the answers                                   |
 | `packages/recipes`       | The steps that turn tables into facts, and what the engine is given to work them out                                |
 | `packages/models`        | Checks the data, trains versions, and puts them live or back                                                        |
 | `packages/scores`        | Scores everyone, and shows who to contact first and why                                                             |
+| `packages/actions`       | What people will do about a score, and what came of it                                                              |
+| `packages/watching`      | Looks ahead at the money and back at the scores, says whether contact helped, and when to train again               |
 | `packages/health`        | Says what is wrong with the data, and which fix would help the scores most                                          |
 | `packages/digest`        | Emails each account manager their own riskiest clients every week                                                   |
 | `packages/ui`            | Every control on every screen, and the frame around them                                                            |

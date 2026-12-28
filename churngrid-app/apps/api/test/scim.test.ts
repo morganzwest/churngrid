@@ -22,6 +22,7 @@ import type { Store } from '@churngrid/storage';
 import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
 import type { TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
+import { Watching } from '@churngrid/watching';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeApi } from '../src/app.ts';
@@ -80,6 +81,7 @@ beforeAll(async () => {
     batches: new Batches(parts, copies),
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
     actions: new Actions(parts),
+    watching: new Watching(parts),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });
   const from = { address: '203.0.113.7' };

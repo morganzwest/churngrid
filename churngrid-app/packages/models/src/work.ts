@@ -1,4 +1,5 @@
 import { setTimeout as pause } from 'node:timers/promises';
+import { contactsOf } from '@churngrid/actions';
 import { Checked, DatasetResult, Fingerprint, idOf, Method, TrainResult } from '@churngrid/contract';
 import { and, desc, eq, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
@@ -7,6 +8,7 @@ import { CannotDo, enqueue, type Handler, NotYet, type Work } from '@churngrid/q
 import { type Copied, gathered, prepared, allWork as recipeWork, type WithEngine } from '@churngrid/recipes';
 import { version } from '@churngrid/settings';
 import { askService, type Parts, type Workspace } from '@churngrid/sources';
+import { emit } from '@churngrid/webhooks';
 import { z } from 'zod';
 import { hold, lastNumber, type State, stateOf } from './state.ts';
 
@@ -83,6 +85,8 @@ export const TrainRefs = z.object({
   seed: z.int(),
   /** Only until it ends. Afterwards the version has it, or nobody has. */
   note: z.string().default(''),
+  /** ChurnGrid trains it by itself, for a person to look at (FR-98). */
+  suggested: z.boolean().default(false),
   dataset: idOf('dataset'),
   version: idOf('modelVersion'),
 });
@@ -107,10 +111,11 @@ const train = (o: WithEngine): Handler => ({
   async run(work) {
     const { tenant } = work;
     const refs = TrainRefs.parse(work.refs);
-    const { question, map, recipe } = await o.db.withTenant(tenant, async (tx) => ({
+    const { question, map, recipe, contacts } = await o.db.withTenant(tenant, async (tx) => ({
       question: await version(tx, refs.goal, 'question', refs.question),
       map: await version(tx, refs.goal, 'map', refs.map),
       recipe: await version(tx, refs.goal, 'recipe', refs.recipe),
+      contacts: (await contactsOf(tx, refs.goal)).map(({ record_id, at }) => ({ record_id, at })),
     }));
     if (!question || !map || !recipe) throw new Error('A version of the settings is gone');
     // A try before this one may have left files, and nothing is ever written over
@@ -121,7 +126,7 @@ const train = (o: WithEngine): Handler => ({
       throw new CannotDo('The question was changed after the training began. Train again.');
     const into = await o.store.passToWrite(tenant, { kind: 'dataset', dataset: refs.dataset }, HOUR);
     const { dataset } = DatasetResult.parse(
-      await ask(o, work, 'prepare', { do: 'dataset', data, into }, (percent) => work.progress(percent * 0.3)),
+      await ask(o, work, 'prepare', { do: 'dataset', data, into, contacts }, (percent) => work.progress(percent * 0.3)),
     );
     if (!dataset)
       throw new CannotDo('The data has changed, and it is not good enough any more. Look at the checks again.');
@@ -179,10 +184,11 @@ const train = (o: WithEngine): Handler => ({
           result,
           person: tenant.actor.id,
         });
-        await tell(tx, tenant, { kind: 'model.ready', ref: refs.version, to: tenant.actor.id });
+        // Nobody asked for a suggestion, so everybody hears of it who can look at it
+        await tell(tx, tenant, { kind: 'model.ready', ref: refs.version, to: askedBy(tenant, refs) });
         await append(tx, tenant, {
           type: 'model.trained',
-          text: `Version ${number} trained`,
+          text: `Version ${number} trained${refs.suggested ? ', as ChurnGrid suggests' : ''}`,
           goal: refs.goal,
           ref: `Version ${number}`,
           detail: {
@@ -192,6 +198,8 @@ const train = (o: WithEngine): Handler => ({
             recipe: refs.recipe,
           },
         });
+        if (refs.suggested)
+          await emit(tx, tenant, { type: 'model.suggested', goal: refs.goal, data: { model_version: number } });
       },
     };
   },
@@ -201,7 +209,7 @@ const train = (o: WithEngine): Handler => ({
     await forgetNote(tx, refs);
     // Whoever cancelled it is in the trail already
     if (how !== 'failed') return;
-    await tell(tx, tenant, { kind: 'model.failed', ref: refs.version, to: tenant.actor.id });
+    await tell(tx, tenant, { kind: 'model.failed', ref: refs.version, to: askedBy(tenant as Workspace, refs) });
     await append(tx, tenant, {
       type: 'model.failed',
       text: 'Training did not finish. Nothing was saved',
@@ -209,6 +217,8 @@ const train = (o: WithEngine): Handler => ({
     });
   },
 });
+
+const askedBy = (tenant: Workspace, refs: TrainRefs) => (refs.suggested ? undefined : tenant.actor.id);
 
 type Saved<K extends 'map' | 'recipe'> = NonNullable<Awaited<ReturnType<typeof version<K>>>>;
 const form = (goal: string, map: Saved<'map'>, recipe: Saved<'recipe'>) => ({

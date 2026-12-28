@@ -81,6 +81,7 @@ const withDocker = fast
         'packages/health',
         'packages/digest',
       ],
+      'Forecast, monitoring and “Did it work?” tests': ['vitest', 'run', 'packages/watching'],
     };
 // A package whose tests nobody runs looks just like one whose tests pass
 const named = Object.values({ ...checks, ...withDocker }).flat();

@@ -17,7 +17,7 @@ import { GoingLive, Models } from '@churngrid/models';
 import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, allWork, Batches, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
+import { afterLive, Batches, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Approvals, Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
@@ -46,6 +46,7 @@ import {
 import { sampleDatabase } from '@churngrid/testing/sample-database';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
+import { allWork, Watching } from '@churngrid/watching';
 import { sendDue, Webhooks } from '@churngrid/webhooks';
 import { serve } from '@hono/node-server';
 import { makeApi } from '../src/app.ts';
@@ -236,6 +237,7 @@ const services = {
   batches: new Batches(parts, copies),
   single: new SingleScores(parts, copies),
   actions: new Actions(parts),
+  watching: new Watching(parts),
 };
 const api = makeApi({ ...services, address, log: say });
 serve({

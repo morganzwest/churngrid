@@ -37,6 +37,11 @@ export const Policy = z.strictObject({
   every_days: z.int().min(1).max(730),
 });
 export type Policy = z.infer<typeof Policy>;
+/**
+ * ChurnGrid trains nothing by itself for this many days after the last version, and a change in the data counts only once
+ * the live one is as old. Before that a new version would learn from nearly the same data.
+ */
+export const RESTS = 30;
 
 /** A map as a version keeps it. The names themselves are kept apart, so that one of them can be erased (section 12). */
 export const SavedMap = z.strictObject({

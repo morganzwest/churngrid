@@ -114,7 +114,7 @@ export async function copied(tx: Tx, tenant: Workspace, tables: string[]): Promi
     if (copies.some((c) => tables.includes(c.table))) await scoreAll(tx, tenant, goalId, 'sync');
 }
 
-const SYSTEM = { kind: 'system', id: 'system', route: 'Schedule', address: null } as const;
+export const SYSTEM = { kind: 'system', id: 'system', route: 'Schedule', address: null } as const;
 /** The hour, in UK time, from which everyone is scored for the day. The nightly copies are usually in by then. */
 const FROM_HOUR = 5;
 /**
@@ -144,7 +144,24 @@ export async function scoreDue(db: Db, now = new Date()): Promise<void> {
 
 /** `address` is where this installation is, for whoever is told about a run. */
 export type WithAddress = WithEngine & { address: string };
-export const score = (o: WithAddress): Handler => {
+/** The files of a version, for the engine. */
+export async function bundleOf(
+  o: Pick<WithEngine, 'store'>,
+  tenant: Workspace,
+  model: typeof modelVersions.$inferSelect,
+) {
+  const pass = (file: 'manifest' | 'model') => o.store.pass(tenant, { kind: 'model', version: model.id, file }, HOUR);
+  return {
+    manifest: await pass('manifest'),
+    model: await pass('model'),
+    fingerprint: TrainResult.shape.fingerprint.parse((model.result as TrainResult).fingerprint),
+  };
+}
+
+/** Called in the transaction that saves a run. */
+export type AfterRun = (tx: Tx, tenant: Workspace, goalId: string) => Promise<void>;
+
+export const score = (o: WithAddress, ran: AfterRun): Handler => {
   const copies = new Copies(o.store);
   return {
     async run(work) {
@@ -170,8 +187,6 @@ export const score = (o: WithAddress): Handler => {
       }).catch((error) => {
         throw error instanceof CannotDo ? new CannotDo(CHANGED) : error;
       });
-      const pass = (file: 'manifest' | 'model') =>
-        o.store.pass(tenant, { kind: 'model', version: model.id, file }, HOUR);
       const result = ScoreManyResult.parse(
         await askService(
           o.engine,
@@ -180,11 +195,7 @@ export const score = (o: WithAddress): Handler => {
           { for: 'engine', kind: 'score' },
           {
             do: 'score',
-            bundle: {
-              manifest: await pass('manifest'),
-              model: await pass('model'),
-              fingerprint: TrainResult.shape.fingerprint.parse((model.result as TrainResult).fingerprint),
-            },
+            bundle: await bundleOf(o, tenant, model),
             // The question may have been changed since, and this version still answers the one it learned
             prepared: { ...data, horizon },
             results: await o.store.passToWrite(tenant, { kind: 'run', run: refs.run }, HOUR),
@@ -288,6 +299,7 @@ export const score = (o: WithAddress): Handler => {
           });
           await notStopped(tx, work.id);
           await forgetRows(tx, o, tenant, run);
+          await ran(tx, tenant, refs.goal);
         },
       };
     },
@@ -309,7 +321,7 @@ export async function notStopped(tx: Tx, id: string): Promise<void> {
   const [mine] = await tx.select({ stop: jobs.cancelAsked }).from(jobs).where(eq(jobs.id, id)).for('update');
   if (mine?.stop) throw new NotYet();
 }
-const CHANGED =
+export const CHANGED =
   'A table or column that the live version needs is not there any more. Check the data map, train a new version and put it live.';
 const count = (n: number, { noun, nouns }: Goal['question']) =>
   `${n.toLocaleString('en-GB')} ${n === 1 ? noun : nouns}`;

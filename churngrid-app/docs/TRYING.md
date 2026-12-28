@@ -126,13 +126,16 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 4. In **Clients**, search, filter and sort. **Scoring runs** has every run, and the scores of each as a file for a spreadsheet.
 5. Open **Data health**. It says what is missing, late or not matched, and starts with the fix that would help the scores most. Press "See which" beside a gap: you get the clients it is about, the riskiest first, and a file for whoever fills them in.
 6. Open **Reports**. Choose yourself for one of the account managers, look at the email on the right, and press "Send me a test". It arrives where your other emails do. Then stop the weekly digest in **Your account**, and see that the page says so.
-
 7. Open **Score one client**. Look for a client by name, and the answer should be the one of the Overview. Then:
    - Under "New record", press "Fill in an example" and "Score". Write `many` where a number belongs, or empty a field: the first is refused beside its field, the second is scored with a warning.
    - Under "What if", start with a client at high risk and move what pushes the score up most. Nothing of it is kept, and "Asked for one at a time" at the bottom does not have it.
 8. In **Scoring runs**, press "Score a file". Make a file with a few made-up rows and the same column names as your clients, with an ID in each. Write `many` where a number belongs in one of them: it is listed as not scored, and the others are scored. Download the scores and open them in a spreadsheet.
+9. Open a client and press "Create an action". Or tick a few in **Clients** and create one for each. In **Actions**, start one and finish it: it asks for the day of the contact and how it turned out. The client's **Timeline** then has it beside their tickets, invoices and scores, under a chart of the last 12 months.
+10. Open **Revenue forecast**. It adds up what everybody pays and how likely each is to stay. Compare the largest under "move it most" with **Clients**. "How close would it have been?" asks the same version about months that are over.
+11. Open **Monitoring** and press "Check now". It says which facts have moved away from what the live version learned from. A move counts once that version is 30 days old, and then a new one is worth training. It never goes live by itself.
+12. Open **Did it work?**. Nothing can be compared for about 104 days after a contact, so it says how many are still being followed. It also asks for a copy at least once a week, because files are added by hand.
 
-**Try to break it:** give "Score a file" a column that begins with `=` in every row, press "Score everyone now" twice, or open a client and then look for it in the audit trail. Opening one is written down, because the page shows everything about them.
+**Try to break it:** give "Score a file" a column that begins with `=` in every row, press "Score everyone now" twice, open an action in two windows and change it in both, or open a client and then look for it in the audit trail. Opening one is written down, because the page shows everything about them.
 
 ## 10. Files with something wrong
 
@@ -201,7 +204,7 @@ Click the person at the top right. Change the colours, see where you are signed 
 
 ## What is not there yet
 
-- **What follows from scores:** actions, the forecast, reports, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
+- **Reports**, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
 - **Your own time zone.** "02:00" is UK time for everybody.
 - **Most settings.** Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
 - **Real emails.** They only appear on the emails page.

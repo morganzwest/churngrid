@@ -30,6 +30,7 @@ import {
   Vault,
   VaultTransit,
 } from '@churngrid/vault';
+import { Watching } from '@churngrid/watching';
 import { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
 
@@ -227,6 +228,7 @@ export function makeParts(s: Settings) {
     notifications: new Notifications({ db }),
     single: new SingleScores({ db, store, engine, tokens }, copies),
     actions: new Actions({ db }),
+    watching: new Watching({ db }),
     anchors,
     engine,
     reader: new Inside(s.CHURNGRID_READER),

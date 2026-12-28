@@ -785,4 +785,3 @@ async function plainOf(tx: Tx, goalId: string): Promise<Plain | 'undated' | null
   if (!table || columns.some((c) => !table.columns.some((t) => t.name === c))) return null;
   return { table: map.main, at: table.kept.at, map: { id, name, money, start, term, outcome }, columns };
 }
-

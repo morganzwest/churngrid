@@ -4,8 +4,9 @@ import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
 import { sendDue as sendNotifications, tidy as tidyNotifications } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
-import { allWork, scoreDue, tidyBatches } from '@churngrid/scores';
+import { scoreDue, tidyBatches } from '@churngrid/scores';
 import { syncDue, tidy } from '@churngrid/sources';
+import { allWork } from '@churngrid/watching';
 import { sealAddresses, sendDue, tidy as tidyWebhooks } from '@churngrid/webhooks';
 import { makeParts, readSettings } from './settings.ts';
 

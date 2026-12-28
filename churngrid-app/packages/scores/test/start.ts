@@ -9,11 +9,12 @@ import { afterLive, allWork, Scores } from '../src/index.ts';
 import { CALLS, COUNT, calls } from './calls.ts';
 
 export const ADDRESS = 'https://churngrid.example';
-export async function startScores() {
+/** `work` is for packages that build on this one, and do something after each run. */
+export async function startScores(work: typeof allWork = allWork) {
   let engined: WithEngine | undefined;
   const a = await startModels((o) => {
     engined = o;
-    return allWork({ ...o, address: ADDRESS });
+    return work({ ...o, address: ADDRESS });
   });
   if (!engined) throw new Error('No engine was started');
   const goingLive = new GoingLive(a.s.parts, afterLive);

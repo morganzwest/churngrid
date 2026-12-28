@@ -28,6 +28,7 @@ import { outside } from './outside.ts';
 import { recipes } from './recipes.ts';
 import { inside, known, mayReach, nothing, type Route, route, text } from './route.ts';
 import { scores } from './scores.ts';
+import { watching } from './watching.ts';
 
 const id = z.strictObject({ id: text });
 
@@ -443,6 +444,7 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(health),
   ...inWorkspace(digest),
   ...inWorkspace(actions),
+  ...inWorkspace(watching),
   ...inWorkspace(outside),
   ...inWorkspace(notifications),
 };
