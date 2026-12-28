@@ -1,6 +1,6 @@
 /** What is suggested from names and types alone (FR-49). The four companies and their maps come from the prototype. */
 import { readFileSync } from 'node:fs';
-import type { ColumnType, DataMap } from '@churngrid/contract';
+import { type ColumnType, type DataMap, PURPOSES } from '@churngrid/contract';
 import { sampleFirm } from '@churngrid/testing/sample';
 import { describe, expect, it } from 'vitest';
 import {
@@ -74,6 +74,42 @@ it('reads headings as people write them', () => {
   expect(sampleFirm(new Date('2026-12-24')).tables.crm.head).toEqual(
     expect.arrayContaining(main.columns.map((c) => c.name)),
   );
+});
+
+describe('what happened, in the words of the question', () => {
+  const { late } = PURPOSES;
+  const accounts = made('Accounts', 300, [
+    ['Account ID', 'id', 0, 300],
+    ['Template', 'yes_no', 0, 2],
+    ['Latest Invoice', 'date', 0, 90],
+    ['Leaving Date', 'date', 250, 45],
+    ['First Late On', 'date', 200, 90],
+  ]);
+  it.each([
+    [late.question, 'First Late On'],
+    [PURPOSES.leave.question, 'Leaving Date'],
+    [{ ...late.question, will: 'default', past: 'defaulted' }, 'Leaving Date'],
+  ])('%#', (question, column) => {
+    expect(suggestMap(accounts, question).outcome).toEqual({ kind: 'date', column, at: null });
+  });
+  it('knows the word with its last letter twice', () => {
+    const main = made('Members', 300, [
+      ['Member ID', 'id', 0, 300],
+      ['Closed On', 'date', 250, 45],
+      ['Cancelled On', 'date', 250, 45],
+    ]);
+    const question = { ...PURPOSES.leave.question, will: 'cancel', past: 'cancelled' };
+    expect(suggestMap(main, question).outcome).toMatchObject({ column: 'Cancelled On' });
+  });
+  it('is a yes or no where no date has the word', () => {
+    const main = made('Accounts', 300, [
+      ['Account ID', 'id', 0, 300],
+      ['Closed On', 'date', 250, 45],
+      ['Latest Invoice', 'date', 0, 90],
+      ['Paid Late', 'yes_no', 0, 2],
+    ]);
+    expect(suggestMap(main, late.question).outcome).toEqual({ kind: 'yes_no', column: 'Paid Late', at: null });
+  });
 });
 
 it('uses an amount that differs in every row, but not a number that stands for something', () => {

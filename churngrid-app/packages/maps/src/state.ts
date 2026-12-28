@@ -1,11 +1,11 @@
 import type { DataMap, Setting } from '@churngrid/contract';
 import type { Tx } from '@churngrid/db';
-import { type Draft, dropDraft, type Goal, live, readDraft, type Saved } from '@churngrid/settings';
+import { type Difference, type Draft, dropDraft, type Goal, live, readDraft, type Saved } from '@churngrid/settings';
 import { fit } from './change.ts';
 import { countsOf, withSingle } from './counts.ts';
 import { approvedIn, countOthers, discardNames, namesFingerprint, namesTouched } from './names.ts';
 import { type Copied, labels } from './tables.ts';
-import { type Difference, differences, inWords } from './words.ts';
+import { differences, inWords } from './words.ts';
 
 export interface State {
   version: Saved<'map'> | null;

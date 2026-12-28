@@ -91,7 +91,7 @@ export class Watching {
     this.#db = o.db;
   }
 
-  async forecast(tenant: Workspace, goalId?: string): Promise<ForecastPage> {
+  async forecast(tenant: Workspace, goalId: string): Promise<ForecastPage> {
     return this.#look(tenant, async (tx) => {
       const asked = await goal(tx, goalId);
       const now = await ready(tx, asked.id);
@@ -124,7 +124,7 @@ export class Watching {
     });
   }
 
-  async monitor(tenant: Workspace, goalId?: string): Promise<MonitorPage> {
+  async monitor(tenant: Workspace, goalId: string): Promise<MonitorPage> {
     return this.#look(tenant, async (tx) => {
       const asked = await goal(tx, goalId);
       const now = await ready(tx, asked.id);
@@ -220,7 +220,7 @@ export class Watching {
     });
   }
 
-  async impact(tenant: Workspace, form: { goal?: string | undefined; page: number }): Promise<ImpactPage> {
+  async impact(tenant: Workspace, form: { goal: string; page: number }): Promise<ImpactPage> {
     return this.#look(tenant, async (tx) => {
       const asked = await goal(tx, form.goal);
       const now = await ready(tx, asked.id);

@@ -15,6 +15,7 @@ import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, Batches, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
+import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
@@ -221,6 +222,7 @@ export function makeParts(s: Settings) {
     uploads: new Uploads({ db, store }),
     sources: new Sources({ db, store, vault, approvals }, copies),
     maps: new Maps({ db, store }, copies, queueUpdate),
+    questions: new Questions({ db }),
     recipes: new Recipes({ db, store, vault, outside }),
     enrich: new Enrich({ db, vault, outside }),
     models: new Models({ db, store }),

@@ -24,9 +24,9 @@ export async function startModels(work = allWork) {
   }
   async function ended(who: Workspace) {
     await expect
-      .poll(async () => (await models.training(who))?.status, { timeout: 120_000, interval: 200 })
+      .poll(async () => (await models.trainings(who))[0]?.status, { timeout: 120_000, interval: 200 })
       .toMatch(/done|failed|cancelled/);
-    return models.training(who);
+    return (await models.trainings(who))[0];
   }
   /** A question with its clients and a saved data map. */
   async function mapped(rows = clients()) {

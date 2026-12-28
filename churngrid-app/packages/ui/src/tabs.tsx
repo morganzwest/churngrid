@@ -1,5 +1,5 @@
 'use client';
-import { type KeyboardEvent, type ReactNode, useId, useRef } from 'react';
+import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useValue } from './value.ts';
 
 export function Tabs(props: {
@@ -7,11 +7,15 @@ export function Tabs(props: {
   tabs: readonly { id: string; title: string; content: ReactNode }[];
   value?: string;
   onChange?: (id: string) => void;
+  /** What was typed in one stays while another is looked at. */
+  keep?: boolean;
 }) {
   const own = useId();
   const list = useRef<HTMLDivElement>(null);
   const [value, setValue] = useValue(props.value, props.tabs[0]?.id ?? '', props.onChange);
   const at = props.tabs.findIndex((t) => t.id === value);
+  const [seen, setSeen] = useState([value]);
+  if (!seen.includes(value)) setSeen([...seen, value]);
   const onKeyDown = (e: KeyboardEvent) => {
     const count = props.tabs.length;
     const to = { ArrowRight: (at + 1) % count, ArrowLeft: (at - 1 + count) % count, Home: 0, End: count - 1 }[e.key];
@@ -39,11 +43,19 @@ export function Tabs(props: {
           </button>
         ))}
       </div>
-      {props.tabs[at] && (
-        <div role="tabpanel" id={`${own}-${value}-p`} aria-labelledby={`${own}-${value}`}>
-          {props.tabs[at].content}
-        </div>
-      )}
+      {props.tabs
+        .filter((t) => t.id === value || (props.keep && seen.includes(t.id)))
+        .map((t) => (
+          <div
+            key={t.id}
+            role="tabpanel"
+            id={`${own}-${t.id}-p`}
+            aria-labelledby={`${own}-${t.id}`}
+            hidden={t.id !== value}
+          >
+            {t.content}
+          </div>
+        ))}
     </div>
   );
 }

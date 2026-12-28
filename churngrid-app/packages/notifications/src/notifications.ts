@@ -23,8 +23,9 @@ export interface Note {
   about: string;
   /** Whoever did it, by their ID. */
   person: string;
-  /** Where it is put right, inside the workspace. */
+  /** Where it is put right, inside the workspace, and the question that it belongs to. */
   page: string;
+  goal: string | null;
   at: Date;
   read: boolean;
 }
@@ -55,10 +56,10 @@ export class Notifications {
       const names = await aboutOf(tx, rows);
       return {
         unread: await tx.$count(notifications, and(mine, isNull(notifications.readAt))),
-        notes: rows.map(({ id, kind, ref, person, createdAt, readAt }) => {
+        notes: rows.map(({ id, kind, ref, goalId: goal, person, createdAt, readAt }) => {
           const about = names.get(ref) ?? '';
           const page = noticeOf(kind).page(ref, about);
-          return { id, kind, about, person: person ?? 'system', page, at: createdAt, read: readAt !== null };
+          return { id, kind, about, person: person ?? 'system', page, goal, at: createdAt, read: readAt !== null };
         }),
       };
     });

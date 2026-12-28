@@ -3,7 +3,7 @@ import type { FileChoices } from '@churngrid/contract';
 import { Button, FileDrop, Message, Progress } from '@churngrid/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ask, Refused } from './ask.ts';
-import { useHere } from './inside.tsx';
+import { useHere } from './here.tsx';
 import { size, type UploadState } from './sources.ts';
 import { type Sending, sendFile } from './upload.ts';
 

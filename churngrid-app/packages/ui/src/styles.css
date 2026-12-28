@@ -286,12 +286,14 @@ h1:focus,
   font-size: 13.5px;
 }
 .wsbtn b {
-  display: block;
+  /* Two lines, because names of questions often begin alike */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-weight: 600;
   line-height: 1.25;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .wsbtn small {
   color: var(--muted);
@@ -351,6 +353,16 @@ h1:focus,
 }
 .bar .menu-btn {
   display: none;
+}
+/* Holds the tools at the end, and says something on a phone */
+.bar .about {
+  visibility: hidden;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .notice {
   background: var(--info-bg);
@@ -2201,6 +2213,9 @@ i.striped {
   }
   .bar .menu-btn {
     display: inline-flex;
+  }
+  .bar .about {
+    display: block;
   }
   .bar,
   .notice {

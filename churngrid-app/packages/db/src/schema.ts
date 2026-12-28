@@ -390,6 +390,8 @@ export const apiKeys = churngrid.table('api_keys', {
 export const goals = churngrid.table('goals', {
   id: text('id').primaryKey(),
   ...inWorkspace,
+  /** How many steps of the setup guide are behind it. Null once it is finished. */
+  setup: smallint('setup'),
   createdAt: when('created_at').defaultNow(),
 });
 export const settingVersions = churngrid.table('setting_versions', {
@@ -497,6 +499,8 @@ export const notifications = churngrid.table('notifications', {
   userId: text('user_id').notNull(),
   kind: text('kind').$type<NoticeKind>().notNull(),
   ref: text('ref').notNull(),
+  /** The question it belongs to, if it belongs to one. */
+  goalId: text('goal_id'),
   person: text('person'),
   createdAt: when('created_at').defaultNow(),
   readAt: timestamp('read_at', { withTimezone: true }),
@@ -615,6 +619,8 @@ export const runs = churngrid.table('runs', {
   windows: jsonb('windows').$type<number[]>().notNull(),
   results: jsonb('results').$type<{ fingerprint: string; size: number }>().notNull(),
   rows: jsonb('rows').$type<RowsKept[]>(),
+  /** Of each table, the copies that were looked at. */
+  copies: jsonb('copies').$type<{ table: string; copies: { taken: string; at: string }[] }[]>(),
   tables: jsonb('tables').$type<TableShape[]>().notNull(),
   before: text('before'),
 });

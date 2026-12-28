@@ -20,6 +20,7 @@ import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused } from '../../../../lib/ask.ts';
 import { saveCsv } from '../../../../lib/csv.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { useScoredFiles } from '../../../../lib/score-file.tsx';
@@ -37,9 +38,9 @@ import { number } from '../../../../lib/sources.ts';
 import { day, moment } from '../../../../lib/time.ts';
 
 export function Screen() {
-  const { workspace } = useHere();
+  const { to } = useHere();
   const [at, setAt] = useState(0);
-  const { page, problem, busy, doing } = useLive<RunsPage>(`${useAt()}/runs?page=${at}`);
+  const { page, problem, busy, doing } = useLive<RunsPage>(useOf()('runs', { page: String(at) }));
   const [open, setOpen] = useState<RunRow>();
   const files = useScoredFiles(page?.goal, page?.live ?? null);
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
@@ -68,7 +69,7 @@ export function Screen() {
             {...(live === null
               ? {
                   actions: (
-                    <Link className="btn" href={`/w/${workspace.id}/versions`}>
+                    <Link className="btn" href={to('versions')}>
                       See the versions
                     </Link>
                   ),

@@ -79,7 +79,7 @@ export class GoingLive {
       });
       if (waits) {
         await setStage(tx, version.id, 'waiting');
-        await tell(tx, tenant, { kind: 'model.asked', ref: version.id, person: tenant.actor.id });
+        await tell(tx, tenant, { kind: 'model.asked', ref: version.id, goal: goalId, person: tenant.actor.id });
         await say(tx, tenant, goalId, version.number, 'model.requested', 'Approval asked for');
       } else await this.#switch(tx, tenant, goalId, version, version.stage);
       return { live: !waits };
@@ -246,7 +246,8 @@ const decide = (
 /** Whoever asked is told, and nobody else needs to decide any more. */
 async function answered(tx: Tx, tenant: Workspace, kind: 'model.approved' | 'model.refused', asked: Promotion) {
   await over(tx, asked.versionId);
-  await tell(tx, tenant, { kind, ref: asked.versionId, to: asked.requestedBy, person: tenant.actor.id });
+  const { versionId: ref, goalId: goal, requestedBy: to } = asked;
+  await tell(tx, tenant, { kind, ref, goal, to, person: tenant.actor.id });
 }
 const setStage = (tx: Tx, id: string, stage: Version['stage']) =>
   tx.update(modelVersions).set({ stage }).where(eq(modelVersions.id, id));

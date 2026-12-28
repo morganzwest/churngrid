@@ -14,9 +14,9 @@ const MAIL_AFTER = sql`now() + interval '2 minutes'`;
 export async function tell(
   tx: Tx,
   { orgId, workspaceId }: Workspace,
-  what: { kind: NoticeKind; ref: string; to?: string | undefined; person?: string },
+  what: { kind: NoticeKind; ref: string; goal?: string; to?: string | undefined; person?: string },
 ): Promise<void> {
-  const { kind, ref, to, person = null } = what;
+  const { kind, ref, goal, to, person = null } = what;
   const { needs, group, lasts } = noticeOf(kind);
   const members = await tx
     .select({ userId: memberships.userId, noMail: memberships.noMail })
@@ -43,6 +43,7 @@ export async function tell(
       and(
         eq(notifications.kind, kind),
         eq(notifications.ref, ref),
+        goal === undefined ? isNull(notifications.goalId) : eq(notifications.goalId, goal),
         isNull(notifications.overAt),
         lasts ? undefined : isNull(notifications.readAt),
       ),
@@ -52,7 +53,7 @@ export async function tell(
     .filter((m) => !know.has(m.userId))
     .map(({ userId, noMail }) => ({
       id: newId('notification'),
-      ...{ orgId, workspaceId, userId, kind, ref, person },
+      ...{ orgId, workspaceId, userId, kind, ref, person, goalId: goal ?? null },
       mailAt: noMail.includes(group) ? null : MAIL_AFTER,
     }));
   if (rows.length > 0) await tx.insert(notifications).values(rows);
@@ -60,15 +61,21 @@ export async function tell(
 
 /**
  * It is put right, so nobody has to be told any more, and may be told again when it happens again. Without any kinds this
- * is about everything that lasts.
+ * is about everything that lasts. Two questions can use one table, so what is over for one may go on for the other.
  */
-export async function over(tx: Tx, ref: string, ...kinds: NoticeKind[]): Promise<void> {
+export async function over(
+  tx: Tx,
+  what: string | { ref: string; goal: string },
+  ...kinds: NoticeKind[]
+): Promise<void> {
+  const { ref, goal } = typeof what === 'string' ? { ref: what, goal: undefined } : what;
   await tx
     .update(notifications)
     .set({ overAt: sql`now()`, readAt: sql`coalesce(${notifications.readAt}, now())`, mailAt: null })
     .where(
       and(
         eq(notifications.ref, ref),
+        goal === undefined ? undefined : eq(notifications.goalId, goal),
         isNull(notifications.overAt),
         inArray(notifications.kind, kinds.length > 0 ? kinds : LASTING),
       ),

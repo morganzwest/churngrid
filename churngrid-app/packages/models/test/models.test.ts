@@ -112,7 +112,7 @@ it('checks the data, leaves out what gives the answer away, trains a version and
   const other = await somebody(a.s.t.db);
   expect(await inside(other, (tx) => tx.select().from(modelVersions))).toEqual([]);
   expect(await inside(other, (tx) => tx.select().from(datasets))).toEqual([]);
-  expect(await a.models.training(other)).toBeNull();
+  expect(await a.models.trainings(other)).toEqual([]);
 });
 
 it('leaves nothing behind when it is cancelled', async () => {
@@ -139,10 +139,10 @@ it('leaves nothing behind when it is cancelled', async () => {
   };
   // It says which method it is on, and by then the rows are there
   await expect
-    .poll(async () => (await a.models.training(who))?.doing, { timeout: 60_000, interval: 50 })
+    .poll(async () => (await a.models.trainings(who))[0]?.doing, { timeout: 60_000, interval: 50 })
     .toMatch(/^(Gradient boosted trees|Boosted trees|Random forest|Logistic regression)/);
   expect((await files())[0]).toBe(true);
-  const training = (await a.models.training(who))?.id ?? '';
+  const training = (await a.models.trainings(who))[0]?.id ?? '';
   expect(await fault(a.models.cancel(await somebody(a.s.t.db), { training }))).toContain('no longer here');
   await Promise.all([a.models.cancel(who, { training }), a.models.cancel(who, { training })]);
   expect(await a.ended(who)).toMatchObject({ status: 'cancelled', version: null });
@@ -173,7 +173,7 @@ it('is either cancelled or done when somebody cancels in its last moment', async
       ),
   };
   expect(await new Models({ ...a.s.parts, db: between }).page(who)).toMatchObject({ training: null, working: false });
-  const training = (await a.models.training(who))?.id ?? '';
+  const training = (await a.models.trainings(who))[0]?.id ?? '';
   let cancelled: Promise<string | undefined> | undefined;
   await inside(who, async (tx) => {
     // Whoever writes in the trail waits for this, and the version is saved just before
@@ -189,7 +189,7 @@ it('is either cancelled or done when somebody cancels in its last moment', async
 
   // And the other way round: cancelled while the version waits to be saved
   await a.models.train(who, { goal, methods: ['logistic_regression'], note: '' });
-  const next = (await a.models.training(who))?.id ?? '';
+  const next = (await a.models.trainings(who))[0]?.id ?? '';
   await inside(who, async (tx) => {
     await hold(tx, goal);
     const saving = sql`select 1 from pg_stat_activity where datname = current_database() and wait_event = 'advisory'`;

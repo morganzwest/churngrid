@@ -5,6 +5,7 @@ import {
   type ActionOutcome,
   type ActionStatus,
   actionName,
+  aOf,
   type Bands,
   can,
   chanceOf,
@@ -31,7 +32,8 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, keepFocus, Refused, useForm, valuesOf } from './ask.ts';
 import { Moment } from './frame.tsx';
-import { useHere } from './inside.tsx';
+import { useOf } from './goals.tsx';
+import { useHere } from './here.tsx';
 import { useLive } from './live.ts';
 import { useQuestion } from './question.tsx';
 import { ClientLink, type ClientsPage, capital } from './scores.tsx';
@@ -430,7 +432,7 @@ export function NewAction(props: { whom: Whom; managers?: boolean; onClose: () =
   const { me } = useHere();
   const at = useAt();
   const say = useToast();
-  const { page, problem } = useLive<ActionsPage>(`${at}/actions`);
+  const { page, problem } = useLive<ActionsPage>(useOf()('actions'));
   const [chosen, setChosen] = useState('');
   const known = useRef(new Map<string, string>());
   if (!page)
@@ -455,7 +457,7 @@ export function NewAction(props: { whom: Whom; managers?: boolean; onClose: () =
           throw new Refused({
             status: 422,
             detail: '',
-            errors: [{ field: 'record', message: `Choose a ${noun} from the list.` }],
+            errors: [{ field: 'record', message: `Choose ${aOf(noun)} from the list.` }],
           });
         const made = await ask<{ created: number; already: number; yours: number }>(
           `${at}/actions`,
@@ -496,6 +498,7 @@ export function NewAction(props: { whom: Whom; managers?: boolean; onClose: () =
 /** Suggests by name while somebody types, out of however many there are. */
 function ChooseClient(props: { chosen: string; setChosen: (text: string) => void; known: Map<string, string> }) {
   const { chosen, setChosen, known } = props;
+  const { goal } = useHere();
   const at = useAt();
   const [found, setFound] = useState<string[]>([]);
   const [problem, setProblem] = useState('');
@@ -504,14 +507,14 @@ function ChooseClient(props: { chosen: string; setChosen: (text: string) => void
     if (known.has(chosen)) return;
     const soon = setTimeout(
       () =>
-        ask<ClientsPage>(`${at}/clients?search=${encodeURIComponent(chosen)}`).then(
+        ask<ClientsPage>(`${at}/clients?${new URLSearchParams({ goal: goal.id, search: chosen })}`).then(
           ({ rows }) => {
             const names = rows.map((r) => (r.name === r.id ? r.id : `${r.name} (${r.id})`));
             rows.forEach((r, i) => {
               known.set(names[i] ?? '', r.id);
             });
             setFound(names);
-            setProblem(names.length === 0 ? 'Nobody with a score matches that.' : '');
+            setProblem(names.length === 0 ? 'Nothing with a score matches that.' : '');
           },
           (e: Refused) => {
             setFound([]);
@@ -521,7 +524,7 @@ function ChooseClient(props: { chosen: string; setChosen: (text: string) => void
       200,
     );
     return () => clearTimeout(soon);
-  }, [at, chosen, known]);
+  }, [at, goal.id, chosen, known]);
   return (
     <>
       <Suggest name="record" value={chosen} onChange={setChosen} options={found} placeholder="Type a name or an ID" />

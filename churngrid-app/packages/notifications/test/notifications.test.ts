@@ -2,6 +2,7 @@
 import { NOTICES, type NoticeKind, type Role } from '@churngrid/contract';
 import type { Tenant } from '@churngrid/db';
 import { read as trail } from '@churngrid/ledger';
+import { firstQuestion } from '@churngrid/settings';
 import { makeMember, makeTenant, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Notifications, over, sendDue, tell, tidy } from '../src/index.ts';
@@ -130,6 +131,25 @@ describe('the same thing twice', () => {
     await say({ kind: 'names.waiting', ref: 'tbl_1' });
     expect((await seen(owner)).unread).toBe(2);
   });
+});
+
+it('keeps two questions apart that use one table', async () => {
+  const owner = await member('owner');
+  const [first = '', second = ''] = await t.db.withTenant(harbour, async (tx) => [
+    await firstQuestion(tx, harbour),
+    await firstQuestion(tx, harbour),
+  ]);
+  for (const goal of [first, second, second]) await say({ kind: 'names.waiting', ref: 'tbl_1', goal });
+  const goals = async () => (await notifications.list(owner, 'owner')).notes.filter((n) => !n.read).map((n) => n.goal);
+  expect((await goals()).toSorted()).toEqual([first, second].toSorted());
+  await t.db.withTenant(harbour, (tx) => over(tx, { ref: 'tbl_1', goal: first }, 'names.waiting'));
+  expect(await goals()).toEqual([second]);
+  await later();
+  await send();
+  // The link opens the one that it is about
+  expect(box).toHaveLength(1);
+  expect(box[0]?.text).toContain(`/map?question=${second}`);
+  expect(box[0]?.text).not.toContain(first);
 });
 
 it('marks some as read, and only one’s own', async () => {

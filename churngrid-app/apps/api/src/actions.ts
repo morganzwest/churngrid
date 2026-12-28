@@ -13,7 +13,7 @@ export const actions: Record<string, Route<unknown>> = {
   'GET /actions': route(
     'read',
     z.strictObject({
-      goal: text.optional(),
+      goal: text,
       show: z.enum(SHOWN).default('open'),
       mine: z.stringbool().default(false),
       record: z.string().min(1).max(200).optional(),

@@ -33,7 +33,9 @@ export async function lastScore(
       .where(and(eq(scores.at, run.at), eq(scores.runId, run.id), eq(scores.recordId, asked.record)));
     const { question } = await goal(tx, asked.goal);
     if (!found)
-      return { problem: `No ${question.noun} with this ID was scored last time. They may have left, or be new.` };
+      return {
+        problem: `No ${question.noun} with this ID was scored last time. It may be new, or no longer in the source.`,
+      };
     const bands = await live(tx, asked.goal, 'bands');
     if (!bands) throw new Error('A question without bands');
     const main = found.reasons.find(([, , points]) => points > 0);

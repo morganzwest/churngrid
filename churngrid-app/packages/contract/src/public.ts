@@ -146,7 +146,7 @@ export const PUBLIC_CALLS = {
     example: {
       id: 'key_01JG0V7Q5M8X2B4D6F8H0K2M4P',
       name: 'CRM nightly job',
-      workspace: { id: 'ws_01JG0V7Q5M8X2B4D6F8H0K2M4P', name: 'UK clients' },
+      workspace: { id: 'ws_01JG0V7Q5M8X2B4D6F8H0K2M4P', name: 'UK and Ireland' },
       permissions: ['scores:write', 'scores:read'],
       expires_at: '2027-03-28T09:30:00.000Z',
     },
@@ -194,8 +194,8 @@ export const PUBLIC_CALLS = {
     lines: SentRecord,
     retry: true,
     send: [
-      { record: { 'Client ID': 'NEW-1', 'Monthly Fee': 480 } },
-      { record: { 'Client ID': 'NEW-2', 'Monthly Fee': 'about 1450' } },
+      { record: { 'Record ID': 'NEW-1', 'Monthly Fee': 480 } },
+      { record: { 'Record ID': 'NEW-2', 'Monthly Fee': 'about 1450' } },
     ],
     sample: { goal: 'clients-who-may-leave' },
     answer: z.strictObject(batch),
@@ -378,11 +378,13 @@ export const PUBLIC_CALLS = {
           low_confidence: z.boolean().describe('It learned from few records, so take care'),
           ranking: z
             .number()
-            .describe('How often it puts somebody who left above somebody who stayed. 0.5 is no better than guessing'),
+            .describe(
+              'How often it puts a record for which it happened above one for which it did not. 0.5 is no better than guessing',
+            ),
           riskiest_tenth: z
             .strictObject({ rows: z.int(), found: z.int(), by_chance: z.int() })
             .describe(
-              'Of its riskiest tenth, how many really left, and how many would have by chance. Each record counts once for every month of the test',
+              'Of its riskiest tenth, for how many it really happened, and for how many it would have by chance. Each record counts once for every month of the test',
             ),
         }),
       ),
@@ -529,10 +531,12 @@ export function openApi(address: string, calls: Readonly<Record<string, PublicCa
  * Code that makes one call, for the Guide. A test runs all of these as they are. The key is in `CHURNGRID_KEY`. A
  * refusal ends each of them as a failure and shows its reason, or a nightly job would seem to have worked.
  */
-export const samplesOf = (address: string, name: PublicCallName) => {
-  const { sample, send }: PublicCall = PUBLIC_CALLS[name];
+export const samplesOf = (address: string, name: PublicCallName, goal?: string) => {
+  const { send, ...call }: PublicCall = PUBLIC_CALLS[name];
+  // The question that somebody has open, so that they can run it as it is
+  const sample: Record<string, string> = { ...call.sample, ...(goal && { goal }) };
   const [method, called] = name.split(' ');
-  const path = called?.replace(/\{(\w+)\}/g, (_, part: string) => sample?.[part] ?? '');
+  const path = called?.replace(/\{(\w+)\}/g, (_, part: string) => sample[part] ?? '');
   const url = `${address}/v1${path}`;
   const json = JSON.stringify(send);
   const many = Array.isArray(send);

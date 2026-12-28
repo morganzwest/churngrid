@@ -6,7 +6,7 @@ import { append } from '@churngrid/ledger';
 import { tell } from '@churngrid/notifications';
 import { CannotDo, enqueue, type Handler, NotYet, type Work } from '@churngrid/queue';
 import { type Copied, gathered, prepared, allWork as recipeWork, type WithEngine } from '@churngrid/recipes';
-import { version } from '@churngrid/settings';
+import { fitBands, version } from '@churngrid/settings';
 import { askService, type Parts, type Workspace } from '@churngrid/sources';
 import { emit } from '@churngrid/webhooks';
 import { z } from 'zod';
@@ -26,11 +26,11 @@ const whatNow = ({ what, day }: State) => `${what.toString('hex')} ${day}`;
 const CheckRefs = z.object({ goal: idOf('goal'), what: z.string() });
 
 /** The newest job about this question. */
-export async function lastJob(tx: Tx, kind: typeof CHECK | typeof TRAIN, goal?: string) {
+export async function lastJob(tx: Tx, kind: typeof CHECK | typeof TRAIN, goal: string) {
   const [last] = await tx
     .select()
     .from(jobs)
-    .where(and(eq(jobs.kind, kind), goal === undefined ? undefined : sql`${jobs.refs} ->> 'goal' = ${goal}`))
+    .where(and(eq(jobs.kind, kind), sql`${jobs.refs} ->> 'goal' = ${goal}`))
     .orderBy(desc(jobs.createdAt), desc(jobs.id))
     .limit(1);
   return last;
@@ -184,8 +184,10 @@ const train = (o: WithEngine): Handler => ({
           result,
           person: tenant.actor.id,
         });
+        const best = result.methods[0];
+        if (number === 1 && best && best.rows > 0) await fitBands(tx, tenant, refs.goal, best.yes / best.rows);
         // Nobody asked for a suggestion, so everybody hears of it who can look at it
-        await tell(tx, tenant, { kind: 'model.ready', ref: refs.version, to: askedBy(tenant, refs) });
+        await tell(tx, tenant, { kind: 'model.ready', ref: refs.version, goal: refs.goal, to: askedBy(tenant, refs) });
         await append(tx, tenant, {
           type: 'model.trained',
           text: `Version ${number} trained${refs.suggested ? ', as ChurnGrid suggests' : ''}`,
@@ -209,7 +211,12 @@ const train = (o: WithEngine): Handler => ({
     await forgetNote(tx, refs);
     // Whoever cancelled it is in the trail already
     if (how !== 'failed') return;
-    await tell(tx, tenant, { kind: 'model.failed', ref: refs.version, to: askedBy(tenant as Workspace, refs) });
+    await tell(tx, tenant, {
+      kind: 'model.failed',
+      ref: refs.version,
+      goal: refs.goal,
+      to: askedBy(tenant as Workspace, refs),
+    });
     await append(tx, tenant, {
       type: 'model.failed',
       text: 'Training did not finish. Nothing was saved',

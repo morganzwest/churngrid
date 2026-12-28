@@ -19,8 +19,8 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { type ActionsPage, ActionTable, NewAction, useWhyNot } from '../../../../../lib/actions.tsx';
-import { useAt } from '../../../../../lib/add-file.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
+import { useOf } from '../../../../../lib/goals.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
 import { useLive } from '../../../../../lib/live.ts';
 import {
@@ -49,20 +49,21 @@ export function Screen() {
 }
 
 function Client() {
-  const { workspace } = useHere();
+  const { to, goal: open } = useHere();
+  const asked = open.question;
   const id = useSearchParams().get('id') ?? '';
-  const at = useAt();
-  const { page, problem } = useLive<ClientPage>(`${at}/clients/one?record=${encodeURIComponent(id)}`);
+  const of = useOf();
+  const { page, problem } = useLive<ClientPage>(of('clients/one', { record: id }));
   const [shown, setShown] = useState(0);
-  const actions = useLive<ActionsPage>(`${at}/actions?show=all&page=${shown}&record=${encodeURIComponent(id)}`);
+  const actions = useLive<ActionsPage>(of('actions', { show: 'all', page: String(shown), record: id }));
   const [tab, setTab] = useState('why');
   const [adding, setAdding] = useState(false);
   const why = useWhyNot();
-  const back = `/w/${workspace.id}/clients${listed.query}`;
+  const back = to(`clients${listed.goal === open.id ? listed.query : ''}`);
   if (!page)
     return problem ? (
       <>
-        <Head title={id || 'No client'} above={<Link href={back}>Clients</Link>} />
+        <Head title={id || `No ${asked.noun}`} above={<Link href={back}>{capital(asked.nouns)}</Link>} />
         <Message tone="bad">{problem}</Message>
       </>
     ) : (
@@ -71,7 +72,7 @@ function Client() {
   const { client, by, goal, run, bands } = page;
   const { question } = goal;
   const old = run && run.id !== by.id;
-  const score = `/w/${workspace.id}/score?id=${encodeURIComponent(client.id)}`;
+  const score = to(`score?id=${encodeURIComponent(client.id)}`);
   return (
     <>
       <Head
@@ -102,8 +103,8 @@ function Client() {
       {problem && <Message tone="bad">{problem}</Message>}
       {old && (
         <Message tone="info" title={`Not in the scoring run of ${moment(run.at)}.`}>
-          Only active {question.nouns} are scored. This one has probably {question.past}, or is not in the source any
-          more. This is the last score, from {moment(by.at)}.
+          Only active {question.nouns} are scored. This may be one of the {question.nouns} that {question.past}, or it
+          is not in the source any more. This is the last score, from {moment(by.at)}.
         </Message>
       )}
       <Figures
@@ -299,8 +300,8 @@ function written(value: ClientRows['main'][number]['value']) {
 
 /** Read only when somebody looks at it. */
 function Rows({ id, noun, show }: { id: string; noun: string; show: 'main' | 'tables' }) {
-  const { workspace } = useHere();
-  const { page, problem } = useLive<ClientRows>(`${useAt()}/clients/rows?record=${encodeURIComponent(id)}`);
+  const { to } = useHere();
+  const { page, problem } = useLive<ClientRows>(useOf()('clients/rows', { record: id }));
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   if (page.day === null)
     return (
@@ -336,7 +337,7 @@ function Rows({ id, noun, show }: { id: string; noun: string; show: 'main' | 'ta
           icon={LinkIcon}
           title="No joined tables"
           actions={
-            <Link className="btn" href={`/w/${workspace.id}/map`}>
+            <Link className="btn" href={to('map')}>
               Open the data map
             </Link>
           }
@@ -366,7 +367,7 @@ function Rows({ id, noun, show }: { id: string; noun: string; show: 'main' | 'ta
           {...(t.byName
             ? {
                 actions: (
-                  <Link className="btn" href={`/w/${workspace.id}/map`}>
+                  <Link className="btn" href={to('map')}>
                     Open the data map
                   </Link>
                 ),

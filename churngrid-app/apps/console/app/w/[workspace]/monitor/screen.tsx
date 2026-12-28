@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { capital } from '../../../../lib/scores.tsx';
@@ -28,10 +29,10 @@ import { day } from '../../../../lib/time.ts';
 import { LookState, type MonitorPage, NoVersion } from '../../../../lib/watching.tsx';
 
 export function Screen() {
-  const { me, organisation, workspace } = useHere();
+  const { me, organisation, to } = useHere();
   const at = useAt();
   const say = useToast();
-  const { page, problem, busy, doing } = useLive<MonitorPage>(`${at}/monitor`);
+  const { page, problem, busy, doing } = useLive<MonitorPage>(useOf()('monitor'));
   // Somebody who asked hears when it has ended, even if nothing has changed
   const asked = useRef(false);
   const going = Boolean(page?.drift.working || page?.past.working);
@@ -66,7 +67,7 @@ export function Screen() {
               >
                 Check now
               </Button>
-              <Link className="btn" href={`/w/${workspace.id}/train`}>
+              <Link className="btn" href={to('train')}>
                 Train a new version
               </Link>
             </>
@@ -96,7 +97,7 @@ export function Screen() {
 }
 
 function State({ page, live }: { page: MonitorPage; live: NonNullable<MonitorPage['live']> }) {
-  const { workspace } = useHere();
+  const { to } = useHere();
   const { worth, newer, training, rules, drift } = page;
   if (!worth) {
     // Nothing is known about today when the check did not end
@@ -148,7 +149,7 @@ function State({ page, live }: { page: MonitorPage; live: NonNullable<MonitorPag
       actions={
         newer !== null &&
         !training && (
-          <Link className="btn sm" href={`/w/${workspace.id}/versions/${newer}`}>
+          <Link className="btn sm" href={to(`versions/${newer}`)}>
             See version {newer}
           </Link>
         )
@@ -160,8 +161,8 @@ function State({ page, live }: { page: MonitorPage; live: NonNullable<MonitorPag
 }
 
 function Past({ page: { past, dated, goal, live, copied } }: { page: MonitorPage }) {
-  const { workspace } = useHere();
-  const { noun, nouns, past: left } = goal.question;
+  const { to } = useHere();
+  const { nouns, past: left } = goal.question;
   const result = past.said?.result;
   const sum = (what: 'gone_from_data' | 'expected' | 'left') => result?.runs.reduce((all, r) => all + r[what], 0) ?? 0;
   const gone = sum('gone_from_data');
@@ -182,13 +183,13 @@ function Past({ page: { past, dated, goal, live, copied } }: { page: MonitorPage
           icon={Calendar}
           title="Nobody can say"
           actions={
-            <Link className="btn" href={`/w/${workspace.id}/map`}>
+            <Link className="btn" href={to('map')}>
               Open the data map
             </Link>
           }
         >
-          This needs the day on which each {noun} {left}. The live version learned from a column that only says yes or
-          no. Choose a date column in the data map, train again, and put the new version live.
+          This needs the days on which {nouns} {left}. The live version learned from a column that only says yes or no.
+          Choose a date column in the data map, train again, and put the new version live.
         </Empty>
       ) : !result?.runs.length ? (
         past.problem ? (
@@ -225,12 +226,12 @@ function Past({ page: { past, dated, goal, live, copied } }: { page: MonitorPage
           />
           <p className="hint inset">
             {sum('left') === 0
-              ? `Nobody ${left}, and about ${number(Math.round(sum('expected')))} were expected.`
+              ? `None ${left}, and about ${number(Math.round(sum('expected')))} were expected.`
               : Math.abs(off) < 0.1
                 ? 'Close, over all of these runs together.'
                 : `Over all of these runs together, about ${percent(Math.abs(off))} ${off > 0 ? 'more' : 'fewer'} were expected than ${left}.`}{' '}
             {gone > 0 &&
-              `This is without ${nouns} who are not in the data any more, because nobody can say what became of them.`}
+              `This is without ${nouns} that are not in the data any more, because nobody can say what became of them.`}
           </p>
         </>
       )}

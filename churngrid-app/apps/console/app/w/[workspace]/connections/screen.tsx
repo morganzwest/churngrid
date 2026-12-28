@@ -380,7 +380,7 @@ function JevKey({
       <ul>
         <li>
           Notes leave ChurnGrid for TypeSafe, which runs mainly in the United States. It names no place in the UK or EU,
-          so check that this suits your clients.
+          so check that this is right for what your notes hold.
         </li>
         <li>
           Names, emails and phone numbers are masked first. No list knows every name, so one can still slip through.

@@ -3,6 +3,7 @@ import {
   type ActionOutcome,
   type ActionStatus,
   actionName,
+  aOf,
   type Bands,
   can,
   Fault,
@@ -81,7 +82,7 @@ export class Actions {
   async list(
     tenant: Workspace,
     wanted: {
-      goal?: string | undefined;
+      goal: string;
       show: (typeof SHOWN)[number];
       mine: boolean;
       record?: string | undefined;
@@ -182,7 +183,7 @@ export class Actions {
         .innerJoin(runs, eq(runs.id, scores.runId))
         .where(and(eq(scores.goalId, goalId), inArray(scores.recordId, records)))
         .orderBy(scores.recordId, desc(scores.at));
-      if (found.length < records.length) throw wrong('records', `Choose a ${question.noun} that has a score.`);
+      if (found.length < records.length) throw wrong('records', `Choose ${aOf(question.noun)} that has a score.`);
       if ((await tx.$count(actions, and(eq(actions.goalId, goalId), ne(actions.status, 'done')))) + found.length > OPEN)
         throw new Fault(
           'not-allowed',

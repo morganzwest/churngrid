@@ -131,6 +131,7 @@ export function Screen() {
   };
   const books = isBooks(source.kind) ? BOOKS[source.kind] : undefined;
   const maps = questionsOf(source.tables).join(' and ');
+  const [use] = source.tables.flatMap((t) => t.usedBy);
   const wait = why ?? (syncing ? 'Wait until this copy has finished.' : undefined);
   return (
     <>
@@ -303,7 +304,7 @@ export function Screen() {
             tone="warn"
             title="A data map uses this source."
             actions={
-              <Link className="btn sm" href={`/w/${workspace.id}/map`}>
+              <Link className="btn sm" href={`/w/${workspace.id}/map?question=${use?.goal}`}>
                 Open the data map
               </Link>
             }

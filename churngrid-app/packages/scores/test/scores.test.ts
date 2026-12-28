@@ -48,7 +48,7 @@ it('scores everyone when a version goes live, and shows who to contact first and
   );
   expect(page.first[0]?.reasons.length).toBeGreaterThan(1);
   expect(await entries(who, 'scores.run')).toEqual([
-    { text: `${run?.records} clients scored with version 1, ${run?.high} at high risk`, ref: run?.id },
+    { text: `${run?.records} records scored with version 1, ${run?.high} at high risk`, ref: run?.id },
   ]);
 });
 
@@ -143,9 +143,9 @@ it('shows one client with every reason and its own rows, and writes down that it
   expect(timeline).toMatchObject({ rowsKept: true, undated: [], tables: [{ name: 'Calls', cut: false, blank: 0 }] });
 
   expect(await entries(who, 'record.viewed')).toEqual([
-    { text: 'One client opened', ref: id },
-    { text: 'The rows of one client opened', ref: id },
-    { text: 'The timeline of one client opened', ref: id },
+    { text: 'One record opened', ref: id },
+    { text: 'The rows of one record opened', ref: id },
+    { text: 'The timeline of one record opened', ref: id },
   ]);
   expect(await fault(a.scores.client(who, { record: 'C-0' }))).toBe('No client with this ID was scored here.');
   expect(await a.scores.rows(who, { record: 'C-0' })).toEqual({ day: null, main: [], tables: [] });
@@ -358,7 +358,7 @@ it('stops when somebody asks, and tries a failed day again a few times only', as
   const page = await a.scored(who);
   expect(page).toMatchObject({ run: before, scoring: { stopping: false, problem: null } });
   expect(await fault(a.scores.stop(who, { goal }))).toBe('Nobody is being scored now.');
-  expect((await entries(who, 'scores.run')).at(-1)?.text).toBe('Scoring all clients was stopped');
+  expect((await entries(who, 'scores.run')).at(-1)?.text).toBe('Scoring everyone was stopped');
 
   const due = () =>
     a.s.t.db.withoutTenant((tx) => tx.execute(sql`select * from churngrid.scores_due(now() - interval '1 minute')`));

@@ -1,15 +1,6 @@
 import type { ColumnUse, DataMap, Question } from '@churngrid/contract';
+import { type Difference, differ, type Line } from '@churngrid/settings';
 
-/** One line of a map in plain words, so that two maps can be laid side by side (FR-102). */
-export interface Line {
-  setting: string;
-  value: string | null;
-}
-export interface Difference {
-  setting: string;
-  before: string | null;
-  after: string | null;
-}
 const USES: Record<ColumnUse, string> = {
   role: 'Used above',
   use: 'Used',
@@ -62,12 +53,6 @@ export function inWords(
   ];
 }
 
-export function differences(before: Line[], after: Line[]): Difference[] {
-  const value = (lines: Line[], setting: string) => lines.find((l) => l.setting === setting)?.value ?? null;
-  return (
-    [...new Set([...after, ...before].map((l) => l.setting))]
-      .map((setting) => ({ setting, before: value(before, setting), after: value(after, setting) }))
-      // A column that gets a part of its own, or loses it, is on another line already
-      .filter((d) => d.before !== d.after && ![d.before, d.after].includes(USES.role))
-  );
-}
+export const differences = (before: Line[], after: Line[]): Difference[] =>
+  // A column that gets a part of its own, or loses it, is on another line already
+  differ(before, after).filter((d) => ![d.before, d.after].includes(USES.role));

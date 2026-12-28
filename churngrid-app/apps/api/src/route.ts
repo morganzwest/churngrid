@@ -11,6 +11,7 @@ import type { GoingLive, Models } from '@churngrid/models';
 import type { Notifications } from '@churngrid/notifications';
 import type { Recipes } from '@churngrid/recipes';
 import type { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
+import type { Questions } from '@churngrid/settings';
 import type { Approvals, Connections, Sources, Uploads } from '@churngrid/sources';
 import type { Watching } from '@churngrid/watching';
 import type { Webhooks } from '@churngrid/webhooks';
@@ -36,6 +37,7 @@ export interface Services {
   goingLive: GoingLive;
   models: Models;
   notifications: Notifications;
+  questions: Questions;
   recipes: Recipes;
   scores: Scores;
   single: SingleScores;

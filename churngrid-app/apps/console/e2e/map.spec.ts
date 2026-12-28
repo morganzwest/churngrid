@@ -31,7 +31,7 @@ test('a data map is suggested, checked, saved as versions and restored', async (
   );
   await expect(page.getByText('0 of 53 names approved')).toBeVisible(slow);
   await expect(page.getByText('60 different clients.')).toBeVisible();
-  await expect(page.getByText('12 clients left.')).toBeVisible();
+  await expect(page.getByText('12 of them left.')).toBeVisible();
   await expect(main(page).getByRole('combobox', { name: 'Use of Leaving Reason' })).toHaveText(/known afterwards/);
   await looksRight(page);
   await page.getByRole('button', { name: 'Review matches' }).scrollIntoViewIfNeeded();

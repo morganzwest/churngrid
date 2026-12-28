@@ -2,6 +2,7 @@ import { type DataMap, Fault, type Join, MOST_NAMES, type Question } from '@chur
 import { eq, schema, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import {
+  type Difference,
   dropDraft,
   type Goal,
   goal,
@@ -9,6 +10,7 @@ import {
   heads,
   holdDraft,
   keepDraft,
+  type Line,
   live,
   type Seen,
   save,
@@ -42,7 +44,7 @@ import type { Workspace } from './parts.ts';
 import { changedIn, dropSame, OTHER_NAMES, stateOf } from './state.ts';
 import { type Column, keysOf, suggestMain, suggestMap, suggestUse } from './suggest.ts';
 import { type Copied, cleared, labels, tablesNow } from './tables.ts';
-import { type Difference, differences, inWords, type Line } from './words.ts';
+import { differences, inWords } from './words.ts';
 import { lastEnds, queueMatch, working } from './work.ts';
 
 const { sourceTables } = schema;
@@ -200,11 +202,11 @@ export class Maps {
   /** A whole new suggestion, for the main table that somebody chose or the likeliest one (FR-49). */
   async suggest(tenant: Workspace, form: { goal: string; main?: string | undefined } & Seen): Promise<void> {
     const tables = await tablesNow(this.#o, tenant);
-    await this.#edit(tenant, form, tables, (before) => {
+    await this.#edit(tenant, form, tables, (before, question) => {
       const main = form.main ? tables.find((t) => t.id === form.main) : suggestMain(tables, before?.main);
       if (!main || main.columns.length === 0)
         throw new Fault('not-allowed', 'There is no table to map yet. Add a source first.');
-      const next = suggestMap(main);
+      const next = suggestMap(main, question);
       // What was joined to the same records stays as somebody left it
       const same = before && before.main === next.main && before.id === next.id && before.name === next.name;
       return { map: { ...next, joins: same ? before.joins : [] }, find: true };
@@ -213,10 +215,10 @@ export class Maps {
 
   async change(tenant: Workspace, form: { goal: string; change: Change }): Promise<void> {
     const tables = await tablesNow(this.#o, tenant);
-    await this.#edit(tenant, form, tables, (before) => {
+    await this.#edit(tenant, form, tables, (before, question) => {
       if (!before) throw nothing();
       try {
-        return { map: apply(before, form.change, tables), find: false };
+        return { map: apply(before, form.change, tables, question), find: false };
       } catch (error) {
         if (error instanceof DoesNotFit) throw new Fault('not-allowed', error.message);
         throw error instanceof NotThere ? nothing() : error;
@@ -482,14 +484,14 @@ export class Maps {
     tenant: Workspace,
     form: { goal: string } & Seen,
     tables: Copied[],
-    work: (before: DataMap | null) => { map: DataMap; find: boolean },
+    work: (before: DataMap | null, question: Question) => { map: DataMap; find: boolean },
   ): Promise<void> {
     await this.#in(tenant, async (tx) => {
       const question = await goal(tx, form.goal);
       const { id } = question;
       await hold(tx, id, form);
       const { map: before } = await stateOf(tx, id, tables);
-      const { map, find } = work(before);
+      const { map, find } = work(before, question.question);
       await keepDraft(tx, tenant, id, 'map', { map, names: null });
       const free = tables.some((t) => t.id !== map.main && !map.joins.some((j) => j.table === t.id));
       const missing = (await countsOf(tx, map, tables)).missing.length > 0;

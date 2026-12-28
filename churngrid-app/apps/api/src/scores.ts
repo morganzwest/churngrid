@@ -6,8 +6,7 @@ import { z } from 'zod';
 import { PerMinute, waiting } from './answers.ts';
 import { inside, known, type Route, route, text } from './route.ts';
 
-/** The first question, when none is named. */
-const some = { goal: text.optional() };
+const goal = { goal: text };
 const page = { page: z.coerce.number().int().min(0).max(1_000_000).default(0) };
 const record = { record: z.string().min(1).max(200) };
 const run = z.strictObject({ run: text });
@@ -24,13 +23,13 @@ const slowly = <T>(who: Workspace, score: (who: Workspace) => T): T => {
 
 /** Scores of everyone, one client and scoring runs (FR-85 to FR-92, FR-111). */
 export const scores: Record<string, Route<unknown>> = {
-  'GET /overview': route('read', z.strictObject(some), ({ scores }, place, form) =>
+  'GET /overview': route('read', z.strictObject(goal), ({ scores }, place, form) =>
     scores.overview(inside(place), form.goal),
   ),
   'GET /clients': route(
     'read',
     z.strictObject({
-      ...some,
+      ...goal,
       ...page,
       search: z.string().max(200).default(''),
       band: z.enum(['high', 'medium', 'low']).optional(),
@@ -41,15 +40,15 @@ export const scores: Record<string, Route<unknown>> = {
     }),
     ({ scores }, place, form) => scores.clients(inside(place), form),
   ),
-  'GET /clients/one': route('read', z.strictObject({ ...some, ...record }), ({ scores }, place, form) =>
+  'GET /clients/one': route('read', z.strictObject({ ...goal, ...record }), ({ scores }, place, form) =>
     scores.client(inside(place), form),
   ),
-  'GET /clients/rows': route('read', z.strictObject({ ...some, ...record }), ({ scores }, place, form) =>
+  'GET /clients/rows': route('read', z.strictObject({ ...goal, ...record }), ({ scores }, place, form) =>
     scores.rows(inside(place), form),
   ),
   'GET /clients/timeline': route(
     'read',
-    z.strictObject({ ...some, ...record }),
+    z.strictObject({ ...goal, ...record }),
     async ({ auth, scores }, place, form) => {
       const found = await scores.timeline(inside(place), form);
       const all = [...found.past, ...found.coming].flatMap((e) => (e.kind === 'action' ? [e.person] : []));
@@ -58,7 +57,7 @@ export const scores: Record<string, Route<unknown>> = {
       return { ...found, past: say(found.past), coming: say(found.coming) };
     },
   ),
-  'GET /runs': route('read', z.strictObject({ ...some, ...page }), async ({ auth, scores }, place, form) => {
+  'GET /runs': route('read', z.strictObject({ ...goal, ...page }), async ({ auth, scores }, place, form) => {
     const { runs, ...page } = await scores.runs(inside(place), form);
     const named = await known(auth, place, runs.map(person));
     return { ...page, runs: runs.map(named) };
@@ -76,7 +75,7 @@ export const scores: Record<string, Route<unknown>> = {
     return { stopped: true };
   }),
   // Who asked is in `person`, as with the runs
-  'GET /score': route('read', z.strictObject(some), async ({ auth, single }, place, form) => {
+  'GET /score': route('read', z.strictObject(goal), async ({ auth, single }, place, form) => {
     const { recent, ...page } = await single.page(inside(place), form.goal);
     const named = await known(
       auth,
@@ -87,26 +86,26 @@ export const scores: Record<string, Route<unknown>> = {
   }),
   'GET /score/find': route(
     'read',
-    z.strictObject({ ...some, search: z.string().max(200).default('') }),
+    z.strictObject({ ...goal, search: z.string().max(200).default('') }),
     ({ single }, place, form) => single.find(inside(place), form),
   ),
   'POST /score': route(
     'act',
-    z.union([z.strictObject({ ...some, id: record.record }), z.strictObject({ ...some, sent: Sent })]),
+    z.union([z.strictObject({ ...goal, id: record.record }), z.strictObject({ ...goal, sent: Sent })]),
     ({ single }, place, form) => slowly(inside(place), (who) => single.score(who, form)),
   ),
   // Whoever may see a client may also see what moves its score. Nothing is kept of it (FR-84)
   'POST /score/what-if': route(
     'read',
     z.strictObject({
-      ...some,
+      ...goal,
       id: record.record,
       move: z.array(z.strictObject({ fact: z.string().min(1).max(200), value: Value })).max(100),
     }),
     ({ single }, place, form) => slowly(inside(place), (who) => single.score(who, form)),
   ),
   // Records in a file that are in no source (FR-91)
-  'GET /score/files': route('read', z.strictObject(some), async ({ auth, batches }, place, form) => {
+  'GET /score/files': route('read', z.strictObject(goal), async ({ auth, batches }, place, form) => {
     const { files, ...page } = await batches.list(inside(place), form);
     const named = await known(
       auth,

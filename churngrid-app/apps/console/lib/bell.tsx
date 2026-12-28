@@ -13,7 +13,7 @@ import {
   Pencil,
   Webhook,
 } from '@churngrid/ui/icons';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef } from 'react';
 import { ask, Refused } from './ask.ts';
 import { Moment } from './frame.tsx';
@@ -38,15 +38,32 @@ interface Note {
   about: string;
   person: string;
   page: string;
+  /** The question that it belongs to. */
+  goal: string | null;
   at: string;
   read: boolean;
 }
 
 /** What happened in this workspace that somebody should know about, on every page of it. */
-export function Bell({ me, api, at }: { me: Me; api: string; at: string }) {
-  const router = useRouter();
+export function Bell(props: {
+  me: Me;
+  api: string;
+  at: string;
+  goal: string;
+  /** Which question something is about, where it could be another. */
+  nameOf: (goal: string) => string | undefined;
+  /** Opens a page, once whatever is not saved on this one may go. */
+  open: (address: string) => void;
+}) {
+  const { me, api, at, goal, open } = props;
   const query = useSearchParams().toString();
   const here = usePathname() + (query && `?${query}`);
+  const toOf = useCallback((n: Note) => `${at}/${n.page}${n.goal ? `?question=${n.goal}` : ''}`, [at]);
+  const isHere = useCallback(
+    // With only one question the address does not name it
+    (n: Note) => toOf(n) === here || (n.goal === goal && `${at}/${n.page}` === here),
+    [toOf, at, goal, here],
+  );
   const say = useToast();
   const { page, problem, read } = useLive<{ notes: Note[]; unread: number }>(`${api}/notifications`);
   const [notes, unread] = [page?.notes ?? [], page?.unread ?? 0];
@@ -66,10 +83,8 @@ export function Bell({ me, api, at }: { me: Me; api: string; at: string }) {
   );
   // Whoever opens the page that something is about sees it there. What comes later is not on it yet, so that stays unread
   useEffect(() => {
-    read().then((found) =>
-      mark(found?.notes.filter((n) => !n.read && `${at}/${n.page}` === here).map((n) => n.id) ?? []),
-    );
-  }, [at, here, read, mark]);
+    read().then((found) => mark(found?.notes.filter((n) => !n.read && isHere(n)).map((n) => n.id) ?? []));
+  }, [isHere, read, mark]);
   useEffect(() => {
     const look = () => void (document.hidden || read());
     const again = setInterval(look, EVERY);
@@ -92,6 +107,7 @@ export function Bell({ me, api, at }: { me: Me; api: string; at: string }) {
         ...(notes.length === 0 ? [{ text: problem || (page ? 'Nothing new.' : 'One moment.') }] : []),
         ...notes.map((n) => {
           const { group, title, text } = NOTICES[n.kind];
+          const question = n.goal && props.nameOf(n.goal);
           return {
             id: n.id,
             label: title(n.about),
@@ -99,14 +115,19 @@ export function Bell({ me, api, at }: { me: Me; api: string; at: string }) {
             fresh: !n.read,
             note: (
               <>
+                {question && (
+                  <>
+                    {question}
+                    <br />
+                  </>
+                )}
                 {text(n.person)}
                 <br />
                 {ago(n.at)}
               </>
             ),
             onSelect: async () => {
-              const to = `${at}/${n.page}`;
-              if (to !== here) return router.push(to);
+              if (!isHere(n)) return open(toOf(n));
               // The page may still show how it was before
               await mark(n.read ? [] : [n.id]);
               window.location.reload();
@@ -118,7 +139,7 @@ export function Bell({ me, api, at }: { me: Me; api: string; at: string }) {
           : []),
         'line',
         ...(unread > 0 ? [{ label: 'Mark all as read', icon: Check, onSelect: () => mark(shown) }] : []),
-        { label: 'Choose your emails', icon: Pencil, onSelect: () => router.push('/account#emails') },
+        { label: 'Choose your emails', icon: Pencil, onSelect: () => open('/account#emails') },
       ]}
     />
   );

@@ -1,6 +1,7 @@
 /** The Data map page with everything behind it: the database, storage, the worker and the real reader. */
 import { schema } from '@churngrid/db';
 import { Notifications } from '@churngrid/notifications';
+import { firstQuestion } from '@churngrid/settings';
 import { makeMember } from '@churngrid/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fault, looked, send, settled, trail, type Workspace } from '../../sources/test/start.ts';
@@ -149,6 +150,7 @@ describe('one map from the first suggestion to the third version', () => {
     const [table] = (await a.s.sources.one(who, mainSource)).tables;
     expect(table?.usedBy).toEqual([
       {
+        goal,
         question: 'Clients who may leave',
         columns: ['Client ID', 'Company Name', 'Client Since', 'Monthly Fee', 'Leaving Date'],
       },
@@ -211,6 +213,24 @@ describe('one map from the first suggestion to the third version', () => {
     await both();
     await a.maps.save(who, { goal, note: 'New names' });
     expect((await told()).unread).toBe(0);
+  });
+  it('tells the people of every question that joins the same names', async () => {
+    const other = await a.s.t.db.withTenant(who, (tx) => firstQuestion(tx, who));
+    await a.maps.suggest(who, { goal: other });
+    await expect.poll(async () => (await a.maps.page(who, other)).working, { timeout: 30_000 }).toBeNull();
+    await a.maps.save(who, { goal: other, note: 'The same tables' });
+    const upload = await send(
+      a.s,
+      who,
+      'Calls.csv',
+      csv(['Called on', 'Company', 'Kind'], [...calls, ['2025-03-05', 'Hazel Alder', 'a']]),
+    );
+    await looked(a.s, who, upload);
+    await a.s.sources.replace(who, { id: callSource, upload });
+    await settled(a.s, who, callSource);
+    const asked = async () =>
+      (await new Notifications(a.s.t).list(who, 'analyst')).notes.filter((n) => !n.read).map((n) => n.goal);
+    await expect.poll(async () => (await asked()).sort(), { timeout: 30_000 }).toEqual([goal, other].sort());
   });
   it('is out of reach of any other organisation', async () => {
     const { who: other, goal: own } = await a.newcomer();

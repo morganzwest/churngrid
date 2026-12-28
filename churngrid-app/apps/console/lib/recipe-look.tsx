@@ -1,5 +1,6 @@
 'use client';
 import {
+  aOf,
   type Fact,
   type FactsPreview,
   factValue,
@@ -228,7 +229,7 @@ function JoinLook({ join, question: { noun, nouns } }: { join: NonNullable<Shown
       />
       {join.examples.length > 0 && (
         <Table
-          label={`Examples, the ones without a ${noun} first`}
+          label={`Examples, the ones without ${aOf(noun)} first`}
           dense
           rows={join.examples}
           rowKey={(e) => e.value}

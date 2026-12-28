@@ -105,7 +105,7 @@ export function StageBadge({ stage }: { stage: Stage }) {
 }
 
 export function VersionTable({ versions, goal }: { versions: VersionRow[]; goal: Goal }) {
-  const { workspace } = useHere();
+  const { to } = useHere();
   return (
     <Table<VersionRow>
       label="Versions"
@@ -116,7 +116,7 @@ export function VersionTable({ versions, goal }: { versions: VersionRow[]; goal:
           title: 'Version',
           cell: (v) => (
             <>
-              <Link className="link" href={`/w/${workspace.id}/versions/${v.number}`}>
+              <Link className="link" href={to(`versions/${v.number}`)}>
                 Version {v.number}
               </Link>
               {v.note && <div className="muted small wrap">{v.note}</div>}

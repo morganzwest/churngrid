@@ -2,20 +2,20 @@
 import { Card, Empty, Head, Message } from '@churngrid/ui';
 import { Branch } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import { useAt } from '../../../../lib/add-file.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { WhatWasLive } from '../../../../lib/going-live.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { type VersionsPage, VersionTable } from '../../../../lib/models.tsx';
 
 export function Screen() {
-  const { workspace } = useHere();
-  const { page, problem, read } = useLive<VersionsPage>(`${useAt()}/versions`);
+  const { to } = useHere();
+  const { page, problem, read } = useLive<VersionsPage>(useOf()('versions'));
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { goal, versions, changes, approval } = page;
   const train = (words: string) => (
-    <Link className="btn primary" href={`/w/${workspace.id}/train`}>
+    <Link className="btn primary" href={to('train')}>
       {words}
     </Link>
   );

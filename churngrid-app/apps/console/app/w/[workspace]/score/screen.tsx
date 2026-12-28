@@ -4,9 +4,9 @@ import { History, Meter } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { useAt } from '../../../../lib/add-file.tsx';
 import { keepFocus } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { capital, type OneScore, Risk, type ScoreOnePage } from '../../../../lib/scores.tsx';
@@ -25,10 +25,10 @@ export function Screen() {
 }
 
 function Score() {
-  const { workspace } = useHere();
+  const { to } = useHere();
   const router = useRouter();
   const query = useSearchParams();
-  const { page, problem, read } = useLive<ScoreOnePage>(`${useAt()}/score`);
+  const { page, problem, read } = useLive<ScoreOnePage>(useOf()('score'));
   // Kept here, so that looking at another tab loses nothing
   const [typed, setTyped] = useState(empty);
   const [answers, setAnswers] = useState<{ existing?: OneScore; new?: OneScore }>({});
@@ -44,8 +44,8 @@ function Score() {
   const { noun } = goal.question;
   const title = `Score one ${noun}`;
   const tab = query.get('tab') ?? 'existing';
-  const go = (to: string, whom = '') =>
-    router.replace(`/w/${workspace.id}/score?${new URLSearchParams({ tab: to, ...(whom ? { id: whom } : {}) })}`, {
+  const go = (tab: string, whom = '') =>
+    router.replace(to(`score?${new URLSearchParams({ tab, ...(whom ? { id: whom } : {}) })}`), {
       scroll: false,
     });
   if (live === null)
@@ -58,7 +58,7 @@ function Score() {
             icon={Meter}
             title="No version is live"
             actions={
-              <Link className="btn" href={`/w/${workspace.id}/versions`}>
+              <Link className="btn" href={to('versions')}>
                 See the versions
               </Link>
             }
@@ -83,7 +83,7 @@ function Score() {
         label={title}
         value={['new', 'whatif'].includes(tab) ? tab : 'existing'}
         // Whoever was looked at in one is looked at in the other
-        onChange={(to) => go(to, to === 'whatif' ? (answers.existing?.record ?? '') : '')}
+        onChange={(next) => go(next, next === 'whatif' ? (answers.existing?.record ?? '') : '')}
         tabs={[
           {
             id: 'existing',

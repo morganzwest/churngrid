@@ -1,11 +1,11 @@
 'use client';
-import { type ActionKind, actionName, percent, type Question } from '@churngrid/contract';
+import { type ActionKind, actionName, aOf, percent, type Question } from '@churngrid/contract';
 import { Badge, Card, Empty, Figures, Head, KeyValues, Message, Pager, Pairs, Table, type Tone } from '@churngrid/ui';
 import { CircleAlert, CircleCheck, CircleDot, Clock, type Icon, Scales } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useAt } from '../../../../lib/add-file.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { ClientLink, capital, short } from '../../../../lib/scores.tsx';
@@ -20,15 +20,15 @@ const FEW = 10;
 const inHundred = (share: number | null) => Math.round((share ?? 0) * 100);
 
 export function Screen() {
-  const { workspace } = useHere();
+  const { to } = useHere();
   const [at, setAt] = useState(0);
-  const { page, problem } = useLive<ImpactPage>(`${useAt()}/impact?page=${at}`);
+  const { page, problem } = useLive<ImpactPage>(useOf()('impact', { page: String(at) }));
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { live, look, goal, horizon, finished } = page;
   const { question } = goal;
-  const { noun, nouns, past } = question;
+  const { nouns, past } = question;
   const said = look.said?.result;
-  const actions = `/w/${workspace.id}/actions`;
+  const actions = to('actions');
   const head = (
     <Head title="Did it work?" above={<Link href={actions}>Actions</Link>}>
       Compares {nouns} you contacted with similar ones you did not, over the same {horizon} days.
@@ -53,14 +53,14 @@ export function Screen() {
             icon={Scales}
             title={page.dated ? 'No finished actions yet' : 'This question cannot be compared yet'}
             actions={
-              <Link className="btn primary" href={page.dated ? actions : `/w/${workspace.id}/map`}>
+              <Link className="btn primary" href={page.dated ? actions : to('map')}>
                 {page.dated ? 'See the actions' : 'Open the data map'}
               </Link>
             }
           >
             {page.dated
               ? `Finish an action and it is counted here. The first answer comes about ${horizon + SETTLE} days after a contact.`
-              : `The comparison needs the day on which each ${noun} ${past}. The live version learned from a column that only says yes or no. Choose a date column in the data map, train again, and put the new version live.`}
+              : `The comparison needs the days on which ${nouns} ${past}. The live version learned from a column that only says yes or no. Choose a date column in the data map, train again, and put the new version live.`}
           </Empty>
         </Card>
         {page.dated && <Seldom {...{ page }} />}
@@ -88,17 +88,17 @@ export function Screen() {
 }
 
 const ANSWERS: Record<Effect['answer'], { short: string; tone?: Tone; icon: Icon }> = {
-  more_staying: { short: 'Linked to more staying', tone: 'ok', icon: CircleCheck },
-  more_leaving: { short: 'Linked to more leaving', tone: 'warn', icon: CircleAlert },
+  more_staying: { short: 'Linked to a better result', tone: 'ok', icon: CircleCheck },
+  more_leaving: { short: 'Linked to a worse result', tone: 'warn', icon: CircleAlert },
   no_clear_difference: { short: 'No clear difference', icon: CircleDot },
   too_early: { short: 'Too early to say', tone: 'info', icon: Clock },
 };
 
 function Answer(props: { page: ImpactPage; result: Impact; question: Question; horizon: number }) {
   const { page, result, question, horizon } = props;
-  const { nouns, past, noun } = question;
+  const { nouns, past, stay, noun } = question;
   const { all, money, not_used } = result;
-  const shares = `${inHundred(all.contacted)} in 100 of the ${nouns} you contacted ${past}, against ${inHundred(all.similar)} in 100 of similar ones whom nobody had contacted.`;
+  const shares = `${inHundred(all.contacted)} in 100 of the ${nouns} you contacted ${past}, against ${inHundred(all.similar)} in 100 of similar ones that nobody had contacted.`;
   const clear = all.answer === 'more_staying';
   const kept = (share: number | null) => Math.max(0, all.contacts * (share ?? 0));
   const worth = (share: number | null) => short(kept(share) * (money ?? 0) * 12);
@@ -115,8 +115,8 @@ function Answer(props: { page: ImpactPage; result: Impact; question: Question; h
         }
         title={
           {
-            more_staying: 'Contact is linked to more staying.',
-            more_leaving: 'Contact is linked to more leaving.',
+            more_staying: `Contact is linked to more ${nouns} that ${stay}.`,
+            more_leaving: `Contact is linked to more ${nouns} that ${past}.`,
             no_clear_difference: 'No clear difference so far.',
             too_early: 'Too early to say.',
           }[all.answer]
@@ -125,9 +125,9 @@ function Answer(props: { page: ImpactPage; result: Impact; question: Question; h
         {
           {
             more_staying: `${shares} This is not proof: people choose whom to contact.`,
-            more_leaving: `${shares} This can happen when people call the ones they already know are going. Look at who was chosen before you change anything.`,
+            more_leaving: `${shares} This can happen when people call the ones they already know about. Look at who was chosen before you change anything.`,
             no_clear_difference: `${shares} That is close enough to be luck.`,
-            too_early: `It needs at least ${CONTACTS} contacts that were followed for the whole time, and at least ${LEFT} ${nouns} who ${past} among them and the similar ones together. So far there ${all.contacts === 1 ? 'is 1 contact' : `are ${number(all.contacts)} contacts`} and about ${number(known)} who ${past}${wait > 0 ? `. ${many(wait, 'more contact is', 'more contacts are')} still being followed` : ''}.`,
+            too_early: `It needs at least ${CONTACTS} contacts that were followed for the whole time, and at least ${LEFT} ${nouns} that ${past} among them and the similar ones together. So far there ${all.contacts === 1 ? 'is 1 contact' : `are ${number(all.contacts)} contacts`} and about ${number(known)} that ${past}${wait > 0 ? `. ${many(wait, 'more contact is', 'more contacts are')} still being followed` : ''}.`,
           }[all.answer]
         }
       </Message>
@@ -136,8 +136,8 @@ function Answer(props: { page: ImpactPage; result: Impact; question: Question; h
           items={[
             { name: 'Contacts compared', value: number(all.contacts), note: `Each followed for ${horizon} days` },
             {
-              name: `${capital(nouns)} likely kept`,
-              value: clear ? `About ${number(Math.round(kept(all.difference)))}` : 'Not known',
+              name: 'Difference it likely made',
+              value: clear ? `About ${many(Math.round(kept(all.difference)), noun, nouns)}` : 'Not known',
               note: clear
                 ? `Between ${number(Math.round(kept(all.low)))} and ${number(Math.round(kept(all.high)))}`
                 : 'Shown once the difference is clear',
@@ -147,9 +147,9 @@ function Answer(props: { page: ImpactPage; result: Impact; question: Question; h
               value: clear && money !== null ? worth(all.difference) : 'Not known',
               note:
                 money === null
-                  ? `The data does not say what a ${noun} pays`
+                  ? `The data does not say what ${aOf(noun)} pays`
                   : clear
-                    ? `${worth(all.low)} to ${worth(all.high)}, at the average they pay and if they stay all year`
+                    ? `${worth(all.low)} to ${worth(all.high)}, at the average they pay and for a whole year`
                     : 'Shown once the difference is clear',
             },
             {
@@ -166,7 +166,7 @@ function Answer(props: { page: ImpactPage; result: Impact; question: Question; h
 
 /** Nothing changes by itself. Whoever looks after the source decides. */
 function Seldom({ page: { seldom, goal } }: { page: ImpactPage }) {
-  const { workspace } = useHere();
+  const { to } = useHere();
   if (!seldom) return null;
   const { noun, will } = goal.question;
   return (
@@ -174,13 +174,13 @@ function Seldom({ page: { seldom, goal } }: { page: ImpactPage }) {
       tone="info"
       title="Copy your data at least once a week."
       actions={
-        <Link className="btn sm" href={`/w/${workspace.id}/sources/${seldom.id}`}>
+        <Link className="btn sm" href={to(`sources/${seldom.id}`)}>
           {seldom.file ? 'Open the source' : 'Change the schedule'}
         </Link>
       }
     >
-      “{seldom.name}” is copied less often than that. Between two copies nobody can tell when it became known that a{' '}
-      {noun} would {will}, so more contacts are left out and a real difference is easily missed.
+      “{seldom.name}” is copied less often than that. Between two copies nobody can tell when it became known that{' '}
+      {aOf(noun)} would {will}, so more contacts are left out and a real difference is easily missed.
       {seldom.file && ' Add a newer file each week.'}
     </Message>
   );
@@ -196,7 +196,7 @@ function Kinds({ result, question, horizon }: { result: Impact; question: Questi
   return (
     <Card
       title="What happened after each kind of action"
-      about={`Share of the ${nouns} who ${past} within the ${horizon} days.${
+      about={`Share of the ${nouns} that ${past} within the ${horizon} days.${
         rows.some((r) => r.contacts < FEW) ? ` Kinds with fewer than ${FEW} contacts have no bars.` : ''
       }`}
       flush
@@ -225,7 +225,7 @@ function Kinds({ result, question, horizon }: { result: Impact; question: Questi
           { title: 'Contacts', number: true, cell: (r) => number(r.contacts) },
           { title: capital(past), number: true, cell: (r) => number(r.left) },
           {
-            title: 'Fewer leaving, in every 100',
+            title: `Fewer that ${past}, in every 100`,
             number: true,
             cell: (r) =>
               r.contacts < FEW ? 'Too few' : `${points(r.difference)} (${points(r.low)} to ${points(r.high)})`,
@@ -240,7 +240,7 @@ function Kinds({ result, question, horizon }: { result: Impact; question: Questi
         ]}
       />
       <p className="hint inset">
-        A minus means that more left. The range in brackets should hold 19 times in 20, for all kinds of action
+        A minus means that there were more. The range in brackets should hold 19 times in 20, for all kinds of action
         together. When it goes past zero, the difference could be luck. Under {CONTACTS} contacts it is too early,
         whatever the range says. Looked at every month, luck gives an answer sooner or later. So wait until two months
         in a row say the same before you change anything.
@@ -267,7 +267,7 @@ function Fair({ all, question }: { all: Effect; question: Question }) {
           ],
           [
             'Counted from',
-            `${SETTLE} days after the contact, for both. Everybody was still a ${noun} on that day, and nobody was known to be leaving`,
+            `${SETTLE} days after the contact, for both. All were still ${nouns} on that day, and nothing in your data said yet what would happen`,
           ],
           ['What happened', 'By the dates in your data, and not by what people chose when they finished an action'],
         ]}
@@ -293,7 +293,7 @@ function NotCounted(props: { page: ImpactPage; skipped: Impact['not_used']; ques
     [s.repeated, `Contacted again within ${horizon} days. Only the first time counts`],
     [s.not_scored, `Not scored for ${horizon} days ahead in the 45 days before the contact`],
     [s.already_left, `${capital(past)} within ${SETTLE} days of the contact`],
-    [s.leaving, 'It may already have been known that they were leaving'],
+    [s.leaving, 'It may already have been known what would happen'],
     [s.no_copy, 'From before the first copy of your data'],
     [s.gone_from_data, 'Not in your data any more'],
     [s.alone, `No similar ${noun} to compare with`],
@@ -343,7 +343,7 @@ function Compared(props: { page: ImpactPage; question: Question; at: number; onA
             cell: (c) => <Badge tone={c.left ? 'bad' : 'ok'}>{capital(c.left ? past : stay)}</Badge>,
           },
           {
-            title: `Similar ones who ${past}`,
+            title: `Similar ones that ${past}`,
             number: true,
             cell: (c) => `${number(c.similar_left)} of ${number(c.similar)}`,
           },

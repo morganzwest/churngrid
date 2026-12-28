@@ -1,4 +1,5 @@
 import {
+  aOf,
   type Bands,
   type ColumnType,
   can,
@@ -30,7 +31,7 @@ import Link from 'next/link';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, Refused } from './ask.ts';
-import { useHere } from './inside.tsx';
+import { useHere } from './here.tsx';
 import { many } from './sources.ts';
 import { shortDay } from './time.ts';
 
@@ -287,7 +288,7 @@ export function Pushes({
       ]}
       footnote={
         <>
-          Points add up from a starting point of {percent(starting_point, 1)}, for a {noun} with nothing unusual, to
+          Points add up from a starting point of {percent(starting_point, 1)}, for {aOf(noun)} with nothing unusual, to
           this score of {percent(chance, 1)}. <span className="nowrap">Red raises the risk,</span> blue lowers it.
         </>
       }
@@ -301,11 +302,11 @@ export const AllOrTop = (props: { count: number; all: boolean; onChange: (all: b
     </LinkButton>
   );
 
-/** What the list of clients was narrowed down to last, for the way back to it. */
-export const listed = { query: '' };
+/** What the list of clients of a question was narrowed down to last, for the way back to it. */
+export const listed = { goal: '', query: '' };
 export const useClientLink = () => {
-  const { workspace } = useHere();
-  return (id: string) => `/w/${workspace.id}/clients/one?id=${encodeURIComponent(id)}`;
+  const { to } = useHere();
+  return (id: string) => to(`clients/one?id=${encodeURIComponent(id)}`);
 };
 export function ClientLink({ id, children }: { id: string; children: ReactNode }) {
   return <Link href={useClientLink()(id)}>{children}</Link>;
@@ -393,21 +394,21 @@ async function tried(say: ReturnType<typeof useToast>, work: () => Promise<unkno
 
 /** A run that found nobody to score has nothing to show, and that is nearly always the data map. */
 export function NobodyActive({ page }: { page: Common }) {
-  const { workspace } = useHere();
-  const { noun, nouns, past } = page.goal.question;
+  const { to } = useHere();
+  const { nouns, past } = page.goal.question;
   return (
     <Card>
       <Empty
         icon={Users}
         title={`No active ${nouns}`}
         actions={
-          <Link className="btn" href={`/w/${workspace.id}/map`}>
+          <Link className="btn" href={to('map')}>
             Open the data map
           </Link>
         }
       >
-        By the newest copy every {noun} has {past}, so nobody was scored. If that is wrong, check in the data map which
-        column says so.
+        The newest copy says that all {nouns} {past}, so nobody was scored. If that is wrong, check in the data map
+        which column says so.
       </Empty>
     </Card>
   );

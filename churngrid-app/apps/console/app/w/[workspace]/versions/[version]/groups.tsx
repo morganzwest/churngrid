@@ -30,11 +30,11 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
   const more = standOut.length - FIRST;
   const enough = groups.filter((g) => g.enough).length;
   const few = groups.length - enough;
-  const who = `${capital(nouns)} who ${past}`;
+  const those = `${capital(nouns)} that ${past}`;
   const all = `Show all ${number(groups.length)} groups`;
   const says = (group: GroupTested, finding: Finding) =>
     finding === 'harder_to_tell'
-      ? `Of two ${nouns}, one who ${past} and one who ${stay}, it puts the one who ${past} first ${inAHundred(group.ranking)} times in 100. In the other groups it is ${inAHundred(group.others)}. Do not choose among these ${nouns} by score alone.`
+      ? `Of one from the ${nouns} that ${past} and one from those that ${stay}, it puts the right one first ${inAHundred(group.ranking)} times in 100. In the other groups it is ${inAHundred(group.others)}. Do not choose among these ${nouns} by score alone.`
       : `It gave these ${nouns} a chance of ${share(group.expected, group)} on average, and ${share(group.yes, group)} really ${past}. ${finding === 'more_left' ? 'The score may be too low for them, so check them even when it is low.' : 'The score may be too high for them, so check before you act on a high one.'}`;
   return (
     <Card
@@ -53,7 +53,7 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
                   </span>
                   <div>{g.findings.map((f) => says(g, f)).join(' ')}</div>
                   <div className="muted small">
-                    Based on {many(g.records, noun, nouns)} in the test, {number(g.yes_records)} of whom {past}.
+                    Based on {many(g.records, noun, nouns)} in the test, and {number(g.yes_records)} of them {past}.
                     {monthly && ' The numbers above count each of them once for every month of the test.'}
                   </div>
                 </div>
@@ -71,14 +71,14 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
         <p>
           {enough > 0
             ? `No group stands out. In the ${many(enough, 'group')} with enough to go by, there is no clear difference.`
-            : `Too few to tell. No group has 10 ${nouns} who ${past} in the test.`}
+            : `Too few to tell. No group has 10 ${nouns} that ${past} in the test.`}
           {enough > 0 && few > 0 && ` ${number(few)} more ${few === 1 ? 'has' : 'have'} too few to tell.`}
         </p>
       )}
       <details className="more">
         <summary>{all}</summary>
         <p className="hint">
-          {monthly && `Each ${noun} counts once for every month of the test, except under “${who}”. `}
+          {monthly && `Each ${noun} counts once for every month of the test, except under “${those}”. `}
           “Too few to tell” means that fewer than 10 different {nouns} {past}, and fewer than 10 were expected to. A
           group with few of them has few in the riskiest tenth too, which does not mean that the version is worse for
           it. Of facts with many values, only the 10 most common are looked at.
@@ -90,7 +90,7 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
           rowKey={keyOf}
           columns={[
             { title: 'Group', wide: true, cell: (g) => <strong className="wrap">{nameOf(g)}</strong> },
-            { title: who, number: true, cell: (g) => `${number(g.yes_records)} of ${number(g.records)}` },
+            { title: those, number: true, cell: (g) => `${number(g.yes_records)} of ${number(g.records)}` },
             { title: 'Expected', number: true, cell: (g) => number(g.expected) },
             { title: `Really ${past}`, number: true, cell: (g) => number(g.yes) },
             { title: 'In the riskiest tenth', number: true, cell: (g) => `${number(g.found)} of ${number(g.yes)}` },

@@ -7,7 +7,7 @@ const whose = z.strictObject({ goal: text, manager: text });
 
 /** The weekly digest (FR-149, FR-159). */
 export const digest: Record<string, Route<unknown>> = {
-  'GET /digest': route('read', z.strictObject({ goal: text.optional() }), ({ digests }, place, form) =>
+  'GET /digest': route('read', z.strictObject({ goal: text }), ({ digests }, place, form) =>
     digests.page(inside(place), form.goal),
   ),
   'GET /digest/preview': route('read', whose, ({ digests }, place, form) => digests.preview(inside(place), form)),

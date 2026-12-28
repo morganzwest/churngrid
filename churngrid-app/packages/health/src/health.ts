@@ -155,11 +155,10 @@ export class Health {
     const { rows: all, question } = await this.#concerned(tenant, form);
     const rows = all.slice(0, COPIED);
     const many = { rows: rows.length, all: all.length };
-    const { nouns } = question.question;
     await this.#o.db.withTenant(tenant, (tx) =>
       append(tx, tenant, {
         type: 'data.copied',
-        text: `A list copied as CSV: ${nouns} ${form.column ? 'with a gap in one column' : 'that appear more than once'}`,
+        text: `A list copied as CSV: records ${form.column ? 'with a gap in one column' : 'that appear more than once'}`,
         goal: question.id,
         detail: many,
       }),
@@ -263,17 +262,18 @@ async function leansOf(
 
 async function chancesOf(tx: Tx, goalId: string, ids: string[]) {
   const [run] = await tx
-    .select({ id: runs.id, at: runs.at, bands: { high: runs.high, medium: runs.medium } })
+    .select({ id: runs.id, at: runs.at })
     .from(runs)
     .where(eq(runs.goalId, goalId))
     .orderBy(desc(runs.at))
     .limit(1);
-  if (!run) return { bands: null, chances: new Map<string, number>() };
+  const bands = await live(tx, goalId, 'bands');
+  if (!run || !bands) return { bands: null, chances: new Map<string, number>() };
   const rows = await tx
     .select({ id: scores.recordId, chance: scores.chance })
     .from(scores)
     .where(
       and(eq(scores.at, run.at), eq(scores.runId, run.id), sql`${scores.recordId} = any(${sql.param(ids)}::text[])`),
     );
-  return { bands: run.bands, chances: new Map(rows.map((r) => [r.id, r.chance])) };
+  return { bands: bands.body, chances: new Map(rows.map((r) => [r.id, r.chance])) };
 }

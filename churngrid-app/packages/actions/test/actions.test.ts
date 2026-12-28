@@ -58,7 +58,7 @@ const form = (more: Partial<NewActions> = {}): NewActions => ({
 const names = () => ({ [marta]: 'Marta Ellis', [priya]: 'Priya Nand', [viewer]: 'Vic Tor' });
 const create = (more: Partial<NewActions> = {}) => actions.create(who, form(more), names());
 const list = (more: Partial<Parameters<Actions['list']>[1]> = {}, tenant = who) =>
-  actions.list(tenant, { show: 'open', mine: false, page: 0, ...more });
+  actions.list(tenant, { goal, show: 'open', mine: false, page: 0, ...more });
 const only = async () => {
   const [action] = (await list({ show: 'all' })).actions;
   if (!action) throw new Error('No action');
@@ -263,8 +263,8 @@ describe('an action', () => {
     );
     const old = { action: id, changes: 0 };
     for (const other of [await makeTenant(t.db, 'Tidewell Payroll'), beside]) {
-      await makeScored(t.db, other).goal;
-      expect((await list({ show: 'all' }, other)).found).toBe(0);
+      const theirs = await makeScored(t.db, other).goal;
+      expect((await list({ goal: theirs, show: 'all' }, other)).found).toBe(0);
       expect(await why(list({ goal }, other))).not.toBe('done');
       expect(await why(actions.create(other, form(), names()))).not.toBe('done');
       for (const work of [

@@ -1,12 +1,13 @@
 'use client';
-import { can, whoCan } from '@churngrid/contract';
+import { aOf, can, whoCan } from '@churngrid/contract';
 import { Badge, Button, Card, Dialog, LinkButton, Message, Progress, Table, useToast } from '@churngrid/ui';
 import { Download, FileUp, Trash } from '@churngrid/ui/icons';
 import { useEffect, useRef, useState } from 'react';
 import { FileSteps, useAt, useFile } from './add-file.tsx';
 import { ask, keepFocus, Refused, save } from './ask.ts';
 import { Moment } from './frame.tsx';
-import { useHere } from './inside.tsx';
+import { useOf } from './goals.tsx';
+import { useHere } from './here.tsx';
 import { useLive } from './live.ts';
 import { useQuestion } from './question.tsx';
 import { type Band, capital, mainReasons, type Reason, Risk, type RunsPage } from './scores.tsx';
@@ -59,8 +60,7 @@ const some = (names: string[]) =>
 /** The button, and those of the last week with what came of each (FR-91). */
 export function useScoredFiles(goal: Goal | undefined, live: number | null) {
   const { organisation } = useHere();
-  const at = useAt();
-  const list = useLive<{ files: Scored[]; main: Main }>(`${at}/score/files`);
+  const list = useLive<{ files: Scored[]; main: Main }>(useOf()('score/files'));
   /** Which one is open, or `new` for the next. */
   const [open, setOpen] = useState('');
   const files = list.page?.files ?? [];
@@ -168,7 +168,7 @@ function ScoreFile(props: { open: string; goal: Goal; main: Main; onOpen: (id: s
       onClose={close}
       wide
       title="Score a file"
-      about={`For records that are not in any source yet. Each row is scored, and none is kept as ${/^[aeiou]/.test(goal.question.noun) ? 'an' : 'a'} ${goal.question.noun}.`}
+      about={`For records that are not in any source yet. Each row is scored, and none is kept as ${aOf(goal.question.noun)}.`}
       footer={<Button onClick={close}>Close</Button>}
     >
       <div className="stack">

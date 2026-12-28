@@ -18,6 +18,7 @@ import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/no
 import { Worker } from '@churngrid/queue';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, Batches, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
+import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
@@ -229,6 +230,7 @@ const services = {
   uploads: new Uploads(parts),
   sources: new Sources(parts, copies),
   maps: new Maps(parts, copies, queueUpdate),
+  questions: new Questions(parts),
   recipes: new Recipes(parts),
   enrich: new Enrich(parts),
   webhooks: new Webhooks(hooks),

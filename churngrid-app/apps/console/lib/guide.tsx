@@ -30,6 +30,7 @@ import {
 import { Code as CodeIcon } from '@churngrid/ui/icons';
 import { useRef, useState } from 'react';
 import { type Answered, callWithKey, type Refused, valuesOf } from './ask.ts';
+import { useHere } from './inside.tsx';
 import { Checking } from './webhooks.tsx';
 
 const CALLS = Object.entries(PUBLIC_CALLS).map(([name, call]) => {
@@ -80,7 +81,8 @@ const HOW = {
 export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
   const [language, setLanguage] = useState<keyof typeof HOW>('curl');
   const [call, setCall] = useState<PublicCallName>('GET /key');
-  const samples = samplesOf(location.origin, call);
+  const { goal } = useHere();
+  const samples = samplesOf(location.origin, call, goal.slug);
   return (
     <div className="stack">
       <Card
@@ -168,7 +170,7 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
       </Card>
       <Card
         title="Say what has changed"
-        about="For what cannot wait until the next copy, such as a new client or a new fee."
+        about="For what cannot wait until the next copy, such as a new contract or a new fee."
       >
         <div className="stack">
           <Code language="json" name="a changed record">
@@ -194,7 +196,7 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
           items={[
             [
               '{goal}',
-              'The question, by its name in small letters with hyphens, such as clients-who-may-leave. The name can change. Its ID never does, and is in every webhook call about it.',
+              `The question, by its name in small letters with hyphens, such as ${goal.slug}. The name can change. Its ID never does, and is in every webhook call about it.`,
             ],
             [
               '{record_id} or {id}',
@@ -202,7 +204,7 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
             ],
             [
               '{table}',
-              'The main table of a question, by its name under Data map, such as Clients. Rows of other tables, such as calls, cannot be sent this way. Encode it if it holds more than letters and digits.',
+              'The main table of a question, by its name under Data map. Rows of other tables, such as calls, cannot be sent this way. Encode it if it holds more than letters and digits.',
             ],
             ['{run}', 'The run_id of a scoring run, or latest.'],
             ['{batch}', 'The batch_id that you got when you sent many records at once.'],
@@ -291,6 +293,7 @@ function WhichCall({ value, onChange }: { value: PublicCallName; onChange: (call
 
 /** Sends a real request from this page, and shows the answer as another system would get it. */
 export function TryIt({ mayMakeKeys }: { mayMakeKeys: boolean }) {
+  const { goal } = useHere();
   const form = useRef<HTMLFormElement>(null);
   const [call, setCall] = useState<PublicCallName>('GET /key');
   const [method = '', path = ''] = call.split(' ');
@@ -337,7 +340,7 @@ export function TryIt({ mayMakeKeys }: { mayMakeKeys: boolean }) {
           </p>
           {Object.entries(sample).map(([part, value]) => (
             <Field key={`${call} ${part}`} label={part}>
-              <TextField name={part} defaultValue={value} spellCheck={false} />
+              <TextField name={part} defaultValue={part === 'goal' ? goal.slug : value} spellCheck={false} />
             </Field>
           ))}
           {body && (

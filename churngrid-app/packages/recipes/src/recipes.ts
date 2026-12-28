@@ -2,8 +2,9 @@ import { type FactsPreview, Fault, type Recipe, type Shown, type Step } from '@c
 import type { Tx } from '@churngrid/db';
 import { type Lookups, lookupState, Off } from '@churngrid/enrich';
 import { append } from '@churngrid/ledger';
-import { type Difference, differences, type Line, tableNames } from '@churngrid/maps';
+import { differences, tableNames } from '@churngrid/maps';
 import {
+  type Difference,
   dropDraft,
   type Goal,
   goal,
@@ -11,6 +12,7 @@ import {
   heads,
   holdDraft,
   keepDraft,
+  type Line,
   type Seen,
   save,
   seenDraft,

@@ -1,4 +1,4 @@
-import { ColumnUse, type DataMap, type Join } from '@churngrid/contract';
+import { ColumnUse, type DataMap, type Join, type Question } from '@churngrid/contract';
 import { usedOf } from '@churngrid/settings';
 import { z } from 'zod';
 import {
@@ -36,7 +36,7 @@ export class NotThere extends Error {}
 export class DoesNotFit extends Error {}
 
 /** The map after one change, with everything that follows from it. */
-export function apply(map: DataMap, change: Change, tables: Table[]): DataMap {
+export function apply(map: DataMap, change: Change, tables: Table[], question?: Question): DataMap {
   const main = tables.find((t) => t.id === map.main);
   if (!main) throw new NotThere();
   const has = (t: Table, name: string, types?: Known['type'][]) => {
@@ -88,7 +88,11 @@ export function apply(map: DataMap, change: Change, tables: Table[]): DataMap {
       const others = main.columns.filter((c) => c.name !== map.start);
       return uses({
         ...map,
-        outcome: outcomeOf(others, change.kind) ?? { kind: change.kind, column: map.outcome.column, at: null },
+        outcome: outcomeOf(others, change.kind, question) ?? {
+          kind: change.kind,
+          column: map.outcome.column,
+          at: null,
+        },
       });
     }
     case 'outcome-column':

@@ -1,5 +1,5 @@
 import type { Recipe, Step } from '@churngrid/contract';
-import type { Line } from '@churngrid/maps';
+import type { Line } from '@churngrid/settings';
 
 /** monthly_fee and monthlyFee both read as Monthly fee. */
 function label(name: string): string {

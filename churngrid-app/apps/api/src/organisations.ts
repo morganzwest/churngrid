@@ -25,6 +25,7 @@ import { hubspot } from './hubspot.ts';
 import { maps } from './maps.ts';
 import { models } from './models.ts';
 import { outside } from './outside.ts';
+import { questions } from './questions.ts';
 import { recipes } from './recipes.ts';
 import { inside, known, mayReach, nothing, type Route, route, text } from './route.ts';
 import { scores } from './scores.ts';
@@ -438,6 +439,7 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(maps),
   ...inWorkspace(webhooks),
   ...inWorkspace(hubspot),
+  ...inWorkspace(questions),
   ...inWorkspace(recipes),
   ...inWorkspace(models),
   ...inWorkspace(scores),

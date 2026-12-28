@@ -164,12 +164,7 @@ async function make(o: SendParts, tenant: Workspace, id: string): Promise<Made |
 }
 
 /** Who got it and how many it listed. What it said is not kept (FR-159). */
-async function done(
-  o: SendParts,
-  tenant: Workspace,
-  { row, listed, question }: Made,
-  problem: 'refused' | null,
-): Promise<void> {
+async function done(o: SendParts, tenant: Workspace, { row, listed }: Made, problem: 'refused' | null): Promise<void> {
   await o.db.withTenant(tenant, async (tx) => {
     await tx
       .update(digestSends)
@@ -178,9 +173,7 @@ async function done(
     await append(tx, tenant, {
       type: 'digest.sent',
       text: `${kind(row)} ${
-        problem
-          ? 'not taken by the mail server'
-          : `sent, with ${listed} ${listed === 1 ? question.noun : question.nouns}`
+        problem ? 'not taken by the mail server' : `sent, with ${listed} ${listed === 1 ? 'record' : 'records'}`
       }`,
       ...{ goal: row.goalId, ref: row.userId, detail: { records: listed } },
     });

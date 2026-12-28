@@ -76,7 +76,7 @@ test('data is checked, a version is trained, told about on another page and look
   await expect(page.getByText('Of its riskiest tenth')).toBeVisible();
   // One bare fact decides who leaves in these clients, so a rule finds as many, and the page says so first
   await expect(page.getByText('A simple rule does as well.')).toBeVisible();
-  await expect(page.getByRole('img', { name: /^Share of the clients who left that are found/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^How many of the clients that left are found/ })).toBeVisible();
   await looksRight(page);
   await expect(page.getByText(/No group stands out|Too few to tell/).first()).toBeVisible();
   await page.getByText(/^Show all \d+ groups$/).click();
@@ -159,7 +159,7 @@ async function groupsStandOut(page: Page): Promise<void> {
   await expect(
     page.getByText('a chance of 14% on average, and 32% really left. The score may be too low'),
   ).toBeVisible();
-  await expect(page.getByText('Based on 60 clients in the test, 31 of whom left.')).toBeVisible();
+  await expect(page.getByText('Based on 60 clients in the test, and 31 of them left.')).toBeVisible();
   await page.getByText('Show all 6 groups').click();
   for (const name of ['Sector: Retail', 'Monthly fee: £1,200 or more'])
     await expect(page.getByText(name, { exact: true })).toBeVisible();
@@ -175,7 +175,7 @@ async function groupsStandOut(page: Page): Promise<void> {
   ];
   await page.reload();
   await expect(
-    page.getByText('it puts the one who left first 52 times in 100. In the other groups it is 68.'),
+    page.getByText('it puts the right one first 52 times in 100. In the other groups it is 68.'),
   ).toBeVisible();
   await expect(page.getByText('and 4.0% really left. The score may be too high')).toBeVisible();
   await expect(page.getByText('1 more stands out. All 3 come first under “Show all 6 groups”.')).toBeVisible();

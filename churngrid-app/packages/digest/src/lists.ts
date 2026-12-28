@@ -120,7 +120,7 @@ export async function letterOf(
       ...{ band: bandOf(r.chance, bands), was: was.get(r.recordId) ?? null },
       reasons: r.reasons.map((s) => reason(run.facts, s)),
     })),
-    page: `w/${run.workspaceId}/clients`,
+    page: `w/${run.workspaceId}/clients?question=${run.goalId}`,
   };
   return { ...write(letter), found, listed: rows.length };
 }

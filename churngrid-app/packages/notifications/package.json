@@ -12,6 +12,7 @@
     "@churngrid/ledger": "workspace:*"
   },
   "devDependencies": {
+    "@churngrid/settings": "workspace:*",
     "@churngrid/testing": "workspace:*"
   }
 }

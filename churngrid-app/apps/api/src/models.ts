@@ -5,8 +5,6 @@ import { z } from 'zod';
 import { inside, known, nothing, type Route, route, type Services, text } from './route.ts';
 
 const goal = { goal: text };
-/** The first question, when none is named. */
-const some = { goal: text.optional() };
 const done = (work: Promise<unknown>) => work.then(() => ({ done: true }));
 /** Only whoever started it is told when it ends. */
 const mine = (place: Place, training: Training | null) =>
@@ -31,7 +29,7 @@ async function changesFor(auth: Services['auth'], place: Place, changes: Change[
 
 /** Training, versions and going live (FR-64 to FR-76, FR-103 to FR-107). */
 export const models: Record<string, Route<unknown>> = {
-  'GET /train': route('read', z.strictObject(some), async ({ auth, models }, place, form) => {
+  'GET /train': route('read', z.strictObject(goal), async ({ auth, models }, place, form) => {
     const page = await models.page(inside(place), form.goal);
     const training = mine(place, page.training);
     const named = await known(auth, place, [training?.person, ...page.versions.map((v) => v.person)]);
@@ -57,9 +55,9 @@ export const models: Record<string, Route<unknown>> = {
     done(models.cancel(inside(place), form)),
   ),
   'GET /training': route('read', nothing, async ({ models }, place) => ({
-    training: mine(place, await models.training(inside(place))),
+    trainings: (await models.trainings(inside(place))).map((t) => mine(place, t)),
   })),
-  'GET /versions': route('read', z.strictObject(some), async ({ auth, models }, place, form) => {
+  'GET /versions': route('read', z.strictObject(goal), async ({ auth, models }, place, form) => {
     const { versions, changes, ...page } = await models.versions(inside(place), form.goal);
     const named = await known(
       auth,
@@ -68,7 +66,7 @@ export const models: Record<string, Route<unknown>> = {
     );
     return { ...page, versions: versions.map(named), changes: await changesFor(auth, place, changes) };
   }),
-  'GET /versions/one': route('read', z.strictObject({ ...some, ...number }), async ({ auth, models }, place, form) => {
+  'GET /versions/one': route('read', z.strictObject({ ...goal, ...number }), async ({ auth, models }, place, form) => {
     const version = await models.version(inside(place), form);
     const named = await known(auth, place, [version.person]);
     return { ...named(version), changes: await changesFor(auth, place, version.changes) };

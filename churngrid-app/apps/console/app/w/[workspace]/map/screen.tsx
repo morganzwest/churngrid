@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, goTo, Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import type { Change, MapPage, MapTable } from '../../../../lib/map.ts';
@@ -33,7 +34,7 @@ export function Screen() {
   const { me, organisation, workspace } = useHere();
   const at = useAt();
   const say = useToast();
-  const { page, setPage, problem, busy, read, doing } = useLive<MapPage>(`${at}/map`);
+  const { page, setPage, problem, busy, read, doing } = useLive<MapPage>(useOf()('map'));
   /** Asked about while this is what the person saw of the draft. */
   const [asking, setAsking] = useState<{ to: 'save' | 'discard'; seen: string | null }>();
   const [names, setNames] = useState<string>();
@@ -167,7 +168,7 @@ export function Screen() {
             >
               {page.gone
                 ? `The source that held one row for each ${goal.question.noun} was removed.`
-                : `ChurnGrid reads the names of the columns and what they hold, and suggests which table lists your ${goal.question.nouns}, how you know that one ${goal.question.past}, and how the other tables belong to them. ${why ? 'It is checked by a person' : 'You check it'} before anything is used.`}
+                : `ChurnGrid reads the names of the columns and what they hold, and suggests which table lists your ${goal.question.nouns}, how you know which ${goal.question.nouns} ${goal.question.past}, and how the other tables belong to them. ${why ? 'It is checked by a person' : 'You check it'} before anything is used.`}
             </Empty>
           )}
         </Card>
@@ -402,7 +403,7 @@ function Settings({ page, map, main, why, change, suggest }: Part & { suggest: (
                       ? ''
                       : happened === null
                         ? uncounted
-                        : `${number(happened)} ${happened === 1 ? noun : nouns} ${past}.`,
+                        : `${number(happened)} of them ${past}.`,
                     noMeans,
                   ].join('')
             }

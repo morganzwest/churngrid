@@ -6,6 +6,7 @@ import {
   type Join,
   MOST_NAMES,
   type NameMatch,
+  type Question,
 } from '@churngrid/contract';
 
 /** What is known about a table without looking at its rows. */
@@ -66,7 +67,7 @@ export function suggestMain(tables: Table[], now?: string): Table | undefined {
 }
 
 /** Everything about the main table, from the names of its columns and what they hold (FR-49). */
-export function suggestMap(main: Table): MainMap {
+export function suggestMap(main: Table, question?: Question): MainMap {
   const all = main.columns;
   const id =
     all.find((c) => unique(c, main.rows) && /id|ref|code|no$|number$/.test(plain(c.name))) ??
@@ -96,12 +97,25 @@ export function suggestMap(main: Table): MainMap {
         /fee|revenue|total|amount|price|spend|value/,
         ['number'],
       ),
-    outcome: suggestOutcome(all),
+    outcome: suggestOutcome(all, question),
     columns: [],
   };
   return withUses(map, main);
 }
-function suggestOutcome(all: Column[]): MainMap['outcome'] {
+/** The word of a question that says what happened: “late” of pay late and paid late, “cancel” of cancel and cancelled. */
+const wordOf = (question?: Question) => {
+  const past = plain(question?.past ?? '').split('_');
+  const word = plain(question?.will ?? '')
+    .split('_')
+    .find((w) => w.length > 3 && past.some((p) => p.startsWith(w)));
+  // As a word of its own, so that neither a template nor the latest invoice is late
+  return word ? new RegExp(`(^|_)${word}(d|s|${word.at(-1)}?ed)?(_|$)`) : null;
+};
+function suggestOutcome(all: Column[], question?: Question): MainMap['outcome'] {
+  const own = wordOf(question);
+  const kind = (['date', 'yes_no'] as const).find((k) => own && find(all, own, [k]));
+  const asked = kind && outcomeOf(all, kind, question);
+  if (asked) return asked;
   const date = find(all, ENDED, ['date']);
   if (date) return { kind: 'date', column: date, at: null };
   const answer = outcomeOf(all, 'yes_no');
@@ -109,9 +123,10 @@ function suggestOutcome(all: Column[]): MainMap['outcome'] {
   return answer ?? { kind: 'date', column: find(all, /./, ['date']) ?? all[0]?.name ?? '', at: null };
 }
 /** The likeliest outcome of one kind, or null when no column holds that. */
-export function outcomeOf(all: Column[], kind: 'date' | 'yes_no'): MainMap['outcome'] | null {
+export function outcomeOf(all: Column[], kind: 'date' | 'yes_no', question?: Question): MainMap['outcome'] | null {
+  const own = wordOf(question);
   const words = kind === 'date' ? ENDED : /left|churn|cancel|lost|leav|late|outcome|target/;
-  const column = find(all, words, [kind]) ?? find(all, /./, [kind]);
+  const column = (own && find(all, own, [kind])) ?? find(all, words, [kind]) ?? find(all, /./, [kind]);
   // The day a yes or no was written down
   const at = kind === 'date' ? null : find(all, /review|recorded|as_of|snapshot|period|quarter|proposal/, ['date']);
   return column ? { kind, column, at } : null;

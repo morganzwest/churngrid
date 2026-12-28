@@ -18,6 +18,7 @@ const checks = {
   'Unused code': ['knip'],
   'No personal details': ['node', 'scripts/check-public.mjs'],
   'Threat table': ['node', 'scripts/threats.mjs'],
+  'Words of one question': ['node', 'scripts/words.mjs'],
   'Planted secrets': ['secretlint', '"**/*"'],
   'Generated contract': ['node', 'packages/contract/generate.ts', '--check'],
   'Programs build': ['node', 'scripts/build.mjs'],

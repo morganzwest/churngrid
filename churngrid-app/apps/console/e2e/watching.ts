@@ -4,10 +4,13 @@ import { expect, looksRight, type Page } from './test.ts';
 
 /** Answers with something else than the API said, for what only months of use would bring. */
 const instead = (page: Page, path: string, change: (said: never) => object) =>
-  page.route(`**/api/**${path}`, async (route) => {
-    const answer = await route.fetch();
-    await route.fulfill({ response: answer, json: change((await answer.json()) as never) });
-  });
+  page.route(
+    ({ pathname }) => pathname.startsWith('/api/') && pathname.endsWith(path),
+    async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: change((await answer.json()) as never) });
+    },
+  );
 
 /** What to expect, whether the version still fits, and whether contact works. An action is open, and none is finished. */
 export async function watching(page: Page, base: string) {
@@ -26,7 +29,7 @@ export async function watching(page: Page, base: string) {
   });
   await page.reload();
   await expect(main(page).getByText(/brings in 34% of the money/)).toBeVisible();
-  await expect(main(page).getByText('If they leave, in 6 months')).toBeVisible();
+  await expect(main(page).getByText('If it happens, in 6 months')).toBeVisible();
   await expect(main(page).getByText(/brings in much of the rest/)).toBeVisible();
   await looksRight(page);
   await page.unrouteAll();
@@ -99,7 +102,7 @@ export async function watching(page: Page, base: string) {
   await expect(main(page).getByText('Too early to say.')).toBeVisible(slow);
   await expect(main(page).getByText(/ends less than 104 days after the contact$/)).toBeVisible();
   await looksRight(page);
-  await instead(page, '/impact?page=0', (page: ImpactSaid) => {
+  await instead(page, '/impact', (page: ImpactSaid) => {
     const effect = (contacts: number, answer: string, similar: number, [low, high]: [number, number]) => ({
       ...{ contacts, answer, similar, low, high, contacted: 0.08, left: Math.round(contacts * 0.08) },
       ...{ difference: similar - 0.08, before: 0.141, similar_before: 0.139 },
@@ -120,8 +123,8 @@ export async function watching(page: Page, base: string) {
     return { ...page, look: { ...page.look, said: { ...page.look.said, result } }, compared, found: 120 };
   });
   await page.reload();
-  await expect(main(page).getByText('Contact is linked to more staying.')).toBeVisible();
-  await expect(main(page).getByText('About 12')).toBeVisible();
+  await expect(main(page).getByText('Contact is linked to more clients that stayed.')).toBeVisible();
+  await expect(main(page).getByText('About 12 clients')).toBeVisible();
   await expect(main(page).getByText('1 to 15 of 120')).toBeVisible();
   await looksRight(page);
   await page.unrouteAll();

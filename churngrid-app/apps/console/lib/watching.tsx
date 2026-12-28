@@ -73,14 +73,14 @@ export interface ImpactPage extends Common {
 }
 
 export function NoVersion({ children }: { children: ReactNode }) {
-  const { workspace } = useHere();
+  const { to } = useHere();
   return (
     <Card>
       <Empty
         icon={Branch}
         title="No version is live"
         actions={
-          <Link className="btn primary" href={`/w/${workspace.id}/versions`}>
+          <Link className="btn primary" href={to('versions')}>
             See the versions
           </Link>
         }

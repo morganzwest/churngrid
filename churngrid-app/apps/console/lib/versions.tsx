@@ -43,6 +43,8 @@ export function Differences({ rows, before, after }: { rows: Difference[]; befor
 /** Every saved version, newest first. `path` is where the API keeps them, and `latest` makes it look again. */
 export function Versions(props: {
   path: string;
+  /** Where several kinds are kept at one address. */
+  kind?: string;
   goal: string;
   title: string;
   latest: number;
@@ -54,18 +56,18 @@ export function Versions(props: {
   restore: (number: number) => Promise<void>;
 }) {
   const at = useAt();
-  const { path, goal, latest } = props;
+  const { path, kind, goal, latest } = props;
   const [versions, setVersions] = useState<Version[]>();
   const [problem, setProblem] = useState('');
   const [open, setOpen] = useState<number>();
   const [all, setAll] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: there is one more after each save
   useEffect(() => {
-    ask<{ versions: Version[] }>(`${at}/${path}/versions?${new URLSearchParams({ goal })}`).then(
+    ask<{ versions: Version[] }>(`${at}/${path}/versions?${new URLSearchParams({ goal, ...(kind && { kind }) })}`).then(
       (a) => setVersions(a.versions),
       (e: Refused) => setProblem(e.message),
     );
-  }, [at, path, goal, latest]);
+  }, [at, path, kind, goal, latest]);
   const shown = all ? versions : versions?.slice(0, SHOWN);
   return (
     <Card title="Versions" about="Nothing is overwritten. Open one to compare it with another, or to restore it." flush>
@@ -103,7 +105,7 @@ export function Versions(props: {
 }
 
 function One(props: Parameters<typeof Versions>[0] & { number: number; versions: Version[]; onClose: () => void }) {
-  const { path, goal, title, number, versions, why, draft, onClose } = props;
+  const { path, kind, goal, title, number, versions, why, draft, onClose } = props;
   const at = useAt();
   const others = versions.filter((v) => v.number !== number);
   const [against, setAgainst] = useState((others.find((v) => v.number < number) ?? others[0])?.number);
@@ -113,7 +115,7 @@ function One(props: Parameters<typeof Versions>[0] & { number: number; versions:
   useEffect(() => {
     let gone = false;
     ask<VersionPage>(
-      `${at}/${path}/versions/one?${new URLSearchParams({ goal, number: String(number), ...(against ? { against: String(against) } : {}) })}`,
+      `${at}/${path}/versions/one?${new URLSearchParams({ goal, ...(kind && { kind }), number: String(number), ...(against ? { against: String(against) } : {}) })}`,
     ).then(
       (version) => !gone && setFound({ against, version }),
       (e: Refused) => !gone && setProblem(e.message),
@@ -121,7 +123,7 @@ function One(props: Parameters<typeof Versions>[0] & { number: number; versions:
     return () => {
       gone = true;
     };
-  }, [at, path, goal, number, against]);
+  }, [at, path, kind, goal, number, against]);
   const version = found?.version;
   const inUse = versions[0]?.number === number;
   return (

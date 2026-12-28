@@ -63,6 +63,8 @@ export function Shell(props: {
   current: string;
   /** The workspace and question switchers. */
   switchers?: ReactNode;
+  /** What the page is about, for a phone, where the switchers are behind a button. */
+  about?: string | undefined;
   tools?: ReactNode;
   notice?: ReactNode;
   /** The router's own link, so that moving around does not load the page again. */
@@ -80,6 +82,10 @@ export function Shell(props: {
   useEffect(() => {
     if (open) side.current?.querySelector<HTMLElement>('button,a')?.focus();
   }, [open]);
+  // Somebody went somewhere, or chose another question
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these say when
+  useEffect(() => setOpen(false), [props.current, props.about]);
+  const placeOf = (p: Place) => p.href.split('?')[0] ?? '';
   return (
     <div className={open ? 'shell nav-open' : 'shell'}>
       <a className="skip" href="#main">
@@ -102,7 +108,11 @@ export function Shell(props: {
                   href={p.href}
                   // A page of its own underneath still belongs to this place
                   aria-current={
-                    p.href === props.current ? 'page' : props.current.startsWith(`${p.href}/`) ? 'true' : undefined
+                    placeOf(p) === props.current
+                      ? 'page'
+                      : props.current.startsWith(`${placeOf(p)}/`)
+                        ? 'true'
+                        : undefined
                   }
                   onClick={() => setOpen(false)}
                 >
@@ -132,7 +142,7 @@ export function Shell(props: {
             aria-expanded={open}
             onClick={() => setOpen(true)}
           />
-          <span className="grow" />
+          <span className="grow about">{props.about}</span>
           {props.tools}
           <ThemeButton />
         </header>

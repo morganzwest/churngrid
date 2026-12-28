@@ -20,9 +20,9 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { NewAction, useWhyNot, type Whom } from '../../../../lib/actions.tsx';
-import { useAt } from '../../../../lib/add-file.tsx';
 import { keepFocus } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import {
@@ -57,7 +57,7 @@ export function Screen() {
 }
 
 function Clients() {
-  const { workspace } = useHere();
+  const { to, goal: open } = useHere();
   const router = useRouter();
   const whyNot = useWhyNot();
   // Kept while somebody looks through the pages
@@ -76,8 +76,8 @@ function Clients() {
   const latest = useRef({ choose, searched: wanted.search });
   latest.current = { choose, searched: wanted.search };
   useEffect(() => {
-    listed.query = query && `?${query}`;
-  }, [query]);
+    Object.assign(listed, { goal: open.id, query: query && `?${query}` });
+  }, [open.id, query]);
   // The address can change without any typing, such as when somebody goes back
   useEffect(() => setTyped((now) => (now.trim() === wanted.search.trim() ? now : wanted.search)), [wanted.search]);
   // Waits until the typing stops
@@ -85,7 +85,7 @@ function Clients() {
     const soon = setTimeout(() => typed !== latest.current.searched && latest.current.choose({ search: typed }), 250);
     return () => clearTimeout(soon);
   }, [typed]);
-  const { page, problem, doing } = useLive<ClientsPage>(`${useAt()}/clients?${query}`);
+  const { page, problem, doing } = useLive<ClientsPage>(`${useOf()('clients')}&${query}`);
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { run, goal, rows } = page;
   const { noun, nouns } = goal.question;
@@ -104,7 +104,7 @@ function Clients() {
               icon={Users}
               title="No scores yet"
               actions={
-                <Link className="btn primary" href={`/w/${workspace.id}/overview`}>
+                <Link className="btn primary" href={to('overview')}>
                   See what is next
                 </Link>
               }
@@ -196,7 +196,7 @@ function Clients() {
             </Filters>
             {rows.length === 0 ? (
               <Empty icon={Search} title="No matches" actions={<Button onClick={clear}>Clear filters</Button>}>
-                Try fewer filters. Only {nouns} who are active now are scored.
+                Try fewer filters. Only {nouns} that are active now are scored.
               </Empty>
             ) : (
               <>
@@ -311,7 +311,7 @@ function Clients() {
           whom={picked}
           managers={page.owners.length > 0}
           onClose={() => setPlanning(false)}
-          onDone={() => router.push(`/w/${workspace.id}/actions`)}
+          onDone={() => router.push(to('actions'))}
         />
       )}
     </>

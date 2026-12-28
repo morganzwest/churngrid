@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, keepFocus, Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { type CheckLine, METHODS, type TrainPage, VersionTable } from '../../../../lib/models.tsx';
@@ -26,10 +27,10 @@ import { isAsking, LookupStatus, type Lookups, lookupNews, type Service } from '
 import type { Training } from '../../../../lib/told.ts';
 
 export function Screen() {
-  const { me, organisation, workspace, watch } = useHere();
+  const { me, organisation, to, watch } = useHere();
   const at = useAt();
   const say = useToast();
-  const { page, problem, busy, read, doing } = useLive<TrainPage>(`${at}/train`);
+  const { page, problem, busy, read, doing } = useLive<TrainPage>(useOf()('train'));
   /** Seen at work during this visit, so that its end is news. */
   const [seen, setSeen] = useState<string>();
   const { goal, training } = page ?? {};
@@ -63,18 +64,20 @@ export function Screen() {
         say(e.message, 'bad');
       }
     }).then(keepFocus);
-  const places = `/w/${workspace.id}`;
   if (!map || !recipe)
     return (
       <>
-        <Head title="Train">A version learns from your own history who is likely to {page.goal.question.will}.</Head>
+        <Head title="Train">
+          A version learns from your own history which {page.goal.question.nouns} are likely to{' '}
+          {page.goal.question.will}.
+        </Head>
         <Card>
           {map ? (
             <Empty
               icon={fitting?.working ? Turning : Chip}
               title={fitting?.working ? 'ChurnGrid is suggesting the steps' : 'There are no steps yet'}
               actions={
-                <Link className="btn" href={`${places}/recipe`}>
+                <Link className="btn" href={to('recipe')}>
                   Open the recipe
                 </Link>
               }
@@ -86,7 +89,7 @@ export function Screen() {
               icon={Chip}
               title="Map your data first"
               actions={
-                <Link className="btn primary" href={`${places}/map`}>
+                <Link className="btn primary" href={to('map')}>
                   Open the data map
                 </Link>
               }
@@ -118,7 +121,7 @@ export function Screen() {
           tone={fitting.working ? 'info' : 'bad'}
           actions={
             !fitting.working && (
-              <Link className="btn sm" href={`${places}/recipe`}>
+              <Link className="btn sm" href={to('recipe')}>
                 Open the recipe
               </Link>
             )
@@ -129,9 +132,9 @@ export function Screen() {
             : `The steps could not be fitted to data map v${map}.`}
         </Message>
       )}
-      <News of="companies" state={page.companies} places={places} />
-      <News of="jev" state={page.jev} places={places} />
-      {training && !working && <Ended {...{ training, seen: seen === training.id, places }} />}
+      <News of="companies" state={page.companies} />
+      <News of="jev" state={page.jev} />
+      {training && !working && <Ended {...{ training, seen: seen === training.id }} />}
       <div className="cols">
         <Ready
           page={page}
@@ -148,7 +151,7 @@ export function Screen() {
               (said) => `Left out. ${said.setting === 'map' ? 'Data map' : 'Recipe'} v${said.number} saved`,
             )
           }
-          sources={`${places}/sources`}
+          sources={to('sources')}
         />
         {working ? (
           <Card
@@ -206,7 +209,7 @@ export function Screen() {
           title="Newest versions"
           flush
           actions={
-            <Link className="link" href={`${places}/versions`}>
+            <Link className="link" href={to('versions')}>
               All versions
             </Link>
           }
@@ -218,7 +221,8 @@ export function Screen() {
   );
 }
 
-function News({ of, state, places }: { of: Service; state: Lookups | null; places: string }) {
+function News({ of, state }: { of: Service; state: Lookups | null }) {
+  const { to } = useHere();
   const news = state && lookupNews(of, state);
   if (!news) return null;
   const waits = isAsking(state);
@@ -226,7 +230,7 @@ function News({ of, state, places }: { of: Service; state: Lookups | null; place
     <Message
       tone={news.tone}
       actions={
-        <Link className="btn sm" href={`${places}/${waits ? 'recipe' : 'connections'}`}>
+        <Link className="btn sm" href={to(waits ? 'recipe' : 'connections')}>
           {waits ? 'Open the recipe' : 'Open Connections'}
         </Link>
       }
@@ -237,7 +241,8 @@ function News({ of, state, places }: { of: Service; state: Lookups | null; place
   );
 }
 
-function Ended({ training, seen, places }: { training: Training; seen: boolean; places: string }) {
+function Ended({ training, seen }: { training: Training; seen: boolean }) {
+  const { to } = useHere();
   if (training.status === 'failed')
     return (
       <Message tone="bad" title="The last training did not finish.">
@@ -251,7 +256,7 @@ function Ended({ training, seen, places }: { training: Training; seen: boolean; 
       tone="ok"
       title={`Version ${training.version} is ready.`}
       actions={
-        <Link className="btn sm" href={`${places}/versions/${training.version}`}>
+        <Link className="btn sm" href={to(`versions/${training.version}`)}>
           See how good it is
         </Link>
       }

@@ -13,8 +13,8 @@ import { Badge, Button, Card, Dropdown, Empty, LaneChart, Message } from '@churn
 import { Calendar } from '@churngrid/ui/icons';
 import { useState } from 'react';
 import { cameOf } from '../../../../../lib/actions.tsx';
-import { useAt } from '../../../../../lib/add-file.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
+import { useOf } from '../../../../../lib/goals.tsx';
 import { useLive } from '../../../../../lib/live.ts';
 import { breaksIn, capital } from '../../../../../lib/scores.tsx';
 import { many } from '../../../../../lib/sources.ts';
@@ -41,7 +41,7 @@ const laneOf = (e: Happened) => (e.kind === 'row' ? e.table : e.kind);
 const AT_ONCE = 30;
 
 export function Timeline({ id, question, bands }: { id: string; question: Question; bands: Bands }) {
-  const { page, problem } = useLive<TimelinePage>(`${useAt()}/clients/timeline?record=${encodeURIComponent(id)}`);
+  const { page, problem } = useLive<TimelinePage>(useOf()('clients/timeline', { record: id }));
   const [kind, setKind] = useState('');
   const [most, setMost] = useState(AT_ONCE);
   const [soon, setSoon] = useState(AT_ONCE);

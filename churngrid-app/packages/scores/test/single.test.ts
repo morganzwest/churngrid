@@ -183,7 +183,7 @@ it('keeps each answer as it was given (FR-83)', async () => {
     answer: { ...answer, at: null },
   });
   expect((await entries(who, 'score.single')).at(-1)).toMatchObject({
-    text: 'One client scored with version 1',
+    text: 'One record scored with version 1',
     ref: answer.id,
     detail: { version: 1, sent: false, record: id },
   });
@@ -222,7 +222,7 @@ it('shows how the version reacts to a "what if", and never keeps it (FR-84)', as
   expect((await single.page(who)).recent.every((r) => r.record !== id)).toBe(true);
   // It shows everything about a client, and moving a slider ten times is still one look
   expect((await entries(who, 'record.viewed')).filter((e) => e.text.includes('what-if'))).toMatchObject([
-    { text: 'One client opened for a what-if', ref: id },
+    { text: 'One record opened for a what-if', ref: id },
   ]);
   expect(page.live).toBe(1);
 });
@@ -276,7 +276,7 @@ it('gives other systems the latest answer, and writes down once that they read i
   const sent = await send({ 'Client ID': 'NEW-3' });
   expect(await single.latest(who, { goal, id: 'NEW-3' })).toEqual(sent);
   expect((await entries(who, 'record.viewed')).filter((e) => e.text.includes('another system'))).toMatchObject([
-    { text: 'The latest score of one client read by another system', ref: id },
+    { text: 'The latest score of one record read by another system', ref: id },
     { ref: 'NEW-3' },
   ]);
   expect(await fault(single.latest(who, { goal, id: 'C-0' }))).toBe('No client with this ID was scored here.');

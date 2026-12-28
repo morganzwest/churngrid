@@ -87,7 +87,7 @@ export function WhatIf({ page, id, onWho }: { page: ScoreOnePage; id: string; on
     <div className="cols">
       <Card
         title={base.name ?? id}
-        about={`Move a fact and watch the chance. This shows how the version reacts. It does not prove that changing the fact would keep the ${noun}.`}
+        about={`Move a fact and watch the chance. This shows how the version reacts. It does not prove that changing the fact would change what happens.`}
         actions={
           <>
             <Button

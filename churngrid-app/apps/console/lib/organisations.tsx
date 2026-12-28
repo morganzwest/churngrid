@@ -78,7 +78,7 @@ export function NewWorkspace(props: { me: Me; organisation: Organisation | undef
       >
         {message && <Message tone="bad">{message}</Message>}
         <Field label="Name" error={faults.name}>
-          <TextField name="name" placeholder="UK clients" maxLength={120} data-first />
+          <TextField name="name" placeholder="UK and Ireland" maxLength={120} data-first />
         </Field>
         <Field label="What it covers" hint="Optional. Helps people pick the right one." error={faults.about}>
           <TextField name="about" placeholder="Support contracts" maxLength={200} />

@@ -305,7 +305,7 @@ export class Scores {
       if (!newest) throw new Fault('not-found', `No ${common.goal.question.noun} with this ID was scored here.`);
       await append(tx, tenant, {
         type: 'record.viewed',
-        text: `One ${common.goal.question.noun} opened`,
+        text: 'One record opened',
         goal: common.goal.id,
         ref: form.record,
       });
@@ -380,12 +380,12 @@ export class Scores {
   }
   async #rows(tenant: Workspace, form: { goal?: string | undefined; record: string }): Promise<ClientRows | undefined> {
     const kept = await this.#db.withTenant(tenant, async (tx) => {
-      const { id, question } = await goal(tx, form.goal);
+      const { id } = await goal(tx, form.goal);
       const kept = await keptOf(tx, id, form.record);
       if (kept)
         await append(tx, tenant, {
           type: 'record.viewed',
-          text: `The rows of one ${question.noun} opened`,
+          text: 'The rows of one record opened',
           goal: id,
           ref: form.record,
         });
@@ -433,7 +433,7 @@ export class Scores {
       if (all.length === 0) throw new Fault('not-found', `No ${question.noun} with this ID was scored here.`);
       await append(tx, tenant, {
         type: 'record.viewed',
-        text: `The timeline of one ${question.noun} opened`,
+        text: 'The timeline of one record opened',
         goal: id,
         ref: form.record,
       });
@@ -552,11 +552,11 @@ export class Scores {
 
   async scoreEveryone(tenant: Workspace, form: { goal: string }): Promise<void> {
     await this.#db.withTenant(tenant, async (tx) => {
-      const { id, question } = await goal(tx, form.goal);
+      const { id } = await goal(tx, form.goal);
       if (!(await liveVersion(tx, id))) throw new Fault('not-allowed', 'Put a version live first.');
       const last = await lastJob(tx, id);
       if (last && isOpen(last.status)) throw new Fault('not-allowed', 'Everyone is being scored already.');
-      await append(tx, tenant, { type: 'scores.run', text: `Scoring all ${question.nouns} was started`, goal: id });
+      await append(tx, tenant, { type: 'scores.run', text: 'Scoring everyone was started', goal: id });
       await scoreAll(tx, tenant, id, 'hand');
     });
   }

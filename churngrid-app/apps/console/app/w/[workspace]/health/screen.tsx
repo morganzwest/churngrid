@@ -8,6 +8,7 @@ import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused } from '../../../../lib/ask.ts';
 import { saveCsv } from '../../../../lib/csv.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { type Band, ClientLink, capital, Risk } from '../../../../lib/scores.tsx';
@@ -64,14 +65,13 @@ const IDEAS = {
 } as const;
 
 export function Screen() {
-  const { workspace, organisation } = useHere();
-  const { page, problem } = useLive<HealthPage>(`${useAt()}/health`);
+  const { to, organisation } = useHere();
+  const { page, problem } = useLive<HealthPage>(useOf()('health'));
   const [open, setOpen] = useState<Problem>();
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { goal, live, found } = page;
   const { noun, nouns } = goal.question;
   const builds = can(organisation.role, 'build');
-  const to = (path: string) => `/w/${workspace.id}/${path}`;
   const head = (
     <>
       <Head title="Data health">

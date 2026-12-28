@@ -71,7 +71,7 @@ export interface SourceTable {
   /** Records that other systems sent since it was copied last. */
   later: number;
   /** Which questions use it in their data map, and which columns they cannot do without (6.4). */
-  usedBy: { question: string; columns: string[] }[];
+  usedBy: { goal: string; question: string; columns: string[] }[];
 }
 export interface SourcePage extends Omit<SourceRow, 'tables'> {
   every: Every;
@@ -553,7 +553,7 @@ async function usesIn(tx: Tx, tables: Table[]): Promise<Map<string, SourceTable[
   const uses = (table: string) =>
     maps.flatMap(({ goal, saved }) => {
       const columns = saved && usedOf(saved, table);
-      return columns ? [{ question: goal.question.name, columns }] : [];
+      return columns ? [{ goal: goal.id, question: goal.question.name, columns }] : [];
     });
   return new Map(tables.map((t) => [t.id, uses(t.id)]));
 }

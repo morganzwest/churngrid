@@ -62,8 +62,7 @@ export async function stopAll(tx: Tx, tenant: Workspace, store: WithEngine['stor
     .where(and(jobsOf(question.id), open));
   if (some.length === 0) throw nobody();
   // The trail before any job, in the same order as whoever saves a run
-  const { nouns } = question.question;
-  await append(tx, tenant, { type: 'scores.run', text: `Scoring all ${nouns} was stopped`, goal: question.id });
+  await append(tx, tenant, { type: 'scores.run', text: 'Scoring everyone was stopped', goal: question.id });
   const stopped = await tx
     .select()
     .from(jobs)
@@ -178,7 +177,7 @@ export const score = (o: WithAddress, ran: AfterRun): Handler => {
       const { version: model, settings } = found;
       const { map, recipe, horizon } = settings;
       work.progress(0, 'Reading the newest copies');
-      const { data } = await gathered(o, tenant, {
+      const { data, copies: read } = await gathered(o, tenant, {
         goal: refs.goal,
         map: map.body.map,
         mapNumber: map.number,
@@ -247,6 +246,7 @@ export const score = (o: WithAddress, ran: AfterRun): Handler => {
               windows: result.windows,
               results: result.results,
               rows: result.rows,
+              copies: read,
               tables: data.tables.map(({ table, name, columns }) => ({ table, name, columns })),
               before: same?.id ?? null,
             })
@@ -292,7 +292,7 @@ export const score = (o: WithAddress, ran: AfterRun): Handler => {
           });
           await append(tx, tenant, {
             type: 'scores.run',
-            text: `${count(run.records, asked.question)} scored with version ${model.number}, ${run.highRecords.toLocaleString('en-GB')} at high risk`,
+            text: `${run.records.toLocaleString('en-GB')} ${run.records === 1 ? 'record' : 'records'} scored with version ${model.number}, ${run.highRecords.toLocaleString('en-GB')} at high risk`,
             goal: refs.goal,
             ref: run.id,
             detail: { version: model.number, results: result.results.fingerprint, high: bands.high },
@@ -307,7 +307,7 @@ export const score = (o: WithAddress, ran: AfterRun): Handler => {
       const refs = Refs.parse(given);
       await o.store.removeRun(tenant, refs.run);
       if (how !== 'failed') return;
-      await tell(tx, tenant, { kind: 'run.failed', ref: refs.goal });
+      await tell(tx, tenant, { kind: 'run.failed', ref: refs.goal, goal: refs.goal });
       await append(tx, tenant, {
         type: 'scores.run',
         text: 'Scoring everyone did not finish. The scores before it stay',
@@ -323,8 +323,6 @@ export async function notStopped(tx: Tx, id: string): Promise<void> {
 }
 export const CHANGED =
   'A table or column that the live version needs is not there any more. Check the data map, train a new version and put it live.';
-const count = (n: number, { noun, nouns }: Goal['question']) =>
-  `${n.toLocaleString('en-GB')} ${n === 1 ? noun : nouns}`;
 
 /**
  * Two at once for one question would only do the same work twice. One that was asked for later reads newer data, so this one

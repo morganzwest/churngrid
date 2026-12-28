@@ -31,6 +31,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { capital } from '../../../../lib/scores.tsx';
@@ -81,10 +82,10 @@ const SIZE = 10;
 const NOBODY = 'none';
 
 export function Screen() {
-  const { workspace, organisation, me } = useHere();
+  const { workspace, to, organisation, me } = useHere();
   const at = useAt();
   const say = useToast();
-  const { page, problem, busy, doing } = useLive<DigestPage>(`${at}/digest`);
+  const { page, problem, busy, doing } = useLive<DigestPage>(useOf()('digest'));
   const [shown, setShown] = useState('');
   const [from, setFrom] = useState(0);
   const [words, setWords] = useState('');
@@ -124,7 +125,7 @@ export function Screen() {
               icon={Users}
               title="No account managers yet"
               actions={
-                <Link className="btn primary" href={`/w/${workspace.id}/map`}>
+                <Link className="btn primary" href={to('map')}>
                   Open the data map
                 </Link>
               }
@@ -137,7 +138,7 @@ export function Screen() {
               icon={Mail}
               title="Nobody is scored yet"
               actions={
-                <Link className="btn primary" href={`/w/${workspace.id}/overview`}>
+                <Link className="btn primary" href={to('overview')}>
                   See what is next
                 </Link>
               }

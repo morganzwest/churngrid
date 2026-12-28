@@ -9,6 +9,7 @@ import { type ActionsPage, useWhyNot } from '../../../../lib/actions.tsx';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, type Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import type { MapPage } from '../../../../lib/map.ts';
@@ -32,9 +33,10 @@ import { many, number, type SourceRow } from '../../../../lib/sources.ts';
 import { ago, day } from '../../../../lib/time.ts';
 
 export function Screen() {
-  const { workspace } = useHere();
+  const { workspace, to } = useHere();
   const at = useAt();
-  const { page, problem, busy, doing } = useLive<OverviewPage>(`${at}/overview`);
+  const { page, problem, busy, doing } = useLive<OverviewPage>(useOf()('overview'));
+  const acts = useOf()('actions');
   const [sources, setSources] = useState<SourceRow[] | 'unknown'>();
   const [overdue, setOverdue] = useState(0);
   useEffect(() => {
@@ -43,11 +45,11 @@ export function Screen() {
       () => setSources('unknown'),
     );
     // Nothing is said when it cannot be read. The page for actions says it
-    ask<ActionsPage>(`${at}/actions`).then(
+    ask<ActionsPage>(acts).then(
       (found) => setOverdue(found.all.overdue),
       () => {},
     );
-  }, [at]);
+  }, [at, acts]);
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { run, goal, live } = page;
   const { question } = goal;
@@ -79,9 +81,8 @@ export function Screen() {
         title={`${run.high ? many(run.high, question.noun, question.nouns) : `No ${question.nouns}`} ${run.high === 1 ? 'is' : 'are'} at high risk`}
         actions={<ScoreEveryone {...{ page, busy, doing }} />}
       >
-        {question.name}. Scored {ago(run.at)} by{' '}
-        <Link href={`/w/${workspace.id}/versions/${run.version}`}>version {run.version}</Link>, from data copied on{' '}
-        {day(run.copied)}.
+        {question.name}. Scored {ago(run.at)} by <Link href={to(`versions/${run.version}`)}>version {run.version}</Link>
+        , from data copied on {day(run.copied)}.
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
       <ScoringNow {...{ page, doing }} />
@@ -159,12 +160,12 @@ const ORDERS = [
   { value: 'owner', label: 'By manager' },
 ];
 function Everyone({ page }: { page: OverviewPage }) {
-  const { workspace } = useHere();
+  const { to } = useHere();
   const { squares, bands, run, goal } = page;
   const { noun, nouns, will } = goal.question;
   const [order, setOrder] = useState('chance');
   const router = useRouter();
-  const to = useClientLink();
+  const linkTo = useClientLink();
   const owners = [...new Set(squares.map((s) => s.owner))].sort((a, b) =>
     a === null ? 1 : b === null ? -1 : a.localeCompare(b, 'en-GB'),
   );
@@ -173,7 +174,7 @@ function Everyone({ page }: { page: OverviewPage }) {
   const draw = (some: typeof squares, label: string) => (
     <Squares
       label={label}
-      onOpen={(id) => router.push(to(id))}
+      onOpen={(id) => router.push(linkTo(id))}
       items={some.map((s) => ({
         id: s.id,
         name: s.name,
@@ -228,7 +229,7 @@ function Everyone({ page }: { page: OverviewPage }) {
         {more > 0 && (
           <p className="muted small">
             These are the {number(squares.length)} with the most at risk. {many(more, 'other is', 'others are')} in the{' '}
-            <Link href={`/w/${workspace.id}/clients`}>list of {nouns}</Link>.
+            <Link href={to('clients')}>list of {nouns}</Link>.
           </p>
         )}
       </div>
@@ -237,7 +238,7 @@ function Everyone({ page }: { page: OverviewPage }) {
 }
 
 function First({ page }: { page: OverviewPage }) {
-  const { workspace } = useHere();
+  const { to } = useHere();
   const { run, bands } = page;
   return (
     <Card
@@ -249,7 +250,7 @@ function First({ page }: { page: OverviewPage }) {
             ? 'Ranked by chance, because no amounts are known.'
             : 'Ranked by value at risk, not by chance alone.'
       }
-      actions={<Link href={`/w/${workspace.id}/clients`}>See all</Link>}
+      actions={<Link href={to('clients')}>See all</Link>}
       flush
     >
       <ul className="list">
@@ -275,8 +276,7 @@ function First({ page }: { page: OverviewPage }) {
 function Attention(props: { page: OverviewPage; sources: SourceRow[] | 'unknown' | undefined; overdue: number }) {
   const { page, sources, overdue } = props;
   const whyNot = useWhyNot();
-  const { workspace } = useHere();
-  const at = `/w/${workspace.id}`;
+  const { to } = useHere();
   const all = [
     ...(Array.isArray(sources) ? sources : [])
       .filter((s) => s.status === 'failed' || s.status === 'changed')
@@ -284,7 +284,7 @@ function Attention(props: { page: OverviewPage; sources: SourceRow[] | 'unknown'
         icon: TriangleAlert,
         title: s.status === 'failed' ? `${s.name} could not be copied` : `${s.name} has changed shape`,
         text: 'Scores use the last good copy until this is settled.',
-        to: `${at}/sources/${s.id}`,
+        to: to(`sources/${s.id}`),
         go: 'Look at it',
       })),
     ...(page.newer
@@ -293,7 +293,7 @@ function Attention(props: { page: OverviewPage; sources: SourceRow[] | 'unknown'
             icon: Branch,
             title: `Version ${page.newer} is ready to check`,
             text: `Version ${page.live} is live until you replace it.`,
-            to: `${at}/versions/${page.newer}`,
+            to: to(`versions/${page.newer}`),
             go: 'Check it',
           },
         ]
@@ -306,7 +306,7 @@ function Attention(props: { page: OverviewPage; sources: SourceRow[] | 'unknown'
             text: whyNot
               ? 'Their owners can finish them, or give them a new day.'
               : 'Finish them, or give them a new day.',
-            to: `${at}/actions`,
+            to: to('actions'),
             go: 'See the actions',
           },
         ]
@@ -317,7 +317,7 @@ function Attention(props: { page: OverviewPage; sources: SourceRow[] | 'unknown'
       icon: TriangleAlert,
       title: 'The last scoring run did not finish',
       text: page.run ? 'The scores are from the run before it.' : 'Nobody has a score yet.',
-      to: `${at}/runs`,
+      to: to('runs'),
       go: 'See the runs',
     });
   if (!page.run && all.length === 0) return null;
@@ -391,13 +391,13 @@ function Trend({ page: { trend, goal } }: { page: OverviewPage }) {
 
 /** A plain list while there is no version (8.1). */
 function Renewals({ page: { renewals, undated, goal } }: { page: OverviewPage }) {
-  const { workspace } = useHere();
+  const { to } = useHere();
   const { noun, nouns } = goal.question;
   if (undated)
     return (
       <Message tone="info">
         To see here which {nouns} renew next, choose the columns for the start and the length of the contract in the{' '}
-        <Link href={`/w/${workspace.id}/map`}>data map</Link>.
+        <Link href={to('map')}>data map</Link>.
       </Message>
     );
   if (!renewals) return null;
@@ -429,17 +429,18 @@ function Renewals({ page: { renewals, undated, goal } }: { page: OverviewPage })
 
 /** What can be done next, until there is a version to score with. */
 function NextStep({ newer }: { newer: number | null }) {
-  const { workspace } = useHere();
+  const { to, goal } = useHere();
   const at = useAt();
+  const map = useOf()('map');
   const [found, setFound] = useState<{ sources: SourceRow[]; copied: boolean; mapped: boolean }>();
   const [problem, setProblem] = useState('');
   useEffect(() => {
-    Promise.all([ask<{ sources: SourceRow[] }>(`${at}/sources`), ask<MapPage>(`${at}/map`)]).then(
+    Promise.all([ask<{ sources: SourceRow[] }>(`${at}/sources`), ask<MapPage>(map)]).then(
       ([{ sources }, { version, tables }]) =>
         setFound({ sources, copied: tables.length > 0, mapped: Boolean(version) }),
       (e: Refused) => setProblem(e.message),
     );
-  }, [at]);
+  }, [at, map]);
   const next = newer
     ? {
         title: `Version ${newer} is ready to check`,
@@ -470,7 +471,7 @@ function NextStep({ newer }: { newer: number | null }) {
             }
           : {
               title: 'No data yet',
-              text: 'Start with a database, a spreadsheet or an export that has one row for each client.',
+              text: `Start with a database, a spreadsheet or an export that has one row for each ${goal.question.noun}.`,
               to: 'sources',
               go: 'Add a source',
             };
@@ -482,7 +483,7 @@ function NextStep({ newer }: { newer: number | null }) {
         icon={Database}
         title={next.title}
         actions={
-          <Link className="btn primary" href={`/w/${workspace.id}/${next.to}`}>
+          <Link className="btn primary" href={to(next.to)}>
             {next.go}
           </Link>
         }

@@ -15,7 +15,7 @@ export async function actions(page: Page, base: string) {
   await looksRight(page);
   const client = dialog(page).getByRole('combobox', { name: 'Client' });
   await client.fill('Somebody unknown');
-  await expect(dialog(page).getByText('Nobody with a score matches that.')).toBeVisible();
+  await expect(dialog(page).getByText('Nothing with a score matches that.')).toBeVisible();
   await client.fill('Client 1');
   await page.getByRole('option').first().click();
   await dialog(page).getByLabel('Due').fill('01/02/2020');

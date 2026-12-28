@@ -23,7 +23,7 @@ it.each([
 ])('leaves the prediction to the model: %s', (question) =>
   expect(notForJev(about(question))).toEqual({
     field: 'question',
-    message: 'Ask what the note says. ChurnGrid works out who may leave.',
+    message: 'Ask what the note says. ChurnGrid works out what may happen.',
   }),
 );
 it.each(['How many tickets does the note mention?', 'When does the contract end?', 'What date is given?'])(

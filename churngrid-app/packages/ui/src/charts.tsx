@@ -247,7 +247,8 @@ export function ColumnChart(props: {
   label: string;
   alongName: string;
   valueName: string;
-  data: readonly { name: string; value: number }[];
+  /** One of its own colour says which part it belongs to. */
+  data: readonly { name: string; value: number; colour?: 'c1' | 'r2' | 'r4' | 'ref' }[];
   write: (value: number) => string;
   height?: number;
 }) {
@@ -289,7 +290,7 @@ export function ColumnChart(props: {
                 >
                   <path
                     d={`M${x} ${height - BOTTOM}V${y(d.value) + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${height - BOTTOM}z`}
-                    fill="var(--c1)"
+                    fill={`var(--${d.colour ?? 'c1'})`}
                   />
                   <rect x={left + each * i} y={TOP} width={each} height={height - TOP - BOTTOM} fill="transparent" />
                   {i % every === 0 && (

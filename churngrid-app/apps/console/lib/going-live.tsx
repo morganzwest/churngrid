@@ -197,7 +197,7 @@ function Decide(props: { page: VersionPage; asking: Asking; close: () => void; r
                 asking === 'refuse'
                   ? 'Too few of them were in the test'
                   : back
-                    ? 'The newer version gave odd scores for new clients'
+                    ? 'The newer version gave odd scores for the newest records'
                     : 'Finds more of them in the test'
               }
             />

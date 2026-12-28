@@ -60,7 +60,7 @@ export function notForJev({
     AHEAD.test(about) &&
     !SAID.test(about)
   )
-    return wrong('question', 'Ask what the note says. ChurnGrid works out who may leave.');
+    return wrong('question', 'Ask what the note says. ChurnGrid works out what may happen.');
   if (/\bhow (many|much|often|long)\b|\bwhat (date|day|time)\b|^when\b/.test(about))
     return wrong('question', 'Jev is weak at sums, dates and counting. Use a step that works them out.');
   if (new Set(choices.map((c) => c.toLowerCase())).size < choices.length)

@@ -388,8 +388,8 @@ it('keeps who got one and how many clients it listed, and nothing of what it sai
   await due();
   await send();
   expect((await said()).toSorted()).toEqual([
-    'Weekly digest sent, with 2 clients',
-    'Weekly digest sent, with 3 clients',
+    'Weekly digest sent, with 2 records',
+    'Weekly digest sent, with 3 records',
     'Weekly digest switched on, Fridays at 08:00',
     'Weekly digest: chose who gets the list of one account manager',
     'Weekly digest: the day changed to Friday',

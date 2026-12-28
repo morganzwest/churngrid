@@ -5,8 +5,6 @@ import { PerMinute } from './answers.ts';
 import { inside, known, type Route, route, seen, text } from './route.ts';
 
 const goal = { goal: text };
-/** The first question, when none is named. */
-const some = { goal: text.optional() };
 const count = z.coerce.number().int().min(1);
 const done = (work: Promise<unknown>) => work.then(() => ({ saved: true }));
 
@@ -14,7 +12,7 @@ const done = (work: Promise<unknown>) => work.then(() => ({ saved: true }));
 const tries = new PerMinute(10);
 /** How raw tables become facts (FR-54 to FR-56, FR-102). */
 export const recipes: Record<string, Route<unknown>> = {
-  'GET /recipe': route('read', z.strictObject(some), async ({ auth, recipes }, place, form) => {
+  'GET /recipe': route('read', z.strictObject(goal), async ({ auth, recipes }, place, form) => {
     const page = await recipes.page(inside(place), form.goal);
     const named = await known(auth, place, [page.version?.person, page.draft?.person]);
     return { ...page, version: page.version && named(page.version), draft: page.draft && named(page.draft) };
@@ -47,7 +45,7 @@ export const recipes: Record<string, Route<unknown>> = {
     z.strictObject({ ...goal, ...seen, note: z.string().max(2000) }),
     ({ recipes }, place, form) => recipes.save(inside(place), form),
   ),
-  'GET /recipe/versions': route('read', z.strictObject(some), async ({ auth, recipes }, place, form) => {
+  'GET /recipe/versions': route('read', z.strictObject(goal), async ({ auth, recipes }, place, form) => {
     const { versions } = await recipes.versions(inside(place), form.goal);
     const named = await known(
       auth,
@@ -58,7 +56,7 @@ export const recipes: Record<string, Route<unknown>> = {
   }),
   'GET /recipe/versions/one': route(
     'read',
-    z.strictObject({ ...some, number: count, against: count.optional() }),
+    z.strictObject({ ...goal, number: count, against: count.optional() }),
     async ({ auth, recipes }, place, form) => {
       const version = await recipes.version(inside(place), form);
       return (await known(auth, place, [version.person]))(version);

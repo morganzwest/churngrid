@@ -159,7 +159,6 @@ export class Batches {
       });
     }
     const state = found;
-    const { nouns } = state.goal.question;
     let [records, right] = [0, 0];
     const errors: { field: string; message: string }[] = [];
     let stopped: unknown;
@@ -191,7 +190,7 @@ export class Batches {
         if (made) return made;
         await append(tx, tenant, {
           type: 'scores.file',
-          text: `${records.toLocaleString('en-GB')} ${records === 1 ? 'record' : 'records'} sent to be scored, and not kept as ${nouns}`,
+          text: `${records.toLocaleString('en-GB')} ${records === 1 ? 'record' : 'records'} sent to be scored, and not kept`,
           goal: state.goal.id,
           ref: id,
         });
@@ -230,7 +229,7 @@ export class Batches {
     await this.#in(tenant, async (tx) => {
       await append(tx, tenant, {
         type: 'scores.file',
-        text: `A file sent to be scored, and not kept as ${state.goal.question.nouns}`,
+        text: 'A file sent to be scored, and not kept',
         goal: state.goal.id,
         ref: id,
       });
@@ -701,7 +700,7 @@ export const scoreTogether = (o: WithEngine): Handler => {
         save: async (tx) => {
           await append(tx, tenant, {
             type: 'scores.file',
-            text: `${result.scored.toLocaleString('en-GB')} of ${records.toLocaleString('en-GB')} records scored with version ${model.number}, and not kept as ${asked.question.nouns}`,
+            text: `${result.scored.toLocaleString('en-GB')} of ${records.toLocaleString('en-GB')} records scored with version ${model.number}, and not kept`,
             goal: asked.id,
             ref: id,
             detail: { version: model.number, results: result.results.fingerprint },

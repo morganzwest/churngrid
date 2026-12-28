@@ -15,6 +15,7 @@ import { Notifications } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
 import { Recipes } from '@churngrid/recipes';
 import { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
+import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { ACTOR, QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -59,6 +60,7 @@ const services = () => {
     uploads: new Counted(parts),
     sources: new Sources(parts, copies),
     maps: new Maps(parts, copies, async () => {}),
+    questions: new Questions(parts),
     recipes: new Recipes({ ...parts, outside: {} as Outside }),
     // Nothing here gets as far as the way out
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
@@ -418,6 +420,16 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/map/names': 'build',
       'POST /workspaces/:workspace/map/names/undo': 'build',
       'POST /workspaces/:workspace/map/names/same': 'build',
+      'GET /workspaces/:workspace/questions': 'read',
+      'POST /workspaces/:workspace/questions': 'config',
+      'GET /workspaces/:workspace/questions/one': 'read',
+      'POST /workspaces/:workspace/questions/change': 'config',
+      'POST /workspaces/:workspace/questions/bands': 'config',
+      'GET /workspaces/:workspace/questions/versions': 'read',
+      'GET /workspaces/:workspace/questions/versions/one': 'read',
+      'POST /workspaces/:workspace/questions/restore': 'config',
+      'POST /workspaces/:workspace/questions/step': 'build',
+      'POST /workspaces/:workspace/questions/finish': 'build',
       'GET /workspaces/:workspace/recipe': 'read',
       'POST /workspaces/:workspace/recipe/look': 'read',
       'POST /workspaces/:workspace/recipe/update': 'build',
@@ -551,6 +563,10 @@ describe('every route in an organisation', () => {
       await admin`insert into churngrid.users (id, email, name) values (${id}, ${`stand-in${n}@harbour.example`}, 'Stand In')`;
       await admin`insert into churngrid.memberships (org_id, user_id, role) values (${org}, ${id}, 'owner')`;
     });
+    const questions = await json(await call('GET /workspaces/:workspace/questions', org, headers, {}, workspace));
+    // They belong to one question, and say so in the address
+    const ofOne =
+      /\/(overview|clients|map|recipe|versions|records|train|health|health\/list|digest|runs|score|score\/find|score\/files|actions|forecast|impact|monitor)$/;
     for (const role of ROLES) {
       await t.asAdmin(
         (admin) => admin`update churngrid.memberships m set role = ${role} from churngrid.users u
@@ -558,9 +574,11 @@ describe('every route in an organisation', () => {
       );
       // Asked with a form that is not valid, so nothing really happens. Leaving takes an empty one, so it comes last
       for (const [route, { needs }] of Object.entries(ROUTES).filter(([r]) => r !== 'POST /leave')) {
-        const { status } = await call(route, org, headers, { wrong: true }, workspace);
+        const asked =
+          route.startsWith('GET') && ofOne.test(route) ? `${route}?goal=${questions.questions[0].id}` : route;
+        const { status } = await call(asked, org, headers, { wrong: true }, workspace);
         // Those that read one thing are asked without saying which
-        const read = route.startsWith('GET') && !/\/(one|rows|preview|timeline)$/.test(route);
+        const read = route.startsWith('GET') && !/\/(one|rows|preview|timeline|questions\/versions)$/.test(route);
         // Nobody is on a list of data health before there is a data map, nor scored before a version is live
         const early = route.endsWith('/health/list') ? 404 : route.endsWith('/score/find') ? 409 : undefined;
         const good = early ?? (read ? 200 : 422);

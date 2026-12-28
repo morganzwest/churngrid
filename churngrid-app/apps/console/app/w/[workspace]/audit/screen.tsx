@@ -89,7 +89,9 @@ export function Screen() {
 }
 
 function Trail({ at, name }: { at: string; name: string }) {
-  const { me, workspace } = useHere();
+  const { me, workspace, goals } = useHere();
+  // Where there is one question, everything is about it
+  const nameOf = (id: string | null) => (goals.length > 1 ? goals.find((g) => g.id === id)?.question.name : undefined);
   const say = useToast();
   const [filter, setFilter] = useState(ANY);
   const [typed, setTyped] = useState('');
@@ -243,7 +245,9 @@ function Trail({ at, name }: { at: string; name: string }) {
                   cell: (e) => (
                     <>
                       <LinkButton onClick={() => setOpen(e)}>{e.text}</LinkButton>
-                      {e.about && <div className="muted small">{e.about}</div>}
+                      {(e.about || nameOf(e.goal)) && (
+                        <div className="muted small wrap">{[nameOf(e.goal), e.about].filter(Boolean).join(', ')}</div>
+                      )}
                     </>
                   ),
                 },
@@ -314,6 +318,7 @@ function Result({ checked }: { checked: Checked }) {
 
 const words = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
 function OneEntry({ entry: e, onClose }: { entry: Entry | undefined; onClose: () => void }) {
+  const { goals } = useHere();
   return (
     <Dialog open={Boolean(e)} onClose={onClose} title={e?.text ?? ''} about={e && `Entry ${e.seq}`} wide>
       {e && (
@@ -323,7 +328,7 @@ function OneEntry({ entry: e, onClose }: { entry: Entry | undefined; onClose: ()
               ['Who', e.who],
               ['When', `${new Date(e.at).toISOString().replace('T', ' ').slice(0, 19)} UTC`],
               ['From', [e.actor.route, e.actor.address].filter(Boolean).join(', ')],
-              ...(e.goal ? [['Question', e.goal] as const] : []),
+              ...(e.goal ? [['Question', goals.find((g) => g.id === e.goal)?.question.name ?? e.goal] as const] : []),
               ...(e.about ? [['About', e.about] as const] : []),
               ['Type', <code key="type">{e.type}</code>],
               ...Object.entries(e.detail ?? {}).map(

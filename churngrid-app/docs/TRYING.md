@@ -138,7 +138,16 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 
 **Try to break it:** give "Score a file" a column that begins with `=` in every row, press "Score everyone now" twice, open an action in two windows and change it in both, or open a client and then look for it in the audit trail. Opening one is written down, because the page shows everything about them.
 
-## 10. Files with something wrong
+## 10. Ask something else
+
+1. Open **Question and bands**. Move the line for high risk: the chart and the sentence above it say how many clients would be in each band. Save it, and the Overview counts anew.
+2. Under "Question", change a word, such as "leave" into "cancel", and save. It appears on every page. Restore the first version from the list below.
+3. Press "New question" under "All questions" and choose "Accounts that may pay late". The menu says "Accounts" now. It has no data map yet, because each question has its own, and the sources are the same.
+4. Switch between the two with the name of the question, at the top of the menu. Each opens on the page you are on. From one client or one version you go to its list.
+
+**Try to break it:** give a question the name of another one, or change a question in two windows at once.
+
+## 11. Files with something wrong
 
 Use the third folder. ChurnGrid should say what is wrong in words you would send to a colleague.
 
@@ -150,7 +159,7 @@ Use the third folder. ChurnGrid should say what is wrong in words you would send
 
 Then try files of your own making: a photo renamed to `.csv`, an empty file, a workbook with ten sheets. Closing the page in the middle of a large upload should also be harmless: choose the same file again and it carries on.
 
-## 11. Connect a database
+## 12. Connect a database
 
 1. Open the firm's database page. In ChurnGrid, "Add a source", then "PostgreSQL". Copy the host, port, database, user and password across, and press "Test and list tables".
 2. It refuses, because nobody it knows has signed the certificate. Copy the certificate into the field that has opened, and test again.
@@ -167,25 +176,25 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBooks Online" and "Sage Accounting". A page of ours stands in for the real one, and the company on it is made up. Approve it and you are back in ChurnGrid, with 540 invoices to add. The real ones need an app of their own: [what accounting systems do](ACCOUNTING.md).
 
-## 12. Invite somebody
+## 13. Invite somebody
 
 1. In Team, invite `Tom Ashdown`, `tom@harbour.example`, as a Viewer. The email appears on the emails page.
 2. Open its link in a **private window**, or you will still be Marta. Choose a password and add a second entry to your authenticator app.
 3. Tom can look at things and change nothing, the data map included. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once. As an Analyst, Tom can approve the version you asked for in step 8, or refuse it with a reason. Once Tom approves, everyone is scored with it. Open a client: from another day on, it says that the version has changed and compares no reasons, because two versions cannot be compared fairly.
 4. Try to leave as Marta. An organisation always keeps one Owner.
 
-## 13. Connect another system
+## 14. Connect another system
 
 1. In Developers, create a key called `CRM nightly job` that can score a record. Copy the command it shows into a terminal (Git Bash on Windows). The answer says what the key can do. The Guide tab has this call and all others in Python and JavaScript, and "Try it" sends them from the page. Choose "Score one record now" there, and put the ID of one of your clients in the body. The same score is then in **Score one client**, under "Asked for one at a time".
 2. Point at the key and press "Replace". Both keys work now, and the old one says when it ends. Revoke the old one, and the command from step 1 is refused at once.
 3. In the Webhooks tab, add `https://hooks.harbour.example:8443/churngrid` for "A source changes shape". It stands for the firm's own system, on your computer. Copy the secret, then point at the webhook and press "Send a test": you see all of what was sent, and what came back.
-4. Rename a column of the database as in step 11, sync, and open "Calls". The change is there a few seconds later.
+4. Rename a column of the database as in step 12, sync, and open "Calls". The change is there a few seconds later.
 5. Look at the bell at the top right. It says that the columns of the source have changed, and leads to the page where you settle it. If you leave it unread, an email follows about two minutes later.
 6. Make a key that can "Send new and changed records" and score a record. In "Try it", choose "Add or change one record", put the ID of a client in it and a new monthly fee, and send it. Score that client again: the value at risk has changed. The page of the source says that a change waits for the next copy.
 
 **Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address (the answer names the address it came from), or a webhook to `https://192.168.1.20/`, which is in a private network.
 
-## 14. Connect HubSpot
+## 15. Connect HubSpot
 
 1. In ChurnGrid, open HubSpot in the menu and press "Connect HubSpot". A page that stands in for HubSpot opens, on your computer. Leave the account number as it is and press "Approve". You are back in ChurnGrid, connected to a made-up account.
 2. Press "Add a record type", choose Company and the question it answers. The list of properties comes from the made-up account. Choose `Client ID`, and save.
@@ -195,11 +204,11 @@ For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBo
 6. Send an ID that does not exist. `FAIL_CONTINUE` means that the workflow carries on without an answer, and ChurnGrid says why.
 7. Open Sources, press "Add a source" and choose HubSpot. There is nothing to fill in. Press "List tables", and add all four: about 240 made-up companies, with contacts, deals and tickets that say which company they belong to. Send another record as in step 5, and press "Sync now". The copy `v2` has one company more, and only what changed was read.
 
-## 15. Read the audit trail
+## 16. Read the audit trail
 
 Everything above is in it. Search, use the Filter button, and open an entry. "Check the chain" works out every fingerprint again, and "Download" gives you the same entries as a file. The second tab has sign-ins and team changes.
 
-## 16. Your account and the look of it
+## 17. Your account and the look of it
 
 Click the person at the top right. Change the colours, see where you are signed in, choose which emails you get, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
 

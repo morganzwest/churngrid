@@ -253,6 +253,9 @@ importers:
       '@churngrid/scores':
         specifier: workspace:*
         version: link:../../packages/scores
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../../packages/settings
       '@churngrid/sources':
         specifier: workspace:*
         version: link:../../packages/sources
@@ -741,6 +744,9 @@ importers:
         specifier: workspace:*
         version: link:../ledger
     devDependencies:
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
       '@churngrid/testing':
         specifier: workspace:*
         version: link:../testing

@@ -114,7 +114,7 @@ const match = (o: Parts): Handler => ({
           if (guesses) fresh.push({ want, names: await keepGuesses(tx, tenant, want.what, guesses) });
         }
         const now = await stateOf(tx, goal, tables);
-        await tellOfNames(tx, tenant, goal, now.version?.body.map, fresh);
+        await tellOfNames(tx, tenant, fresh);
         const joins = others.flatMap((t) => suggestJoin(t, counted.found(t.id), asked) ?? []);
         if (now.map && (asked || now.draft)) {
           const { main, id, name } = now.map;
@@ -243,15 +243,20 @@ interface Fresh {
   want: Want;
   names: string[];
 }
-/** Only about joins that are in use. In a draft, somebody is looking at the names already (FR-116). */
-async function tellOfNames(tx: Tx, tenant: Workspace, goalId: string, saved: DataMap | undefined, all: Fresh[]) {
-  for (const { want, names } of all) {
-    const join = saved?.joins.find((j) => j.on && whatOf(saved, j).equals(want.what));
-    if (!saved || !join) continue;
-    if (await anyWaits(tx, goalId, saved, join, names))
-      await tell(tx, tenant, { kind: 'names.waiting', ref: join.table });
-    else await overIfNone(tx, goalId, saved, join.table);
-  }
+/**
+ * Only about joins that are in use. In a draft, somebody is looking at the names already (FR-116). Names are kept once for
+ * every question that joins the same table in the same way, and each question decides about them for itself.
+ */
+async function tellOfNames(tx: Tx, tenant: Workspace, all: Fresh[]) {
+  if (all.length === 0) return;
+  for (const { goal, saved } of await mapsOf(tx))
+    for (const { want, names } of all) {
+      const join = saved?.joins.find((j) => j.on && whatOf(saved, j).equals(want.what));
+      if (!saved || !join) continue;
+      if (await anyWaits(tx, goal.id, saved, join, names))
+        await tell(tx, tenant, { kind: 'names.waiting', ref: join.table, goal: goal.id });
+      else await overIfNone(tx, goal.id, saved, join.table);
+    }
 }
 /** Gives the names that were not there before, or were like no record then and so waited for nobody. */
 async function keepGuesses(tx: Tx, { orgId, workspaceId }: Workspace, what: Buffer, lines: Buffer): Promise<string[]> {

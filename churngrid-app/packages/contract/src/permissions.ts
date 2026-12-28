@@ -19,7 +19,7 @@ const builders = ['owner', 'admin', 'analyst'] as const;
 const admins = ['owner', 'admin'] as const;
 
 export const PERMISSIONS = {
-  read: { allows: 'Read clients, scores, versions and history', roles: everyone },
+  read: { allows: 'Read records, scores, versions and history', roles: everyone },
   act: { allows: 'Score one record and work on actions', roles: workers },
   build: {
     allows: 'Sources, data map, recipe, training and making a report',
@@ -33,7 +33,7 @@ export const PERMISSIONS = {
   keys: { allows: 'API keys, webhooks and connections', roles: admins },
   team: { allows: 'Team, roles, company sign-on and SCIM', roles: admins },
   audit: { allows: 'Read and export the audit trail', roles: builders },
-  privacy: { allows: 'Export and erase a person or client', roles: admins },
+  privacy: { allows: 'Export and erase a person or a record', roles: admins },
   workspace: { allows: 'Create workspaces', roles: admins },
   destroy: { allows: 'Delete a workspace or a question', roles: ['owner'] },
 } as const satisfies Record<string, { allows: string; roles: readonly Role[] }>;

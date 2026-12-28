@@ -79,8 +79,8 @@ test('a workspace is made, named once, and found again', async ({ page }) => {
 test('somebody is invited, joins, gets another role and is removed', async ({ page, browser }) => {
   await started(page);
   const why = 'An organisation needs at least one Owner.';
-  await expect(page.getByRole('button', { name: 'Leave' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Leave' })).toHaveAttribute('title', why);
+  await expect(page.getByRole('button', { name: 'Leave', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Leave', exact: true })).toHaveAttribute('title', why);
   await looksRight(page);
 
   const email = newEmail();
@@ -175,7 +175,7 @@ test('somebody with an account joins a second organisation, and leaves it', asyn
 
   // With a second Owner, the first may go
   await page.reload();
-  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.getByRole('button', { name: 'Leave', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
   await expect(page).toHaveURL('/workspaces');
   await expect(page.getByText('You do not belong to an organisation')).toBeVisible();

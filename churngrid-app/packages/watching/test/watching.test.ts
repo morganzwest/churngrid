@@ -23,7 +23,11 @@ const inside = <T>(who: Workspace, work: Parameters<typeof a.s.t.db.withTenant<T
 /** Once nothing is looked at, or trained, any more. */
 async function settled(who: Workspace) {
   const working = async () => {
-    const pages = [await watching.forecast(who), await watching.monitor(who), await watching.impact(who, { page: 0 })];
+    const pages = [
+      await watching.forecast(who, made.goal),
+      await watching.monitor(who, made.goal),
+      await watching.impact(who, { goal: made.goal, page: 0 }),
+    ];
     return pages.some((p) => p.working);
   };
   await expect.poll(working, { timeout: 240_000, interval: 300 }).toBe(false);
@@ -31,7 +35,7 @@ async function settled(who: Workspace) {
 const checked = async () => {
   await watching.check(made.who, { goal: made.goal });
   await settled(made.who);
-  return watching.monitor(made.who);
+  return watching.monitor(made.who, made.goal);
 };
 const entries = (type: string) =>
   inside(made.who, (tx) =>
@@ -57,7 +61,7 @@ it('looks ahead and back after a run', async () => {
   made = await a.live();
   const { who, page } = made;
   await settled(who);
-  const forecast = await watching.forecast(who);
+  const forecast = await watching.forecast(who, made.goal);
   expect(forecast.look).toMatchObject({ working: false, problem: null, said: { version: 1 } });
   const said = forecast.look.said?.result;
   expect(said).toMatchObject({ missing: null, large: null, no_money: 0, records: page.run?.records });
@@ -66,7 +70,7 @@ it('looks ahead and back after a run', async () => {
   expect(said?.movers[0]).toMatchObject({ name: expect.stringMatching(/^Client \d+ Ltd$/) });
   expect(forecast.tested?.dates.length).toBeGreaterThan(0);
 
-  const monitor = await watching.monitor(who);
+  const monitor = await watching.monitor(who, made.goal);
   expect(monitor).toMatchObject({
     live: { number: 1, age: 0, horizon: 90 },
     copied: daysAgo(0),
@@ -81,7 +85,7 @@ it('looks ahead and back after a run', async () => {
   const changed = monitor.drift.said?.result.facts.filter((f) => f.state === 'changed').map((f) => f.label);
   expect(changed).toEqual(AGED);
   // One copy, and nothing that says when there will be another
-  expect(await watching.impact(who, { page: 0 })).toMatchObject({
+  expect(await watching.impact(who, { goal: made.goal, page: 0 })).toMatchObject({
     live: 1,
     finished: 0,
     look: { said: null },
@@ -115,11 +119,11 @@ it('compares contacts with others who had the same chance, and past scores with 
   );
   const { past } = await checked();
   // The scores are from then, whenever somebody asks what they add up to
-  expect((await watching.forecast(who)).look.said?.day).toBe(daysAgo(120));
+  expect((await watching.forecast(who, made.goal)).look.said?.day).toBe(daysAgo(120));
   expect(past.said?.result.runs).toEqual([
     expect.objectContaining({ day: daysAgo(120), version: 1, scored: page.run?.records, left: 0, high_left: 0 }),
   ]);
-  const impact = await watching.impact(who, { page: 0 });
+  const impact = await watching.impact(who, { goal: made.goal, page: 0 });
   expect(impact).toMatchObject({ finished: 42, found: 40, size: 15, horizon: 90, seldom: { file: true } });
   // Nothing new has come since that old copy, and that was seen today
   expect(impact.copied).toBe(daysAgo(0));
@@ -133,7 +137,7 @@ it('compares contacts with others who had the same chance, and past scores with 
     on: daysAgo(118),
     left: false,
   });
-  const pages = await Promise.all([0, 1, 2].map((n) => watching.impact(who, { page: n })));
+  const pages = await Promise.all([0, 1, 2].map((n) => watching.impact(who, { goal: made.goal, page: n })));
   expect(new Set(pages.flatMap((p) => p.compared.map((c) => c.id))).size).toBe(40);
   expect((await entries('model.checked')).map((e) => e.text)).toEqual(['Monitoring check started by hand']);
 });
@@ -233,7 +237,7 @@ it('never puts what an older run said in the place of a newer one', async () => 
       admin`update churngrid.watches set run_at = now() + interval '1 day', day = '2001-01-01' where goal_id = ${goal}`,
   );
   await checked();
-  expect((await watching.forecast(who)).look.said?.day).toBe('2001-01-01');
+  expect((await watching.forecast(who, made.goal)).look.said?.day).toBe('2001-01-01');
 });
 
 it('keeps everything from another workspace', async () => {

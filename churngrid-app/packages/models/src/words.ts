@@ -40,7 +40,7 @@ export function inWords(check: Check, q: Question): CheckLine {
       );
     case 'outcomes':
       return line(
-        `${many(check.found)} who ${q.past}`,
+        `${many(check.found)} that ${q.past}`,
         more
           ? `At least ${check.needed} are needed. With fewer, any pattern would mostly be luck.`
           : level === 'warn'
@@ -50,7 +50,7 @@ export function inWords(check: Check, q: Question): CheckLine {
       );
     case 'others':
       return line(
-        `${many(check.found)} who ${q.stay}`,
+        `${many(check.found)} that ${q.stay}`,
         `At least ${check.needed} are needed. Without them there is nothing to compare with.`,
         more,
       );
@@ -89,7 +89,7 @@ export function inWords(check: Check, q: Question): CheckLine {
     case 'nobody':
       return line(
         'Nobody left to score',
-        `For every record the outcome has happened already, or the start is still to come. Add ${q.nouns} who are active now.`,
+        `For every record the outcome has happened already, or the start is still to come. Add ${q.nouns} that are active now.`,
       );
     case 'stopped':
       return line(
@@ -113,7 +113,7 @@ export function inWords(check: Check, q: Question): CheckLine {
       if (check.code === 'leak_alone')
         return line(
           title,
-          `By itself it puts one who ${q.past} above one who ${q.stay} ${Math.round(check.ranked * 100)} times in 100. It was probably filled in or changed because they ${q.past}.${never}`,
+          `By itself it puts ${q.nouns} that ${q.past} above ${q.nouns} that ${q.stay} ${Math.round(check.ranked * 100)} times in 100. It was probably filled in or changed because they ${q.past}.${never}`,
           next,
         );
       const there = {
@@ -124,7 +124,7 @@ export function inWords(check: Check, q: Question): CheckLine {
       const why = check.yes > check.rest ? 'written down' : 'emptied or removed';
       return line(
         title,
-        `${there} ${percent(check.yes)} of ${q.nouns} who ${q.past} and ${percent(check.rest)} of the others. It was probably ${why} because they ${q.past}.${never}`,
+        `${there} ${percent(check.yes)} of ${q.nouns} that ${q.past} and ${percent(check.rest)} of the others. It was probably ${why} because they ${q.past}.${never}`,
         next,
       );
     }

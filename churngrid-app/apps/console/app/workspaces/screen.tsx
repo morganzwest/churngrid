@@ -26,7 +26,7 @@ export function Screen() {
   return (
     <Frame me={me} fault={fault || problem || refused} link={['Your account', '/account']}>
       <Head title="Choose a workspace">
-        A workspace keeps its own clients, sources, models, keys and history. Nothing is shared between them.
+        A workspace keeps its own records, sources, models, keys and history. Nothing is shared between them.
       </Head>
       {me?.through && organisations?.[0] && (
         <Message tone="info">
@@ -65,7 +65,7 @@ export function Screen() {
           <Card key={o.id} title={o.name} about={`You are ${aRole(o.role)} here`} actions={!none && add} flush>
             {none ? (
               <Empty icon={Box} title="No workspaces yet" actions={add}>
-                Make one for each group of clients you want to follow on its own.
+                Make one for whatever you want to follow on its own, such as one country or one service.
               </Empty>
             ) : (
               <div className="list">

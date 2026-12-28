@@ -17,6 +17,7 @@ import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
 import { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
+import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -64,6 +65,7 @@ beforeAll(async () => {
     uploads: new Uploads(parts),
     sources: new Sources(parts, copies),
     maps: new Maps(parts, copies, async () => {}),
+    questions: new Questions(parts),
     recipes: new Recipes({ ...parts, outside: {} as Outside }),
     keys: new Keys(t.db),
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),

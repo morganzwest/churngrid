@@ -4,16 +4,17 @@ import { useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, useForm } from './ask.ts';
 import type { NewQuestion, RecipePage } from './recipe.ts';
+import { capital } from './scores.tsx';
 import { many, number } from './sources.ts';
 
 type Kind = NewQuestion['ask'];
 /** Questions that suit most firms. Anybody can write their own. */
-const READY: (Pick<NewQuestion, 'name' | 'ask' | 'question' | 'choices'> & { key: string })[] = [
+const readyFor = (noun: string): (Pick<NewQuestion, 'name' | 'ask' | 'question' | 'choices'> & { key: string })[] => [
   {
     key: 'unhappy',
-    name: 'Client sounds unhappy',
+    name: `${capital(noun)} sounds unhappy`,
     ask: 'yes_no',
-    question: 'Does the client sound unhappy with the service in this note?',
+    question: `Does the ${noun} sound unhappy with the service in this note?`,
     choices: [],
   },
   {
@@ -66,14 +67,16 @@ export function AskJev(props: {
 }) {
   const { page, onClose } = props;
   const at = useAt();
+  const { noun } = page.goal.question;
+  const all = readyFor(noun);
   const [source, setSource] = useState('0');
-  const [which, setWhich] = useState(READY[0]?.key ?? OWN);
+  const [which, setWhich] = useState(all[0]?.key ?? OWN);
   const [own, setOwn] = useState({ name: '', ask: 'yes_no' as Kind, question: '', lines: '' });
   const [tried, setTried] = useState<Tried>();
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run, clear } = useForm(form);
   const answered = tried?.shown.filter((s) => s.answer).length ?? 0;
-  const ready = READY.find((q) => q.key === which);
+  const ready = all.find((q) => q.key === which);
   const place = page.texts[Number(source)];
   /** Whatever changes, the answers were about something else. */
   const set = (change: (value: string) => void) => (value: string) => {
@@ -161,7 +164,7 @@ export function AskJev(props: {
           <Field label="Question">
             <Dropdown
               value={which}
-              options={[...READY.map((q) => ({ value: q.key, label: q.name })), { value: OWN, label: 'Write my own' }]}
+              options={[...all.map((q) => ({ value: q.key, label: q.name })), { value: OWN, label: 'Write my own' }]}
               onChange={set(setWhich)}
             />
           </Field>
@@ -189,7 +192,7 @@ export function AskJev(props: {
                   name="question"
                   value={own.question}
                   maxLength={500}
-                  placeholder="Does the client mention another supplier?"
+                  placeholder={`Does the ${noun} mention another supplier?`}
                   onChange={edit('question')}
                 />
               </Field>

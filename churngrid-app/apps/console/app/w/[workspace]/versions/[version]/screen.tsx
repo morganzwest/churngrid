@@ -1,5 +1,5 @@
 'use client';
-import { can, percent, type Tested, whoCan } from '@churngrid/contract';
+import { aOf, can, percent, type Tested, whoCan } from '@churngrid/contract';
 import {
   Badge,
   Bars,
@@ -20,21 +20,22 @@ import { Search } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
-import { useAt } from '../../../../../lib/add-file.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
+import { useOf } from '../../../../../lib/goals.tsx';
 import { LiveButtons, Request } from '../../../../../lib/going-live.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
 import { useLive } from '../../../../../lib/live.ts';
 import { METHODS, QUALITY, StageBadge, type VersionPage } from '../../../../../lib/models.tsx';
+import { capital } from '../../../../../lib/scores.tsx';
 import { many, number } from '../../../../../lib/sources.ts';
 import { ago, day, month } from '../../../../../lib/time.ts';
 import { Groups } from './groups.tsx';
 
 export function Screen() {
   const { version } = useParams<{ version: string }>();
-  const { organisation, workspace } = useHere();
-  const { page, problem, read } = useLive<VersionPage>(`${useAt()}/versions/one?number=${encodeURIComponent(version)}`);
-  const all = `/w/${workspace.id}/versions`;
+  const { organisation, to } = useHere();
+  const { page, problem, read } = useLive<VersionPage>(useOf()('versions/one', { number: version }));
+  const all = to('versions');
   if (!page)
     return problem ? (
       <>
@@ -86,7 +87,7 @@ export function Screen() {
             content: (
               <Card
                 title="What matters most"
-                about={`How far each fact moves a score on average, up or down, in points out of 100. This is what the version learned, and not proof of why a ${question.noun} ${question.past}.`}
+                about={`How far each fact moves a score on average, up or down, in points out of 100. This is what the version learned, and not proof of why ${question.nouns} ${question.past}.`}
               >
                 <Drives page={page} />
               </Card>
@@ -128,8 +129,8 @@ function Warnings({ page }: { page: VersionPage }) {
       )}
       {quality === 'too_few' && (
         <Message tone="warn" title="Too few to judge.">
-          Only {number(best.yes_records)} {best.yes_records === 1 ? question.noun : question.nouns} in the test{' '}
-          {question.past}. At least 10 are needed to say how good it is.
+          Only {number(best.yes_records)} of the {question.nouns} in the test {question.past}. At least 10 are needed to
+          say how good it is.
         </Message>
       )}
       {quality !== 'guessing' && quality !== 'too_few' && result.rule?.as_good && (
@@ -149,7 +150,7 @@ function Warnings({ page }: { page: VersionPage }) {
       )}
       {page.low_confidence && (
         <Message tone="warn" title="Low confidence.">
-          It learned from {number(result.yes_records)} {question.nouns} who {question.past}
+          It learned from {number(result.yes_records)} {question.nouns} that {question.past}
           {result.yes_records >= 100 && `, and only ${number(best.yes_records)} of them were in the test`}. With so few,
           results can swing a lot from one month to the next.
         </Message>
@@ -235,7 +236,7 @@ function Good({ page }: { page: VersionPage }) {
           {
             name: 'Overall',
             value: QUALITY[page.quality].name,
-            note: `puts a ${noun} who ${past} above one who ${stay} ${Math.round(best.ranking * 100)} times in 100`,
+            note: `puts ${nouns} that ${past} above ${nouns} that ${stay} ${Math.round(best.ranking * 100)} times in 100`,
           },
         ]}
       />
@@ -243,7 +244,7 @@ function Good({ page }: { page: VersionPage }) {
       <div className="cols">
         <Card title="How many can you find?" about={`Tested on ${tested(page)}, which it never saw in training.`}>
           <LineChart
-            label={`Share of the ${nouns} who ${past} that are found, by share contacted`}
+            label={`How many of the ${nouns} that ${past} are found, by share contacted`}
             alongName={`Share of ${nouns} contacted, riskiest first`}
             along={STEPS.map((s) => percent(s))}
             write={(v) => percent(v)}
@@ -255,7 +256,9 @@ function Good({ page }: { page: VersionPage }) {
               { name: 'By chance', colour: 'ref', dashed: true, values: STEPS },
             ]}
           />
-          <p className="hint">Up the side: the share of those who {past} that you would have reached.</p>
+          <p className="hint">
+            Up the side: of all the {nouns} that {past}, the share you would have reached.
+          </p>
         </Card>
         <Capacity page={page} />
       </div>
@@ -281,7 +284,7 @@ function Good({ page }: { page: VersionPage }) {
         </Card>
         <Card
           title="Methods compared"
-          about={`The one that is best at putting those who ${past} first is chosen (by average precision), so its numbers are a little flattering.`}
+          about={`The one that is best at putting those that ${past} first is chosen (by average precision), so its numbers are a little flattering.`}
           flush
         >
           <Table<Tested>
@@ -312,7 +315,7 @@ function Good({ page }: { page: VersionPage }) {
       {result.windows.length > 0 && (
         <Card
           title="Does it know when?"
-          about={`${result.split.kind === 'time' ? 'Each window was learned and tested on months of its own. ' : ''}Expected and real should be close.${monthly(best) ? ` A ${noun} counts once for every month of the test.` : ''}`}
+          about={`${result.split.kind === 'time' ? 'Each window was learned and tested on months of its own. ' : ''}Expected and real should be close.${monthly(best) ? ` ${capital(aOf(noun))} counts once for every month of the test.` : ''}`}
           flush
         >
           <Table<(typeof result.windows)[number]>
@@ -384,18 +387,20 @@ function Capacity({ page }: { page: VersionPage }) {
         <div>
           <div className="big">{number(Math.round(point.found))}</div>
           <p className="muted small">
-            of {number(best.yes)} who {question.past} would be reached
+            of {number(best.yes)} that {question.past} would be reached
           </p>
         </div>
         <div>
           <div className="big">{number(Math.round(point.rows - point.found))}</div>
-          <p className="muted small">contacts with someone who {question.stay} anyway</p>
+          <p className="muted small">
+            contacts with {question.nouns} that {question.stay} anyway
+          </p>
         </div>
       </div>
       <p className="hint">
         Everyone in this list scored {percent(point.chance)} or more.
         {monthly(best) &&
-          ` The ${number(best.yes)} are ${many(best.yes_records, question.noun, question.nouns)}, counted in every month in which they were about to go.`}
+          ` The ${number(best.yes)} are ${many(best.yes_records, question.noun, question.nouns)}, counted in every month in which it was about to happen.`}
       </p>
     </Card>
   );
@@ -422,9 +427,8 @@ function Drives({ page }: { page: VersionPage }) {
 
 const KINDS = { number: 'Number', yes_no: 'Yes or no', category: 'Category' } as const;
 function From({ page }: { page: VersionPage }) {
-  const { workspace } = useHere();
+  const { to } = useHere();
   const { settings, dataset, copies, facts, goal } = page;
-  const places = `/w/${workspace.id}`;
   return (
     <div className="stack">
       <Card title="From your data to this version">
@@ -436,19 +440,19 @@ function From({ page }: { page: VersionPage }) {
                 name: 'Source copies',
                 what: many(copies.length, 'table'),
                 note: copies.map((c) => c.table).join(', '),
-                href: `${places}/sources`,
+                href: to('sources'),
               },
               {
                 name: 'Data map',
                 what: `Version ${settings.map}`,
                 note: 'What the columns mean',
-                href: `${places}/map`,
+                href: to('map'),
               },
               {
                 name: 'Recipe',
                 what: `Version ${settings.recipe}`,
                 note: `${many(settings.steps, 'step')} on`,
-                href: `${places}/recipe`,
+                href: to('recipe'),
               },
               { name: 'Dataset', what: `${number(dataset.rows)} rows`, note: many(facts.length, 'fact') },
               { name: 'Model', what: `Version ${page.number}`, note: METHODS[page.method] },
@@ -462,7 +466,7 @@ function From({ page }: { page: VersionPage }) {
               ],
               [
                 'Learned from',
-                `${number(dataset.records)} ${goal.question.nouns}, ${number(dataset.outcomes)} of whom ${goal.question.past}`,
+                `${number(dataset.records)} ${goal.question.nouns}, of which ${number(dataset.outcomes)} ${goal.question.past}`,
               ],
               ['Reference dates', `${day(dataset.from)} to ${day(dataset.to)}`],
               ...copies.map(
@@ -552,7 +556,7 @@ function Technical({ page }: { page: VersionPage }) {
                 'Rows',
                 `${number(split.train)} to learn from, ${number(split.gap)} left out as a gap, ${number(split.test)} to test`,
               ],
-              ['Records in the test', `${number(best.records)}, ${number(best.yes_records)} of whom ${question.past}`],
+              ['Records in the test', `${number(best.records)}, of which ${number(best.yes_records)} ${question.past}`],
               [
                 'Calibration',
                 'Platt scaling, in three passes split by record. It makes a score of 20% mean about 20 in 100',

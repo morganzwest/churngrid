@@ -8,6 +8,7 @@ import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused } from '../../../../lib/ask.ts';
 import { AskJev } from '../../../../lib/ask-jev.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { isAsking, LookupStatus, lookupNews, type Service } from '../../../../lib/outside.tsx';
@@ -19,10 +20,10 @@ import { ago } from '../../../../lib/time.ts';
 import { Differences, noteFor, SaveVersion, Versions } from '../../../../lib/versions.tsx';
 
 export function Screen() {
-  const { me, organisation, workspace } = useHere();
+  const { me, organisation, workspace, to } = useHere();
   const at = useAt();
   const say = useToast();
-  const { page, setPage, problem, busy, read, doing } = useLive<RecipePage>(`${at}/recipe`);
+  const { page, setPage, problem, busy, read, doing } = useLive<RecipePage>(useOf()('recipe'));
   /** Asked about while this is what the person saw of the draft. */
   const [asking, setAsking] = useState<{ to: 'save' | 'discard'; seen: string | null }>();
   /** One step, or every fact. */
@@ -72,7 +73,7 @@ export function Screen() {
     if (service === 'companies')
       return consider({
         title: 'Send company numbers to Companies House?',
-        about: `Every number in the column “${step.column}” is looked up in the UK register of companies: those of all your ${goal.question.nouns}, also of those that have left, and of those that come later. This begins now, before you save the recipe. Only the numbers are sent, never names or amounts. Thousands of companies take hours, and training with this step waits for them.`,
+        about: `Every number in the column “${step.column}” is looked up in the UK register of companies: those of all your ${goal.question.nouns}, old ones included, and of those that come later. This begins now, before you save the recipe. Only the numbers are sent, never names or amounts. Thousands of companies take hours, and training with this step waits for them.`,
         yes: 'Switch on',
         work: turn,
       });
@@ -157,7 +158,7 @@ export function Screen() {
           title={steps.length > 0 ? 'The steps are not up to date.' : 'There are no steps yet.'}
           actions={
             <>
-              <Link className="btn sm" href={`/w/${workspace.id}/map`}>
+              <Link className="btn sm" href={to('map')}>
                 Open the data map
               </Link>
               <Button small why={looking} busy={busy === 'update'} onClick={() => send('update', {})}>
@@ -184,7 +185,7 @@ export function Screen() {
             icon={Recipe}
             title="No recipe yet"
             actions={
-              <Link className="btn primary" href={`/w/${workspace.id}/map`}>
+              <Link className="btn primary" href={to('map')}>
                 Open the data map
               </Link>
             }

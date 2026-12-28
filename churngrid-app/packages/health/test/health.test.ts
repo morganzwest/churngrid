@@ -97,7 +97,7 @@ it('says what is wrong, for how many who are still clients, and who they are', a
   expect(text.split('\r\n')).toHaveLength(15);
   expect(text).toContain(`\r\n${some[4]?.[ID]},'=1+1,`);
   expect((await trail(a.s, who)).filter((e) => e.startsWith('A list'))).toEqual([
-    'A list copied as CSV: clients with a gap in one column',
+    'A list copied as CSV: records with a gap in one column',
   ]);
   expect(await fault(health.concerned(who, { goal, column: 'Seats', page: 0 }))).toMatch('Nobody is on this list');
 });

@@ -16,7 +16,7 @@ import { append } from '@churngrid/ledger';
 import { tableNames } from '@churngrid/maps';
 import { cancel } from '@churngrid/queue';
 import { queueUpdate, titleOf, updating } from '@churngrid/recipes';
-import { type Goal, goal, holdDraft, keepDraft, live, readDraft, save, version } from '@churngrid/settings';
+import { type Goal, goal, goals, holdDraft, keepDraft, live, readDraft, save, version } from '@churngrid/settings';
 import type { Parts, Workspace } from '@churngrid/sources';
 import { type Change, changesOf, secondApproval } from './live.ts';
 import { asking, hold, lastNumber, type State, stateOf } from './state.ts';
@@ -302,11 +302,15 @@ export class Models {
       await append(tx, tenant, { type: 'model.cancelled', text: 'Training cancelled', goal: refs.goal });
     });
   }
-  /** The newest one of the workspace, so that whoever started it can be told on any page. */
-  async training(tenant: Workspace): Promise<Training | null> {
+  /** The newest one of each question, so that whoever started it can be told on any page. */
+  async trainings(tenant: Workspace): Promise<Training[]> {
     return this.#in(tenant, async (tx) => {
-      const last = await lastJob(tx, 'train');
-      return last ? trainingOf(tx, last) : null;
+      const all = [];
+      for (const { id } of await goals(tx)) {
+        const last = await lastJob(tx, 'train', id);
+        if (last) all.push(await trainingOf(tx, last));
+      }
+      return all;
     });
   }
 

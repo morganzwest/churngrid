@@ -4,8 +4,8 @@ import { addDays, Bars, Card, Empty, Figures, Head, LineChart, Message, Table } 
 import { Growth } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { useAt } from '../../../../lib/add-file.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { ClientLink, capital, short } from '../../../../lib/scores.tsx';
@@ -17,7 +17,7 @@ const TITLE = 'Revenue forecast';
 /** What is expected is often within a few per cent of today, and has to look different. */
 const near = (amount: number) => short(amount, 4);
 export function Screen() {
-  const { page, problem } = useLive<ForecastPage>(`${useAt()}/forecast`);
+  const { page, problem } = useLive<ForecastPage>(useOf()('forecast'));
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { look, live, goal, tested } = page;
   const { question } = goal;
@@ -27,7 +27,7 @@ export function Screen() {
       <>
         <Head title={TITLE} />
         <NoVersion>
-          Once one is, the forecast adds up what every {question.noun} pays and how likely each is to stay.
+          Once one is, the forecast adds up what every {question.noun} pays and how likely each is to {question.will}.
         </NoVersion>
       </>
     );
@@ -52,12 +52,12 @@ export function Screen() {
 }
 
 function Missing(props: { question: Question; what: NonNullable<Forecast['missing']>; version: number }) {
-  const { workspace } = useHere();
+  const { to } = useHere();
   const { noun, nouns, past } = props.question;
   const all: Record<typeof props.what, [string, string, string, string]> = {
     dates: [
       'This question has no forecast',
-      `A forecast needs the day on which each ${noun} ${past}. The live version learned from a column that only says yes or no. Choose a date column in the data map, train again, and put the new version live.`,
+      `A forecast needs the days on which ${nouns} ${past}. The live version learned from a column that only says yes or no. Choose a date column in the data map, train again, and put the new version live.`,
       'map',
       'Open the data map',
     ],
@@ -69,7 +69,7 @@ function Missing(props: { question: Question; what: NonNullable<Forecast['missin
     ],
     windows: [
       'This version cannot look ahead',
-      `Version ${props.version} had too few ${nouns} who ${past} to learn about any time other than the next ${props.question.horizon} days. Add older records, train again, and put the new version live.`,
+      `Version ${props.version} had too few ${nouns} that ${past} to learn about any time other than the next ${props.question.horizon} days. Add older records, train again, and put the new version live.`,
       'train',
       'Go to training',
     ],
@@ -80,14 +80,14 @@ function Missing(props: { question: Question; what: NonNullable<Forecast['missin
       `See ${nouns}`,
     ],
   };
-  const [title, text, to, go] = all[props.what];
+  const [title, text, page, go] = all[props.what];
   return (
     <Card>
       <Empty
         icon={Growth}
         title={title}
         actions={
-          <Link className="btn primary" href={`/w/${workspace.id}/${to}`}>
+          <Link className="btn primary" href={to(page)}>
             {go}
           </Link>
         }
@@ -128,12 +128,12 @@ function Found(props: {
             <Figures
               items={[
                 {
-                  name: `If they stay, ${ahead}`,
+                  name: `If it does not happen, ${ahead}`,
                   value: near(large.others.expected + large.money),
                   note: `Likely ${between(large.others, large.money)}`,
                 },
                 {
-                  name: `If they leave, ${ahead}`,
+                  name: `If it happens, ${ahead}`,
                   value: near(large.others.expected),
                   note: `Likely ${between(large.others)}`,
                 },
@@ -141,7 +141,7 @@ function Found(props: {
             />
           }
         >
-          They either stay or leave, so the likely range below is too narrow. The chance that they {will} {ahead} is{' '}
+          It happens or it does not, so the likely range below is too narrow. The chance of it {ahead} is{' '}
           {sure(large.chance).toLowerCase()}. Plan for both of these instead.
           {large.second && (
             <>
@@ -164,7 +164,7 @@ function Found(props: {
           {
             name: `Expected to ${will}`,
             value: number(Math.round(end.leaving)),
-            note: `Taking ${pounds(end.lost)} a month with them`,
+            note: `${pounds(end.lost)} a month between them`,
           },
         ]}
       />
@@ -185,7 +185,11 @@ function Found(props: {
         />
       </Card>
       <div className="cols">
-        <Card title={`${capital(nouns)} that move it most`} about="Keeping these protects the most revenue." flush>
+        <Card
+          title={`${capital(nouns)} that move it most`}
+          about="Looking after these protects the most revenue."
+          flush
+        >
           <Table
             label={`${capital(nouns)} by expected loss`}
             dense
@@ -206,7 +210,8 @@ function Found(props: {
               write={pounds}
             />
             <p className="hint">
-              What each pays × the chance, added up. It is the average outcome, and not a list of who will go.
+              What each pays × the chance, added up. It is the average outcome, and not a list of which {nouns} will{' '}
+              {will}.
               {owners.length > 8 &&
                 ` ${many(owners.length - 8, 'more manager has', 'more managers have')} less to lose.`}
             </p>
@@ -220,8 +225,8 @@ function Found(props: {
             {(
               [
                 [`New ${nouns}`, 'Only the ones of today are counted.'],
-                ['Other prices', 'Everybody is counted at what they pay today. Early renewals are not in it either.'],
-                ['What you do about it', `Actions that keep a ${noun} make the result better than this.`],
+                ['Other prices', 'All are counted at what they pay today. Early renewals are not in it either.'],
+                ['What you do about it', 'Actions that work make the result better than this.'],
                 ...(result.no_money > 0
                   ? [
                       [
@@ -275,7 +280,7 @@ function Tested(props: { tested: NonNullable<ForecastPage['tested']>; question: 
       />
       <p className="hint inset">
         {left === 0
-          ? `Nobody ${past}, and about ${number(Math.round(expected))} were expected.`
+          ? `None ${past}, and about ${number(Math.round(expected))} were expected.`
           : Math.abs(off) < 0.1
             ? 'Close on average.'
             : `It expected about ${percent(Math.abs(off))} ${off > 0 ? 'more' : 'fewer'} than there were.`}{' '}

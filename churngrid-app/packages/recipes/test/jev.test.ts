@@ -154,7 +154,7 @@ it('tries a question on a few notes, asks about all once it is added, and makes 
     'This column has no text that Jev can read.',
   );
   expect(await fault(add({ ...question, name: 'Mood', question: 'Will they leave?' }))).toBe(
-    'Ask what the note says. ChurnGrid works out who may leave.',
+    'Ask what the note says. ChurnGrid works out what may happen.',
   );
 
   // A new copy with one new note

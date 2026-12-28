@@ -135,7 +135,7 @@ export async function anyWaits(tx: Tx, goalId: string, map: DataMap, join: Join,
 export async function overIfNone(tx: Tx, goalId: string, map: DataMap, table: string): Promise<void> {
   const join = byName(map).find((j) => j.on && j.table === table);
   if (join && ((await namesTouched(tx, goalId)) || (await anyWaits(tx, goalId, map, join)))) return;
-  await over(tx, table, 'names.waiting');
+  await over(tx, { ref: table, goal: goalId }, 'names.waiting');
 }
 export async function guessOf(tx: Tx, map: DataMap, join: Join, name: string) {
   const [guess] = await tx

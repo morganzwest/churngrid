@@ -290,7 +290,7 @@ export class SingleScores {
       if (this.#looked.due(look))
         await append(tx, tenant, {
           type: 'record.viewed',
-          text: `One ${now.goal.question.noun} opened for a what-if`,
+          text: 'One record opened for a what-if',
           goal: now.goal.id,
           ...(result.record ? { ref: result.record } : {}),
         });
@@ -311,7 +311,7 @@ export class SingleScores {
       if (this.#looked.due(look)) {
         await append(tx, tenant, {
           type: 'record.viewed',
-          text: `The latest score of one ${question.noun} read by another system`,
+          text: 'The latest score of one record read by another system',
           goal: goalId,
           ref: form.id,
         });
@@ -381,7 +381,7 @@ export class SingleScores {
     if (!own && later)
       throw new Fault(
         'not-found',
-        `This ${question.noun} was not in the last scoring run. If it is new, ask again after the next one, or send it as record. Nobody who has left is scored.`,
+        `This ${question.noun} was not in the last scoring run. If it is new, ask again after the next one, or send it as record. Those that ${question.past} are not scored.`,
       );
     if (!own) throw nobody();
     const known = run.tables.find((t) => t.table === map.main)?.columns.map((c) => c.name);
@@ -693,7 +693,7 @@ async function keep(tx: Tx, tenant: Workspace, state: State, answer: OneScore, s
   // First, because whoever writes in the audit trail waits for whoever is writing. Two at once then tell of a high risk once
   await append(tx, tenant, {
     type: 'score.single',
-    text: `One ${asked.question.noun} scored with version ${model.number}`,
+    text: `One record scored with version ${model.number}`,
     goal: asked.id,
     ref: id,
     detail: { version: model.number, sent, ...(record ? { record } : {}) },

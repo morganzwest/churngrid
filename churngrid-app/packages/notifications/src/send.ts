@@ -106,7 +106,10 @@ async function claim(tx: Tx, userId: string): Promise<Claimed[]> {
       ),
     );
   const names = await aboutOf(tx, wanted);
-  return wanted.map(({ id, kind, ref }) => ({ id, kind, page: noticeOf(kind).page(ref, names.get(ref) ?? '') }));
+  return wanted.map(({ id, kind, ref, goalId }) => {
+    const page = noticeOf(kind).page(ref, names.get(ref) ?? '');
+    return { id, kind, page: goalId ? `${page}?question=${goalId}` : page };
+  });
 }
 
 /** Nothing that somebody typed is in it: no names of sources, workspaces, people or clients. Only where to look. */
