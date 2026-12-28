@@ -99,6 +99,9 @@ describe('Compose', () => {
       expect(held(name)).not.toMatch(/PASSWORD|SECRET|PRIVATE_KEY|BACKUP|CHURNGRID_KEY/);
     // Whoever takes over what writes the backups cannot open anything in them that ChurnGrid itself has sealed
     for (const name of ['backup', 'restore']) expect(held(name)).not.toMatch(/CHURNGRID_KEY|TOKEN/);
-    for (const name of ['api', 'worker']) expect(held(name)).not.toMatch(/ADMIN|OWNER|PRIVACY|BACKUP/);
+    for (const name of ['api', 'worker']) expect(held(name)).not.toMatch(/ADMIN|OWNER|BACKUP/);
+    // Only what erases may sign in as the role that can, apart from what makes that role
+    const erases = Object.keys(services).filter((name) => held(name).includes('PRIVACY'));
+    expect(erases.sort()).toEqual(['prepare', 'worker']);
   });
 });

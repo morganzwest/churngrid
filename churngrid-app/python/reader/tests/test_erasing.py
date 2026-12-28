@@ -150,7 +150,9 @@ def test_each_different_row_is_shown_once_and_says_when_there_are_more(storage, 
 
 
 def test_a_note_comes_back_as_the_fingerprint_its_answer_is_kept_under(storage) -> None:  # noqa: F811
-    notes = pa.table({"who": ["HB-1042", "HB-1042", "HB-1043"], "note": ["\u00a0Zoë rang, again\r\n", None, "Somebody else"]})
+    notes = pa.table(
+        {"who": ["HB-1042", "HB-1042", "HB-1043"], "note": ["\u00a0Zoë rang, again\r\n", None, "Somebody else"]}
+    )
     said = Files(storage, a=notes).erase(["a"], [meant("who", "HB-1042")], look=True, notes=["note", "not here"])
     # The same as in the test of `packages/enrich`
     assert said["notes"] == ["4e0a6b65701f9dfc"]

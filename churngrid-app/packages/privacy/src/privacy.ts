@@ -6,7 +6,7 @@ import { goal, goals, live } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { rulesOf } from './clear.ts';
-import { type Counts, DAYS, ERASE, LOOK, type Request } from './erase.ts';
+import { type Counts, ERASE, LOOK, type Request } from './erase.ts';
 import type { Found } from './find.ts';
 import type { Rules } from './kept.ts';
 
@@ -292,5 +292,3 @@ async function shown(tx: Tx, row: Request): Promise<RequestPage> {
     progress: work ? { percent: work.progress, doing: work.doing } : null,
   };
 }
-
-export { DAYS };

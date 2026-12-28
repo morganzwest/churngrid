@@ -20,7 +20,7 @@ export const LOOK = 'find-record';
 /** The queue runs nothing else of the workspace beside it. */
 export const ERASE = 'erase';
 /** How many days somebody has to replace a version that learned from an erased record (FR-154). */
-export const DAYS = 30;
+const DAYS = 30;
 const Refs = z.object({ request: z.string() });
 export type Request = typeof recordRequests.$inferSelect;
 
