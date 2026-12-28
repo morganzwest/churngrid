@@ -217,6 +217,9 @@ function WhatGoes({ found, noun }: { found: Found; noun: string }) {
             </li>
           )}
           <li>The name and the ID, wherever people wrote them in notes and reasons.</li>
+          <li>
+            Files that somebody is adding now, and connections that are not saved yet. Those have to be begun again.
+          </li>
         </ul>
       </div>
       <div>
@@ -226,6 +229,10 @@ function WhatGoes({ found, noun }: { found: Found; noun: string }) {
             {found.versions.length === 0
               ? 'Every version. None learned from it.'
               : `What was learned from it, by ${learned}. A version keeps patterns and not rows, but it still has to be replaced within 30 days. After that it cannot be put live.`}
+          </li>
+          <li>
+            Rows with the ID written in another way, such as 00123 for 123. They count as somebody else. Look for those
+            as well if you had any.
           </li>
           <li>
             The ID in the audit trail, and nothing else about this {noun}. If your IDs are names or email addresses,

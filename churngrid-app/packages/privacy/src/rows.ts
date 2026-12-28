@@ -72,8 +72,14 @@ export async function eraseKept(tx: Tx, record: Pick<Traced, 'ids' | 'words' | '
           or(inArray(hubspotCalls.recordId, its), inArray(hubspotCalls.objectId, its)),
         ),
       );
-    await cleanSettings(tx, goal, 'recipe', (body) => withoutSpellings(body as Recipe, words, identifying));
   }
+  // Of every question, because it can be joined to the records of another one
+  const recipes = await tx
+    .selectDistinct({ goal: settingVersions.goalId })
+    .from(settingVersions)
+    .where(eq(settingVersions.kind, 'recipe'));
+  for (const { goal } of recipes)
+    await cleanSettings(tx, goal, 'recipe', (body) => withoutSpellings(body as Recipe, words, identifying));
   const clean = (text: string) => without(text, words).slice(0, LONGEST);
   for (const row of await tx.select().from(settingVersions)) {
     const note = clean(row.note);
@@ -141,19 +147,27 @@ async function cleanSettings(
   }
 }
 
+/** What people do about these records. */
+export async function eraseActions(tx: Tx, ids: Traced['ids']): Promise<void> {
+  for (const [goal, its] of ids)
+    await tx.delete(actions).where(and(eq(actions.goalId, goal), inArray(actions.recordId, its)));
+}
+
 /** What the application can delete by itself: what others answered, what is worked out again, and what waits. */
 export async function eraseRest(tx: Tx, request: string, record: Traced): Promise<void> {
   const { ids, words, identifying, companies, notes, tables } = record;
   const goals = [...ids.keys()];
   const every = [...new Set([...ids.values()].flat())];
-  await tx
-    .delete(webhookCalls)
-    .where(
-      and(
-        isNotNull(webhookCalls.body),
-        sql`${webhookCalls.body}::jsonb -> 'data' ->> 'record_id' = any(${list(every)})`,
-      ),
-    );
+  for (const [goal, its] of ids)
+    await tx
+      .delete(webhookCalls)
+      .where(
+        and(
+          isNotNull(webhookCalls.body),
+          sql`${webhookCalls.body}::jsonb ->> 'goal' = ${goal}`,
+          sql`${webhookCalls.body}::jsonb -> 'data' ->> 'record_id' = any(${list(its)})`,
+        ),
+      );
   const numbers = companies.flatMap((c) => companyNumber(c) ?? []);
   if (numbers.length > 0) await tx.delete(companyAnswers).where(inArray(companyAnswers.number, numbers));
   const keys = [...new Set(notes)];
@@ -169,8 +183,7 @@ export async function eraseRest(tx: Tx, request: string, record: Traced): Promis
   await tx.delete(dataChecks).where(inArray(dataChecks.goalId, goals));
   // The run that follows looks again
   await tx.delete(watches).where(inArray(watches.goalId, goals));
-  for (const [goal, its] of ids)
-    await tx.delete(actions).where(and(eq(actions.goalId, goal), inArray(actions.recordId, its)));
+  await eraseActions(tx, ids);
   for (const { id, note } of await tx
     .select({ id: actions.id, note: actions.note })
     .from(actions)

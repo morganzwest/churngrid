@@ -13,7 +13,7 @@ import { exported } from './export.ts';
 import { eraseDataset, eraseTable, type Kept, rowsIn, type WithKeeper } from './files.ts';
 import { batchesWith, findRecord, foundFor, idsNamed, learnedFrom, RECORD, type Traced, versionsOf } from './find.ts';
 import { sweep } from './old.ts';
-import { eraseKept, eraseLinks, eraseRest, type Went } from './rows.ts';
+import { eraseActions, eraseKept, eraseLinks, eraseRest, type Went } from './rows.ts';
 
 const { datasets, jobs, modelVersions, recordRequests, runs } = schema;
 export const LOOK = 'find-record';
@@ -226,6 +226,8 @@ export const erase = (o: WithKeeper): Handler => ({
           .update(recordRequests)
           .set({ state: 'done', recordId: null, found: null, problem: null, counts, endedAt: sql`now()` })
           .where(eq(recordRequests.id, asked.id));
+        // Somebody may have saved one from a page that they had opened before its scores went
+        await eraseActions(tx, record.ids);
         await afterRows(tx, tenant, [...record.tables.keys()]);
         await over(tx, asked.id, 'erasure.failed');
         await tell(tx, tenant, { kind: 'erasure.done', ref: asked.id });

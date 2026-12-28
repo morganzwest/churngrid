@@ -101,11 +101,18 @@ it('finds everything about a client, before anybody confirms', async () => {
   await act(gone.id, 'Ask how they are');
   await act(left, `Knows ${gone.name} well`);
   expect((await lookedAhead())?.movers.map((m) => m.record)).toContain(gone.id);
-  await a.s.t.asAdmin((admin) => admin`update churngrid.promotions set reason = ${`It finds ${gone.name} in time`}`);
+  await a.s.t.asAdmin(async (admin) => {
+    const said = `It finds ${gone.name} in time`;
+    await admin`update churngrid.promotions set reason = ${said}`;
+    await admin`update churngrid.model_versions set note = ${said}`;
+    await admin`update churngrid.setting_versions set note = ${said}`;
+    await admin`update churngrid.workspaces set about = ${said}`;
+  });
   await reported();
   const found = await places(a.s, who, gone.words);
   const tables = ['actions', 'batches', 'ledger_entries', 'promotions', 'record_changes', 'scores', 'single_scores'];
-  for (const table of [...tables, 'watches']) expect(found).toContain(table);
+  for (const table of [...tables, 'model_versions', 'setting_versions', 'watches', 'workspaces'])
+    expect(found).toContain(table);
   for (const folder of ['snapshots/', 'datasets/', 'runs/', 'batches/', report.id])
     expect(found.join()).toContain(folder);
 
