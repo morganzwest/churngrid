@@ -67,7 +67,7 @@ def sent(
         if join.table in joins and (join.table in unmatched or not given.get(join.table, ["gone"]))
     ]
     if _already(data_map, one, today):
-        warnings.append(_warning(data_map.outcome.column, "The outcome of this record is known already."))
+        warnings.append(_warning(data_map.outcome.column, "The outcome of this record has happened already."))
     return made, warnings
 
 
@@ -134,7 +134,7 @@ def _impossible(data_map: DataMap, one: OneRecord, today: date) -> Iterator[tupl
 def _already(data_map: DataMap, one: OneRecord, today: date) -> bool:
     value = one.record.get(data_map.outcome.column)
     if data_map.outcome.kind == "yes_no":
-        return isinstance(value, bool)
+        return value is True
     day = _day(value)
     return day is not None and day <= today
 

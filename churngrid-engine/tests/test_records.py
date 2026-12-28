@@ -506,6 +506,8 @@ def test_yes_or_no_with_the_day_it_was_recorded() -> None:
     assert past.rows.select(RECORD, AS_OF, OUTCOME).rows() == [("R1", MARCH, True), ("R2", JUNE, False)]
     assert past.dated
     assert HAPPENED not in past.rows.columns
+    # A "no" can still become a "yes"
+    assert everyone(given)[RECORD].to_list() == ["R2", "R3"]
 
 
 def test_yes_or_no_without_a_day_is_not_dated() -> None:

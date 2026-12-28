@@ -499,7 +499,7 @@ def test_a_firm_without_contracts() -> None:
 
 def test_nobody_is_left_to_score() -> None:
     outcome = {"kind": "yes_no", "column": "renews", "at": None}
-    for each, there in ((lambda i, _: {"renews": i % 3 > 0 if i else None}, False), (lambda i, _: {}, True)):
+    for each, there in ((lambda i, _: {"renews": i > 0}, False), (lambda *_: {"renews": True}, True)):
         found = lines(firm(each=each, map=used(renews="role", outcome=outcome)))
         assert ("nobody" in found) == there
 

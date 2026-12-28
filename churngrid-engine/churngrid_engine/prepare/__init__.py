@@ -48,8 +48,8 @@ def prepare(ready: Ready, refs: pl.DataFrame, now: bool = False) -> Facts:
 
 
 def everyone(ready: Ready) -> pl.DataFrame:
-    """Every record that is active today, each with today. Not those who have yet to start, or whose outcome
-    is known."""
+    """Every record that is active today, each with today. Not those who have yet to start, or for whom the
+    outcome has happened. A "no" says that it has not."""
     asked, newest = ready.asked, ready.main.newest
     outcome = asked.map.outcome
     today = pl.lit(asked.today)
@@ -57,7 +57,7 @@ def everyone(ready: Ready) -> pl.DataFrame:
         when = pl.col(called("day", outcome.column))
         open_ = when.is_null() | (when > today)
     else:
-        open_ = pl.col(called("yes", outcome.column)).is_null()
+        open_ = pl.col(called("yes", outcome.column)).ne_missing(1)
     if asked.map.start:
         start = pl.col(called("day", asked.map.start))
         open_ = open_ & (start.is_null() | (start <= today))

@@ -85,9 +85,9 @@ def test_what_is_missing_is_unknown_and_said() -> None:
 
 def test_a_record_with_an_outcome_is_scored_with_a_warning() -> None:
     _, warnings = send({"left": date(2026, 11, 1)})
-    assert "The outcome of this record is known already." in warnings
+    assert "The outcome of this record has happened already." in warnings
     _, warnings = send({"left": date(2027, 1, 1)})
-    assert "The outcome of this record is known already." not in warnings
+    assert "The outcome of this record has happened already." not in warnings
 
 
 def test_a_record_that_makes_no_sense_is_refused_with_every_reason() -> None:
