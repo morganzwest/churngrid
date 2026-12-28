@@ -8,6 +8,7 @@ import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
+import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
 import { Lists, Scores } from '@churngrid/scores';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
@@ -59,6 +60,7 @@ const services = () => {
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
     lists: new Lists(parts),
+    notifications: new Notifications(parts),
   };
 };
 let n = 0;
@@ -304,6 +306,8 @@ describe('every route in an organisation', () => {
       'POST /invitations/withdraw': 'team',
       'POST /members/role': 'team',
       'POST /members/remove': 'team',
+      'GET /emails': 'read',
+      'POST /emails': 'read',
       'GET /sign-on': 'team',
       'POST /sign-on/domains': 'team',
       'POST /sign-on/domains/check': 'team',
@@ -324,6 +328,8 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/audit/people': 'audit',
       'POST /workspaces/:workspace/audit/check': 'audit',
       'POST /workspaces/:workspace/audit/copy': 'audit',
+      'GET /workspaces/:workspace/notifications': 'read',
+      'POST /workspaces/:workspace/notifications/read': 'read',
       'GET /workspaces/:workspace/keys': 'keys',
       'POST /workspaces/:workspace/keys': 'keys',
       'POST /workspaces/:workspace/keys/replace': 'keys',

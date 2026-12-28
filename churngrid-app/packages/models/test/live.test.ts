@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { newId } from '@churngrid/contract';
 import { asc, schema } from '@churngrid/db';
 import { read } from '@churngrid/ledger';
+import { Notifications } from '@churngrid/notifications';
 import type { Workspace } from '@churngrid/sources';
-import { startDatabase, type TestDatabase } from '@churngrid/testing';
+import { makeMember, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fault } from '../../sources/test/start.ts';
@@ -143,6 +144,30 @@ it('waits for a second person, who is never the one who asked', async () => {
   await goingLive.put(f.me, { ...f.form(1, 2), reason: REASON });
   await goingLive.refuse(f.colleague, { ...f.form(1), reason: 'Not needed' });
   expect(await f.stages()).toEqual(['retired', 'live']);
+});
+
+it('tells those who can approve, and then whoever asked', async () => {
+  const f = await firm();
+  const notifications = new Notifications(t);
+  const [asks, decides] = [await makeMember(t, f.me.orgId, 'admin'), await makeMember(t, f.me.orgId, 'owner')];
+  const as = (id: string): Workspace => ({ ...f.me, actor: { ...f.me.actor, id } });
+  const told = async (id: string) =>
+    (await notifications.list(as(id), 'owner')).notes.map((n) => [n.kind, n.about, n.person, n.read]);
+  await f.add('good');
+  await goingLive.needApproval(f.me, { on: true });
+  const ask = () => goingLive.put(as(asks), { ...f.form(1), reason: REASON });
+  await ask();
+  expect(await told(asks)).toEqual([]);
+  expect(await told(decides)).toEqual([['model.asked', '1', asks, false]]);
+  await goingLive.withdraw(as(asks), f.form(1));
+  expect(await told(decides)).toEqual([['model.asked', '1', asks, true]]);
+  await ask();
+  await goingLive.refuse(as(decides), { ...f.form(1), reason: 'Too few in the test' });
+  expect(await told(asks)).toEqual([['model.refused', '1', decides, false]]);
+  await ask();
+  await goingLive.approve(as(decides), f.form(1));
+  expect((await told(asks))[0]).toEqual(['model.approved', '1', decides, false]);
+  expect((await told(decides)).map(([, , , read]) => read)).toEqual([true, true, true]);
 });
 
 it('is nobody’s from another organisation', async () => {

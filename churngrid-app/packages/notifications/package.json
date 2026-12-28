@@ -1,0 +1,17 @@
+{
+  "name": "@churngrid/notifications",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@churngrid/contract": "workspace:*",
+    "@churngrid/db": "workspace:*",
+    "@churngrid/ledger": "workspace:*"
+  },
+  "devDependencies": {
+    "@churngrid/testing": "workspace:*"
+  }
+}

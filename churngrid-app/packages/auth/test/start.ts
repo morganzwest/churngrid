@@ -16,9 +16,10 @@ export async function start(options: Partial<AuthOptions> = {}) {
   const t = await startDatabase();
   let clock = Date.parse('2026-03-02T09:00:00Z');
   const now = () => options.now?.().getTime() ?? clock;
+  const vault = new Vault(new LocalKey(randomBytes(32)));
   const auth = new Auth({
     db: t.db,
-    vault: new Vault(new LocalKey(randomBytes(32))),
+    vault,
     outside: NOTHING_OUTSIDE,
     address: 'https://churngrid.example',
     breached: async () => false,
@@ -78,5 +79,5 @@ export async function start(options: Partial<AuthOptions> = {}) {
     auth.second.finish(session, { kind: 'recovery', code: value, trust: false }, from());
   const trail = (orgId: string) =>
     t.db.withTenant({ orgId, actor: ACTOR }, async (tx) => (await read(tx)).map((e) => `${e.type}: ${e.text}`));
-  return { t, auth, pass, from, code, wrong, fault, post, signIn, join, ready, give, recover, trail, now };
+  return { t, auth, vault, pass, from, code, wrong, fault, post, signIn, join, ready, give, recover, trail, now };
 }

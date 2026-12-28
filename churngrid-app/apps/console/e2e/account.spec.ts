@@ -38,6 +38,28 @@ const askOnce = async (page: Page, path: string) => {
   });
 };
 
+test('somebody chooses which emails they get', async ({ page }) => {
+  await signedIn(page);
+  await page.getByRole('link', { name: 'Your account' }).click();
+  const names = page.getByRole('switch', { name: 'New spellings of names wait for approval' });
+  await expect(names).toBeChecked();
+  await names.click();
+  await expect(page.getByText('You will not get these emails')).toBeVisible();
+  await looksRight(page);
+  await page.reload();
+  await expect(page.getByRole('switch', { name: 'ChurnGrid paused a webhook' })).toBeChecked();
+  await expect(names).not.toBeChecked();
+  // Refused, it goes back to what it was
+  await page.route('**/api/organisations/*/emails', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 403, contentType: 'application/problem+json', body: '{"detail":"Not now."}' })
+      : route.fallback(),
+  );
+  await names.click();
+  await expect(page.getByText('Not now.')).toBeVisible();
+  await expect(names).not.toBeChecked();
+});
+
 test('a passkey is added, signs in alone, and can be removed', async ({ page, context }) => {
   const finger = await withReader(page);
   await signedIn(page);

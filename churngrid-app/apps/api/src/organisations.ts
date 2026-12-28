@@ -8,6 +8,8 @@ import {
   KEY_DAYS,
   KEY_PERMISSIONS,
   type KeyPermission,
+  NOTICE_GROUPS,
+  type NoticeGroup,
   ROLES,
   SIGN_INS,
   WEBHOOK_EVENTS,
@@ -20,7 +22,7 @@ import { maps } from './maps.ts';
 import { models } from './models.ts';
 import { outside } from './outside.ts';
 import { recipes } from './recipes.ts';
-import { inside, mayReach, nothing, type Route, route, text } from './route.ts';
+import { inside, known, mayReach, nothing, type Route, route, text } from './route.ts';
 import { scores } from './scores.ts';
 
 const id = z.strictObject({ id: text });
@@ -342,6 +344,26 @@ const webhooks: Record<string, Route<unknown>> = {
     return { removed: true };
   }),
 };
+/** What somebody is told in a workspace (T9.5). Only ever about their own, so everybody may ask. */
+const notifications: Record<string, Route<unknown>> = {
+  'GET /notifications': route('read', nothing, async ({ auth, notifications }, place) => {
+    const { notes, unread } = await notifications.list(inside(place), place.role);
+    const named = await known(
+      auth,
+      place,
+      notes.map((n) => n.person),
+    );
+    return { notes: notes.map(named), unread };
+  }),
+  'POST /notifications/read': route(
+    'read',
+    z.strictObject({ ids: z.array(text).max(50) }),
+    async ({ notifications }, place, form) => {
+      await notifications.read(inside(place), form.ids);
+      return done;
+    },
+  ),
+};
 const inWorkspace = (routes: Record<string, Route<unknown>>) =>
   Object.fromEntries(Object.entries(routes).map(([name, r]) => [name.replace(' ', ' /workspaces/:workspace'), r]));
 
@@ -383,6 +405,15 @@ export const ROUTES: Record<string, Route<unknown>> = {
     await auth.organisations.remove(place, form.id);
     return { removed: true };
   }),
+  'GET /emails': route('read', nothing, ({ notifications }, place) => notifications.choices(place.tenant, place.role)),
+  'POST /emails': route(
+    'read',
+    z.strictObject({ group: z.enum(Object.keys(NOTICE_GROUPS) as [NoticeGroup]), on: z.boolean() }),
+    async ({ notifications }, place, form) => {
+      await notifications.choose(place.tenant, form);
+      return done;
+    },
+  ),
   ...signOn,
   ...directory,
   ...trail,
@@ -396,4 +427,5 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(models),
   ...inWorkspace(scores),
   ...inWorkspace(outside),
+  ...inWorkspace(notifications),
 };

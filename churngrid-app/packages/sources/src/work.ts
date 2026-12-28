@@ -17,6 +17,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, lte, ne, or, schema, sql, type Tx } from '@churngrid/db';
 import { Busy, type Inside } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
+import { over, tell } from '@churngrid/notifications';
 import { CannotDo, type Handler, type Json, NotYet, TryAgain, type Work } from '@churngrid/queue';
 import type { Item } from '@churngrid/storage';
 import type { TokenMaker } from '@churngrid/tokens';
@@ -299,6 +300,8 @@ const copy = (o: Parts, copied: Copied): Handler => ({
             // Asking again every night with a password that is wrong could lock the account
             .set({ status: 'failed', problem, ...(failed === 'sign-in-refused' ? { dueAt: null } : {}) })
             .where(eq(sources.id, id));
+          await tell(tx, tenant, { kind: 'source.failed', ref: id });
+          await over(tx, id, 'source.changed');
           await append(tx, tenant, { type: 'source.failed', text: `Copying failed: ${problem.title}`, ref: id });
         },
       };
@@ -324,6 +327,9 @@ const copy = (o: Parts, copied: Copied): Handler => ({
             goal: null,
             data: { source_id: id, source: from.source.name },
           });
+          await tell(tx, tenant, { kind: 'source.changed', ref: id });
+          // Whatever was wrong with it before, this is what somebody has to do now
+          await over(tx, id, 'source.failed');
           // It is needed again once that is done
           if (upload)
             await tx
@@ -372,6 +378,7 @@ const copy = (o: Parts, copied: Copied): Handler => ({
           const added = tables[table.id]?.added;
           if (added) await tx.update(sourceTables).set({ added }).where(eq(sourceTables.id, table.id));
         }
+        await over(tx, id);
         // It has done its work, so it does not stay for the rest of the day
         if (upload) await tx.update(uploads).set({ expiresAt: sql`now()` }).where(eq(uploads.id, upload.id));
         if (connection) {
@@ -404,6 +411,10 @@ const copy = (o: Parts, copied: Copied): Handler => ({
       .set({ status: 'failed', problem: known ?? words })
       .where(and(eq(sources.id, id), isNull(sources.removedAt)))
       .returning({ id: sources.id });
+    if (stopped[0] && how === 'failed') {
+      await tell(tx, tenant, { kind: 'source.failed', ref: id });
+      await over(tx, id, 'source.changed');
+    }
     if (stopped[0])
       await append(tx, tenant, {
         type: 'source.failed',

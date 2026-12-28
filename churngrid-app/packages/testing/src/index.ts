@@ -1,4 +1,4 @@
-import { type Actor, newId } from '@churngrid/contract';
+import { type Actor, newId, type Role } from '@churngrid/contract';
 import { connect, type Db, migrate, prepareRoles, schema, type Tenant } from '@churngrid/db';
 import postgres from 'postgres';
 import { PASSWORD, postgresServer } from './containers.ts';
@@ -90,6 +90,16 @@ export async function oneAtATime(admin: string, work: () => Promise<unknown>): P
   } finally {
     await server.end();
   }
+}
+
+/** Somebody who belongs to it, for what looks at who people are. Gives their ID. */
+export async function makeMember(t: TestDatabase, orgId: string, role: Role, id: string = newId('user')) {
+  await t.asAdmin(async (admin) => {
+    const email = `${id}@harbour.example`.toLowerCase();
+    await admin`insert into churngrid.users (id, email, name) values (${id}, ${email}, 'Marta Ellis')`;
+    await admin`insert into churngrid.memberships (org_id, user_id, role) values (${orgId}, ${id}, ${role})`;
+  });
+  return id;
 }
 
 /** A made-up organisation with one workspace. */

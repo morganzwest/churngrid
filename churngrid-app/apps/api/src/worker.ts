@@ -1,10 +1,11 @@
 /** Runs what waits in the queue, and what the installation does by the clock. */
 import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
+import { sendDue as sendNotifications, tidy as tidyNotifications } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
 import { allWork, scoreDue } from '@churngrid/scores';
 import { syncDue, tidy } from '@churngrid/sources';
-import { sendDue, tidy as tidyWebhooks } from '@churngrid/webhooks';
+import { sealAddresses, sendDue, tidy as tidyWebhooks } from '@churngrid/webhooks';
 import { makeParts, readSettings } from './settings.ts';
 
 const settings = readSettings();
@@ -33,6 +34,19 @@ const worker = new Worker({
             everySeconds: 2,
             run: async (signal) => void (await auth.sendWaiting((m) => mailer.send(m), signal)),
           },
+          'send-notifications': {
+            everySeconds: 15,
+            run: (signal) =>
+              sendNotifications(
+                {
+                  db,
+                  address: settings.CHURNGRID_ADDRESS,
+                  reach: (tenant, user) => auth.reach(tenant, user),
+                  send: (m) => mailer.send(m),
+                },
+                signal,
+              ),
+          },
         }
       : {}),
     'score-everyone': { everySeconds: 900, run: () => scoreDue(db) },
@@ -44,6 +58,8 @@ const worker = new Worker({
     'answer-hubspot': { everySeconds: 2, run: (signal) => parts.evaluations.finishDue(say, signal) },
     'tidy-hubspot': { everySeconds: 3600, run: () => parts.evaluations.tidy() },
     'tidy-webhooks': { everySeconds: 3600, run: () => tidyWebhooks(db) },
+    'tidy-notifications': { everySeconds: 3600, run: () => tidyNotifications(db) },
+    'seal-webhooks': { everySeconds: 3600, run: () => sealAddresses(parts) },
     'wrap-keys': { everySeconds: 3600, run: async () => void (await vault.wrapAgain(db)) },
   },
   log: say,

@@ -9,6 +9,8 @@ type Common = {
   icon?: Icon;
   /** Says so, turns, and cannot be pressed twice. */
   busy?: boolean;
+  /** Something new is behind it. The label says so in words. */
+  dot?: boolean;
   /** Why it cannot be used, such as the role that can (FR-3). */
   why?: string | undefined;
 };
@@ -16,7 +18,7 @@ export type ButtonProps = Common &
   Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-label'> &
   ({ children: ReactNode; label?: never } | { children?: never; label: string; icon: Icon });
 
-export function Button({ kind, small, icon, busy, why, label, children, className, ...rest }: ButtonProps) {
+export function Button({ kind, small, icon, busy, dot, why, label, children, className, ...rest }: ButtonProps) {
   const Icon = busy ? Busy : icon;
   const classes = ['btn', kind, small && 'sm', !children && 'icon', className].filter(Boolean).join(' ');
   return (
@@ -31,6 +33,7 @@ export function Button({ kind, small, icon, busy, why, label, children, classNam
     >
       {Icon && <Icon className={busy ? 'ic spin' : 'ic'} />}
       {children && <span>{children}</span>}
+      {dot && <span className="dot" />}
     </button>
   );
 }

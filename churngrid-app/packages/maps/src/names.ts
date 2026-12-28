@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { DataMap, Join, NameLinks } from '@churngrid/contract';
 import { and, asc, count, desc, eq, inArray, isNull, notInArray, or, schema, sql, type Tx } from '@churngrid/db';
+import { over } from '@churngrid/notifications';
 import { aboutOf, whatOf } from './counts.ts';
 import type { Workspace } from './parts.ts';
 
@@ -109,6 +110,26 @@ export async function listNames(
       link: link && { record: link.record, person: link.person, at: link.decidedAt },
     })),
   };
+}
+/** Whether any of these names, or of all there are, has something close and was not decided about. */
+export async function anyWaits(tx: Tx, goalId: string, map: DataMap, join: Join, names?: string[]): Promise<boolean> {
+  const { link, here } = await guesses(tx, goalId, map, join);
+  const [one] = await tx
+    .select({ name: nameGuesses.name })
+    .from(nameGuesses)
+    .leftJoin(nameLinks, link)
+    .where(and(here, eq(state, 'wait'), names && sql`${nameGuesses.name} = any(${sql.param(names)}::text[])`))
+    .limit(1);
+  return one !== undefined;
+}
+/**
+ * Whoever was told that names wait has nothing left to do once none does. A decision counts from when it is saved, and
+ * until then it can still be thrown away.
+ */
+export async function overIfNone(tx: Tx, goalId: string, map: DataMap, table: string): Promise<void> {
+  const join = byName(map).find((j) => j.on && j.table === table);
+  if (join && ((await namesTouched(tx, goalId)) || (await anyWaits(tx, goalId, map, join)))) return;
+  await over(tx, table, 'names.waiting');
 }
 export async function guessOf(tx: Tx, map: DataMap, join: Join, name: string) {
   const [guess] = await tx

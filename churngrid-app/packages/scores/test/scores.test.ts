@@ -2,14 +2,15 @@ import { newId } from '@churngrid/contract';
 import { and, eq, schema, sql } from '@churngrid/db';
 import type { Outside } from '@churngrid/egress';
 import { save } from '@churngrid/settings';
+import { makeMember } from '@churngrid/testing';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fault, somebody, type Workspace } from '../../sources/test/start.ts';
-import { Lists, lastScore, scoreDue } from '../src/index.ts';
+import { allWork, Lists, lastScore, scoreDue } from '../src/index.ts';
 import { scoreAll } from '../src/work.ts';
 import { ADDRESS, startScores } from './start.ts';
 
-const { jobs, ledgerEntries, runs, scores, webhookCalls } = schema;
+const { jobs, ledgerEntries, notifications, runs, scores, webhookCalls } = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let made: Awaited<ReturnType<typeof a.live>>;
 beforeAll(async () => {
@@ -309,6 +310,21 @@ it('gets there when a run fails half way, and when two are asked for at once', a
   expect((await a.scores.rows(who, { record: page.first[0]?.id ?? '' })).tables[0]?.rows).toHaveLength(4);
 });
 
+it('tells people when it does not finish, until it has', async () => {
+  const { who, goal } = made;
+  await makeMember(a.s.t, who.orgId, 'analyst');
+  const told = () =>
+    inside(who, (tx) =>
+      tx.select({ over: notifications.overAt }).from(notifications).where(eq(notifications.kind, 'run.failed')),
+    );
+  const { score } = allWork({ ...a.s.parts, engine: a.s.parts.reader, outside: {} as Outside, address: ADDRESS });
+  await inside(who, async (tx) => score?.stopped?.(tx, who, 'failed', null, { goal, why: 'sync', run: newId('run') }));
+  expect(await told()).toEqual([{ over: null }]);
+  await a.scores.scoreEveryone(who, { goal });
+  await a.scored(who);
+  expect(await told()).toEqual([{ over: expect.any(Date) }]);
+});
+
 it('stops when somebody asks, and tries a failed day again a few times only', async () => {
   const { who, goal } = made;
   const before = (await a.scores.overview(who)).run;
@@ -318,7 +334,8 @@ it('stops when somebody asks, and tries a failed day again a few times only', as
   await expect.poll(() => status('running'), { timeout: 20_000, interval: 20 }).toBe(1);
   // Another waits behind it, and both are meant
   await inside(who, (tx) => scoreAll(tx, who, goal, 'sync'));
-  expect(await status('waiting')).toBe(1);
+  // The worker takes it for a moment, to see that it is not its turn
+  await expect.poll(() => status('waiting'), { interval: 20 }).toBe(1);
   await a.scores.stop(who, { goal });
   const page = await a.scored(who);
   expect(page).toMatchObject({ run: before, scoring: { stopping: false, problem: null } });

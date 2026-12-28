@@ -1,6 +1,8 @@
 import { eq, schema, sql } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
+import { Notifications } from '@churngrid/notifications';
 import { NoSuchFile } from '@churngrid/storage';
+import { makeMember } from '@churngrid/testing';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fault, somebody, trail, type Workspace } from '../../sources/test/start.ts';
 import { Models } from '../src/index.ts';
@@ -20,6 +22,7 @@ const inside = <T>(who: Workspace, work: Parameters<typeof a.s.t.db.withTenant<T
 
 it('checks the data, leaves out what gives the answer away, trains a version and shows how good it is', async () => {
   const { who, goal } = await a.mapped();
+  await makeMember(a.s.t, who.orgId, 'analyst', who.actor.id);
   // Nobody can train before the data was looked at
   expect(await fault(a.models.train(who, { goal, methods: [...ALL], note: '' }))).toBeDefined();
   let page = await a.checked(who, goal);
@@ -61,6 +64,9 @@ it('checks the data, leaves out what gives the answer away, trains a version and
   ]);
   expect(begun.filter((b) => b.status === 'fulfilled')).toHaveLength(1);
   expect(await a.ended(who)).toMatchObject({ status: 'done', version: 1, problem: null, person: who.actor.id });
+  expect(await new Notifications(a.s.t).list(who, 'analyst')).toMatchObject({
+    notes: [{ kind: 'model.ready', about: '1', page: 'versions/1' }],
+  });
 
   page = await a.checked(who, goal);
   expect(page.versions).toHaveLength(1);

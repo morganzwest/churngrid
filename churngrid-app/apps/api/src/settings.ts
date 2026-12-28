@@ -8,6 +8,7 @@ import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
+import { Notifications } from '@churngrid/notifications';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, Lists, lastScore, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
@@ -203,6 +204,7 @@ export function makeParts(s: Settings) {
     goingLive: new GoingLive({ db }, afterLive),
     scores: new Scores({ db, store }, copies),
     lists: new Lists({ db }),
+    notifications: new Notifications({ db }),
     anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),
     reader: new Inside(s.CHURNGRID_READER),

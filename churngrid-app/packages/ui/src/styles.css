@@ -1945,6 +1945,9 @@ p.inset,
 .menu .note {
   align-items: flex-start;
 }
+.menu p {
+  margin: 6px 9px;
+}
 .tip {
   position: fixed;
   inset: auto;

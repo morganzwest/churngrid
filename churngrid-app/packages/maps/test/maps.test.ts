@@ -1,5 +1,7 @@
 /** The Data map page with everything behind it: the database, storage, the worker and the real reader. */
 import { schema } from '@churngrid/db';
+import { Notifications } from '@churngrid/notifications';
+import { makeMember } from '@churngrid/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fault, looked, send, settled, trail, type Workspace } from '../../sources/test/start.ts';
 import { COLUMNS, calls, clients, csv, startMaps } from './start.ts';
@@ -153,16 +155,62 @@ describe('one map from the first suggestion to the third version', () => {
     ]);
   });
   it('counts again after a new copy, and a new spelling waits for a person', async () => {
+    await makeMember(a.s.t, who.orgId, 'analyst', who.actor.id);
+    const notifications = new Notifications(a.s.t);
+    const again = async (rows: unknown[][]) => {
+      const upload = await send(a.s, who, 'Calls.csv', csv(['Called on', 'Company', 'Kind'], rows));
+      await looked(a.s, who, upload);
+      await a.s.sources.replace(who, { id: callSource, upload });
+      await settled(a.s, who, callSource);
+      await a.ready(who);
+      return notifications.list(who, 'analyst');
+    };
+    // More rows with names that are known, and one that is like no client at all, need nobody
+    const known = [...calls, ['2025-03-01', 'Zzyzx Quarry', 'a'], ['2025-03-01', '0000', 'a']];
+    expect((await again(known)).notes).toEqual([]);
     const more = [...calls, ['2025-03-01', 'Cedar Alder', 'a'], ['2025-03-02', 'Cedar Alder', 'a']];
-    const upload = await send(a.s, who, 'Calls.csv', csv(['Called on', 'Company', 'Kind'], more));
-    await looked(a.s, who, upload);
-    await a.s.sources.replace(who, { id: callSource, upload });
-    await settled(a.s, who, callSource);
+    // Also while a draft joins the table by something else, because its rows are left out of what is in use
+    await a.maps.change(who, { goal, change: { set: 'join-column', table: call, column: 'Kind' } });
+    expect((await again(more)).notes).toMatchObject([{ kind: 'names.waiting', about: 'Calls', page: 'map' }]);
+    await a.maps.discard(who, { goal });
+    const [first] = (await notifications.list(who, 'analyst')).notes;
+    await notifications.read(who, [first?.id ?? '']);
+    // It still waits, and that is not news
+    expect(await again([...more, ['2025-03-03', 'Cedar Alder', 'b']])).toMatchObject({ unread: 0 });
     const page = await a.ready(who);
-    expect(page.joins[call]?.counted).toMatchObject({ rows: 45, names: { yes: 42, no: 1, wait: 1 } });
+    expect(page.joins[call]?.counted).toMatchObject({ rows: 46, names: { yes: 42, no: 1, wait: 1 } });
     expect((await a.maps.names(who, { table: call, state: 'wait', page: 0 })).names).toMatchObject([
-      { name: 'Cedar Alder', rows: 2, close: 'close' },
+      { name: 'Cedar Alder', rows: 3, close: 'close' },
     ]);
+  });
+  it('says so too when the client comes after the name, until every one of them is decided', async () => {
+    const told = () => new Notifications(a.s.t).list(who, 'analyst');
+    const replace = async (id: string, head: string[], rows: unknown[][]) => {
+      const upload = await send(a.s, who, 'New.csv', csv(head, rows));
+      await looked(a.s, who, upload);
+      await a.s.sources.replace(who, { id, upload });
+      await settled(a.s, who, id);
+      await a.ready(who);
+    };
+    const later = ['2025-03-04', 'Quillfeather Mills', 'a'];
+    await replace(callSource, ['Called on', 'Company', 'Kind'], [...calls, ['2025-03-01', 'Cedar Alder', 'a'], later]);
+    expect((await told()).unread).toBe(0);
+    await replace(mainSource, COLUMNS, [...clients, ['C-2000', 'Quillfeather Mills Ltd', 'ACC900', '2024-01-01', 90]]);
+    expect((await told()).unread).toBe(1);
+    const naming = await a.naming(who, goal, call);
+    const both = async () => {
+      await a.maps.decide(who, { ...naming, name: 'Quillfeather Mills', record: 'C-2000' });
+      await a.maps.decide(who, { ...naming, name: 'Cedar Alder', record: null });
+    };
+    await both();
+    // Nothing is joined by it before it is saved, and it can be thrown away
+    expect((await told()).unread).toBe(1);
+    await a.maps.discard(who, { goal });
+    await a.ready(who);
+    expect((await told()).unread).toBe(1);
+    await both();
+    await a.maps.save(who, { goal, note: 'New names' });
+    expect((await told()).unread).toBe(0);
   });
   it('is out of reach of any other organisation', async () => {
     const { who: other, goal: own } = await a.newcomer();

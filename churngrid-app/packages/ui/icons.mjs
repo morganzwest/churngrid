@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const from = process.argv[2];
 // Ours on the left, Carbon's on the right
 const NAMES = {
+  Bell: 'notification',
   Box: 'cube',
   Branch: 'branch',
   Calendar: 'calendar',

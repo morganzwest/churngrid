@@ -12,6 +12,7 @@ export { azureToken, googleToken } from './tokens.ts';
 export type Purpose =
   | 'source.credential'
   | 'webhook.secret'
+  | 'webhook.address'
   | 'hubspot.token'
   | 'accounting.token'
   | 'connection.key'

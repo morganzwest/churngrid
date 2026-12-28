@@ -9,6 +9,8 @@ import {
   type KeyDays,
   type KeyPermission,
   type Mark,
+  type NoticeGroup,
+  type NoticeKind,
   type Refusal,
   ROLES,
   type RowsKept,
@@ -69,6 +71,7 @@ export const memberships = churngrid.table('memberships', {
   externalId: text('external_id'),
   names: jsonb('names').notNull().default({}),
   changedAt: when('changed_at').defaultNow(),
+  noMail: text('no_mail').array().$type<NoticeGroup[]>().notNull().default([]),
 });
 export const scimTokens = churngrid.table('scim_tokens', {
   id: text('id').primaryKey(),
@@ -441,7 +444,10 @@ export const nameGuesses = churngrid.table('name_guesses', {
 export const webhooks = churngrid.table('webhooks', {
   id: text('id').primaryKey(),
   ...inWorkspace,
-  url: text('url').notNull(),
+  /** Only in one that was added before addresses were sealed, until the worker seals it. */
+  url: text('url'),
+  /** The ID of a sealed value, as the secret is. */
+  address: text('address'),
   events: text('events').array().$type<WebhookEvent[]>().notNull(),
   secret: text('secret').notNull(),
   createdAt: when('created_at').defaultNow(),
@@ -466,6 +472,22 @@ export const webhookCalls = churngrid.table('webhook_calls', {
   triedAt: timestamp('tried_at', { withTimezone: true }),
   answer: smallint('answer'),
   problem: text('problem'),
+});
+
+export const notifications = churngrid.table('notifications', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  userId: text('user_id').notNull(),
+  kind: text('kind').$type<NoticeKind>().notNull(),
+  ref: text('ref').notNull(),
+  person: text('person'),
+  createdAt: when('created_at').defaultNow(),
+  readAt: timestamp('read_at', { withTimezone: true }),
+  /** Since when it is put right. */
+  overAt: timestamp('over_at', { withTimezone: true }),
+  /** When it is emailed next. */
+  mailAt: timestamp('mail_at', { withTimezone: true }),
+  mailTries: smallint('mail_tries').notNull().default(0),
 });
 
 export const dataChecks = churngrid.table('data_checks', {

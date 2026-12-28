@@ -167,6 +167,7 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 2. Point at the key and press "Replace". Both keys work now, and the old one says when it ends. Revoke the old one, and the command from step 1 is refused at once.
 3. In the Webhooks tab, add `https://hooks.harbour.example:8443/churngrid` for "A source changes shape". It stands for the firm's own system, on your computer. Copy the secret, then point at the webhook and press "Send a test": you see all of what was sent, and what came back.
 4. Rename a column of the database as in step 11, sync, and open "Calls". The change is there a few seconds later.
+5. Look at the bell at the top right. It says that the columns of the source have changed, and leads to the page where you settle it. If you leave it unread, an email follows about two minutes later.
 
 **Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address (the answer names the address it came from), or a webhook to `https://192.168.1.20/`, which is in a private network.
 
@@ -186,12 +187,11 @@ Everything above is in it. Search, use the Filter button, and open an entry. "Ch
 
 ## 16. Your account and the look of it
 
-Click the person at the top right. Change the colours, see where you are signed in, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
+Click the person at the top right. Change the colours, see where you are signed in, choose which emails you get, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
 
 ## What is not there yet
 
 - **Scoring one client at once**, a new one or a "what if", and what follows from scores: actions, the forecast, reports, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
-- **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
 - **Your own time zone.** "02:00" is UK time for everybody.
 - **Scores for other systems** through the API, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
 - **Real emails.** They only appear on the emails page.

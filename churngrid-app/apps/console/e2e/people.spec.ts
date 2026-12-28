@@ -1,4 +1,17 @@
-import { alert, code, confirmed, linkTo, mailsTo, newEmail, readKey, SECOND, setUp, signIn, signUp } from './people.ts';
+import {
+  alert,
+  code,
+  confirmed,
+  linkTo,
+  mailsTo,
+  newEmail,
+  readKey,
+  SECOND,
+  setUp,
+  signedIn,
+  signIn,
+  signUp,
+} from './people.ts';
 import { expect, looksRight, test } from './test.ts';
 
 test.use({ expected: [/status of (401|410|422|429)/] });
@@ -46,6 +59,30 @@ test('somebody new makes an organisation, confirms their email and signs in', as
     await page.goto(path);
     await expect(page).toHaveURL('/sign-in');
   }
+});
+
+test('a link opens its page once somebody has signed in, and only that once', async ({ page }) => {
+  const { email, key } = await signedIn(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL('/sign-in');
+  await page.goto('/account#emails');
+  await expect(page).toHaveURL('/sign-in');
+  await signIn(page, email);
+  await page.getByLabel('Digit 1').click();
+  await page.keyboard.type(code(key, 1));
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/account#emails');
+  await expect(page.getByRole('heading', { name: 'Emails' })).toBeInViewport();
+  await page.goto('/workspaces');
+  await expect(page.getByRole('heading', { name: 'Harbour IT Support' })).toBeVisible();
+  // Where one person was is not for the next one in the same tab
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL('/sign-in');
+  await page.goto('/account#emails');
+  await expect(page).toHaveURL('/sign-in');
+  await signedIn(page);
+  await expect(page.getByRole('heading', { name: 'Harbour IT Support' })).toBeVisible();
+  await expect(page).toHaveURL('/workspaces');
 });
 
 test('each fault is beside its field, and the first has the focus', async ({ page }) => {

@@ -5,6 +5,7 @@ import type { Evaluations, HubSpot } from '@churngrid/hubspot';
 import type { Keys } from '@churngrid/keys';
 import type { Maps } from '@churngrid/maps';
 import type { GoingLive, Models } from '@churngrid/models';
+import type { Notifications } from '@churngrid/notifications';
 import type { Recipes } from '@churngrid/recipes';
 import type { Lists, Scores } from '@churngrid/scores';
 import type { Connections, Sources, Uploads } from '@churngrid/sources';
@@ -24,6 +25,7 @@ export interface Services {
   maps: Maps;
   goingLive: GoingLive;
   models: Models;
+  notifications: Notifications;
   recipes: Recipes;
   scores: Scores;
   sources: Sources;

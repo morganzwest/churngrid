@@ -55,6 +55,7 @@ const withDocker = fast
         'packages/webhooks',
         'packages/enrich',
         'packages/hubspot',
+        'packages/notifications',
       ],
       'Sources tests': ['vitest', 'run', 'packages/sources'],
       'Settings, data map and recipe tests': [

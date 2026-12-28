@@ -11,6 +11,7 @@ import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
+import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
 import { Lists, Scores } from '@churngrid/scores';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
@@ -67,6 +68,7 @@ beforeAll(async () => {
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
     lists: new Lists(parts),
+    notifications: new Notifications(parts),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });
   const from = { address: '203.0.113.7' };

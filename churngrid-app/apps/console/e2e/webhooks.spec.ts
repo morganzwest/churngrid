@@ -105,10 +105,30 @@ test('a webhook that fails says so, and one that ChurnGrid paused can be resumed
   await close.click();
 
   await page.request.post(`http://127.0.0.1:53012/stop-webhook?path=${path}`, { headers: { 'x-churngrid-test': '1' } });
-  await page.reload();
-  await page.getByRole('tab', { name: 'Webhooks' }).click();
+  await page.goto(page.url().replace(/developers.*/, 'overview'));
+  // The bell leads to the tab where it can be resumed
+  await page.getByRole('button', { name: 'Notifications, 1 unread' }).click();
+  await expect(page.getByRole('menuitem', { name: 'A webhook was paused' })).toBeFocused();
+  await looksRight(page);
+  await page.keyboard.press('Enter');
   await expect(page.getByText('Paused by ChurnGrid')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
   await looksRight(page);
   await page.getByRole('button', { name: `Resume ${which}` }).click();
   await expect(page.getByText('Active', { exact: true })).toBeVisible();
+
+  // One that comes while its page is open is not on the page yet, so it stays unread
+  let marked = 0;
+  await page.route('**/notifications/read', (route) => {
+    marked += 1;
+    return route.continue();
+  });
+  await page.route('**/notifications', async (route) => {
+    const response = await route.fetch();
+    const { notes } = await response.json();
+    await route.fulfill({ response, json: { notes: [{ ...notes[0], read: false }], unread: 1 } });
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible();
+  expect(marked).toBe(0);
 });

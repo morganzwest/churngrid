@@ -21,6 +21,7 @@ export function useLive<T extends object>(path: string) {
         setPage(found);
         setProblem('');
       });
+      return found;
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
       show(() => setProblem(e.message));

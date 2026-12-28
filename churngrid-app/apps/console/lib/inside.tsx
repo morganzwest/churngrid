@@ -25,8 +25,9 @@ import {
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { createContext, type ReactNode, useContext, useState } from 'react';
+import { Bell } from './bell.tsx';
 import { Frame, Moment, useSignOut } from './frame.tsx';
-import { type Me, useMe } from './me.ts';
+import { comeBack, type Me, useMe } from './me.ts';
 import { NewWorkspace, type Organisation, useOrganisations, type Workspace } from './organisations.tsx';
 import { useTold } from './told.ts';
 
@@ -59,8 +60,9 @@ export function Inside({ children }: { children: ReactNode }) {
   const organisation = organisations?.find((o) => o.workspaces.some((w) => w.id === id));
   const workspace = organisation?.workspaces.find((w) => w.id === id);
   const closed = organisations?.find((o) => o.company);
-  const watch = useTold(organisation && workspace && `/organisations/${organisation.id}/workspaces/${workspace.id}`);
-  if (!me || !organisation || !workspace)
+  const api = organisation && workspace && `/organisations/${organisation.id}/workspaces/${workspace.id}`;
+  const watch = useTold(api);
+  if (!me || !organisation || !workspace || !api)
     return (
       <Frame me={me} fault={fault || problem} link={['Workspaces', '/workspaces']}>
         {!organisations && !fault && !problem && <Moment />}
@@ -72,7 +74,7 @@ export function Inside({ children }: { children: ReactNode }) {
                 icon={Compass}
                 title={closed ? 'This may need company sign-on' : 'There is nothing at this address'}
                 actions={
-                  <Link className="btn primary" href="/workspaces">
+                  <Link className="btn primary" href="/workspaces" onClick={() => closed && comeBack(true)}>
                     See your workspaces
                   </Link>
                 }
@@ -154,14 +156,17 @@ export function Inside({ children }: { children: ReactNode }) {
           />
         }
         tools={
-          <Menu
-            button={{ kind: 'plain', icon: User, label: 'Your account' }}
-            items={[
-              { heading: me.name },
-              { label: 'Your account', icon: User, onSelect: () => router.push('/account') },
-              { label: 'Sign out', icon: LogOut, onSelect: signOut },
-            ]}
-          />
+          <>
+            <Bell key={workspace.id} me={me} api={api} at={at} />
+            <Menu
+              button={{ kind: 'plain', icon: User, label: 'Your account' }}
+              items={[
+                { heading: me.name },
+                { label: 'Your account', icon: User, onSelect: () => router.push('/account') },
+                { label: 'Sign out', icon: LogOut, onSelect: signOut },
+              ]}
+            />
+          </>
         }
       >
         {children}

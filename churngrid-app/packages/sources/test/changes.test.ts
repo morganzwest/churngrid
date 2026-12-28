@@ -1,7 +1,9 @@
 /** Columns of a file that come, go, get another name or hold something else (FR-46, FR-47). */
 import { newId } from '@churngrid/contract';
 import { eq, schema } from '@churngrid/db';
+import { Notifications } from '@churngrid/notifications';
 import type { Worker } from '@churngrid/queue';
+import { makeMember } from '@churngrid/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Decision } from '../src/index.ts';
 import {
@@ -83,10 +85,20 @@ describe('a file whose columns changed', () => {
         ...{ url: 'https://hooks.harbour.example/', events: ['source.drift'] },
       });
     });
+    await makeMember(s.t, orgId, 'analyst', who.actor.id);
     await replace(id, csv());
     await replace(id, csv('client_id,name,licences,joined'));
     const calls = await s.t.db.withTenant(who, (tx) => tx.select().from(schema.webhookCalls));
     expect(calls.map((c) => JSON.parse(c.body ?? '').data)).toEqual([{ source_id: id, source: 'Clients' }]);
+    // And so are the people who can settle it, until somebody has
+    const told = () => new Notifications(s.t).list(who, 'analyst');
+    expect(await told()).toMatchObject({ unread: 1, notes: [{ kind: 'source.changed', about: 'Clients' }] });
+    const [note] = (await told()).notes;
+    await new Notifications(s.t).read(who, [note?.id ?? '']);
+    // Another file with the same fault is not news
+    const again = await replace(id, csv('client_id,name,licences,joined'));
+    expect(await told()).toMatchObject({ unread: 0, notes: [{ id: note?.id }] });
+    await settle(again);
   });
   it('is settled in one step when a column got another name, and nothing is written again', async () => {
     const { id } = await add();

@@ -1,0 +1,184 @@
+'use client';
+import { NOTICE_GROUPS, NOTICES, type NoticeGroup, type NoticeKind } from '@churngrid/contract';
+import { Card, Menu, Message, Toggle, useToast } from '@churngrid/ui';
+import {
+  Bell as BellIcon,
+  Branch,
+  Check,
+  Database,
+  type Icon,
+  Layers,
+  Link,
+  Pencil,
+  Webhook,
+} from '@churngrid/ui/icons';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useRef } from 'react';
+import { ask, Refused } from './ask.ts';
+import { Moment } from './frame.tsx';
+import { useLive } from './live.ts';
+import type { Me } from './me.ts';
+import { type Organisation, useOrganisations } from './organisations.tsx';
+import { ago } from './time.ts';
+
+const ICONS: Record<NoticeGroup, Icon> = {
+  sources: Database,
+  names: Link,
+  versions: Branch,
+  scores: Layers,
+  webhooks: Webhook,
+};
+const EVERY = 60_000;
+
+interface Note {
+  id: string;
+  kind: NoticeKind;
+  about: string;
+  person: string;
+  page: string;
+  at: string;
+  read: boolean;
+}
+
+/** What happened in this workspace that somebody should know about, on every page of it. */
+export function Bell({ me, api, at }: { me: Me; api: string; at: string }) {
+  const router = useRouter();
+  const query = useSearchParams().toString();
+  const here = usePathname() + (query && `?${query}`);
+  const say = useToast();
+  const { page, problem, read } = useLive<{ notes: Note[]; unread: number }>(`${api}/notifications`);
+  const [notes, unread] = [page?.notes ?? [], page?.unread ?? 0];
+  const shown = notes.filter((n) => !n.read).map((n) => n.id);
+  const mark = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      try {
+        await ask(`${api}/notifications/read`, { ids }, me.token);
+        await read();
+      } catch (e) {
+        if (!(e instanceof Refused)) throw e;
+        say(e.message, 'bad');
+      }
+    },
+    [api, me.token, read, say],
+  );
+  // Whoever opens the page that something is about sees it there. What comes later is not on it yet, so that stays unread
+  useEffect(() => {
+    read().then((found) =>
+      mark(found?.notes.filter((n) => !n.read && `${at}/${n.page}` === here).map((n) => n.id) ?? []),
+    );
+  }, [at, here, read, mark]);
+  useEffect(() => {
+    const look = () => void (document.hidden || read());
+    const again = setInterval(look, EVERY);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      clearInterval(again);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [read]);
+  return (
+    <Menu
+      button={{
+        kind: 'plain',
+        icon: BellIcon,
+        label: unread > 0 ? `Notifications, ${unread} unread` : 'Notifications',
+        dot: unread > 0,
+      }}
+      items={[
+        { heading: 'Notifications' },
+        ...(notes.length === 0 ? [{ text: problem || (page ? 'Nothing new.' : 'One moment.') }] : []),
+        ...notes.map((n) => {
+          const { group, title, text } = NOTICES[n.kind];
+          return {
+            id: n.id,
+            label: title(n.about),
+            icon: ICONS[group],
+            fresh: !n.read,
+            note: (
+              <>
+                {text(n.person)}
+                <br />
+                {ago(n.at)}
+              </>
+            ),
+            onSelect: async () => {
+              const to = `${at}/${n.page}`;
+              if (to !== here) return router.push(to);
+              // The page may still show how it was before
+              await mark(n.read ? [] : [n.id]);
+              window.location.reload();
+            },
+          };
+        }),
+        ...(unread > shown.length
+          ? [{ text: `${unread - shown.length} more are not shown. Mark these as read to see them.` }]
+          : []),
+        'line',
+        ...(unread > 0 ? [{ label: 'Mark all as read', icon: Check, onSelect: () => mark(shown) }] : []),
+        { label: 'Choose your emails', icon: Pencil, onSelect: () => router.push('/account#emails') },
+      ]}
+    />
+  );
+}
+
+/** What each organisation may send to whoever is signed in. */
+export function Emails({ me }: { me: Me }) {
+  const { organisations, problem } = useOrganisations(me);
+  const [open, shut] = [organisations?.filter((o) => !o.company) ?? [], organisations?.filter((o) => o.company) ?? []];
+  const card = useRef<HTMLDivElement>(null);
+  // The browser looked for it before the page had it
+  useEffect(() => {
+    if (window.location.hash === '#emails') card.current?.scrollIntoView();
+  }, []);
+  return (
+    <div ref={card} id="emails">
+      <Card
+        title="Emails"
+        about={`Sent to ${me.email}. What you switch off here still shows under the bell. Emails about signing in always come.`}
+      >
+        {problem && <Message tone="bad">{problem}</Message>}
+        {!organisations && !problem && <Moment />}
+        <div className="stack">
+          {open.map((o) => (
+            <Choices key={o.id} me={me} organisation={o} named={open.length > 1} />
+          ))}
+          {shut.map((o) => (
+            <p key={o.id} className="muted">
+              Go through company sign-on to choose the emails of {o.name}.
+            </p>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+function Choices({ me, organisation, named }: { me: Me; organisation: Organisation; named: boolean }) {
+  const at = `/organisations/${organisation.id}/emails`;
+  const say = useToast();
+  const { page, problem, setPage, read } = useLive<{ emails: { group: NoticeGroup; on: boolean }[] }>(at);
+  const choose = async (group: NoticeGroup, on: boolean) => {
+    // Shown at once, and put back should it be refused
+    setPage((p) => p && { emails: p.emails.map((e) => (e.group === group ? { group, on } : e)) });
+    try {
+      await ask(at, { group, on }, me.token);
+      say(on ? 'You will get these emails' : 'You will not get these emails');
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      say(e.message, 'bad');
+      await read();
+    }
+  };
+  return (
+    <div className="stack sm">
+      {named && <h3>{organisation.name}</h3>}
+      {problem && <Message tone="bad">{problem}</Message>}
+      {page?.emails.length === 0 && <p className="muted">With your role there is nothing to choose here.</p>}
+      {page?.emails.map(({ group, on }) => (
+        <Toggle key={group} checked={on} onChange={(now) => choose(group, now)}>
+          {NOTICE_GROUPS[group]}
+        </Toggle>
+      ))}
+    </div>
+  );
+}

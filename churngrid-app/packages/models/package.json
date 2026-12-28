@@ -11,6 +11,7 @@
     "@churngrid/db": "workspace:*",
     "@churngrid/enrich": "workspace:*",
     "@churngrid/ledger": "workspace:*",
+    "@churngrid/notifications": "workspace:*",
     "@churngrid/maps": "workspace:*",
     "@churngrid/queue": "workspace:*",
     "@churngrid/recipes": "workspace:*",

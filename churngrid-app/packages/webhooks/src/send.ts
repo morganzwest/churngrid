@@ -2,7 +2,9 @@ import { CALL_PROBLEMS, newId, type WebhookData, type WebhookEvent } from '@chur
 import { and, type Db, eq, gte, isNull, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import type { Outside } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
+import { tell } from '@churngrid/notifications';
 import type { Vault } from '@churngrid/vault';
+import { addressOf } from './address.ts';
 import { arrived, bodyOf, call, headersFor, type Said } from './call.ts';
 
 const { webhooks, webhookCalls } = schema;
@@ -103,20 +105,21 @@ async function deliver(o: SendParts, claimed: Claimed): Promise<void> {
     o.log?.({ event: 'webhook-failed', org: orgId, error: (error as Error).name });
     return { answer: null, problem: 'own-fault' };
   });
-  if (said) await o.db.withTenant(tenant, (tx) => settle(tx, tenant, webhookId, eventId, said));
+  if (said) await o.db.withTenant(tenant, (tx) => settle(o.vault, tx, tenant, webhookId, eventId, said));
 }
 
 /** Makes one call. Nothing, if somebody has paused or removed it meanwhile. */
 async function make(o: SendParts, tenant: Workspace, webhookId: string, eventId: string): Promise<Said | undefined> {
   const found = await o.db.withTenant(tenant, async (tx) => {
     const [row] = await tx
-      .select({ url: webhooks.url, secret: webhooks.secret, type: webhookCalls.type, body: webhookCalls.body })
+      .select({ hook: webhooks, type: webhookCalls.type, body: webhookCalls.body })
       .from(webhookCalls)
       .innerJoin(webhooks, eq(webhooks.id, webhookCalls.webhookId))
       .where(and(eq(webhookCalls.webhookId, webhookId), eq(webhookCalls.eventId, eventId)));
-    return row?.body
-      ? { ...row, body: row.body, secret: await o.vault.open(tx, tenant, 'webhook.secret', row.secret) }
-      : undefined;
+    if (!row?.body) return undefined;
+    const { hook, type, body } = row;
+    const url = await addressOf(o.vault, tx, tenant, hook);
+    return { url, type, body, secret: await o.vault.open(tx, tenant, 'webhook.secret', hook.secret) };
   });
   if (!found) return undefined;
   const { url, secret, type, body } = found;
@@ -126,7 +129,14 @@ async function make(o: SendParts, tenant: Workspace, webhookId: string, eventId:
 /** What a webhook is like when nothing is wrong with it. */
 export const WORKS = { failures: 0, holdUntil: null };
 /** Writes down what came of a call, and when to try again. */
-async function settle(tx: Tx, tenant: Workspace, webhookId: string, eventId: string, said: Said): Promise<void> {
+async function settle(
+  vault: Vault,
+  tx: Tx,
+  tenant: Workspace,
+  webhookId: string,
+  eventId: string,
+  said: Said,
+): Promise<void> {
   const mine = and(eq(webhookCalls.webhookId, webhookId), eq(webhookCalls.eventId, eventId));
   // The address first and the call second, in the order that pausing takes them
   const [hook] = await tx.select().from(webhooks).where(eq(webhooks.id, webhookId)).for('no key update');
@@ -183,11 +193,12 @@ async function settle(tx: Tx, tenant: Workspace, webhookId: string, eventId: str
     .limit(1);
   if (!other) {
     await pause(tx, webhookId, 'failures');
+    await tell(tx, tenant, { kind: 'hook.paused', ref: webhookId });
     await append(tx, tenant, {
       type: 'hook.changed',
       text: 'Webhook paused, because every call failed for 24 hours',
       ref: webhookId,
-      detail: { host: new URL(hook.url).host },
+      detail: { host: new URL(await addressOf(vault, tx, tenant, hook)).host },
     });
   }
 }

@@ -12,6 +12,7 @@
     "@churngrid/ledger": "workspace:*",
     "@churngrid/maps": "workspace:*",
     "@churngrid/models": "workspace:*",
+    "@churngrid/notifications": "workspace:*",
     "@churngrid/queue": "workspace:*",
     "@churngrid/recipes": "workspace:*",
     "@churngrid/settings": "workspace:*",
@@ -21,6 +22,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@churngrid/egress": "workspace:*"
+    "@churngrid/egress": "workspace:*",
+    "@churngrid/testing": "workspace:*"
   }
 }

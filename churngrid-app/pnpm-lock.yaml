@@ -232,6 +232,9 @@ importers:
       '@churngrid/models':
         specifier: workspace:*
         version: link:../../packages/models
+      '@churngrid/notifications':
+        specifier: workspace:*
+        version: link:../../packages/notifications
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -339,6 +342,9 @@ importers:
       '@churngrid/vault':
         specifier: workspace:*
         version: link:../vault
+      '@churngrid/webhooks':
+        specifier: workspace:*
+        version: link:../webhooks
       '@node-saml/node-saml':
         specifier: ^5.2.0
         version: 5.2.0
@@ -531,6 +537,9 @@ importers:
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../ledger
+      '@churngrid/notifications':
+        specifier: workspace:*
+        version: link:../notifications
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../queue
@@ -565,6 +574,9 @@ importers:
       '@churngrid/maps':
         specifier: workspace:*
         version: link:../maps
+      '@churngrid/notifications':
+        specifier: workspace:*
+        version: link:../notifications
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../queue
@@ -593,6 +605,22 @@ importers:
       '@churngrid/vault':
         specifier: workspace:*
         version: link:../vault
+
+  packages/notifications:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
 
   packages/queue:
     dependencies:
@@ -661,6 +689,9 @@ importers:
       '@churngrid/models':
         specifier: workspace:*
         version: link:../models
+      '@churngrid/notifications':
+        specifier: workspace:*
+        version: link:../notifications
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../queue
@@ -686,6 +717,9 @@ importers:
       '@churngrid/egress':
         specifier: workspace:*
         version: link:../egress
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
 
   packages/settings:
     dependencies:
@@ -717,6 +751,9 @@ importers:
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../ledger
+      '@churngrid/notifications':
+        specifier: workspace:*
+        version: link:../notifications
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../queue
@@ -856,6 +893,9 @@ importers:
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../ledger
+      '@churngrid/notifications':
+        specifier: workspace:*
+        version: link:../notifications
       '@churngrid/vault':
         specifier: workspace:*
         version: link:../vault

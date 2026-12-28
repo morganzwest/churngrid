@@ -1,0 +1,136 @@
+import type { Permission } from './permissions.ts';
+
+/** What somebody can choose to get by email or not. In the console they see all of it. */
+export const NOTICE_GROUPS = {
+  sources: 'A source stops syncing or its columns change',
+  names: 'New spellings of names wait for approval',
+  versions: 'Training ends, or a version needs approval or was decided on',
+  scores: 'Scoring everyone does not finish',
+  webhooks: 'ChurnGrid paused a webhook',
+} as const;
+export type NoticeGroup = keyof typeof NOTICE_GROUPS;
+
+interface Notice {
+  group: NoticeGroup;
+  /** Whoever may do something about it is told, and nobody else sees it. */
+  needs: Permission;
+  /** It goes on until somebody has put it right. Until then nobody is told a second time. */
+  lasts: boolean;
+  /** What it says in the console. `about` is a name or a number, and `by` is a person. */
+  title: (about: string) => string;
+  text: (by: string) => string;
+  /** A subject and a sentence. They name nobody and nothing, because an email is easy to forward. */
+  email: readonly [string, string];
+  /** Where it is put right, inside the workspace. */
+  page: (ref: string, about: string) => string;
+}
+const PAUSED =
+  'Every call to it failed for 24 hours. What happens while it is paused is not sent later. Send a test, and resume it once that works.';
+/** Everything that people are told about (T9.5 in the plan). */
+export const NOTICES = {
+  'source.failed': {
+    group: 'sources',
+    needs: 'build',
+    lasts: true,
+    title: (about) => `The last sync of ${about} failed`,
+    text: () => 'Nothing newer arrives until it works again. Its page says why.',
+    email: ['The last sync of a source failed', 'Nothing newer arrives until it works again. Its page says why.'],
+    page: (ref) => `sources/${ref}`,
+  },
+  'source.changed': {
+    group: 'sources',
+    needs: 'build',
+    lasts: true,
+    title: (about) => `The columns of ${about} have changed`,
+    text: () => 'It is not copied until you say what happened to them.',
+    email: ['The columns of a source have changed', 'It is not copied until you say what happened to them.'],
+    page: (ref) => `sources/${ref}`,
+  },
+  'names.waiting': {
+    group: 'names',
+    needs: 'build',
+    lasts: false,
+    title: (about) => `New names to review in ${about}`,
+    text: () => 'Their rows are left out until somebody approves the matches.',
+    email: ['New spellings of names wait for approval', 'Their rows are left out until somebody approves the matches.'],
+    page: () => 'map',
+  },
+  'model.ready': {
+    group: 'versions',
+    needs: 'build',
+    lasts: false,
+    title: (about) => `Version ${about} is ready to check`,
+    text: () => 'See how good it is before it goes live.',
+    email: ['A new version is ready to check', 'See how good it is before it goes live.'],
+    page: (_, about) => `versions/${about}`,
+  },
+  'model.failed': {
+    group: 'versions',
+    needs: 'build',
+    lasts: false,
+    title: () => 'Training did not finish',
+    text: () => 'Nothing was saved. The Train page says why.',
+    email: ['Training did not finish', 'Nothing was saved. The Train page says why.'],
+    page: () => 'train',
+  },
+  'model.asked': {
+    group: 'versions',
+    needs: 'promote',
+    lasts: true,
+    title: (about) => `Version ${about} needs approval`,
+    text: (by) => `Asked by ${by}. Look at the results, then approve or refuse it.`,
+    email: [
+      'A version needs approval',
+      'Somebody asked to put it live. Look at the results, then approve or refuse it.',
+    ],
+    page: (_, about) => `versions/${about}`,
+  },
+  'model.approved': {
+    group: 'versions',
+    needs: 'promote',
+    lasts: false,
+    title: (about) => `Version ${about} was approved`,
+    text: (by) => `Approved by ${by}. It went live at once.`,
+    email: ['Your version was approved', 'It went live at once.'],
+    page: (_, about) => `versions/${about}`,
+  },
+  'model.refused': {
+    group: 'versions',
+    needs: 'promote',
+    lasts: false,
+    title: (about) => `Version ${about} was refused`,
+    text: (by) => `Refused by ${by}. The reason is with the version.`,
+    email: ['Your version was refused', 'The reason is with the version.'],
+    page: (_, about) => `versions/${about}`,
+  },
+  'run.failed': {
+    group: 'scores',
+    needs: 'build',
+    lasts: true,
+    title: () => 'The last scoring run did not finish',
+    text: () => 'No newer scores are shown until one does. The Scoring runs page says why.',
+    email: [
+      'The last scoring run did not finish',
+      'No newer scores are shown until one does. The Scoring runs page says why.',
+    ],
+    page: () => 'runs',
+  },
+  'hook.paused': {
+    group: 'webhooks',
+    needs: 'keys',
+    lasts: true,
+    title: () => 'A webhook was paused',
+    text: () => PAUSED,
+    email: ['A webhook was paused', PAUSED],
+    page: () => 'developers?tab=webhooks',
+  },
+} as const satisfies Record<string, Notice>;
+export type NoticeKind = keyof typeof NOTICES;
+/** What a list of notices works with. Each kind by itself has narrower words. */
+export const noticeOf = (kind: NoticeKind): Notice => NOTICES[kind];
+
+/** What this role may be told about, for the choices that somebody has. */
+export const groupsFor = (may: (needs: Permission) => boolean): NoticeGroup[] =>
+  (Object.keys(NOTICE_GROUPS) as NoticeGroup[]).filter((g) =>
+    Object.values(NOTICES).some(({ group, needs }) => group === g && may(needs)),
+  );

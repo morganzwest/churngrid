@@ -2,6 +2,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { Checked, DatasetResult, Fingerprint, idOf, Method, TrainResult } from '@churngrid/contract';
 import { and, desc, eq, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
+import { tell } from '@churngrid/notifications';
 import { CannotDo, enqueue, type Handler, NotYet, type Work } from '@churngrid/queue';
 import { type Copied, gathered, prepared, allWork as recipeWork, type WithEngine } from '@churngrid/recipes';
 import { version } from '@churngrid/settings';
@@ -178,6 +179,7 @@ const train = (o: WithEngine): Handler => ({
           result,
           person: tenant.actor.id,
         });
+        await tell(tx, tenant, { kind: 'model.ready', ref: refs.version, to: tenant.actor.id });
         await append(tx, tenant, {
           type: 'model.trained',
           text: `Version ${number} trained`,
@@ -198,12 +200,13 @@ const train = (o: WithEngine): Handler => ({
     await clear(o, tenant as Workspace, refs);
     await forgetNote(tx, refs);
     // Whoever cancelled it is in the trail already
-    if (how === 'failed')
-      await append(tx, tenant, {
-        type: 'model.failed',
-        text: 'Training did not finish. Nothing was saved',
-        goal: refs.goal,
-      });
+    if (how !== 'failed') return;
+    await tell(tx, tenant, { kind: 'model.failed', ref: refs.version, to: tenant.actor.id });
+    await append(tx, tenant, {
+      type: 'model.failed',
+      text: 'Training did not finish. Nothing was saved',
+      goal: refs.goal,
+    });
   },
 });
 

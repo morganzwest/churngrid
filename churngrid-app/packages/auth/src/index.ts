@@ -271,6 +271,21 @@ export class Auth {
       await this.#core.tell(session.user.id, from, 'session.ended', 'Signed out', session.through);
   }
 
+  /** Where an active member of this organisation gets email. */
+  async reach(tenant: Tenant, userId: string): Promise<{ email: string } | undefined> {
+    return this.#core.o.db.withTenant(tenant, async (tx) => {
+      const [member] = await tx
+        .select({ id: schema.memberships.userId })
+        .from(schema.memberships)
+        .where(and(eq(schema.memberships.userId, userId), eq(schema.memberships.status, 'active')));
+      if (!member) return undefined;
+      const [user] = await asPeople(tx, () =>
+        tx.select({ email: users.email }).from(users).where(eq(users.id, member.id)),
+      );
+      return user;
+    });
+  }
+
   /** Sends what is waiting. A link is made at the moment of sending, and nothing but its fingerprint is kept. */
   async sendWaiting(send: (mail: Mail) => Promise<void>, signal?: AbortSignal): Promise<number> {
     let sent = 0;

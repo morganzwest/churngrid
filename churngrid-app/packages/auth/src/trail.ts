@@ -1,5 +1,5 @@
 import { type AuditGroup, auditGroup } from '@churngrid/contract';
-import { inArray, schema, type Tx } from '@churngrid/db';
+import { inArray, schema, type Tenant, type Tx } from '@churngrid/db';
 import { asPeople, users } from '@churngrid/db/people';
 import {
   type AnchorStore,
@@ -12,6 +12,8 @@ import {
   read,
   type Wanted,
 } from '@churngrid/ledger';
+import type { Vault } from '@churngrid/vault';
+import { addressOf } from '@churngrid/webhooks';
 import type { Core, Place } from './core.ts';
 import { DIRECTORY } from './directory.ts';
 
@@ -33,19 +35,20 @@ export class Trail {
   async read(place: Place, filter: Filter) {
     return this.#in(place, async (tx) => {
       const found = await read(tx, filter, PAGE + 1);
-      return { entries: await this.#named(tx, found.slice(0, PAGE)), more: found.length > PAGE };
+      return { entries: await this.#named(tx, place, found.slice(0, PAGE)), more: found.length > PAGE };
     });
   }
   /** What the IDs of people and things in this organisation stand for. */
   async names(place: Place, ids: string[]): Promise<Record<string, string>> {
-    return Object.fromEntries(await this.#in(place, (tx) => namesOf(tx, ids)));
+    return Object.fromEntries(await this.#in(place, (tx) => this.#namesOf(tx, place, ids)));
   }
   /** For the list to choose from. */
   async people(place: Place): Promise<{ people: { id: string; name: string }[] }> {
     return this.#in(place, async (tx) => {
       const all = await actors(tx);
-      const names = await namesOf(
+      const names = await this.#namesOf(
         tx,
+        place,
         all.map((a) => a.id),
       );
       const people = all.map(({ id, kind }) => ({ id, name: nameOf(kind, id, names) }));
@@ -90,7 +93,11 @@ export class Trail {
     });
     const batch = (before: number | undefined) =>
       this.#in(place, async (tx) =>
-        this.#named(tx, await read(tx, { ...filter, before: before ?? filter.before, upTo: last }, LINES_AT_ONCE)),
+        this.#named(
+          tx,
+          place,
+          await read(tx, { ...filter, before: before ?? filter.before, upTo: last }, LINES_AT_ONCE),
+        ),
       );
     // A little at a time, so that a long trail does not fill the memory
     let before: number | undefined;
@@ -104,9 +111,10 @@ export class Trail {
     });
   }
 
-  async #named(tx: Tx, rows: Entry[]) {
-    const names = await namesOf(
+  async #named(tx: Tx, place: Place, rows: Entry[]) {
+    const names = await this.#namesOf(
       tx,
+      place,
       rows.flatMap((r) => [r.actor.id, r.ref ?? '']),
     );
     return rows.map((r) => ({
@@ -115,6 +123,9 @@ export class Trail {
       who: nameOf(r.actor.kind, r.actor.id, names),
       about: (r.ref && names.get(r.ref)) || null,
     }));
+  }
+  #namesOf(tx: Tx, { tenant }: Place, ids: string[]) {
+    return namesOf(this.#core.o.vault, tx, tenant, ids);
   }
   #in<T>(place: Place, work: (tx: Tx) => Promise<T>): Promise<T> {
     return this.#core.o.db.withTenant(place.tenant, work);
@@ -125,7 +136,7 @@ const nameOf = (kind: string, id: string, names: Map<string, string>) =>
   kind !== 'system' ? (names.get(id) ?? 'No longer known') : id === DIRECTORY ? 'Directory' : 'ChurnGrid';
 
 /** Only for IDs that were read in this organisation's own trail. */
-async function namesOf(tx: Tx, all: string[]): Promise<Map<string, string>> {
+async function namesOf(vault: Vault, tx: Tx, tenant: Tenant, all: string[]): Promise<Map<string, string>> {
   const ids = (prefix: string) => [...new Set(all.filter((id) => id.startsWith(`${prefix}_`)))];
   const found = [
     ...(await asPeople(tx, () =>
@@ -154,12 +165,15 @@ async function namesOf(tx: Tx, all: string[]): Promise<Map<string, string>> {
       .select({ id: scimGroups.id, name: scimGroups.name })
       .from(scimGroups)
       .where(inArray(scimGroups.id, ids('scg')))),
-    ...(
-      await tx
-        .select({ id: webhooks.id, url: webhooks.url })
-        .from(webhooks)
-        .where(inArray(webhooks.id, ids('wh')))
-    ).map(({ id, url }) => ({ id, name: new URL(url).host })),
   ];
+  const hooks = await tx
+    .select()
+    .from(webhooks)
+    .where(inArray(webhooks.id, ids('wh')));
+  for (const hook of hooks) {
+    // The trail can be read without the keys, and then only says less
+    const url = await addressOf(vault, tx, tenant, hook).catch(() => undefined);
+    if (url) found.push({ id: hook.id, name: new URL(url).host });
+  }
   return new Map(found.map((f) => [f.id, f.name]));
 }

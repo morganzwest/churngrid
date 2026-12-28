@@ -1,7 +1,9 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { anchorAll, FileAnchors } from '@churngrid/ledger';
+import { newId } from '@churngrid/contract';
+import { schema } from '@churngrid/db';
+import { anchorAll, append, FileAnchors } from '@churngrid/ledger';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Place } from '../src/index.ts';
 import { start } from './start.ts';
@@ -55,10 +57,31 @@ describe('the audit trail', () => {
     expect(next.entries.map((e) => e.text)).toEqual([4, 3, 2, 1, 0].map((i) => `Refused: thing ${i}`));
     expect(next.more).toBe(false);
   });
+  it('names a webhook by its host, and is still there without the keys to its address', async () => {
+    const { place } = await owner();
+    const { id } = await on.auth.organisations.addWorkspace(place, { name: 'UK clients', about: '' });
+    const inside = (await on.auth.organisations.open(place, id)) as Place;
+    const { tenant } = inside;
+    const seal = (purpose: 'webhook.address' | 'webhook.secret', text: string) =>
+      on.t.db.withTenant(tenant, (tx) => on.vault.seal(tx, tenant, purpose, text));
+    const [address, secret] = [
+      await seal('webhook.address', 'https://hooks.harbour.example/a-secret'),
+      await seal('webhook.secret', 'x'),
+    ];
+    const hook = newId('webhook');
+    await on.t.db.withTenant(tenant, async (tx) => {
+      const where = { id: hook, orgId: tenant.orgId, workspaceId: id };
+      await tx.insert(schema.webhooks).values({ ...where, address, secret, events: ['model.live'] });
+      await append(tx, tenant, { type: 'hook.changed', text: 'Webhook added', ref: hook });
+    });
+    const newest = async () => (await on.auth.trail.read(inside, {})).entries[0];
+    expect(await newest()).toMatchObject({ text: 'Webhook added', about: 'hooks.harbour.example' });
+    await on.t.db.withTenant(place.tenant, (tx) => on.vault.destroy(tx, place.tenant));
+    expect(await newest()).toMatchObject({ text: 'Webhook added', about: null });
+  });
   it('is copied whole, however long, and the copy itself is written down without what was searched for', async () => {
     const { place } = await owner();
     await on.t.db.withTenant(place.tenant, async (tx) => {
-      const { append } = await import('@churngrid/ledger');
       for (let i = 0; i < 2300; i++) await append(tx, place.tenant, { type: 'scores.run', text: `Run ${i}` });
     });
     const all = await lines(place);

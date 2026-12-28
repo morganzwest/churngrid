@@ -28,31 +28,32 @@ The tests need a few small servers in Docker: a database, object storage and a k
 
 ## What is here
 
-| Package             | Does                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `packages/contract` | Words, permissions, errors, audit types and the messages an engine must speak. Python classes are generated from it |
-| `packages/db`       | Migrations, roles and `withTenant`, the only way to reach tenant data                                               |
-| `packages/ledger`   | The audit chain: add, check, and anchor outside the database                                                        |
-| `packages/vault`    | Seals credentials, with a key for each organisation that is wrapped by your own key service                         |
-| `packages/storage`  | Encrypted files in object storage, and locked audit anchors                                                         |
-| `packages/tokens`   | Short passes between the app's own programs                                                                         |
-| `packages/egress`   | The guard, the only way out to the internet, and the client that goes through it                                    |
-| `packages/queue`    | Jobs that survive a crash, with a fair share for each organisation                                                  |
-| `packages/keys`     | API keys: make, replace and revoke them, and let a request in                                                       |
-| `packages/webhooks` | Signed calls to other systems when something happens, tried again for a day                                         |
-| `packages/hubspot`  | A workspace's connection to HubSpot: its tokens, and which record answers which question                            |
-| `packages/settings` | Questions, and the data maps and recipes that belong to them: versions, drafts and how two of them differ           |
-| `packages/maps`     | What the columns mean, and which rows of other tables belong to which record                                        |
-| `packages/recipes`  | The steps that turn tables into facts, and what the engine is given to work them out                                |
-| `packages/models`   | Checks the data, trains versions, and puts them live or back                                                        |
-| `packages/ui`       | Every control on every screen, and the frame around them                                                            |
-| `packages/auth`     | Accounts, passwords, second steps and sessions. The only package that can read who people are                       |
-| `packages/mail`     | Sends plain-text email through your own mail server                                                                 |
-| `apps/console`      | The website. `/components` shows every control, in development only                                                 |
-| `apps/api`          | The API, the background worker, and the program that prepares a new version                                         |
-| `apps/guard`        | The guard as a program                                                                                              |
-| `packages/testing`  | Throwaway servers and made-up tenants for tests, and a made-up firm with three years of records                     |
-| `python/contract`   | The generated Python classes                                                                                        |
-| `packages/sources`  | Where data comes from: uploads, copies, and reading one record out of a copy                                        |
-| `python/service`    | What the reader and the engine share: tokens, encrypted files, and a limited process for each job                   |
-| `python/reader`     | Opens files it cannot trust: CSV, TSV, JSON, XLSX and Parquet, each in a program that is shut in                    |
+| Package                  | Does                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `packages/contract`      | Words, permissions, errors, audit types and the messages an engine must speak. Python classes are generated from it |
+| `packages/db`            | Migrations, roles and `withTenant`, the only way to reach tenant data                                               |
+| `packages/ledger`        | The audit chain: add, check, and anchor outside the database                                                        |
+| `packages/vault`         | Seals credentials, with a key for each organisation that is wrapped by your own key service                         |
+| `packages/storage`       | Encrypted files in object storage, and locked audit anchors                                                         |
+| `packages/tokens`        | Short passes between the app's own programs                                                                         |
+| `packages/egress`        | The guard, the only way out to the internet, and the client that goes through it                                    |
+| `packages/queue`         | Jobs that survive a crash, with a fair share for each organisation                                                  |
+| `packages/keys`          | API keys: make, replace and revoke them, and let a request in                                                       |
+| `packages/webhooks`      | Signed calls to other systems when something happens, tried again for a day                                         |
+| `packages/hubspot`       | A workspace's connection to HubSpot: its tokens, and which record answers which question                            |
+| `packages/notifications` | Tells people what they can do something about, in the console and by email                                          |
+| `packages/settings`      | Questions, and the data maps and recipes that belong to them: versions, drafts and how two of them differ           |
+| `packages/maps`          | What the columns mean, and which rows of other tables belong to which record                                        |
+| `packages/recipes`       | The steps that turn tables into facts, and what the engine is given to work them out                                |
+| `packages/models`        | Checks the data, trains versions, and puts them live or back                                                        |
+| `packages/ui`            | Every control on every screen, and the frame around them                                                            |
+| `packages/auth`          | Accounts, passwords, second steps and sessions. The only package that can read who people are                       |
+| `packages/mail`          | Sends plain-text email through your own mail server                                                                 |
+| `apps/console`           | The website. `/components` shows every control, in development only                                                 |
+| `apps/api`               | The API, the background worker, and the program that prepares a new version                                         |
+| `apps/guard`             | The guard as a program                                                                                              |
+| `packages/testing`       | Throwaway servers and made-up tenants for tests, and a made-up firm with three years of records                     |
+| `python/contract`        | The generated Python classes                                                                                        |
+| `packages/sources`       | Where data comes from: uploads, copies, and reading one record out of a copy                                        |
+| `python/service`         | What the reader and the engine share: tokens, encrypted files, and a limited process for each job                   |
+| `python/reader`          | Opens files it cannot trust: CSV, TSV, JSON, XLSX and Parquet, each in a program that is shut in                    |

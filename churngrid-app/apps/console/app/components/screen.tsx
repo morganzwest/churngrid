@@ -48,6 +48,7 @@ import {
   useToast,
 } from '@churngrid/ui';
 import {
+  Bell,
   CircleAlert,
   CircleCheck,
   Copy,
@@ -215,6 +216,21 @@ export function Screen() {
                 { label: 'Copy', icon: Copy, onSelect: example },
                 'line',
                 { label: 'Remove', icon: Trash, onSelect: example },
+              ]}
+            />
+            <Menu
+              button={{ icon: Bell, label: 'Notifications, 1 unread', dot: true }}
+              items={[
+                { heading: 'Notifications' },
+                {
+                  label: 'Not read yet',
+                  note: 'With a note. 5 minutes ago',
+                  icon: Pencil,
+                  fresh: true,
+                  onSelect: example,
+                },
+                { label: 'Read', note: 'With a note. Yesterday', icon: Copy, onSelect: example },
+                { text: '3 more are not shown.' },
               ]}
             />
           </Row>

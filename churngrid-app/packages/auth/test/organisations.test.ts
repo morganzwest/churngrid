@@ -191,6 +191,21 @@ describe('the last Owner', () => {
 });
 
 describe('a member', () => {
+  it('gets email about a workspace only while they are active in its organisation', async () => {
+    const { place } = await owner();
+    const other = await owner();
+    const who = await joined(place);
+    const reached = (from: Place) => on.auth.reach(from.tenant, who.id);
+    expect(await reached(place)).toEqual({ email: who.email });
+    expect(await reached(other.place)).toBeUndefined();
+    const become = (status: string) =>
+      on.t.asAdmin((a) => a`update churngrid.memberships set status = ${status} where user_id = ${who.id}`);
+    await become('suspended');
+    expect(await reached(place)).toBeUndefined();
+    await become('active');
+    await on.auth.organisations.remove(place, who.id);
+    expect(await reached(place)).toBeUndefined();
+  });
   it('is signed out everywhere at once when removed, and finds nothing there afterwards', async () => {
     const { place, orgId } = await owner();
     const who = await joined(place);

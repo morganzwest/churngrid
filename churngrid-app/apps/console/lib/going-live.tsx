@@ -27,7 +27,7 @@ const sameTest = (a: VersionPage['result']['split'], b: VersionPage['result']['s
   a.from === b.from && a.to === b.to && a.test === b.test;
 
 /** What can be done with a version now: put it live, go back to it, or answer a request (FR-103 to FR-106). */
-export function LiveButtons({ page, read }: { page: VersionPage; read: () => Promise<void> }) {
+export function LiveButtons({ page, read }: { page: VersionPage; read: () => Promise<unknown> }) {
   const { me, organisation } = useHere();
   const at = useAt();
   const say = useToast();
@@ -82,7 +82,7 @@ export function LiveButtons({ page, read }: { page: VersionPage; read: () => Pro
   );
 }
 
-function Decide(props: { page: VersionPage; asking: Asking; close: () => void; read: () => Promise<void> }) {
+function Decide(props: { page: VersionPage; asking: Asking; close: () => void; read: () => Promise<unknown> }) {
   const { page, asking, close, read } = props;
   const { me } = useHere();
   const at = useAt();
@@ -237,7 +237,7 @@ const ENDS: Record<Change['state'], string> = {
   withdrawn: 'Withdrawn',
 };
 /** Everything that was put live or asked for, newest first, and whether a second person has to approve. */
-export function WhatWasLive(props: { changes: Change[]; approval: boolean; read: () => Promise<void> }) {
+export function WhatWasLive(props: { changes: Change[]; approval: boolean; read: () => Promise<unknown> }) {
   const { changes, approval, read } = props;
   const { me, organisation } = useHere();
   const at = useAt();

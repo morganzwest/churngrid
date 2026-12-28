@@ -1,6 +1,7 @@
 /** Tables that changed in somebody's own database, and copies that are made by the clock (FR-45 to FR-47). */
 import { eq, schema, sql } from '@churngrid/db';
-import type { TheirDatabase } from '@churngrid/testing';
+import { Notifications } from '@churngrid/notifications';
+import { makeMember, type TheirDatabase } from '@churngrid/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { syncDue } from '../src/index.ts';
 import { answer, fault, settled, somebody, trail, type Workspace } from './start.ts';
@@ -145,6 +146,8 @@ describe('a schedule', () => {
     expect(await settled(s, who, id)).toMatchObject({ status: 'ok', problem: null });
     expect((await jobs()).filter((j) => j.kind === 'copy')).toHaveLength(2);
 
+    await makeMember(s.t, who.orgId, 'analyst', who.actor.id);
+    const told = () => new Notifications(s.t).list(who, 'analyst');
     await room(0);
     await due(id);
     await tick();
@@ -163,6 +166,10 @@ describe('a schedule', () => {
     expect((await trail(s, who)).join()).toContain('Copying failed after four tries');
     // Tomorrow is another day
     expect((await at(id))?.hours).toBeGreaterThan(0);
+    expect(await told()).toMatchObject({ unread: 1, notes: [{ kind: 'source.failed', page: `sources/${id}` }] });
+    await s.sources.sync(who, id);
+    await settled(s, who, id);
+    expect((await told()).unread).toBe(0);
   });
 
   it('stops for a sign-in that is refused, until it works again', async () => {

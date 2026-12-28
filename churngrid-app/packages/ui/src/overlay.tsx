@@ -99,13 +99,19 @@ export function Dialog(props: {
 export type MenuItem =
   | {
       label: string;
-      note?: string;
+      /** For items that can say the same. */
+      id?: string;
+      note?: ReactNode;
+      /** Not seen yet. */
+      fresh?: boolean;
       icon?: Icon;
       onSelect: () => void;
       disabled?: boolean;
       why?: string | undefined;
     }
   | { heading: string }
+  /** When there is nothing to choose. */
+  | { text: string }
   | 'line';
 
 /** A button that opens a short list of things to do. */
@@ -124,6 +130,7 @@ export function Menu({
     onKeyDown: (e: KeyboardEvent) => void;
   }) => ReactNode;
 }) {
+  const id = useId();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -132,7 +139,7 @@ export function Menu({
   const heading = items.find((i) => i !== 'line' && 'heading' in i) as { heading: string } | undefined;
   const rows = () => [...(popup.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
   useEffect(() => {
-    if (open) popup.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    if (open) (popup.current?.querySelector<HTMLElement>('button:not(:disabled)') ?? popup.current)?.focus();
   }, [open]);
   const back = () => {
     close();
@@ -169,6 +176,10 @@ export function Menu({
           popover="manual"
           role="menu"
           aria-label={heading ? heading.heading : 'Actions'}
+          // The focus goes past it, straight to what can be chosen
+          aria-describedby={items
+            .flatMap((item, i) => (item !== 'line' && 'text' in item ? `${id}-${i}` : []))
+            .join(' ')}
           tabIndex={-1}
           onKeyDown={onKeyDown}
         >
@@ -181,12 +192,19 @@ export function Menu({
                   {item.heading}
                 </h4>
               );
+            if ('text' in item)
+              return (
+                <p key={item.text} id={`${id}-${i}`} className="muted">
+                  {item.text}
+                </p>
+              );
             const Icon = item.icon;
             return (
               <button
-                key={item.label}
+                key={item.id ?? item.label}
                 type="button"
                 role="menuitem"
+                className={item.note ? 'note' : undefined}
                 disabled={item.disabled || Boolean(item.why)}
                 title={item.why}
                 onClick={() => {
@@ -196,7 +214,8 @@ export function Menu({
               >
                 {Icon && <Icon className="ic" />}
                 <span>
-                  {item.label}
+                  {item.fresh ? <strong>{item.label}</strong> : item.label}
+                  {item.fresh && <span className="sr">, unread</span>}
                   {item.note && <small>{item.note}</small>}
                 </span>
               </button>

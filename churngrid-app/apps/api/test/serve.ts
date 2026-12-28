@@ -11,12 +11,14 @@ import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
+import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, allWork, Lists, lastScore, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
+  ACTOR,
   fillTheirs,
   QUICK,
   ROLES,
@@ -143,12 +145,26 @@ const hooks = {
   outside: new Outside({ guard: guard.address, tokens: parts.tokens, ca: receiver.ca, wait: 3000 }),
 };
 const evaluations = new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(t.db, tenant, asked));
+const box: Mail[] = [];
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
   handlers: allWork({ ...parts, address }),
   schedules: {
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
+    'send-notifications': {
+      everySeconds: 5,
+      run: (signal) =>
+        sendNotifications(
+          {
+            db: t.db,
+            address,
+            reach: (tenant, user) => auth.reach(tenant, user),
+            send: async (mail) => void box.push(mail),
+          },
+          signal,
+        ),
+    },
     'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
     'renew-hubspot': { everySeconds: 1, run: (signal) => hubspot.renewDue(say, signal) },
     'answer-hubspot': { everySeconds: 1, run: (signal) => evaluations.finishDue(say, signal) },
@@ -175,6 +191,7 @@ const services = {
   goingLive: new GoingLive(parts, afterLive),
   scores: new Scores(parts, copies),
   lists: new Lists(parts),
+  notifications: new Notifications(parts),
 };
 const api = makeApi({ ...services, address, log: say });
 serve({
@@ -185,18 +202,24 @@ serve({
   serverOptions: { keepAliveTimeout: 130_000 },
 });
 
-const box: Mail[] = [];
 createServer(async (request, response) => {
   const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
   const reads = request.headers.accept?.includes('text/html');
   const show = (page: string) => response.setHeader('content-type', 'text/html; charset=utf-8').end(page);
   if (pathname === '/stop-webhook' && request.headers['x-churngrid-test']) {
     // As after a day in which every call failed
-    const path = `%${searchParams.get('path')}`;
-    await t.asAdmin(
-      (sql) =>
-        sql`update churngrid.webhooks set failures = 10, paused_at = now(), paused_by = 'failures' where url like ${path}`,
-    );
+    const path = searchParams.get('path') ?? '';
+    const all = await t.asAdmin((sql) => sql`select distinct org_id, workspace_id from churngrid.webhooks`);
+    for (const { org_id: orgId, workspace_id: workspaceId } of all)
+      for (const { id, url } of (await services.webhooks.list({ orgId, workspaceId, actor: ACTOR })).hooks)
+        if (url.endsWith(path)) {
+          await t.asAdmin(
+            (sql) =>
+              sql`update churngrid.webhooks set failures = 10, paused_at = now(), paused_by = 'failures' where id = ${id}`,
+          );
+          const tenant = { orgId, workspaceId, actor: ACTOR };
+          await t.db.withTenant(tenant, (tx) => tell(tx, tenant, { kind: 'hook.paused', ref: id }));
+        }
     return void response.end();
   }
   if (pathname === '/hubspot/workflow') {

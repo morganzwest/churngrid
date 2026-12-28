@@ -1,6 +1,7 @@
 import { Fault, newId } from '@churngrid/contract';
 import { and, type Db, desc, eq, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
+import { over, tell } from '@churngrid/notifications';
 import { goal } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { emit } from '@churngrid/webhooks';
@@ -78,6 +79,7 @@ export class GoingLive {
       });
       if (waits) {
         await setStage(tx, version.id, 'waiting');
+        await tell(tx, tenant, { kind: 'model.asked', ref: version.id, person: tenant.actor.id });
         await say(tx, tenant, goalId, version.number, 'model.requested', 'Approval asked for');
       } else await this.#switch(tx, tenant, goalId, version, version.stage);
       return { live: !waits };
@@ -90,6 +92,7 @@ export class GoingLive {
         throw new Fault('not-allowed', 'A different person has to approve this.');
       await sameLive(tx, goalId, form.seen);
       await decide(tx, asked, { state: 'live', decidedBy: tenant.actor.id });
+      await answered(tx, tenant, 'model.approved', asked);
       await say(tx, tenant, goalId, version.number, 'model.approved', 'Approved');
       await this.#switch(tx, tenant, goalId, version, asked.was);
     });
@@ -102,6 +105,7 @@ export class GoingLive {
       if (asked.requestedBy === tenant.actor.id)
         throw new Fault('not-allowed', 'This is your own request. You can withdraw it.');
       await decide(tx, asked, { state: 'refused', decidedBy: tenant.actor.id, refusal });
+      await answered(tx, tenant, 'model.refused', asked);
       await setStage(tx, version.id, asked.was);
       await say(tx, tenant, goalId, version.number, 'model.refused', 'Refused');
     });
@@ -112,6 +116,7 @@ export class GoingLive {
       if (asked.requestedBy !== tenant.actor.id)
         throw new Fault('not-allowed', 'Only the person who asked can withdraw this. You can refuse it.');
       await decide(tx, asked, { state: 'withdrawn' });
+      await over(tx, version.id);
       await setStage(tx, version.id, asked.was);
       await say(tx, tenant, goalId, version.number, 'model.withdrawn', 'Request withdrawn for');
     });
@@ -238,6 +243,11 @@ const decide = (
     .update(promotions)
     .set({ ...how, decidedAt: sql`now()` })
     .where(eq(promotions.id, id));
+/** Whoever asked is told, and nobody else needs to decide any more. */
+async function answered(tx: Tx, tenant: Workspace, kind: 'model.approved' | 'model.refused', asked: Promotion) {
+  await over(tx, asked.versionId);
+  await tell(tx, tenant, { kind, ref: asked.versionId, to: asked.requestedBy, person: tenant.actor.id });
+}
 const setStage = (tx: Tx, id: string, stage: Version['stage']) =>
   tx.update(modelVersions).set({ stage }).where(eq(modelVersions.id, id));
 

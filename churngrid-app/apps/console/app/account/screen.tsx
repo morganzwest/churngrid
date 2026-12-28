@@ -20,6 +20,7 @@ import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/bro
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAgain } from '../../lib/again.tsx';
 import { ask, type Refused, useForm } from '../../lib/ask.ts';
+import { Emails } from '../../lib/bell.tsx';
 import { Frame, Moment } from '../../lib/frame.tsx';
 import { type Me, useMe } from '../../lib/me.ts';
 import { makePasskey } from '../../lib/passkey.ts';
@@ -203,6 +204,7 @@ export function Screen() {
               </div>
             </Card>
           )}
+          <Emails me={me} />
           <Card title="Appearance" about="Kept in this browser only.">
             <Appearance />
           </Card>

@@ -8,11 +8,14 @@ import {
   type NameMatch,
 } from '@churngrid/contract';
 import { and, desc, eq, inArray, schema, sql, type Tx } from '@churngrid/db';
+import { tell } from '@churngrid/notifications';
 import { CannotDo, enqueue, type Handler, type Work } from '@churngrid/queue';
 import { goal as goalOf, holdDraft, keepDraft, mapsOf } from '@churngrid/settings';
 import { askReader, type Parts } from '@churngrid/sources';
 import { z } from 'zod';
-import { clearCounts, countsOf, keepCount, type MainCount, refusalOf, type Want } from './counts.ts';
+import { fit } from './change.ts';
+import { clearCounts, countsOf, keepCount, type MainCount, refusalOf, type Want, whatOf } from './counts.ts';
+import { anyWaits, overIfNone } from './names.ts';
 import type { Workspace } from './parts.ts';
 import { dropSame, stateOf } from './state.ts';
 import { idColumns, keysOf, nameColumns, suggestJoin } from './suggest.ts';
@@ -80,19 +83,23 @@ const match = (o: Parts): Handler => ({
     // A person who asks for a table gets a poorer match than ChurnGrid would suggest
     const asked = find !== 'all';
     const tables = await tablesNow(o, tenant);
-    const { map, missing } = await o.db.withTenant(tenant, async (tx) => {
-      const { map } = await stateOf(tx, goal, tables);
-      return { map, missing: map ? (await countsOf(tx, map, tables)).missing : [] };
+    const { map, missing, saved, more } = await o.db.withTenant(tenant, async (tx) => {
+      const { map, version } = await stateOf(tx, goal, tables);
+      const missing = map ? (await countsOf(tx, map, tables)).missing : [];
+      // What is in use goes on beside a draft that joins something in another way, and so do its new names
+      const saved = version && fit(version.body.map, tables);
+      const more = saved ? (await countsOf(tx, saved, tables)).missing : [];
+      return { map, missing, saved, more: more.filter((m) => !missing.some((w) => w.what.equals(m.what))) };
     });
     // It was discarded in the meantime
     if (!map) return { result: { refused: [] }, save: (tx) => clearCounts(tx, tables) };
     const others = tables.filter(
       (t) => t.id !== map.main && (find === 'all' || find.includes(t.id)) && !map.joins.some((j) => j.table === t.id),
     );
-    const used = tables.filter(
-      (t) => t.id === map.main || map.joins.some((j) => j.table === t.id) || others.includes(t),
-    );
+    const uses = (m: DataMap | null, id: string) => m?.main === id || m?.joins.some((j) => j.table === id);
+    const used = tables.filter((t) => uses(map, t.id) || (more.length > 0 && uses(saved, t.id)) || others.includes(t));
     const counted = await count(o, work, map, tables, missing, others);
+    const beside = saved && more.length > 0 ? (await count(o, work, saved, tables, more, [])).done : [];
     return {
       result: { refused: asked ? counted.refused : [] },
       save: async (tx) => {
@@ -101,11 +108,13 @@ const match = (o: Parts): Handler => ({
         const today = new Map((await newest(tx)).map(({ table, kept }) => [table.id, kept.fingerprint]));
         if (used.some((t) => today.get(t.id) !== t.fingerprint))
           return void (await enqueue(tx, tenant, { kind: KIND, refs }));
-        for (const { want, result, guesses } of counted.done) {
-          await keepCount(tx, tenant, map, want, result);
-          if (guesses) await keepGuesses(tx, tenant, want.what, guesses);
+        const fresh: Fresh[] = [];
+        for (const { of, want, result, guesses } of [...counted.done, ...beside]) {
+          await keepCount(tx, tenant, of, want, result);
+          if (guesses) fresh.push({ want, names: await keepGuesses(tx, tenant, want.what, guesses) });
         }
         const now = await stateOf(tx, goal, tables);
+        await tellOfNames(tx, tenant, goal, now.version?.body.map, fresh);
         const joins = others.flatMap((t) => suggestJoin(t, counted.found(t.id), asked) ?? []);
         if (now.map && (asked || now.draft)) {
           const { main, id, name } = now.map;
@@ -130,6 +139,8 @@ const match = (o: Parts): Handler => ({
 });
 
 interface Done {
+  /** The map that wants it. */
+  of: DataMap;
   want: Want;
   result: MainCount | IdMatch | NameMatch;
   /** A line of JSON for each name, or nothing. They can be many, so they are only read when they are kept. */
@@ -206,14 +217,14 @@ async function count(o: Parts, work: Work, map: DataMap, tables: Copied[], missi
         ),
       );
       const whole = missing.find((w) => !w.join);
-      if (whole && i === 0) done.push({ want: whole, result: rows, guesses: null });
+      if (whole && i === 0) done.push({ of: map, want: whole, result: rows, guesses: null });
       for (const [n, join] of ask.joins.entries()) {
         const want = missing.find((w) => w.join === join);
         const result = results[n]?.[join.by];
         if (!want || !result) throw new Error('A table was not counted');
         const named = 'names' in result && result.names > 0 && result.names <= MOST_NAMES && files[n];
         const guesses = named ? await o.store.readAll(tenant, named, MOST_BYTES) : null;
-        done.push({ want, result, guesses });
+        done.push({ of: map, want, result, guesses });
       }
       if (ask.find.length > 0) found.push(...results);
     } finally {
@@ -228,20 +239,42 @@ async function count(o: Parts, work: Work, map: DataMap, tables: Copied[], missi
   };
 }
 
-async function keepGuesses(tx: Tx, { orgId, workspaceId }: Workspace, what: Buffer, lines: Buffer): Promise<void> {
-  await tx.delete(nameGuesses).where(eq(nameGuesses.what, what));
+interface Fresh {
+  want: Want;
+  names: string[];
+}
+/** Only about joins that are in use. In a draft, somebody is looking at the names already (FR-116). */
+async function tellOfNames(tx: Tx, tenant: Workspace, goalId: string, saved: DataMap | undefined, all: Fresh[]) {
+  for (const { want, names } of all) {
+    const join = saved?.joins.find((j) => j.on && whatOf(saved, j).equals(want.what));
+    if (!saved || !join) continue;
+    if (await anyWaits(tx, goalId, saved, join, names))
+      await tell(tx, tenant, { kind: 'names.waiting', ref: join.table });
+    else await overIfNone(tx, goalId, saved, join.table);
+  }
+}
+/** Gives the names that were not there before, or were like no record then and so waited for nobody. */
+async function keepGuesses(tx: Tx, { orgId, workspaceId }: Workspace, what: Buffer, lines: Buffer): Promise<string[]> {
+  const before = await tx
+    .delete(nameGuesses)
+    .where(eq(nameGuesses.what, what))
+    .returning({ name: nameGuesses.name, close: nameGuesses.close });
+  const known = new Set(before.filter((b) => b.close !== 'none').map((b) => b.name));
+  const fresh: string[] = [];
   let position = 0;
   let some: (typeof nameGuesses.$inferInsert)[] = [];
   for (let from = 0; from < lines.length; ) {
     const end = lines.indexOf(10, from);
     const guess = NameGuess.parse(JSON.parse(lines.toString('utf8', from, end)));
     some.push({ orgId, workspaceId, what, position: position++, ...guess });
+    if (!known.has(guess.name)) fresh.push(guess.name);
     from = end + 1;
     if (some.length === 5000 || from >= lines.length) {
       await tx.insert(nameGuesses).values(some);
       some = [];
     }
   }
+  return fresh;
 }
 
 /** For the worker, beside the handlers of sources. */

@@ -33,6 +33,7 @@ import {
   type NameRow,
   type NameState,
   namesFingerprint,
+  overIfNone,
   restoreNames,
   saveNames,
   undo,
@@ -275,6 +276,7 @@ export class Maps {
 
   async #keep(tx: Tx, tenant: Workspace, id: string, map: DataMap, note: string, from?: number) {
     await dropOthers(tx, id, map);
+    const before = (await live(tx, id, 'map'))?.body.map;
     const names = await namesFingerprint(tx, id, map);
     const number = await save(tx, tenant, id, 'map', {
       body: { map, names },
@@ -290,6 +292,8 @@ export class Maps {
         ref: `map v${number}`,
         detail: { approved, refused, ended },
       });
+    for (const table of new Set([before, map].flatMap((m) => m?.joins ?? []).map((j) => j.table)))
+      await overIfNone(tx, id, map, table);
     // The next copy of each table is split up by the column that says which record a row belongs to
     for (const [table, key] of [[map.main, map.id], ...map.joins.map((j) => [j.table, j.column])] as [string, string][])
       await tx.update(sourceTables).set({ key }).where(eq(sourceTables.id, table));

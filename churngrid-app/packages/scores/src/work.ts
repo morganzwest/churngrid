@@ -11,6 +11,7 @@ import {
 import { and, type Db, desc, eq, inArray, isNotNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { hold, allWork as modelWork } from '@churngrid/models';
+import { over, tell } from '@churngrid/notifications';
 import { CannotDo, cancel, enqueue, type Handler, NotYet, type Refs as QueueRefs } from '@churngrid/queue';
 import { dayOf, gathered, type WithEngine } from '@churngrid/recipes';
 import { type Goal, goal, live, version } from '@churngrid/settings';
@@ -266,6 +267,7 @@ const score = (o: WithAddress): Handler => {
                 list: new URL(`/v1/goals/${refs.goal}/runs/${run.id}/scores?became_high=true`, o.address).href,
               },
             });
+          await over(tx, refs.goal);
           await emit(tx, tenant, {
             type: 'run.finished',
             goal: refs.goal,
@@ -292,12 +294,13 @@ const score = (o: WithAddress): Handler => {
     async stopped(tx, tenant, how, _problem, given: QueueRefs) {
       const refs = Refs.parse(given);
       await o.store.removeRun(tenant, refs.run);
-      if (how === 'failed')
-        await append(tx, tenant, {
-          type: 'scores.run',
-          text: 'Scoring everyone did not finish. The scores before it stay',
-          goal: refs.goal,
-        });
+      if (how !== 'failed') return;
+      await tell(tx, tenant, { kind: 'run.failed', ref: refs.goal });
+      await append(tx, tenant, {
+        type: 'scores.run',
+        text: 'Scoring everyone did not finish. The scores before it stay',
+        goal: refs.goal,
+      });
     },
   };
 };

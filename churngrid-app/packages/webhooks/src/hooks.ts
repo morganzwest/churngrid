@@ -3,7 +3,9 @@ import { Fault, newId, WEBHOOK_EVENTS, type WebhookEvent } from '@churngrid/cont
 import { and, type Db, desc, eq, gt, schema, sql, type Tx } from '@churngrid/db';
 import { EgressError, type Outside, portOk } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
+import { over } from '@churngrid/notifications';
 import type { Vault } from '@churngrid/vault';
+import { addressOf, sealAddress } from './address.ts';
 import { arrived, bodyOf, call, headersFor, type Said } from './call.ts';
 import { giveUp, KEPT, pause, WORKS, type Workspace } from './send.ts';
 
@@ -77,13 +79,14 @@ export class Webhooks {
         .from(webhookCalls)
         .where(sql`${webhookCalls.answer} is not null or ${webhookCalls.problem} is not null`)
         .orderBy(webhookCalls.webhookId, desc(webhookCalls.triedAt));
-      return {
-        hooks: rows.map((hook) => {
-          const { id, url, events } = hook;
-          const call = last.find((c) => c.webhookId === id);
-          return { id, url, events, status: statusOf(hook), last: call ? shown(call, hook) : null };
-        }),
-      };
+      const hooks = [];
+      for (const hook of rows) {
+        const { id, events } = hook;
+        const call = last.find((c) => c.webhookId === id);
+        const url = await addressOf(this.#vault, tx, tenant, hook);
+        hooks.push({ id, url, events, status: statusOf(hook), last: call ? shown(call, hook) : null });
+      }
+      return { hooks };
     });
   }
 
@@ -101,7 +104,7 @@ export class Webhooks {
     });
   }
 
-  /** Gives the secret, which is shown once. ChurnGrid keeps it sealed, because it has to sign with it. */
+  /** Gives the secret, which is shown once. ChurnGrid keeps it and the address sealed, because it has to use them. */
   async add(tenant: Workspace, form: { url: string; events: WebhookEvent[] }): Promise<{ id: string; secret: string }> {
     const address = addressIn(form.url);
     const bad = typeof address === 'string';
@@ -117,15 +120,17 @@ export class Webhooks {
     await this.#db.withTenant(tenant, async (tx) => {
       // One at a time, or two of the same address could both find it free
       await tx.select().from(workspaces).where(eq(workspaces.id, workspaceId)).for('no key update');
-      const known = await tx.select({ url: webhooks.url }).from(webhooks);
-      if (known.some((k) => k.url === url))
-        throw wrongUrl(
-          'This address has a webhook already. To get a new secret or choose other events, remove that one first.',
-        );
+      const known = await tx.select({ url: webhooks.url, address: webhooks.address }).from(webhooks);
+      for (const hook of known)
+        if ((await addressOf(this.#vault, tx, tenant, hook)) === url)
+          throw wrongUrl(
+            'This address has a webhook already. To get a new secret or choose other events, remove that one first.',
+          );
       if (known.length >= MOST)
         throw new Fault('not-allowed', `A workspace can have at most ${MOST} webhooks. Remove one first.`);
       const sealed = await this.#vault.seal(tx, tenant, 'webhook.secret', secret);
-      await tx.insert(webhooks).values({ id, orgId, workspaceId, url, events, secret: sealed });
+      const where = await sealAddress(this.#vault, tx, tenant, url);
+      await tx.insert(webhooks).values({ id, orgId, workspaceId, address: where, events, secret: sealed });
       // The host only. What follows it is often a secret of its own
       await append(tx, tenant, { type: 'hook.changed', text: 'Webhook added', ref: id, detail: { host, events } });
     });
@@ -134,11 +139,14 @@ export class Webhooks {
 
   /** Sends an example of the first thing it asked for, once, and gives back all of it. It works while paused too. */
   async test(tenant: Workspace, id: string): Promise<TestCall> {
-    const { hook, secret } = await this.#db.withTenant(tenant, async (tx) => {
+    const { events, url, secret } = await this.#db.withTenant(tenant, async (tx) => {
       const hook = await one(tx, id);
-      return { hook, secret: await this.#vault.open(tx, tenant, 'webhook.secret', hook.secret) };
+      return {
+        events: hook.events,
+        url: await addressOf(this.#vault, tx, tenant, hook),
+        secret: await this.#vault.open(tx, tenant, 'webhook.secret', hook.secret),
+      };
     });
-    const { url, events } = hook;
     const { orgId, workspaceId } = tenant;
     const [type = 'source.drift'] = events;
     const eventId = newId('event');
@@ -171,6 +179,7 @@ export class Webhooks {
       if (!hook.pausedAt) return false;
       // Something may have happened at the moment it was paused
       await giveUp(tx, id);
+      await over(tx, id);
       await tx
         .update(webhooks)
         .set({ ...WORKS, pausedAt: null, pausedBy: null })
@@ -178,11 +187,13 @@ export class Webhooks {
       return true;
     });
   }
-  /** The secret goes with it, and so does what was still waiting. */
+  /** The secret and the address go with it, and so does what was still waiting. */
   async remove(tenant: Workspace, id: string): Promise<void> {
     await this.#change(tenant, id, 'Webhook removed', async (tx, hook) => {
       await tx.delete(webhooks).where(eq(webhooks.id, id));
+      await over(tx, id);
       await this.#vault.discard(tx, hook.secret);
+      if (hook.address) await this.#vault.discard(tx, hook.address);
       return true;
     });
   }
@@ -195,8 +206,10 @@ export class Webhooks {
   ): Promise<void> {
     await this.#db.withTenant(tenant, async (tx) => {
       const hook = await one(tx, id, true);
-      if (await work(tx, hook))
-        await append(tx, tenant, { type: 'hook.changed', text, ref: id, detail: { host: hostOf(hook.url) } });
+      // It can be paused and removed without the keys, and the trail then only says less
+      const url = await addressOf(this.#vault, tx, tenant, hook).catch(() => undefined);
+      const detail = url && { detail: { host: hostOf(url) } };
+      if (await work(tx, hook)) await append(tx, tenant, { type: 'hook.changed', text, ref: id, ...detail });
     });
   }
 

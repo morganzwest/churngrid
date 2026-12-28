@@ -8,11 +8,19 @@ import { type Fault, GENUINE, newId, WEBHOOK_EVENTS, type WebhookEvent } from '@
 import { schema, sql, type Tenant } from '@churngrid/db';
 import { Outside } from '@churngrid/egress';
 import { append, read } from '@churngrid/ledger';
-import { makeTenant, startDatabase, startGuard, startReceiver, type TestDatabase } from '@churngrid/testing';
+import { Notifications } from '@churngrid/notifications';
+import {
+  makeMember,
+  makeTenant,
+  startDatabase,
+  startGuard,
+  startReceiver,
+  type TestDatabase,
+} from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { emit, type SendParts, sendDue, tidy, Webhooks } from '../src/index.ts';
+import { emit, type SendParts, sealAddresses, sendDue, tidy, Webhooks } from '../src/index.ts';
 
 const HOST = 'hooks.harbour.example';
 const URL_ = `https://${HOST}:8443/churngrid?team=7`;
@@ -171,6 +179,8 @@ print(json.dumps([[is_genuine(s, make(h), b.encode()) for s, h, b in cases] for 
 describe('an address that does not answer', () => {
   it('is tried again with growing waits for 24 hours, then paused, and it is written down', async () => {
     const { id } = await add();
+    const owner = await makeMember(t, harbour.orgId, 'owner');
+    const told = () => new Notifications(t).list({ ...harbour, actor: { ...harbour.actor, id: owner } }, 'owner');
     receiver.answer = () => 500;
     await happens();
     await sendDue(parts);
@@ -200,6 +210,9 @@ describe('an address that does not answer', () => {
     await happens();
     await later(60);
     expect(receiver.received).toHaveLength(before);
+    expect(await told()).toMatchObject({ unread: 1, notes: [{ kind: 'hook.paused' }] });
+    await hooks.resume(harbour, id);
+    expect((await told()).unread).toBe(0);
   });
   it('gets one call at a time after a few failures, and all of them once it works', async () => {
     await add();
@@ -386,6 +399,48 @@ describe('where it goes', () => {
   });
 });
 
+describe('its address', () => {
+  const kept = async () => JSON.stringify(await t.asAdmin((admin) => admin`select * from churngrid.webhooks`));
+  it('is kept sealed, and shown to whoever may look after webhooks', async () => {
+    await add();
+    expect(await kept()).not.toContain('harbour.example');
+    expect((await hooks.list(harbour)).hooks).toMatchObject([{ url: URL_ }]);
+  });
+  it('is sealed later in one from before that was done, which works all the while', async () => {
+    const { id } = await add();
+    await t.asAdmin((admin) => admin`update churngrid.webhooks set url = ${URL_}, address = null`);
+    const works = async (source: string) => {
+      await happens(harbour, source);
+      await sendDue(parts);
+      expect(sources()).toContain(source);
+      expect((await hooks.list(harbour)).hooks).toMatchObject([{ id, url: URL_ }]);
+      expect(await fault(add())).toMatch(/already/);
+    };
+    await works('before');
+    await sealAddresses(parts);
+    await sealAddresses(parts);
+    expect(await kept()).not.toContain('harbour.example');
+    await works('after');
+    expect((await trail()).filter((e) => e.includes('encrypted'))).toEqual(['hook.changed: Webhook address encrypted']);
+  });
+  it('is sealed although the key of an organisation before it does not open', async () => {
+    const other = await makeTenant(t.db, 'Tidewell Payroll');
+    await add(other);
+    await add();
+    await t.asAdmin((admin) => admin`update churngrid.webhooks set url = ${URL_}, address = null`);
+    await t.db.withTenant(other, (tx) => parts.vault.destroy(tx, other));
+    await expect(sealAddresses(parts)).rejects.toThrow();
+    const open = await t.asAdmin((admin) => admin`select org_id from churngrid.webhooks where url is not null`);
+    expect(open).toEqual([{ org_id: other.orgId }]);
+  });
+  it('does not have to be readable for somebody to remove it', async () => {
+    const { id } = await add();
+    await new Webhooks({ ...parts, vault: new Vault(new LocalKey(randomBytes(32))) }).remove(harbour, id);
+    expect((await hooks.list(harbour)).hooks).toEqual([]);
+    expect(await trail()).toContain('hook.changed: Webhook removed');
+  });
+});
+
 describe('looking after them', () => {
   it('needs something to send, an address of its own and room', async () => {
     const both = await add(harbour, [], 'http://x').catch((e: Fault) => e.errors.map((x) => x.field));
@@ -463,7 +518,7 @@ describe('looking after them', () => {
     );
     expect(receiver.received.map((r) => r.path)).toEqual(['/tidewell']);
   });
-  it('removing one takes its secret and what waited with it', async () => {
+  it('removing one takes its secret, its address and what waited with it', async () => {
     const { id } = await add();
     await happens();
     await hooks.remove(harbour, id);

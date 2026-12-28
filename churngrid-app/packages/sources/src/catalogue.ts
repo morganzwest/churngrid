@@ -1,6 +1,7 @@
 import { type ColumnPlan, type ColumnType, Fault, newId, PORTS, type Refusal } from '@churngrid/contract';
 import { and, asc, desc, eq, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
+import { over } from '@churngrid/notifications';
 import { cancel, hurry, job } from '@churngrid/queue';
 import { mapsOf, usedOf } from '@churngrid/settings';
 import { NoSuchFile } from '@churngrid/storage';
@@ -470,6 +471,7 @@ export class Sources {
         );
       await tx.update(sources).set({ removedAt: sql`now()`, connectionId: null }).where(eq(sources.id, id));
       if (source.jobId) await cancel(tx, source.jobId);
+      await over(tx, id);
       // What was waiting to be settled quotes rows, and so does its file
       if (source.changed) await this.#o.store.removeLooks(tenant, id);
       if (source.changed?.upload)

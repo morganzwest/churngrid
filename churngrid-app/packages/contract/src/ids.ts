@@ -31,6 +31,7 @@ export const ID_PREFIX = {
   directoryGroup: 'scg',
   webhook: 'wh',
   event: 'evt',
+  notification: 'ntf',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

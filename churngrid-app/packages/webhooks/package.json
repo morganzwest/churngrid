@@ -11,6 +11,7 @@
     "@churngrid/db": "workspace:*",
     "@churngrid/egress": "workspace:*",
     "@churngrid/ledger": "workspace:*",
+    "@churngrid/notifications": "workspace:*",
     "@churngrid/vault": "workspace:*"
   },
   "devDependencies": {
