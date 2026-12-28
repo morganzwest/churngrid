@@ -208,6 +208,9 @@ importers:
       '@churngrid/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@churngrid/digest':
+        specifier: workspace:*
+        version: link:../../packages/digest
       '@churngrid/egress':
         specifier: workspace:*
         version: link:../../packages/egress
@@ -389,6 +392,31 @@ importers:
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/digest:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+      '@churngrid/notifications':
+        specifier: workspace:*
+        version: link:../notifications
+      '@churngrid/scores':
+        specifier: workspace:*
+        version: link:../scores
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
     devDependencies:
       '@churngrid/testing':
         specifier: workspace:*

@@ -1,4 +1,5 @@
 'use client';
+import { pounds } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -24,7 +25,6 @@ import { useLive } from '../../../../lib/live.ts';
 import {
   ClientLink,
   mainReasons,
-  pounds,
   Risk,
   type RunRow,
   type RunsPage,

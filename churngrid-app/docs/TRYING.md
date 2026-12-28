@@ -125,6 +125,7 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 3. Replace a file, as in step 4. The page says that everyone is being scored, and you see the scores of before until it is done. "Stop" leaves those scores as they are.
 4. In **Clients**, search, filter and sort. **Scoring runs** has every run, and the scores of each as a file for a spreadsheet.
 5. Open **Data health**. It says what is missing, late or not matched, and starts with the fix that would help the scores most. Press "See which" beside a gap: you get the clients it is about, the riskiest first, and a file for whoever fills them in.
+6. Open **Reports**. Choose yourself for one of the account managers, look at the email on the right, and press "Send me a test". It arrives where your other emails do. Then stop the weekly digest in **Your account**, and see that the page says so.
 
 **Try to break it:** press "Score everyone now" twice, or open a client and then look for it in the audit trail. Opening one is written down, because the page shows everything about them.
 

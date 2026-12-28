@@ -202,6 +202,11 @@ describe('a member', () => {
       on.t.asAdmin((a) => a`update churngrid.memberships set status = ${status} where user_id = ${who.id}`);
     await become('suspended');
     expect(await reached(place)).toBeUndefined();
+    const everyone = await on.auth.everyone(place.tenant);
+    expect(everyone.map((p) => [p.id === who.id, p.active]).toSorted()).toEqual([
+      [false, true],
+      [true, false],
+    ]);
     await become('active');
     await on.auth.organisations.remove(place, who.id);
     expect(await reached(place)).toBeUndefined();

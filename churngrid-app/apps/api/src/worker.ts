@@ -1,4 +1,5 @@
 /** Runs what waits in the queue, and what the installation does by the clock. */
+import { sendDigests, tidyDigests } from '@churngrid/digest';
 import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
 import { sendDue as sendNotifications, tidy as tidyNotifications } from '@churngrid/notifications';
@@ -34,6 +35,19 @@ const worker = new Worker({
             everySeconds: 2,
             run: async (signal) => void (await auth.sendWaiting((m) => mailer.send(m), signal)),
           },
+          'send-digests': {
+            everySeconds: 15,
+            run: (signal) =>
+              sendDigests(
+                {
+                  db,
+                  address: settings.CHURNGRID_ADDRESS,
+                  people: (tenant) => auth.everyone(tenant),
+                  send: (m) => mailer.send(m),
+                },
+                signal,
+              ),
+          },
           'send-notifications': {
             everySeconds: 15,
             run: (signal) =>
@@ -58,6 +72,7 @@ const worker = new Worker({
     'answer-hubspot': { everySeconds: 2, run: (signal) => parts.evaluations.finishDue(say, signal) },
     'tidy-hubspot': { everySeconds: 3600, run: () => parts.evaluations.tidy() },
     'tidy-webhooks': { everySeconds: 3600, run: () => tidyWebhooks(db) },
+    'tidy-digests': { everySeconds: 3600, run: () => tidyDigests(db) },
     'tidy-notifications': { everySeconds: 3600, run: () => tidyNotifications(db) },
     'seal-webhooks': { everySeconds: 3600, run: () => sealAddresses(parts) },
     'wrap-keys': { everySeconds: 3600, run: async () => void (await vault.wrapAgain(db)) },

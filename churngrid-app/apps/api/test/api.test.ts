@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
+import { Digests } from '@churngrid/digest';
 import type { Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
 import { Health } from '@churngrid/health';
@@ -62,6 +63,7 @@ const services = () => {
     scores: new Scores(parts, copies),
     lists: new Lists(parts),
     health: new Health(parts, copies),
+    digests: new Digests({ ...parts, address: HOME, people: (tenant) => auth.everyone(tenant), mail: true }),
     notifications: new Notifications(parts),
   };
 };
@@ -408,6 +410,11 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/health': 'read',
       'GET /workspaces/:workspace/health/list': 'read',
       'POST /workspaces/:workspace/health/copy': 'read',
+      'GET /workspaces/:workspace/digest': 'read',
+      'GET /workspaces/:workspace/digest/preview': 'read',
+      'POST /workspaces/:workspace/digest': 'config',
+      'POST /workspaces/:workspace/digest/people': 'config',
+      'POST /workspaces/:workspace/digest/test': 'config',
       'GET /workspaces/:workspace/runs': 'read',
       'GET /workspaces/:workspace/runs/one': 'read',
       'POST /workspaces/:workspace/runs': 'promote',

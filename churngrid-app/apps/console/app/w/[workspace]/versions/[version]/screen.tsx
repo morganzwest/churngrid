@@ -1,5 +1,5 @@
 'use client';
-import { can, type Tested, whoCan } from '@churngrid/contract';
+import { can, percent, type Tested, whoCan } from '@churngrid/contract';
 import {
   Badge,
   Bars,
@@ -25,7 +25,7 @@ import { Moment } from '../../../../../lib/frame.tsx';
 import { LiveButtons, Request } from '../../../../../lib/going-live.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
 import { useLive } from '../../../../../lib/live.ts';
-import { METHODS, percent, QUALITY, StageBadge, type VersionPage } from '../../../../../lib/models.tsx';
+import { METHODS, QUALITY, StageBadge, type VersionPage } from '../../../../../lib/models.tsx';
 import { many, number } from '../../../../../lib/sources.ts';
 import { ago, day, month } from '../../../../../lib/time.ts';
 

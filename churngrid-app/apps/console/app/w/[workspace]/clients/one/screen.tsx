@@ -1,4 +1,5 @@
 'use client';
+import { chanceOf, factValue, percent, pounds } from '@churngrid/contract';
 import {
   Card,
   Empty,
@@ -20,18 +21,15 @@ import { useAt } from '../../../../../lib/add-file.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
 import { useLive } from '../../../../../lib/live.ts';
-import { percent } from '../../../../../lib/models.tsx';
-import { factValue } from '../../../../../lib/recipe.ts';
+
 import {
   BandBadge,
   breaksIn,
   type ClientPage,
   type ClientRows,
   capital,
-  chanceOf,
   daysOf,
   listed,
-  pounds,
   short,
 } from '../../../../../lib/scores.tsx';
 import { many, number } from '../../../../../lib/sources.ts';

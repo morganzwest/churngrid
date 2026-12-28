@@ -32,6 +32,7 @@ export const ID_PREFIX = {
   webhook: 'wh',
   event: 'evt',
   notification: 'ntf',
+  digestSend: 'dig',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

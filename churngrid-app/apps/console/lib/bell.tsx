@@ -1,5 +1,5 @@
 'use client';
-import { NOTICE_GROUPS, NOTICES, type NoticeGroup, type NoticeKind } from '@churngrid/contract';
+import { MAIL_GROUPS, type MailGroup, NOTICES, type NoticeGroup, type NoticeKind } from '@churngrid/contract';
 import { Card, Menu, Message, Toggle, useToast } from '@churngrid/ui';
 import {
   Bell as BellIcon,
@@ -135,7 +135,7 @@ export function Emails({ me }: { me: Me }) {
     <div ref={card} id="emails">
       <Card
         title="Emails"
-        about={`Sent to ${me.email}. What you switch off here still shows under the bell. Emails about signing in always come.`}
+        about={`Sent to ${me.email}. Notifications that you switch off here still show under the bell. The weekly digest only comes by email. Emails about signing in always come.`}
       >
         {problem && <Message tone="bad">{problem}</Message>}
         {!organisations && !problem && <Moment />}
@@ -156,8 +156,8 @@ export function Emails({ me }: { me: Me }) {
 function Choices({ me, organisation, named }: { me: Me; organisation: Organisation; named: boolean }) {
   const at = `/organisations/${organisation.id}/emails`;
   const say = useToast();
-  const { page, problem, setPage, read } = useLive<{ emails: { group: NoticeGroup; on: boolean }[] }>(at);
-  const choose = async (group: NoticeGroup, on: boolean) => {
+  const { page, problem, setPage, read } = useLive<{ emails: { group: MailGroup; on: boolean }[] }>(at);
+  const choose = async (group: MailGroup, on: boolean) => {
     // Shown at once, and put back should it be refused
     setPage((p) => p && { emails: p.emails.map((e) => (e.group === group ? { group, on } : e)) });
     try {
@@ -176,7 +176,7 @@ function Choices({ me, organisation, named }: { me: Me; organisation: Organisati
       {page?.emails.length === 0 && <p className="muted">With your role there is nothing to choose here.</p>}
       {page?.emails.map(({ group, on }) => (
         <Toggle key={group} checked={on} onChange={(now) => choose(group, now)}>
-          {NOTICE_GROUPS[group]}
+          {MAIL_GROUPS[group]}
         </Toggle>
       ))}
     </div>

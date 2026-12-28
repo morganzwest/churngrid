@@ -102,8 +102,6 @@ export function StageBadge({ stage }: { stage: Stage }) {
   const { name, ...how } = STAGES[stage];
   return <Badge {...how}>{name}</Badge>;
 }
-export const percent = (share: number, digits = 0) =>
-  `${(share * 100).toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 
 export function VersionTable({ versions, goal }: { versions: VersionRow[]; goal: Goal }) {
   const { workspace } = useHere();

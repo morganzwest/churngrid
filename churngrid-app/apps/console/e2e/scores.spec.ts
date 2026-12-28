@@ -2,6 +2,7 @@ import { clients, HEAD } from '../../../packages/models/test/clients.ts';
 import { CALLS, COUNT, calls } from '../../../packages/scores/test/calls.ts';
 import { workbook } from './files.ts';
 import { choose, main, save } from './firm.ts';
+import { mailsTo } from './people.ts';
 import { dialog, slow, started, title } from './sources.ts';
 import { expect, looksRight, type Page, test } from './test.ts';
 
@@ -137,4 +138,32 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await dialog(page).getByRole('button', { name: 'Download as CSV' }).click();
   expect((await saved).suggestedFilename()).toMatch(/^churngrid-scores-20\d\d-\d\d-\d\d\.csv$/);
   await expect(page.getByText('The audit trail says so too')).toBeVisible(slow);
+  await page.keyboard.press('Escape');
+
+  // Each account manager can get theirs by email, once somebody says who that is and switches it on
+  await page.goto(`${base}/reports`);
+  const who = main(page).getByRole('region', { name: 'Who gets it' });
+  await expect(who.getByText('No account', { exact: true })).toHaveCount(3);
+  await looksRight(page);
+  await choose(page, 'Who gets the list of Tom Reed', /^Marta Ellis/);
+  await expect(who.getByText('Chosen', { exact: true })).toBeVisible();
+  await main(page)
+    .getByRole('switch', { name: /^Email each account manager/ })
+    .click();
+  await expect(main(page).getByText(/^Next on Monday .+, to 1 person, going by the latest scores\.$/)).toBeVisible();
+  await expect(main(page).getByRole('article', { name: 'The email' })).toContainText('of the clients of Tom Reed');
+  await expect(page.getByText('Nobody gets the list of 2 account managers.')).toBeVisible();
+  await looksRight(page);
+  await main(page).getByRole('button', { name: 'Send me a test' }).click();
+  const email = /to (\S+@\S+)$/.exec((await page.getByText(/^A test is on its way to/).textContent()) ?? '')?.[1] ?? '';
+  await expect(main(page).getByRole('region', { name: 'Sent' }).getByText('Test', { exact: true })).toBeVisible();
+  await expect.poll(async () => (await mailsTo(page, email)).at(-1)?.subject, scored).toMatch(/^Test: \d+ clients? to/);
+  await expect(main(page).getByText('On its way', { exact: true })).toHaveCount(0, slow);
+  await page.goto('/account');
+  await main(page)
+    .getByRole('switch', { name: /^The weekly digest/ })
+    .click();
+  await expect(page.getByText('You will not get these emails')).toBeVisible();
+  await page.goto(`${base}/reports`);
+  await expect(who.getByText('Switched it off', { exact: true })).toBeVisible();
 });

@@ -2132,18 +2132,11 @@ p.inset,
 .mail dd {
   overflow-wrap: anywhere;
 }
-.mail .mb {
+/* An email is plain text, with its lines as they are */
+.mail .letter {
   padding: 13px 14px;
-  display: grid;
-  gap: 10px;
-}
-.mail ol {
-  padding-left: 20px;
-  display: grid;
-  gap: 7px;
-}
-.mail .btn {
-  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 1000px) {
   .cols.main-side {
@@ -2349,8 +2342,10 @@ fieldset.otp {
 .beside {
   flex-basis: 150px;
 }
+/* Often somebody's data. What it does to the direction of the text ends with it */
 .wrap {
   overflow-wrap: anywhere;
+  unicode-bidi: isolate;
 }
 /* Room for most names on one line, or the rest of the table would squeeze them */
 td strong.wrap {

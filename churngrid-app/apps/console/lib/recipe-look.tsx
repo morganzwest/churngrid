@@ -1,5 +1,12 @@
 'use client';
-import type { Fact, FactsPreview, PreparedRow, Question, Shown } from '@churngrid/contract';
+import {
+  type Fact,
+  type FactsPreview,
+  factValue,
+  type PreparedRow,
+  type Question,
+  type Shown,
+} from '@churngrid/contract';
 import { Button, Dialog, Dropdown, Field, KeyValues, Message, Table } from '@churngrid/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
@@ -7,7 +14,7 @@ import { ask, Refused } from './ask.ts';
 import { lookupNews } from './companies.tsx';
 import { Moment } from './frame.tsx';
 import { useHere } from './inside.tsx';
-import { factValue, type RecipeChange, type RecipePage, type RecipeStep } from './recipe.ts';
+import type { RecipeChange, RecipePage, RecipeStep } from './recipe.ts';
 import { many, number } from './sources.ts';
 import { day } from './time.ts';
 

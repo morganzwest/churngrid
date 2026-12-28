@@ -1,5 +1,6 @@
 import type { Auth, Place } from '@churngrid/auth';
 import { Fault, type Permission } from '@churngrid/contract';
+import type { Digests } from '@churngrid/digest';
 import type { Enrich } from '@churngrid/enrich';
 import type { Health } from '@churngrid/health';
 import type { Evaluations, HubSpot } from '@churngrid/hubspot';
@@ -18,6 +19,7 @@ import { PerMinute } from './answers.ts';
 export interface Services {
   auth: Auth;
   connections: Connections;
+  digests: Digests;
   enrich: Enrich;
   health: Health;
   hubspot: HubSpot;

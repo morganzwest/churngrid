@@ -1,6 +1,7 @@
 import {
   type ColumnPlan,
   type CompanyAnswer,
+  type DigestSettings,
   type Fact,
   FIRST_ROLES,
   type FileChoices,
@@ -8,8 +9,8 @@ import {
   type HubSpotScore,
   type KeyDays,
   type KeyPermission,
+  type MailGroup,
   type Mark,
-  type NoticeGroup,
   type NoticeKind,
   type Refusal,
   ROLES,
@@ -71,7 +72,7 @@ export const memberships = churngrid.table('memberships', {
   externalId: text('external_id'),
   names: jsonb('names').notNull().default({}),
   changedAt: when('changed_at').defaultNow(),
-  noMail: text('no_mail').array().$type<NoticeGroup[]>().notNull().default([]),
+  noMail: text('no_mail').array().$type<MailGroup[]>().notNull().default([]),
 });
 export const scimTokens = churngrid.table('scim_tokens', {
   id: text('id').primaryKey(),
@@ -488,6 +489,42 @@ export const notifications = churngrid.table('notifications', {
   /** When it is emailed next. */
   mailAt: timestamp('mail_at', { withTimezone: true }),
   mailTries: smallint('mail_tries').notNull().default(0),
+});
+
+export const digests = churngrid.table('digests', {
+  ...inWorkspace,
+  goalId: text('goal_id').primaryKey(),
+  day: text('day').$type<DigestSettings['day']>().notNull(),
+  time: text('time').$type<DigestSettings['time']>().notNull(),
+  many: smallint('many').$type<DigestSettings['many']>().notNull(),
+  band: text('band').$type<DigestSettings['band']>().notNull(),
+  skip: boolean('skip').notNull(),
+  names: boolean('names').notNull(),
+  /** Null while it is switched off. */
+  nextAt: timestamp('next_at', { withTimezone: true }),
+});
+export const digestPeople = churngrid.table('digest_people', {
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  /** In small letters. */
+  manager: text('manager').notNull(),
+  /** Null when it is `off`, or whoever it was has left. */
+  userId: text('user_id'),
+  off: boolean('off').notNull(),
+});
+export const digestSends = churngrid.table('digest_sends', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  userId: text('user_id').notNull(),
+  dueAt: when('due_at'),
+  test: boolean('test').notNull().default(false),
+  testOf: text('test_of'),
+  mailAt: timestamp('mail_at', { withTimezone: true }).defaultNow(),
+  mailTries: smallint('mail_tries').notNull().default(0),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  records: integer('records'),
+  problem: text('problem').$type<'refused' | 'late' | 'stopped'>(),
 });
 
 export const dataChecks = churngrid.table('data_checks', {

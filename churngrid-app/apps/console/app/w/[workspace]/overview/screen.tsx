@@ -1,4 +1,5 @@
 'use client';
+import { chanceOf, percent, pounds } from '@churngrid/contract';
 import { Badge, Card, Empty, Figures, Head, LineChart, Message, Segmented, Squares, Table } from '@churngrid/ui';
 import { Branch, Calendar, CircleCheck, Database, TriangleAlert } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -10,19 +11,17 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import type { MapPage } from '../../../../lib/map.ts';
-import { percent } from '../../../../lib/models.tsx';
+
 import {
   breaksIn,
   ClientLink,
   capital,
-  chanceOf,
   daysOf,
   HeatKey,
   heatOf,
   mainReasons,
   NobodyActive,
   type OverviewPage,
-  pounds,
   ScoreEveryone,
   ScoringNow,
   short,

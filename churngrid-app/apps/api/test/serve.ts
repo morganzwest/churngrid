@@ -5,6 +5,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
+import { Digests, sendDigests } from '@churngrid/digest';
 import { Inside, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
 import { Health } from '@churngrid/health';
@@ -147,6 +148,7 @@ const hooks = {
 };
 const evaluations = new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(t.db, tenant, asked));
 const box: Mail[] = [];
+const letters = { db: t.db, address, people: (tenant: Parameters<typeof auth.everyone>[0]) => auth.everyone(tenant) };
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
@@ -165,6 +167,10 @@ new Worker({
           },
           signal,
         ),
+    },
+    'send-digests': {
+      everySeconds: 2,
+      run: (signal) => sendDigests({ ...letters, send: async (mail) => void box.push(mail) }, signal),
     },
     'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
     'renew-hubspot': { everySeconds: 1, run: (signal) => hubspot.renewDue(say, signal) },
@@ -193,6 +199,7 @@ const services = {
   scores: new Scores(parts, copies),
   lists: new Lists(parts),
   health: new Health(parts, copies),
+  digests: new Digests({ ...letters, mail: true }),
   notifications: new Notifications(parts),
 };
 const api = makeApi({ ...services, address, log: say });

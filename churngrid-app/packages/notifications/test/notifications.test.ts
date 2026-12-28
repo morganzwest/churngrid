@@ -289,9 +289,9 @@ describe('what somebody chose', () => {
   it('is offered for what their role can be told about', async () => {
     const owner = await member('owner');
     const groups = async (role: Role) => (await notifications.choices(owner, role)).emails.map((e) => e.group);
-    expect(await groups('owner')).toEqual(['sources', 'names', 'versions', 'scores', 'webhooks']);
-    expect(await groups('analyst')).toEqual(['sources', 'names', 'versions', 'scores']);
-    expect(await groups('viewer')).toEqual([]);
+    expect(await groups('owner')).toEqual(['sources', 'names', 'versions', 'scores', 'webhooks', 'digest']);
+    expect(await groups('analyst')).toEqual(['sources', 'names', 'versions', 'scores', 'digest']);
+    expect(await groups('viewer')).toEqual(['digest']);
   });
   it('is theirs alone, and in the trail once', async () => {
     const [{ workspaceId: _, ...me }, other] = [await member('owner'), await member('owner')];

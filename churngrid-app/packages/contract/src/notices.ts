@@ -9,6 +9,12 @@ export const NOTICE_GROUPS = {
   webhooks: 'ChurnGrid paused a webhook',
 } as const;
 export type NoticeGroup = keyof typeof NOTICE_GROUPS;
+/** Everything that somebody can choose to get by email from an organisation or not. */
+export const MAIL_GROUPS = {
+  ...NOTICE_GROUPS,
+  digest: 'The weekly digest of those at risk whom you look after',
+} as const;
+export type MailGroup = keyof typeof MAIL_GROUPS;
 
 interface Notice {
   group: NoticeGroup;

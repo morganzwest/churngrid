@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { Auth, type Mail, type Place } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
+import { Digests } from '@churngrid/digest';
 import type { Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
 import { Health } from '@churngrid/health';
@@ -70,6 +71,7 @@ beforeAll(async () => {
     scores: new Scores(parts, copies),
     lists: new Lists(parts),
     health: new Health(parts, copies),
+    digests: new Digests({ ...parts, address: HOME, people: (tenant) => auth.everyone(tenant), mail: true }),
     notifications: new Notifications(parts),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });

@@ -1,4 +1,16 @@
-import { type Bands, can, type Fact, type Question, type Tested, type Value, whoCan } from '@churngrid/contract';
+import {
+  type Bands,
+  can,
+  chanceOf,
+  type Fact,
+  factValue,
+  percent,
+  pounds,
+  type Question,
+  type Tested,
+  type Value,
+  whoCan,
+} from '@churngrid/contract';
 import { Badge, Button, Card, Empty, type Heat, Message, Progress, Ramp, useToast } from '@churngrid/ui';
 import { CircleAlert, CircleCheck, CircleDot, Refresh, Users } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -6,8 +18,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, Refused } from './ask.ts';
 import { useHere } from './inside.tsx';
-import { percent } from './models.tsx';
-import { factValue } from './recipe.ts';
+
 import { shortDay } from './time.ts';
 
 /** What the API says about scores. Times arrive as text. */
@@ -108,23 +119,11 @@ export interface RunsPage extends Common {
 }
 
 export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
-export const pounds = (amount: number) =>
-  `£${amount.toLocaleString('en-GB', { maximumFractionDigits: amount < 10 ? 2 : 0 })}`;
 /** "£1.2m", where the exact figure would only be in the way. */
 export const short = (amount: number) =>
   amount < 10_000
     ? pounds(amount)
     : `£${amount.toLocaleString('en-GB', { notation: 'compact', maximumFractionDigits: 1 }).toLowerCase()}`;
-/**
- * Never "0%" or "100%", because nobody can be that sure. Where a band begins at 10%, 9.96% is "9.9%", because "10%, low
- * risk" would look like a mistake.
- */
-export function chanceOf(chance: number, { high, medium }: Bands): string {
-  if (chance < 0.01) return 'Under 1%';
-  if (chance > 0.99) return 'Over 99%';
-  const near = [high, medium].some((edge) => chance < edge && percent(chance) === percent(edge));
-  return near ? percent(Math.floor(chance * 1000) / 1000, 1) : percent(chance);
-}
 
 export function BandBadge({ band }: { band: Band }) {
   const [tone, icon] = LOOKS[band];

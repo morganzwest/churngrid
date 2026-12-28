@@ -11,5 +11,5 @@ export {
   Scores,
   SORTS,
 } from './scores.ts';
-export { type Band, bandOf, type Reason } from './words.ts';
+export { type Band, bandOf, type Reason, reason } from './words.ts';
 export { afterLive, allWork, liveVersion, scoreDue } from './work.ts';

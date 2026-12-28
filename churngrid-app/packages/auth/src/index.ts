@@ -1,5 +1,5 @@
-import { newId } from '@churngrid/contract';
-import { and, eq, gt, isNull, lt, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { type MailGroup, newId } from '@churngrid/contract';
+import { and, eq, gt, inArray, isNull, lt, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import {
   asPeople,
   challenges,
@@ -271,6 +271,28 @@ export class Auth {
       await this.#core.tell(session.user.id, from, 'session.ended', 'Signed out', session.through);
   }
 
+  /** Everybody who belongs to this organisation, by name. Whoever is suspended is not active. */
+  async everyone(
+    tenant: Tenant,
+  ): Promise<{ id: string; name: string; email: string; noMail: MailGroup[]; active: boolean }[]> {
+    return this.#core.o.db.withTenant(tenant, async (tx) => {
+      const members = await tx
+        .select({ id: schema.memberships.userId, noMail: schema.memberships.noMail, status: schema.memberships.status })
+        .from(schema.memberships);
+      const known = new Map(members.map((m) => [m.id, m]));
+      const people = await asPeople(tx, () =>
+        tx
+          .select({ id: users.id, name: users.name, email: users.email })
+          .from(users)
+          .where(inArray(users.id, [...known.keys()]))
+          .orderBy(users.name, users.id),
+      );
+      return people.map((p) => {
+        const { noMail = [], status } = known.get(p.id) ?? {};
+        return { ...p, noMail, active: status === 'active' };
+      });
+    });
+  }
   /** Where an active member of this organisation gets email. */
   async reach(tenant: Tenant, userId: string): Promise<{ email: string } | undefined> {
     return this.#core.o.db.withTenant(tenant, async (tx) => {

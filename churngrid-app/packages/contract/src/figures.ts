@@ -1,0 +1,32 @@
+import type { Value } from './engine.ts';
+import type { Fact } from './recipe.ts';
+import type { Bands } from './settings.ts';
+
+/** Figures as people write them, the same in the console and in an email. */
+export const percent = (share: number, digits = 0) =>
+  `${(share * 100).toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+export const pounds = (amount: number) =>
+  `£${amount.toLocaleString('en-GB', { maximumFractionDigits: amount < 10 ? 2 : 0 })}`;
+/**
+ * Never "0%" or "100%", because nobody can be that sure. Where a band begins at 10%, 9.96% is "9.9%", because "10%, low
+ * risk" would look like a mistake.
+ */
+export function chanceOf(chance: number, { high, medium }: Bands): string {
+  if (chance < 0.01) return 'Under 1%';
+  if (chance > 0.99) return 'Over 99%';
+  const near = [high, medium].some((edge) => chance < edge && percent(chance) === percent(edge));
+  return near ? percent(Math.floor(chance * 1000) / 1000, 1) : percent(chance);
+}
+
+const UNITS = { days: 'day', months: 'month', years: 'year', hours: 'hour' };
+/** A fact as people write it. A blank is said to be unknown, because that is what the model learns from it (FR-54). */
+export function factValue({ kind, unit }: Pick<Fact, 'kind' | 'unit'>, value: Value | undefined): string {
+  if (value === null || value === undefined) return 'Unknown';
+  if (typeof value === 'boolean' || kind === 'yes_no') return value ? 'Yes' : 'No';
+  if (typeof value === 'string') return value;
+  if (unit === 'money') return `£${value.toLocaleString('en-GB', { maximumFractionDigits: 2 })}`;
+  if (unit === 'share') return `${Math.round(value * 100).toLocaleString('en-GB')}%`;
+  const rounded = Math.round(value * 10) / 10;
+  if (unit === 'none' || unit === 'count') return value.toLocaleString('en-GB', { maximumFractionDigits: 2 });
+  return `${rounded.toLocaleString('en-GB')} ${UNITS[unit]}${Math.abs(rounded) === 1 ? '' : 's'}`;
+}

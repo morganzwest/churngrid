@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { Auth, breachedList } from '@churngrid/auth';
 import { connect } from '@churngrid/db';
+import { Digests } from '@churngrid/digest';
 import { Inside, isAddress, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
 import { Health } from '@churngrid/health';
@@ -159,11 +160,23 @@ export function makeParts(s: Settings) {
   const copies = new Copies(store);
   const us = s.CHURNGRID_AWS_ACCESS;
   const roles = us && new Roles({ arn: us.arn, credentials: us, outside });
+  const address = s.CHURNGRID_ADDRESS;
+  const auth = new Auth({
+    db,
+    vault,
+    anchors,
+    outside: {
+      texts: (org, name) => outside.texts({ org, job: null }, name),
+      send: (org, request) => outside.send({ org, job: null }, request, 1024 * 1024),
+    },
+    address,
+    breached,
+  });
   const toHubSpot = {
     db,
     vault,
     outside,
-    address: s.CHURNGRID_ADDRESS,
+    address,
     app:
       s.CHURNGRID_HUBSPOT_ID && s.CHURNGRID_HUBSPOT_SECRET
         ? { id: s.CHURNGRID_HUBSPOT_ID, secret: s.CHURNGRID_HUBSPOT_SECRET }
@@ -172,17 +185,8 @@ export function makeParts(s: Settings) {
   const hubspot = new HubSpot(toHubSpot);
   return {
     db,
-    auth: new Auth({
-      db,
-      vault,
-      anchors,
-      outside: {
-        texts: (org, name) => outside.texts({ org, job: null }, name),
-        send: (org, request) => outside.send({ org, job: null }, request, 1024 * 1024),
-      },
-      address: s.CHURNGRID_ADDRESS,
-      breached,
-    }),
+    auth,
+    digests: new Digests({ db, address, people: (tenant) => auth.everyone(tenant), mail: Boolean(s.CHURNGRID_MAIL) }),
     mailer: s.CHURNGRID_MAIL ? new Mailer(outside, { url: s.CHURNGRID_MAIL, from: s.CHURNGRID_MAIL_FROM }) : undefined,
     tokens,
     outside,

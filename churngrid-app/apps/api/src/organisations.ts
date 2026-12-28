@@ -8,8 +8,8 @@ import {
   KEY_DAYS,
   KEY_PERMISSIONS,
   type KeyPermission,
-  NOTICE_GROUPS,
-  type NoticeGroup,
+  MAIL_GROUPS,
+  type MailGroup,
   ROLES,
   SIGN_INS,
   WEBHOOK_EVENTS,
@@ -17,6 +17,7 @@ import {
   Writing,
 } from '@churngrid/contract';
 import { z } from 'zod';
+import { digest } from './digest.ts';
 import { health } from './health.ts';
 import { hubspot } from './hubspot.ts';
 import { maps } from './maps.ts';
@@ -409,7 +410,7 @@ export const ROUTES: Record<string, Route<unknown>> = {
   'GET /emails': route('read', nothing, ({ notifications }, place) => notifications.choices(place.tenant, place.role)),
   'POST /emails': route(
     'read',
-    z.strictObject({ group: z.enum(Object.keys(NOTICE_GROUPS) as [NoticeGroup]), on: z.boolean() }),
+    z.strictObject({ group: z.enum(Object.keys(MAIL_GROUPS) as [MailGroup]), on: z.boolean() }),
     async ({ notifications }, place, form) => {
       await notifications.choose(place.tenant, form);
       return done;
@@ -428,6 +429,7 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(models),
   ...inWorkspace(scores),
   ...inWorkspace(health),
+  ...inWorkspace(digest),
   ...inWorkspace(outside),
   ...inWorkspace(notifications),
 };

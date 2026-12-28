@@ -1,4 +1,5 @@
 'use client';
+import { pounds } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -29,7 +30,6 @@ import {
   listed,
   mainReasons,
   NobodyActive,
-  pounds,
   Risk,
   ScoringNow,
   short,

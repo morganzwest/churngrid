@@ -1,9 +1,9 @@
 import {
   can,
   groupsFor,
-  NOTICE_GROUPS,
+  MAIL_GROUPS,
+  type MailGroup,
   NOTICES,
-  type NoticeGroup,
   type NoticeKind,
   noticeOf,
   type Role,
@@ -75,15 +75,16 @@ export class Notifications {
     );
   }
 
-  /** What this person can be told about in one organisation, and whether by email too. */
-  async choices(tenant: Tenant, role: Role): Promise<{ emails: { group: NoticeGroup; on: boolean }[] }> {
+  /** What this person can get by email from one organisation, and whether they do. */
+  async choices(tenant: Tenant, role: Role): Promise<{ emails: { group: MailGroup; on: boolean }[] }> {
     const [me] = await this.#db.withTenant(tenant, (tx) =>
       tx.select({ noMail: memberships.noMail }).from(memberships).where(eq(memberships.userId, tenant.actor.id)),
     );
-    const groups = groupsFor((needs) => can(role, needs));
+    // Anybody may look after somebody, whatever their role
+    const groups: MailGroup[] = [...groupsFor((needs) => can(role, needs)), 'digest'];
     return { emails: groups.map((group) => ({ group, on: !me?.noMail.includes(group) })) };
   }
-  async choose(tenant: Tenant, { group, on }: { group: NoticeGroup; on: boolean }): Promise<void> {
+  async choose(tenant: Tenant, { group, on }: { group: MailGroup; on: boolean }): Promise<void> {
     const { id } = tenant.actor;
     await this.#db.withTenant(tenant, async (tx) => {
       const me = eq(memberships.userId, id);
@@ -94,8 +95,8 @@ export class Notifications {
         .update(memberships)
         .set({ noMail: on ? others : [...others, group] })
         .where(me);
-      const text = `Own emails switched ${on ? 'on' : 'off'}: ${NOTICE_GROUPS[group]}`;
-      await append(tx, tenant, { type: 'member.changed', text, ref: id });
+      const text = `Own emails switched ${on ? 'on' : 'off'}: ${MAIL_GROUPS[group]}`;
+      await append(tx, tenant, { type: group === 'digest' ? 'digest.optout' : 'member.changed', text, ref: id });
     });
   }
 }

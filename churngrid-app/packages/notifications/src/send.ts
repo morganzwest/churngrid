@@ -18,11 +18,16 @@ export interface MailParts {
   send: (mail: { to: string; subject: string; text: string }) => Promise<void>;
 }
 
-/** The server does not take the address of this one person. Anything else is a fault of the server or of how it is set up. */
-const notTaken = (error: unknown) => {
-  const { code, command } = error as { code?: unknown; command?: unknown };
-  return code === 'EENVELOPE' && command === 'RCPT TO';
-};
+/**
+ * The server does not take this one email, because of its address or of what is in it. `forGood` when another try would
+ * not help. Undefined for a fault of the server itself, or of how it is set up.
+ */
+export function notTaken(error: unknown): { forGood: boolean } | undefined {
+  const { code, command, responseCode } = error as { code?: unknown; command?: unknown; responseCode?: unknown };
+  const forGood = Number(responseCode) >= 500;
+  const address = code === 'EENVELOPE' && command === 'RCPT TO';
+  return address || (code === 'EMESSAGE' && command === 'DATA' && forGood) ? { forGood } : undefined;
+}
 
 /** Sends every email that is due: one to each person for a workspace, with all that waits for them. */
 export async function sendDue(o: MailParts, signal?: AbortSignal): Promise<void> {

@@ -269,14 +269,14 @@ const tests = {
     async () => {
       for (let i = 0; i < 20; i++) {
         const output = await psql('select name from churngrid.schedules where last_ok_at is not null order by name');
-        if (output.split('\n').length === 14) return output.replaceAll('\n', ' ');
+        if (output.split('\n').length === 15) return output.replaceAll('\n', ' ');
         await new Promise((r) => setTimeout(r, 500));
       }
       return (await run(['logs', 'worker'])).output.slice(-1500);
     },
     (got) =>
       got ===
-      'anchor-audit answer-hubspot ask-companies-again renew-hubspot score-everyone seal-webhooks send-webhooks sync-sources tidy-hubspot tidy-notifications tidy-people tidy-sources tidy-webhooks wrap-keys',
+      'anchor-audit answer-hubspot ask-companies-again renew-hubspot score-everyone seal-webhooks send-webhooks sync-sources tidy-digests tidy-hubspot tidy-notifications tidy-people tidy-sources tidy-webhooks wrap-keys',
   ],
 };
 

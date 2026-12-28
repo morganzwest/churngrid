@@ -63,6 +63,7 @@ export const AUDIT_TYPES = [
   'digest.off',
   'digest.changed',
   'digest.sent',
+  'digest.missed',
   'digest.test',
   'digest.optout',
   'report.made',
