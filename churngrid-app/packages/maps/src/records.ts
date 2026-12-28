@@ -3,12 +3,13 @@ import { type ColumnType, Fault, type PublicAnswer, type Row, type Value } from 
 import { and, type Db, desc, eq, inArray, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { mapsOf } from '@churngrid/settings';
-import { howMuchLater, sendLater } from '@churngrid/sources';
+import { blockedIn, hashOf, howMuchLater, sendLater } from '@churngrid/sources';
+import type { Vault } from '@churngrid/vault';
 import type { Workspace } from './parts.ts';
 import { apart, newest } from './tables.ts';
-import { tidyId } from './tidied.ts';
+import { meansOne, tidyId } from './tidied.ts';
 
-const { recordChanges, runs, scores } = schema;
+const { recordChanges, runs, scores, sourceTables } = schema;
 /** All of them go to the engine with every scoring run. */
 const [MOST_RECORDS, MOST_SIZE] = [5000, 8_000_000];
 /** Of one record, in bytes, with what was sent about it before. */
@@ -17,10 +18,12 @@ const LARGEST = 40_000;
 /** What other systems say about records between two copies of a table (13.1 in the plan). */
 export class Records {
   readonly #db: Db;
+  readonly #vault: Vault;
   readonly #sent: (tx: Tx, tenant: Workspace) => Promise<void>;
   /** `sent` is for whoever has to look something up about what was sent. */
-  constructor({ db }: { db: Db }, sent: (tx: Tx, tenant: Workspace) => Promise<void>) {
+  constructor({ db, vault }: { db: Db; vault: Vault }, sent: (tx: Tx, tenant: Workspace) => Promise<void>) {
     this.#db = db;
+    this.#vault = vault;
     this.#sent = sent;
   }
 
@@ -35,6 +38,7 @@ export class Records {
         throw new Fault('the-record-has-problems', 'Fix the fields listed and send it again.', { errors });
       if (Object.keys(given).length === 1)
         throw new Fault('the-record-has-problems', 'Send at least one column besides the ID.');
+      await this.#notErased(tx, tenant, table.id, noun, given);
       // Everyone who was scored takes a moment to read, so that is done before others have to wait
       const last = await lastRuns(tx, goals);
       const before = await scoredAs(tx, last, id);
@@ -58,6 +62,19 @@ export class Records {
       await this.#sent(tx, tenant);
       return { table: table.name, record_id: id, at: at.toISOString(), new: !known };
     });
+  }
+
+  /** The next copy would leave this row out, so it is not taken before that either (FR-153). */
+  async #notErased(tx: Tx, tenant: Workspace, id: string, noun: string, given: Row): Promise<void> {
+    const [table] = await tx.select().from(sourceTables).where(eq(sourceTables.id, id));
+    const blocked = table && (await blockedIn(tx, this.#vault, tenant, table));
+    if (!blocked) return;
+    const key = Buffer.from(blocked.key, 'base64');
+    const hit = blocked.columns.find((c) => meansOne(given, [c], (value) => hashOf(key, value).toString('hex')));
+    if (hit)
+      throw new Fault('the-record-has-problems', 'This was erased here, so nothing about it is taken.', {
+        errors: [{ field: hit.column, message: `The ${noun} that this ID belongs to was erased here.` }],
+      });
   }
 }
 

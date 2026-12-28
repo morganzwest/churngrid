@@ -25,6 +25,7 @@ import { hubspot } from './hubspot.ts';
 import { maps } from './maps.ts';
 import { models } from './models.ts';
 import { outside } from './outside.ts';
+import { privacy } from './privacy.ts';
 import { questions } from './questions.ts';
 import { recipes } from './recipes.ts';
 import { inside, known, mayReach, nothing, type Route, route, text } from './route.ts';
@@ -448,5 +449,6 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(actions),
   ...inWorkspace(watching),
   ...inWorkspace(outside),
+  ...inWorkspace(privacy),
   ...inWorkspace(notifications),
 };

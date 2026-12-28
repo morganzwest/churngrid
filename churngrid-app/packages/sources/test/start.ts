@@ -68,6 +68,7 @@ export async function start(bucket?: TheirBucket, there?: StandInHubSpot) {
   return {
     t,
     s3,
+    bucket: objects.buckets.files,
     store,
     parts,
     publicKey: keys.publicKey,

@@ -18,7 +18,22 @@ import {
   TableCopyResult,
   type TablePlan,
 } from '@churngrid/contract';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, schema, sql, type Tx } from '@churngrid/db';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notInArray,
+  or,
+  schema,
+  sql,
+  type Tx,
+} from '@churngrid/db';
 import { Busy, type Inside } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 import { over, tell } from '@churngrid/notifications';
@@ -39,7 +54,18 @@ import { problemOf } from './problems.ts';
 import { CannotConnect } from './roles.ts';
 import { removeUpload } from './uploads.ts';
 
-const { batches, connections, jobs, matchCounts, nameLinks, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
+const {
+  batches,
+  connections,
+  jobs,
+  matchCounts,
+  nameLinks,
+  sources,
+  sourceTables,
+  schemaVersions,
+  snapshots,
+  uploads,
+} = schema;
 const HOUR = 3600;
 /** Longer than any job may take, because the parts are written at its end. */
 const PASS = 2 * HOUR;
@@ -784,7 +810,10 @@ export async function forgetLooks(o: Tidying, tenant: Workspace): Promise<void> 
       .select({ id: batches.uploadId })
       .from(batches)
       .where(and(isNotNull(batches.uploadId), isNull(batches.result), isNull(batches.problem)));
-    await tx.update(uploads).set({ expiresAt: sql`now()` }).where(and(notInArray(uploads.id, waits), notInArray(uploads.id, scored)));
+    await tx
+      .update(uploads)
+      .set({ expiresAt: sql`now()` })
+      .where(and(notInArray(uploads.id, waits), notInArray(uploads.id, scored)));
     await tx
       .update(connections)
       .set({ expiresAt: sql`now()` })

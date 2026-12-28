@@ -1,0 +1,171 @@
+import { schema } from '@churngrid/db';
+import { check } from '@churngrid/ledger';
+import { Records } from '@churngrid/maps';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { csv } from '../../maps/test/start.ts';
+import { clients, HEAD } from '../../models/test/clients.ts';
+import { Batches, SingleScores } from '../../scores/src/index.ts';
+import { COUNT } from '../../scores/test/calls.ts';
+import { startScores } from '../../scores/test/start.ts';
+import { fault, send, settled } from '../../sources/test/start.ts';
+import { places } from './search.ts';
+import { startPrivacy } from './start.ts';
+
+const { ledgerEntries, runs, snapshots, sources } = schema;
+let a: Awaited<ReturnType<typeof startScores>>;
+let p: ReturnType<typeof startPrivacy>;
+let made: Awaited<ReturnType<typeof a.live>>;
+let single: SingleScores;
+let batches: Batches;
+let records: Records;
+/** Somebody who is still a client, and what they are called in every table. */
+let gone: { id: string; name: string; words: string[] };
+let left: string;
+beforeAll(async () => {
+  a = await startScores();
+  p = startPrivacy(a.s, a.engined);
+  single = new SingleScores(a.engined, a.s.copies);
+  batches = new Batches(a.engined, a.s.copies);
+  records = new Records(a.engined, async () => {});
+  made = await a.live();
+});
+afterAll(async () => {
+  await p?.stop();
+  await a?.stop();
+});
+const inside = <T>(work: Parameters<typeof a.s.t.db.withTenant<T>>[1]) => a.s.t.db.withTenant(made.who, work);
+
+/** Scores some of them together, as another system would. */
+async function together(...ids: string[]) {
+  const lines = ids.map((id) => JSON.stringify({ record: { 'Client ID': id, 'Company Name': `Name of ${id}` } }));
+  async function* sent() {
+    yield Buffer.from(lines.join('\n'));
+  }
+  const { batch_id: id } = await batches.send(made.who, { goal: made.goal, lines: sent(), retry: () => undefined });
+  await expect.poll(async () => (await batches.one(made.who, id)).working, { timeout: 60_000 }).toBe(false);
+  return id;
+}
+const put = (id: string) =>
+  records.put(made.who, { table: 'Clients', id, record: { 'Client ID': id, 'Company Name': gone.name } });
+let file: string;
+
+it('finds everything about a client, before anybody confirms', async () => {
+  const { who, goal, page } = made;
+  const [first, second] = page.first;
+  if (!first || !second) throw new Error('Nobody was scored');
+  left = second.id;
+  gone = { id: first.id, name: first.name, words: [first.id, first.name, first.id.replace('C-', 'c ')] };
+  await single.score(who, { id: gone.id });
+  await a.scores.rows(who, { record: gone.id });
+  await put(gone.id);
+  file = await together(gone.id, left);
+  await together(left);
+  await a.s.t.asAdmin((admin) => admin`update churngrid.promotions set reason = ${`It finds ${gone.name} in time`}`);
+  const found = await places(a.s, who, gone.words);
+  for (const table of ['batches', 'ledger_entries', 'promotions', 'record_changes', 'scores', 'single_scores'])
+    expect(found).toContain(table);
+  for (const folder of ['snapshots/', 'datasets/', 'runs/', 'batches/']) expect(found.join()).toContain(folder);
+
+  expect((await p.found(who, goal, 'C-0')).problem).toMatch(/^Nothing with this ID/);
+  const request = await p.found(who, goal, gone.id);
+  expect(request).toMatchObject({
+    ...{ state: 'ready', name: null, record: gone.id },
+    found: {
+      name: gone.name,
+      tables: [
+        { name: 'Clients', rows: 1, all: 1 },
+        { name: 'Calls', rows: 4, all: 4 },
+      ],
+      ...{ scores: 1, single: 1, later: 1, batches: 1, similar: [] },
+      versions: [{ number: 1, stage: 'live' }],
+    },
+  });
+  expect(await fault(p.privacy.confirm(who, { id: request.id, typed: left }))).toBeDefined();
+  await p.privacy.close(who, request.id);
+});
+
+it('gives a copy of everything about a client', async () => {
+  const { who, goal } = made;
+  const { id } = await p.found(who, goal, gone.id, 'export');
+  const { body } = await p.privacy.download(who, id);
+  const parts: Buffer[] = [];
+  for await (const part of body) parts.push(part);
+  const copy = JSON.parse(Buffer.concat(parts).toString());
+  expect(copy).toMatchObject({
+    record: { id: gone.id, name: gone.name },
+    tables: [
+      { table: 'Clients', rows: [{ 'Client ID': gone.id, 'Company Name': gone.name }] },
+      { table: 'Calls', rows: Array(4).fill({ 'Client Ref': gone.words[2] }) },
+    ],
+    questions: [{ ids: [gone.id], scores: [{ name: gone.name }], single_scores: [{ asked_through: 'Console' }] }],
+  });
+});
+
+it('leaves nothing but the ID in the audit trail', async () => {
+  const { who, goal } = made;
+  const before = await a.scores.overview(who);
+  const { id } = await p.found(who, goal, gone.id);
+  await p.privacy.confirm(who, { id, typed: ` ${gone.id} ` });
+  expect(await p.ended(who, id)).toMatchObject({
+    ...{ state: 'done', name: 'ERA-001', record: null, found: null, problem: null },
+    counts: { rows: 5, tables: 2, scores: 2, runs: 1, datasets: 1, batches: 1, versions: [{ goal, number: 1 }] },
+  });
+  await a.scored(who);
+  expect(await places(a.s, who, gone.words)).toEqual(['ledger_entries']);
+  expect(await inside(check)).toMatchObject({ ok: true });
+  const all = await inside((tx) => tx.select().from(ledgerEntries));
+  expect(JSON.stringify(all)).not.toContain(gone.name);
+  // The first run has one record less, and everything that says what it is made of fits
+  const [first] = await inside((tx) => tx.select().from(runs).orderBy(runs.at));
+  expect(first?.records).toBe((before.run?.records ?? 0) - 1);
+});
+
+it('has forgotten it wherever something is remembered for a while', async () => {
+  const { who } = made;
+  expect(await fault(a.scores.client(who, { record: gone.id }))).toBeDefined();
+  expect(JSON.stringify(await a.scores.rows(who, { record: gone.id }))).not.toContain(gone.name);
+  await expect(single.score(who, { id: gone.id })).rejects.toThrow('No active client');
+  await expect(
+    single.score(who, { sent: { record: { 'Client ID': gone.id, 'Company Name': 'x' }, related: {} } }),
+  ).rejects.toMatchObject({
+    errors: [{ message: 'The client with this ID was erased here, so it cannot be scored.' }],
+  });
+  expect(await single.score(who, { id: left })).toMatchObject({ record: left });
+});
+
+it('takes nothing more about it from another system', async () => {
+  const { who } = made;
+  await expect(put(gone.id)).rejects.toThrow('This was erased here');
+  await expect(batches.one(who, file)).rejects.toThrow('This is not here');
+  const { result } = await batches.one(who, await together(gone.id, left));
+  expect(result).toMatchObject({ scored: 1, wrong: [{ row: 1, id: null }] });
+  expect(await places(a.s, who, gone.words)).toEqual(['ledger_entries']);
+});
+
+it('does not bring it back with the next copy', async () => {
+  const { who } = made;
+  const [source] = await inside((tx) => tx.select().from(sources).orderBy(sources.createdAt));
+  const rows = clients({ count: COUNT }).map((row) => row.slice(0, -1));
+  const upload = await send(a.s, who, 'Clients.csv', csv(HEAD.slice(0, -1), rows), 2);
+  await a.s.sources.replace(who, { id: source?.id ?? '', upload });
+  expect(await settled(a.s, who, source?.id ?? '')).toMatchObject({ status: 'ok' });
+  await a.scored(who);
+  await a.s.t.asAdmin((admin) => admin`update churngrid.uploads set expires_at = now()`);
+  const copies = await inside((tx) => tx.select().from(snapshots).orderBy(snapshots.takenAt));
+  expect(Object.values(copies.at(-1)?.tables ?? {})[0]?.rows).toBe(COUNT - 1);
+  await a.s.store.removeUpload(who, upload);
+  expect(await places(a.s, who, gone.words)).toEqual(['ledger_entries']);
+});
+
+it('refuses a version that learned from it, once the time to replace it is over', async () => {
+  const { who, goal } = made;
+  expect((await p.privacy.page(who)).versions).toMatchObject([{ number: 1, stage: 'live' }]);
+  await a.trained(who, goal);
+  await a.putLive(who, goal, 2, 1);
+  await a.s.t.asAdmin(
+    (admin) => admin`update churngrid.model_versions set replace_by = replace_by - interval '31 days'`,
+  );
+  await expect(a.putLive(who, goal, 1, 2)).rejects.toThrow('This version learned from a record that was erased');
+  await a.scored(who);
+  expect(await places(a.s, who, gone.words)).toEqual(['ledger_entries']);
+});

@@ -180,7 +180,10 @@ services:
   worker:
     <<: *locked
     build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { PROGRAM: worker } }
-    environment: *settings
+    environment:
+      <<: *settings
+      # Only the worker may erase what the application itself cannot
+      CHURNGRID_PRIVACY_URL: postgres://churngrid_privacy:${CHURNGRID_PRIVACY_PASSWORD:?}@postgres:5432/churngrid
     networks: [data, engine, reader]
     mem_limit: 1g
     pids_limit: 200

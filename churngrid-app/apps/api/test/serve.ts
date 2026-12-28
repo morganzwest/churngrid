@@ -6,6 +6,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Actions } from '@churngrid/actions';
 import { Auth, type Mail } from '@churngrid/auth';
+import { connect } from '@churngrid/db';
 import { Digests, sendDigests } from '@churngrid/digest';
 import { Inside, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
@@ -15,6 +16,7 @@ import { Keys } from '@churngrid/keys';
 import { Maps, Records } from '@churngrid/maps';
 import { GoingLive, History, Models } from '@churngrid/models';
 import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/notifications';
+import { clearDue, Privacy, privacyWork } from '@churngrid/privacy';
 import { Worker } from '@churngrid/queue';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, Batches, Comparing, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
@@ -191,7 +193,7 @@ const letters = { db: t.db, address, people: (tenant: Parameters<typeof auth.eve
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
-  handlers: allWork({ ...parts, address }),
+  handlers: { ...allWork({ ...parts, address }), ...privacyWork({ ...parts, keeper: connect(t.urls.privacy) }) },
   schedules: {
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
     'send-notifications': {
@@ -211,6 +213,7 @@ new Worker({
       everySeconds: 2,
       run: (signal) => sendDigests({ ...letters, send }, signal),
     },
+    'clear-old': { everySeconds: 900, run: () => clearDue(parts) },
     'check-approvals': { everySeconds: 1, run: (signal) => approvals.checkDue(signal) },
     'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
     'renew-hubspot': { everySeconds: 1, run: (signal) => hubspot.renewDue(say, signal) },
@@ -250,6 +253,7 @@ const services = {
   single: new SingleScores(parts, copies),
   actions: new Actions(parts),
   watching: new Watching(parts),
+  privacy: new Privacy(parts),
 };
 const api = makeApi({ ...services, address, log: say });
 serve({

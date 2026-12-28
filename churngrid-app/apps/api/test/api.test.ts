@@ -12,6 +12,7 @@ import { Keys } from '@churngrid/keys';
 import { Maps, Records } from '@churngrid/maps';
 import { GoingLive, History, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
+import { Privacy } from '@churngrid/privacy';
 import { Worker } from '@churngrid/queue';
 import { Recipes } from '@churngrid/recipes';
 import { Batches, Comparing, Lists, Scores, SingleScores } from '@churngrid/scores';
@@ -78,6 +79,7 @@ const services = () => {
     digests: new Digests({ ...parts, address: HOME, people: (tenant) => auth.everyone(tenant), mail: true }),
     notifications: new Notifications(parts),
     batches: new Batches(parts, copies),
+    privacy: new Privacy(parts),
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
     actions: new Actions(parts),
     watching: new Watching(parts),
@@ -468,6 +470,14 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/health': 'read',
       'GET /workspaces/:workspace/health/list': 'read',
       'POST /workspaces/:workspace/health/copy': 'read',
+      'GET /workspaces/:workspace/privacy': 'privacy',
+      'POST /workspaces/:workspace/privacy/keep': 'privacy',
+      'POST /workspaces/:workspace/privacy/look': 'privacy',
+      'GET /workspaces/:workspace/privacy/request': 'privacy',
+      'POST /workspaces/:workspace/privacy/erase': 'privacy',
+      'POST /workspaces/:workspace/privacy/again': 'privacy',
+      'POST /workspaces/:workspace/privacy/close': 'privacy',
+      'POST /workspaces/:workspace/privacy/download': 'privacy',
       'GET /workspaces/:workspace/digest': 'read',
       'GET /workspaces/:workspace/digest/preview': 'read',
       'POST /workspaces/:workspace/digest': 'config',
@@ -586,7 +596,7 @@ describe('every route in an organisation', () => {
         const { status } = await call(asked, org, headers, { wrong: true }, workspace);
         // Those that read one thing are asked without saying which
         const read =
-          route.startsWith('GET') && !/\/(one|rows|preview|timeline|compare|questions\/versions)$/.test(route);
+          route.startsWith('GET') && !/\/(one|rows|preview|request|timeline|compare|questions\/versions)$/.test(route);
         // Nobody is on a list of data health before there is a data map, nor scored before a version is live
         const early = route.endsWith('/health/list') ? 404 : route.endsWith('/score/find') ? 409 : undefined;
         const good = early ?? (read ? 200 : 422);

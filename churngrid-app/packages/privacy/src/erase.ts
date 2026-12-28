@@ -2,13 +2,13 @@ import { and, eq, inArray, isNull, ne, schema, sql, type Tx } from '@churngrid/d
 import { append } from '@churngrid/ledger';
 import { tell } from '@churngrid/notifications';
 import { CannotDo, type Handler, type Work } from '@churngrid/queue';
-import { afterRows } from '@churngrid/scores';
+import { afterRows, forgetBatch } from '@churngrid/scores';
 import { block, forgetLooks, type Workspace } from '@churngrid/sources';
 import type { Item } from '@churngrid/storage';
 import { z } from 'zod';
 import { exported } from './export.ts';
 import { eraseDataset, eraseTable, type Kept, rowsIn, type WithKeeper } from './files.ts';
-import { findRecord, foundFor, learnedFrom, RECORD, type Traced, versionsOf } from './find.ts';
+import { batchesWith, findRecord, foundFor, learnedFrom, RECORD, type Traced, versionsOf } from './find.ts';
 import { sweep } from './old.ts';
 import { eraseKept, eraseRest } from './rows.ts';
 
@@ -29,6 +29,8 @@ export interface Counts {
   scores: number;
   runs: number;
   datasets: number;
+  /** Files and batches that were scored together. */
+  batches: number;
   versions: { goal: string; number: number }[];
 }
 export const called = (number: number | null) => `ERA-${String(number ?? 0).padStart(3, '0')}`;
@@ -51,7 +53,8 @@ export const look = (o: WithKeeper): Handler => ({
     const wants = { goal: asked.goalId, record: asked.recordId };
     const record = await findRecord(o, work, wants, asked.kind === 'export' ? MOST_SHOWN : 0);
     const found = await foundFor(o, work, record);
-    if (found.scores + found.single === 0 && !found.tables.some((t) => t.all > 0)) throw new CannotDo(NOBODY);
+    if (found.scores + found.single + found.later + found.batches === 0 && !found.tables.some((t) => t.all > 0))
+      throw new CannotDo(NOBODY);
     if (asked.kind === 'export')
       await o.store.write(tenant, { kind: 'export', request: asked.id }, await exported(o, tenant, record, found), {
         replace: true,
@@ -114,6 +117,11 @@ export const erase = (o: WithKeeper): Handler => ({
     work.progress(10, 'Erasing it from what versions learned from');
     await eraseDatasets(o, work, record);
     work.progress(20, 'Erasing it from the scoring runs');
+    const { together } = await work.stage('batches', async () => {
+      const its = await batchesWith(o, work, record);
+      for (const id of its) await forgetBatch(o, tenant, id);
+      return { together: its.length };
+    });
     const { files } = await work.stage('runs', () => eraseRuns(o, work, record));
     const tables = [...record.tables];
     const done = { rows: 0, copies: 0, tables: 0 };
@@ -126,7 +134,7 @@ export const erase = (o: WithKeeper): Handler => ({
     }
     const counts: Counts = {
       ...{ rows: done.rows, tables: done.tables, copies: done.copies, scores: went.scores + went.single },
-      ...{ runs: files, datasets: learned.sets, versions: learned.versions },
+      ...{ runs: files, datasets: learned.sets, batches: together, versions: learned.versions },
     };
     return {
       save: async (tx) => {

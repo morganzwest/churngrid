@@ -28,8 +28,8 @@ export async function block(
 ): Promise<void> {
   const { orgId, workspaceId } = tenant;
   await tx.insert(privacyRules).values({ orgId, workspaceId }).onConflictDoNothing();
-  // Two of them take turns, so that there is only ever one key
-  const [rules] = await tx.select().from(privacyRules).for('update');
+  await tx.execute(sql`select pg_advisory_xact_lock(${turnOf(workspaceId)})`);
+  const [rules] = await tx.select().from(privacyRules);
   let key = await keyOf(tx, vault, tenant, rules?.blocked);
   if (!key) {
     key = randomBytes(32);
@@ -55,8 +55,17 @@ export async function block(
       .values(rows.slice(from, from + 1000))
       .onConflictDoNothing();
 }
+/** Two that block take turns, so there is one key. Whoever keeps something about a record is waited for as well. */
+const turnOf = (workspaceId: string) => sql`hashtextextended(${`blocked ${workspaceId}`}, 0)`;
 const keyOf = async (tx: Tx, vault: Vault, tenant: Tenant, sealed: string | null | undefined) =>
   sealed ? Buffer.from(await vault.open(tx, tenant, PURPOSE, sealed), 'base64') : undefined;
+
+/** With the promise that no erasure begins before this transaction ends. It then finds what was kept in it. */
+async function keyNow(tx: Tx, vault: Vault, tenant: Required<Tenant>) {
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(${turnOf(tenant.workspaceId)})`);
+  const [rules] = await tx.select().from(privacyRules);
+  return keyOf(tx, vault, tenant, rules?.blocked);
+}
 
 type Row = Pick<typeof suppressedIds.$inferSelect, 'tableId' | 'columnName' | 'own' | 'tidied' | 'hash'>;
 /**
@@ -101,8 +110,7 @@ export async function blockedIn(
   tenant: Required<Tenant>,
   { id, name, label }: { id: string; name: string | null; label: string },
 ): Promise<Blocked | undefined> {
-  const [rules] = await tx.select().from(privacyRules);
-  const key = await keyOf(tx, vault, tenant, rules?.blocked);
+  const key = await keyNow(tx, vault, tenant);
   if (!key) return;
   const rows = await tx.select().from(suppressedIds);
   const bodies = await tx
@@ -123,18 +131,17 @@ export async function blockedIn(
   return columns.length > 0 ? { key: key.toString('base64'), columns } : undefined;
 }
 
-/** Whether a record of this table was erased. Nothing about it is kept again, whoever sends it. */
-export async function isErased(
+/** Which records of this table were erased, if any. Nothing about them is kept again, whoever sends it. */
+export async function erasedIn(
   tx: Tx,
   vault: Vault,
   tenant: Required<Tenant>,
-  { table, column, record }: { table: string; column: string; record: string },
-): Promise<boolean> {
-  const [rules] = await tx.select().from(privacyRules);
-  const key = await keyOf(tx, vault, tenant, rules?.blocked);
-  if (!key) return false;
-  const [found] = await tx
-    .select({ id: suppressedIds.requestId })
+  { table, column }: { table: string; column: string },
+): Promise<((record: string) => boolean) | undefined> {
+  const key = await keyNow(tx, vault, tenant);
+  if (!key) return;
+  const rows = await tx
+    .select({ hash: suppressedIds.hash })
     .from(suppressedIds)
     .innerJoin(sourceTables, eq(sourceTables.id, suppressedIds.tableId))
     .where(
@@ -143,9 +150,8 @@ export async function isErased(
         eq(suppressedIds.columnName, column),
         eq(suppressedIds.own, true),
         eq(suppressedIds.tidied, false),
-        eq(suppressedIds.hash, hashOf(key, record.trim())),
       ),
-    )
-    .limit(1);
-  return found !== undefined;
+    );
+  const all = new Set(rows.map((r) => Buffer.from(r.hash).toString('hex')));
+  return all.size > 0 ? (record) => all.has(hashOf(key, record.trim()).toString('hex')) : undefined;
 }

@@ -1,8 +1,11 @@
 /** Runs what waits in the queue, and what the installation does by the clock. */
+
+import { connect } from '@churngrid/db';
 import { sendDigests, tidyDigests } from '@churngrid/digest';
 import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
 import { sendDue as sendNotifications, tidy as tidyNotifications } from '@churngrid/notifications';
+import { clearDue, privacyWork } from '@churngrid/privacy';
 import { late, Worker } from '@churngrid/queue';
 import { scoreDue, tidyBatches } from '@churngrid/scores';
 import { syncDue, tidy } from '@churngrid/sources';
@@ -14,13 +17,15 @@ import { makeParts, readSettings } from './settings.ts';
 const settings = readSettings();
 const parts = makeParts(settings);
 const { db, vault, anchors, auth, mailer } = parts;
+if (!settings.CHURNGRID_PRIVACY_URL) throw new Error('These settings are missing or not valid: CHURNGRID_PRIVACY_URL');
+const keeper = connect(settings.CHURNGRID_PRIVACY_URL, { max: 4 });
 const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
 const send = mailer && posting(auth, (mail) => mailer.send(mail));
 /** A person who mistypes is locked out now and then. This many at once is somebody who guesses. */
 const MANY_LOCKED = 5;
 const worker = new Worker({
   db,
-  handlers: allWork({ ...parts, address: settings.CHURNGRID_ADDRESS }),
+  handlers: { ...allWork({ ...parts, address: settings.CHURNGRID_ADDRESS }), ...privacyWork({ ...parts, keeper }) },
   schedules: {
     'anchor-audit': {
       everySeconds: 3600,
@@ -71,6 +76,8 @@ const worker = new Worker({
         }
       : {}),
     'score-everyone': { everySeconds: 900, run: () => scoreDue(db) },
+    // More often than once a night, because one of them may have been stopped
+    'clear-old': { everySeconds: 900, run: () => clearDue({ db }) },
     'send-webhooks': {
       everySeconds: 2,
       run: (signal) => sendDue({ db, vault, outside: parts.hooksOutside, log: say }, signal),
@@ -98,6 +105,6 @@ const worker = new Worker({
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.once(signal, async () => {
     await worker.stop();
-    await db.close();
+    await Promise.all([db.close(), keeper.close()]);
     process.exit(0);
   });

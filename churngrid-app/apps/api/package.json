@@ -19,6 +19,7 @@
     "@churngrid/maps": "workspace:*",
     "@churngrid/models": "workspace:*",
     "@churngrid/notifications": "workspace:*",
+    "@churngrid/privacy": "workspace:*",
     "@churngrid/queue": "workspace:*",
     "@churngrid/recipes": "workspace:*",
     "@churngrid/scores": "workspace:*",

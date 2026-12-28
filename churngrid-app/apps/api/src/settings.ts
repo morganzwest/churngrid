@@ -13,6 +13,7 @@ import { Mailer } from '@churngrid/mail';
 import { Maps, Records } from '@churngrid/maps';
 import { GoingLive, History, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
+import { Privacy } from '@churngrid/privacy';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, Batches, Comparing, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
@@ -69,6 +70,10 @@ const Settings = z
     CHURNGRID_MAIL: z.url({ protocol: /^smtps?$/ }).optional(),
     CHURNGRID_MAIL_FROM: z.string().default('ChurnGrid <no-reply@localhost>'),
     CHURNGRID_DATABASE_URL: secret.refine((url) => !guessable(decodeURIComponent(URL.parse(url)?.password ?? ''))),
+    // The same database as `churngrid_privacy`, which may erase what the application itself cannot. For the worker only
+    CHURNGRID_PRIVACY_URL: secret
+      .refine((url) => !guessable(decodeURIComponent(URL.parse(url)?.password ?? '')))
+      .optional(),
     CHURNGRID_TOKEN_PRIVATE_KEY: ownSecret,
     CHURNGRID_GUARD: z.url(),
     // The addresses that connections leave from, for the firewall of whoever has the database. Separated by commas
@@ -232,12 +237,13 @@ export function makeParts(s: Settings) {
     scores: new Scores({ db, store }, copies),
     batches: new Batches({ db, store }, copies),
     lists: new Lists({ db }),
-    records: new Records({ db }, askOutside),
+    records: new Records({ db, vault }, askOutside),
     health: new Health({ db, store }, copies),
     notifications: new Notifications({ db }),
-    single: new SingleScores({ db, store, engine, tokens }, copies),
     actions: new Actions({ db }),
     watching: new Watching({ db }),
+    single: new SingleScores({ db, store, engine, tokens, vault }, copies),
+    privacy: new Privacy({ db, store }),
     anchors,
     engine,
     reader: new Inside(s.CHURNGRID_READER),

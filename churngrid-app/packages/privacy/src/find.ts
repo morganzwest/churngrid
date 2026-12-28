@@ -1,6 +1,6 @@
 import type { DataMap, Meant, Recipe, Value } from '@churngrid/contract';
 import { and, desc, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
-import { tableNames } from '@churngrid/maps';
+import { meansOne, tableNames } from '@churngrid/maps';
 import { CannotDo, type Work } from '@churngrid/queue';
 import type { WithEngine } from '@churngrid/recipes';
 import { goals, version } from '@churngrid/settings';
@@ -8,8 +8,18 @@ import type { Workspace } from '@churngrid/sources';
 import { copiesOf, heldOf, partsOf, rowsIn, trace } from './files.ts';
 import { type MapOf, meantIn, onlyIts, type Reach, reachOf } from './reach.ts';
 
-const { datasets, modelVersions, nameGuesses, nameLinks, scores, settingDrafts, settingVersions, singleScores } =
-  schema;
+const {
+  batches,
+  datasets,
+  modelVersions,
+  nameGuesses,
+  nameLinks,
+  recordChanges,
+  scores,
+  settingDrafts,
+  settingVersions,
+  singleScores,
+} = schema;
 
 /** Everything that is needed to take a record out, worked out from the copies themselves. It is never written down. */
 export interface Traced {
@@ -29,6 +39,8 @@ export interface Traced {
   companies: string[];
   notes: string[];
   rows: Map<string, { all: number; now: number; shown: Record<string, Value>[] }>;
+  /** What another system sent since the last copy of a table. */
+  later: { table: string; record: string; given: Record<string, Value> }[];
 }
 
 interface Settings {
@@ -98,6 +110,7 @@ export async function findRecord(
     companies: [],
     notes: [],
     rows: new Map(),
+    later: [],
   };
   const look = async (table: string, meant: Meant[]) => {
     const others = reach.others.filter((q) => q.table === table);
@@ -146,7 +159,22 @@ export async function findRecord(
   const first = [...tables].filter(([table]) => more.has(table) && table !== main);
   const rest = [...tables].filter(([table]) => !more.has(table) && table !== main);
   out.tables = new Map([...first, ...rest, [main, [own]]]);
+  out.later = await o.db.withTenant(tenant, (tx) => sentAbout(tx, out.tables));
+  const said = (table: string, columns: string[]) =>
+    out.later
+      .flatMap(({ table: of, given }) => (of === table ? columns.flatMap((c) => given[c] ?? []) : []))
+      .map(String);
+  out.words.push(...said(main, nameColumns));
+  out.companies.push(...said(main, looks.companies));
+  for (const [table, column] of looks.notes) out.notes.push(...said(table, [column]));
   return out;
+}
+async function sentAbout(tx: Tx, tables: Traced['tables']): Promise<Traced['later']> {
+  const rows = await tx
+    .select({ table: recordChanges.tableId, record: recordChanges.recordId, given: recordChanges.given })
+    .from(recordChanges)
+    .where(inArray(recordChanges.tableId, [...tables.keys()]));
+  return rows.filter(({ table, given }) => meansOne(given, tables.get(table) ?? []));
 }
 const ownId = (its: Meant[], id: string, record: string): Meant => ({
   column: id,
@@ -185,6 +213,10 @@ export interface Found {
   tables: { table: string; name: string; rows: number; all: number }[];
   scores: number;
   single: number;
+  /** What another system sent about it since the last copy. */
+  later: number;
+  /** Files and batches of the last week that it is in. They go whole. */
+  batches: number;
   /** Rows under a name that is like its own, and that nobody has approved (FR-153). */
   similar: { table: string; name: string; rows: number }[];
   /** Versions that learned from it (FR-154). */
@@ -193,6 +225,7 @@ export interface Found {
 export async function foundFor(o: WithEngine, work: Work, record: Traced): Promise<Found> {
   const { tenant } = work;
   const learned = await learnedFrom(o, work, record);
+  const { length: together } = await batchesWith(o, work, record);
   return o.db.withTenant(tenant, async (tx) => {
     const names = await tableNames(tx);
     const count = async (of: typeof scores | typeof singleScores) => {
@@ -225,6 +258,8 @@ export async function foundFor(o: WithEngine, work: Work, record: Traced): Promi
         ),
       scores: await count(scores),
       single: await count(singleScores),
+      later: record.later.length,
+      batches: together,
       similar: waiting.map((w) => ({ ...w, table: names.get(w.table) ?? 'A table', rows: Number(w.rows) })),
       versions: learned.map((v) => ({
         ...{ goal: v.goalId, number: v.number, stage: v.stage },
@@ -232,6 +267,27 @@ export async function foundFor(o: WithEngine, work: Work, record: Traced): Promi
       })),
     };
   });
+}
+
+/** Files and batches that were scored together with it in them. One that still waits leaves it out by itself. */
+export async function batchesWith(o: WithEngine, work: Work, { ids }: Pick<Traced, 'ids'>): Promise<string[]> {
+  const found: string[] = [];
+  for (const [goal, its] of ids) {
+    const all = await o.db.withTenant(work.tenant, (tx) =>
+      tx
+        .select({ id: batches.id })
+        .from(batches)
+        .where(and(eq(batches.goalId, goal), isNotNull(batches.result))),
+    );
+    const files = all.map(({ id }) => ({
+      item: { kind: 'batch', batch: id, file: 'scores.parquet' } as const,
+      rows: null,
+    }));
+    const meant = [{ column: RECORD, exact: its, tidy: [] }];
+    const { files: looked } = await rowsIn(o, work, files, { key: null, meant });
+    found.push(...all.flatMap(({ id }, i) => ((looked[i]?.erased ?? 0) > 0 ? [id] : [])));
+  }
+  return found;
 }
 
 /** The versions whose dataset has rows about it. */

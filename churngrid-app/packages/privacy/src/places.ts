@@ -82,6 +82,11 @@ export const TABLES: Record<string, Place> = {
     held: { rows: 'count', fingerprint: 'count', tables: 'count' },
   },
 
+  record_changes: {
+    plain: `${OURS} table_id key size at times`,
+    held: { record_id: 'delete', given: 'delete' },
+  },
+
   // Questions, and what people decided about them
   goals: { plain: `id ${OURS} created_at` },
   setting_versions: {
@@ -135,6 +140,11 @@ export const TABLES: Record<string, Place> = {
     plain: `id ${OURS} goal_id version_id at person route sent chance`,
     held: { record_id: 'delete', answer: 'delete' },
   },
+  // One that somebody was in goes whole. It would only have been there for a week
+  batches: {
+    plain: `id ${OURS} goal_id at person route upload_id job_id records problem until`,
+    held: { name: 'delete', result: 'delete' },
+  },
   retries: { plain: `${OURS} person retry at asked made` },
 
   // Telling people and other systems
@@ -185,6 +195,7 @@ export const FILES: Record<Item['kind'], Rule | 'plain' | 'temporary'> = {
   dataset: 'clean',
   model: 'plain',
   run: 'clean',
+  batch: 'delete',
   report: 'clean',
   upload: 'delete',
   look: 'clean',

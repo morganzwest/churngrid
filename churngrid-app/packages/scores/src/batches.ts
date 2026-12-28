@@ -25,6 +25,7 @@ import {
   askReader,
   askService,
   Copies,
+  erasedIn,
   forgetUpload,
   lookOf,
   mine,
@@ -36,7 +37,7 @@ import type { Item } from '@churngrid/storage';
 import { z } from 'zod';
 import { Hourly } from './hourly.ts';
 import { isKnown, Meanwhile, madeBefore, type Retry, remember } from './retries.ts';
-import { liveId, lookedAt, mainOf, noCompany, type State, sentOne, stateOf } from './single.ts';
+import { liveId, lookedAt, mainOf, noCompany, type State, sentOne, stateOf, wasErased } from './single.ts';
 import {
   type Band,
   bandOf,
@@ -380,7 +381,7 @@ async function start(tx: Tx, tenant: Workspace, id: string, records: number | nu
   const jobId = await enqueue(tx, tenant, { kind: TOGETHER, refs: { batch: id } });
   await tx.update(batches).set({ jobId, records }).where(eq(batches.id, id));
 }
-async function forget(
+export async function forget(
   o: Pick<WithEngine, 'db' | 'store'>,
   tenant: Workspace,
   id: string,
@@ -645,6 +646,7 @@ export const scoreTogether = (o: WithEngine): Handler => {
         const { title, text } = read.refused;
         return { save: (tx) => failed(tx, tenant, batch, `${title}. ${text}`) };
       }
+      await withoutErased(o, tenant, id, state);
       work.progress(30, 'Scoring them');
       // A try before this one may have left these, and nothing is ever written over
       for (const file of ['scores.parquet', 'scores.csv'] as const) await o.store.remove(tenant, fileOf(id, file));
@@ -775,6 +777,28 @@ async function readFile(
   );
   if (!found) return { refused: refused ?? { title: 'This file could not be read', text: 'Export it again.' } };
   return { ...how, skipped: found.skipped, skipped_rows: found.skipped_rows };
+}
+
+/** Says about each that was erased only that, and forgets everything else that was sent about it (FR-153). */
+async function withoutErased(o: WithEngine, tenant: Workspace, id: string, { map, goal: { question } }: State) {
+  const erased = await o.db.withTenant(tenant, (tx) =>
+    erasedIn(tx, o.vault, tenant, { table: map.main, column: map.id }),
+  );
+  if (!erased) return;
+  const item = fileOf(id, 'records.jsonl');
+  const isIts = ({ id: record }: SentLine) => record !== null && erased(record);
+  const all = () => linesOf(o.store.read(tenant, item), true);
+  let some = false;
+  for await (const { line } of all()) some ||= isIts(JSON.parse(line));
+  if (!some) return;
+  async function* left() {
+    for await (const { line } of all()) {
+      const sent: SentLine = JSON.parse(line);
+      const said = { row: sent.row, id: null, problems: [wasErased(map.id, question.noun)] };
+      yield Buffer.from(`${isIts(sent) ? JSON.stringify(said) : line}\n`);
+    }
+  }
+  await o.store.write(tenant, item, left(), { replace: true });
 }
 
 /** What Companies House has answered so far about any of them. Nobody waits for more, as when one is scored. */

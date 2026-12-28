@@ -2,8 +2,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newId } from '@churngrid/contract';
-import { schema } from '@churngrid/db';
-import { anchorAll, append, FileAnchors } from '@churngrid/ledger';
+import { connect, schema, sql } from '@churngrid/db';
+import { anchorAll, append, beginning, FileAnchors, read } from '@churngrid/ledger';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Place } from '../src/index.ts';
 import { start } from './start.ts';
@@ -46,6 +46,39 @@ describe('the audit trail', () => {
     );
     for (const typed of ['Robin', 'Marta', 'harbour.example']) expect(JSON.stringify(stored)).not.toContain(typed);
     expect(await on.auth.trail.people(place)).toEqual({ people: [{ id: session.user.id, name: 'Marta Ellis' }] });
+  });
+  it('may begin later, but only where ChurnGrid itself has cleared it', async () => {
+    const { place } = await owner();
+    const { tenant } = place;
+    await on.auth.organisations.denied(place, 'Delete a workspace or a question');
+    const [last] = await on.t.db.withTenant(tenant, (tx) => read(tx, {}, 1));
+    if (!last) throw new Error('Nothing was written');
+    const text = beginning(tenant.orgId, last.seq, Buffer.from(last.hash, 'hex'));
+    const { version, mark } = await on.t.db.withTenant(tenant, (tx) => on.vault.mark(tx, tenant.orgId, text));
+    await on.auth.organisations.denied(place, 'Delete a workspace or a question');
+    const keeper = connect(on.t.urls.privacy, { max: 1 });
+    const clear = (seq: number) =>
+      keeper.withTenant(tenant, (tx) => tx.execute(sql`select churngrid.ledger_clear(${seq}, ${version}, ${mark})`));
+    await clear(last.seq);
+    expect(await on.auth.trail.check(place)).toMatchObject({ ok: true });
+    await expect(clear(last.seq + 100)).rejects.toThrow();
+    // As somebody could who has the database and not the key
+    await clear(last.seq + 1);
+    await keeper.close();
+    expect(await on.auth.trail.check(place)).toMatchObject({
+      ok: false,
+      reason: 'Its oldest entries were not cleared by ChurnGrid',
+    });
+    const code = (work: Promise<unknown>) =>
+      work.then(
+        () => 'allowed',
+        (e) => e.cause?.code ?? e.code,
+      );
+    expect(
+      await code(
+        on.t.db.withTenant(tenant, (tx) => tx.execute(sql`select churngrid.ledger_clear(1, ${version}, ${mark})`)),
+      ),
+    ).toBe('42501');
   });
   it('comes a page at a time', async () => {
     const { place } = await owner();

@@ -9,6 +9,7 @@ import type { Keys } from '@churngrid/keys';
 import type { Maps, Records } from '@churngrid/maps';
 import type { GoingLive, History, Models } from '@churngrid/models';
 import type { Notifications } from '@churngrid/notifications';
+import type { Privacy } from '@churngrid/privacy';
 import type { Recipes } from '@churngrid/recipes';
 import type { Batches, Comparing, Lists, Scores, SingleScores } from '@churngrid/scores';
 import type { Questions } from '@churngrid/settings';
@@ -39,6 +40,7 @@ export interface Services {
   comparing: Comparing;
   models: Models;
   notifications: Notifications;
+  privacy: Privacy;
   questions: Questions;
   recipes: Recipes;
   scores: Scores;

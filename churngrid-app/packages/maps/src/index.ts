@@ -4,5 +4,6 @@ export { linksIn, type NameCounts, type NameRow, type NameState, namesFingerprin
 export { Records } from './records.ts';
 export { type MapNow, mapsNow } from './saved.ts';
 export { apart, labels as tableNames, newest } from './tables.ts';
+export { meansOne, tidyId } from './tidied.ts';
 export { differences } from './words.ts';
 export { copied, matching } from './work.ts';

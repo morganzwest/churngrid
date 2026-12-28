@@ -400,7 +400,7 @@ it('knows nobody of another workspace', async () => {
 it('takes what another system sends about a record, until its table is copied again', async () => {
   const { who, goal, page } = made;
   const told: string[] = [];
-  const records = new Records(a.s.t, async (_, { workspaceId }) => void told.push(workspaceId));
+  const records = new Records(a.s.parts, async (_, { workspaceId }) => void told.push(workspaceId));
   const [known, other] = page.first.map((c) => c.id);
   const put = (id = '', record: Record<string, Value> = {}, table = 'clients', by = who) =>
     records.put(by, { table, id, record });
@@ -472,7 +472,7 @@ it('takes what another system sends about a record, until its table is copied ag
   // One client that is sent in two ways at the same moment is still one
   let second: Promise<unknown> | undefined;
   const waits = () => a.s.t.asAdmin((sql) => sql`select 1 from pg_locks where locktype = 'advisory' and not granted`);
-  const first = new Records(a.s.t, async () => {
+  const first = new Records(a.s.parts, async () => {
     second = refused(put('n 30', rest));
     await expect.poll(async () => (await waits()).length, { timeout: 20_000, interval: 20 }).toBeGreaterThan(0);
   });

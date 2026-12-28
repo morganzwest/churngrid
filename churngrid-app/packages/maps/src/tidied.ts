@@ -1,3 +1,5 @@
+import type { Meant, Row } from '@churngrid/contract';
+
 const CARRIES_CASE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])([A-Za-z0-9]{15}|[A-Za-z0-9]{18})$/;
 /**
  * An ID without capitals, leading zeros, spaces and punctuation. 1-23 and 12-3 stay different. The reader and the engine
@@ -11,3 +13,10 @@ export function tidyId(text: string): string {
   );
   return joined.replace(/(^|[^0-9])0+(?=[0-9])/g, '$1') || text;
 }
+
+/** Whether a row has one of these values, as the reader compares them. `as` is for values that are only known by a hash. */
+export const meansOne = (row: Row, meant: Meant[], as = (value: string) => value): boolean =>
+  meant.some(({ column, exact, tidy }) => {
+    const value = String(row[column] ?? '').trim();
+    return value !== '' && (exact.includes(as(value)) || tidy.includes(as(tidyId(value))));
+  });

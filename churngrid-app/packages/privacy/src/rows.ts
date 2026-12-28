@@ -16,6 +16,7 @@ const {
   modelVersions,
   nameLinks,
   promotions,
+  recordChanges,
   recipeAnswers,
   recordRequests,
   settingDrafts,
@@ -139,6 +140,8 @@ export async function eraseRest(tx: Tx, request: string, record: Traced): Promis
   const keys = [...new Set(notes.map(noteKey))];
   for (let from = 0; from < keys.length; from += 1000)
     await tx.delete(jevAnswers).where(inArray(jevAnswers.note, keys.slice(from, from + 1000)));
+  for (const { table, record: id } of record.later)
+    await tx.delete(recordChanges).where(and(eq(recordChanges.tableId, table), eq(recordChanges.recordId, id)));
   // Its guesses of names go with a count
   const touched = [...tables.keys()];
   await tx.delete(matchCounts).where(or(inArray(matchCounts.mainId, touched), inArray(matchCounts.tableId, touched)));

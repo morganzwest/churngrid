@@ -1,5 +1,5 @@
 export { allWork } from './all.ts';
-export { Batches, type BatchPage, type BatchRow, tidyBatches } from './batches.ts';
+export { Batches, type BatchPage, type BatchRow, forget as forgetBatch, tidyBatches } from './batches.ts';
 export { type Compared, Comparing } from './compare.ts';
 export { lastScore } from './last.ts';
 export { Lists } from './lists.ts';

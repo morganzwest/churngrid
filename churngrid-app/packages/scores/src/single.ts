@@ -25,7 +25,7 @@ import { append } from '@churngrid/ledger';
 import { apart, newest } from '@churngrid/maps';
 import { asksAbout, asksJev, dayOf, type WithEngine } from '@churngrid/recipes';
 import { type Goal, goal, goalCalled, live } from '@churngrid/settings';
-import { type Copies, sentLater, type Workspace } from '@churngrid/sources';
+import { type Copies, erasedIn, sentLater, type Workspace } from '@churngrid/sources';
 import { NoSuchFile } from '@churngrid/storage';
 import { emit } from '@churngrid/webhooks';
 import { Hourly } from './hourly.ts';
@@ -125,10 +125,10 @@ export interface ScoreOnePage {
 
 /** One record at any time (9.1). The console, the public API and other systems all get their answer here (FR-80). */
 export class SingleScores {
-  readonly #o: Pick<WithEngine, 'db' | 'store' | 'engine' | 'tokens'>;
+  readonly #o: Pick<WithEngine, 'db' | 'store' | 'engine' | 'tokens' | 'vault'>;
   readonly #copies: Copies;
   readonly #looked = new Hourly();
-  constructor(o: Pick<WithEngine, 'db' | 'store' | 'engine' | 'tokens'>, copies: Copies) {
+  constructor(o: Pick<WithEngine, 'db' | 'store' | 'engine' | 'tokens' | 'vault'>, copies: Copies) {
     this.#o = o;
     this.#copies = copies;
   }
@@ -226,6 +226,7 @@ export class SingleScores {
     const { one, day, tables } = asked.sent
       ? sentOne(now, asked.sent)
       : await this.#stored(tenant, now, asked.id ?? '');
+    if (asked.sent) await this.#o.db.withTenant(tenant, (tx) => this.#notErased(tx, tenant, now, one.record_id));
     const pass = (file: 'manifest' | 'model') =>
       this.#o.store.pass(tenant, { kind: 'model', version: model.id, file }, 60);
     // As in a scoring run: what has been answered so far. Nobody waits for Companies House here
@@ -282,6 +283,8 @@ export class SingleScores {
     await this.#o.db.withTenant(tenant, async (tx) => {
       result.took_ms = Math.max(1, Math.round(performance.now() - started));
       if (!what) {
+        // Again, because it may have been erased while the engine was at work
+        await this.#notErased(tx, tenant, now, result.record);
         result.at = await keep(tx, tenant, now, result, asked.sent !== undefined);
         if (retry && result.id) await remember(tx, tenant, retry, result.id);
         return;
@@ -433,6 +436,16 @@ export class SingleScores {
     };
   }
 
+  /** Nothing about a record that was erased is kept again, whoever sends it (FR-153). */
+  async #notErased(tx: Tx, tenant: Workspace, { map, goal: { question } }: State, record: string | null) {
+    if (record === null) return;
+    const erased = await erasedIn(tx, this.#o.vault, tenant, { table: map.main, column: map.id });
+    if (erased?.(record))
+      throw new Fault('the-record-has-problems', PUT_RIGHT, {
+        errors: [wasErased(map.id, question.noun)],
+      });
+  }
+
   async #ask(tenant: Workspace, asked: ScoreRequest): Promise<ScoreResult> {
     const token = this.#o.tokens.job(
       { for: 'engine', kind: 'score', job: newId('job'), org: tenant.orgId, workspace: tenant.workspaceId },
@@ -463,6 +476,10 @@ async function stillLive(tx: Tx, { goal, model }: State): Promise<void> {
 export const noCompany = (field: string): Warning => ({
   field,
   message: 'Companies House has not answered about this company, so facts from there are unknown.',
+});
+export const wasErased = (field: string, noun: string) => ({
+  field,
+  message: `The ${noun} with this ID was erased here, so it cannot be scored.`,
 });
 export const noVersion = () => new Fault('no-live-version', 'Put a version live before asking for scores.');
 export async function liveId(tx: Tx, goalId: string): Promise<string | undefined> {

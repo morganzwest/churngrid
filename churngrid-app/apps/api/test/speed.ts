@@ -79,7 +79,7 @@ it('scores 100,000 clients with their reasons in under five minutes', { timeout:
       makePublic({
         keys,
         lists: new Lists({ db }),
-        records: new Records({ db }, async () => {}),
+        records: new Records(a.engined, async () => {}),
         batches,
         single,
         ...about,
