@@ -7,6 +7,7 @@ import type { Traced } from './find.ts';
 import { without, withoutSpellings } from './words.ts';
 
 const {
+  actions,
   companyAnswers,
   dataChecks,
   hubspotCalls,
@@ -22,6 +23,7 @@ const {
   settingDrafts,
   settingVersions,
   singleScores,
+  watches,
   webhookCalls,
   workspaces,
 } = schema;
@@ -147,6 +149,19 @@ export async function eraseRest(tx: Tx, request: string, record: Traced): Promis
   await tx.delete(matchCounts).where(or(inArray(matchCounts.mainId, touched), inArray(matchCounts.tableId, touched)));
   await tx.delete(recipeAnswers);
   await tx.delete(dataChecks).where(inArray(dataChecks.goalId, goals));
+  // The run that follows looks again
+  await tx.delete(watches).where(inArray(watches.goalId, goals));
+  for (const [goal, its] of ids)
+    await tx.delete(actions).where(and(eq(actions.goalId, goal), inArray(actions.recordId, its)));
+  for (const { id, note } of await tx
+    .select({ id: actions.id, note: actions.note })
+    .from(actions)
+    .where(ne(actions.note, '')))
+    if (without(note, words) !== note)
+      await tx
+        .update(actions)
+        .set({ note: without(note, words).slice(0, 500) })
+        .where(eq(actions.id, id));
   for (const { goalId, body } of await tx.select().from(settingDrafts).where(eq(settingDrafts.kind, 'recipe'))) {
     const now = withoutSpellings(body as Recipe, words);
     if (now)

@@ -53,7 +53,10 @@ export const look = (o: WithKeeper): Handler => ({
     const wants = { goal: asked.goalId, record: asked.recordId };
     const record = await findRecord(o, work, wants, asked.kind === 'export' ? MOST_SHOWN : 0);
     const found = await foundFor(o, work, record);
-    if (found.scores + found.single + found.later + found.batches === 0 && !found.tables.some((t) => t.all > 0))
+    if (
+      found.scores + found.single + found.actions + found.later + found.batches === 0 &&
+      !found.tables.some((t) => t.all > 0)
+    )
       throw new CannotDo(NOBODY);
     if (asked.kind === 'export')
       await o.store.write(tenant, { kind: 'export', request: asked.id }, await exported(o, tenant, record, found), {
@@ -127,7 +130,7 @@ export const erase = (o: WithKeeper): Handler => ({
     const done = { rows: 0, copies: 0, tables: 0 };
     for (const [i, [table, meant]] of tables.entries()) {
       work.progress(40 + (55 * i) / tables.length, 'Writing the copies again');
-      const { rows, copies } = await work.stage(table, () => eraseTable(o, work, table, meant));
+      const { rows, copies } = await work.stage(table, () => eraseTable(o, work, asked.id, table, meant));
       done.rows += rows;
       if (rows > 0) done.tables++;
       done.copies = Math.max(done.copies, copies);

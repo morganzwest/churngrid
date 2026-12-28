@@ -63,7 +63,15 @@ export interface SourcePage extends Omit<SourceRow, 'tables'> {
     }[];
   } | null;
   tables: SourceTable[];
-  copies: { id: string; number: number; at: string; rows: number; shape: number; fingerprint: string }[];
+  copies: {
+    id: string;
+    number: number;
+    at: string;
+    rows: number;
+    shape: number;
+    fingerprint: string;
+    erased: number;
+  }[];
   shapes: { number: number; change: string; person: string; at: string }[];
 }
 export interface UploadState {

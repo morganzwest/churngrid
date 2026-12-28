@@ -471,7 +471,7 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/health/list': 'read',
       'POST /workspaces/:workspace/health/copy': 'read',
       'GET /workspaces/:workspace/privacy': 'privacy',
-      'POST /workspaces/:workspace/privacy/keep': 'privacy',
+      'POST /workspaces/:workspace/privacy/keep': 'config',
       'POST /workspaces/:workspace/privacy/look': 'privacy',
       'GET /workspaces/:workspace/privacy/request': 'privacy',
       'POST /workspaces/:workspace/privacy/erase': 'privacy',

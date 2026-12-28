@@ -27,6 +27,7 @@ import {
   Plus,
   Recipe,
   Scales,
+  Shield,
   Tasks,
   User,
   Users,
@@ -251,6 +252,7 @@ function Within(props: Around & { read: () => Promise<void>; fault: string; chil
               { title: 'Connections', href: to('connections'), icon: Company },
               { title: 'HubSpot', href: to('hubspot'), icon: Flow },
               { title: 'Developers', href: to('developers'), icon: Code },
+              { title: 'Privacy', href: to('privacy'), icon: Shield },
             ],
           },
           {

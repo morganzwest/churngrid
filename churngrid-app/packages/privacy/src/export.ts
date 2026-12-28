@@ -6,7 +6,7 @@ import { goals } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import type { Found, Traced } from './find.ts';
 
-const { companyAnswers, hubspotCalls, nameLinks, runs, scores, singleScores } = schema;
+const { actions, companyAnswers, hubspotCalls, nameLinks, runs, scores, singleScores } = schema;
 /** Scores of one kind in one file. Every day for three years are about a thousand. */
 const MOST = 10_000;
 
@@ -39,6 +39,12 @@ export async function exported(o: WithEngine, tenant: Workspace, record: Traced,
         .select()
         .from(hubspotCalls)
         .where(and(eq(hubspotCalls.goalId, id), inArray(hubspotCalls.recordId, ids)));
+      const done = await tx
+        .select()
+        .from(actions)
+        .where(and(eq(actions.goalId, id), inArray(actions.recordId, ids)))
+        .orderBy(asc(actions.createdAt))
+        .limit(MOST);
       questions.push({
         question: question.name,
         ids,
@@ -52,6 +58,10 @@ export async function exported(o: WithEngine, tenant: Workspace, record: Traced,
           reasons: score.reasons.map(([at, value, points]) => ({ fact: facts[at]?.label ?? '', value, points })),
         })),
         single_scores: single.map(({ at, answer, route }) => ({ at, asked_through: route, answer })),
+        actions: done.map((a) => ({
+          ...{ made: a.createdAt, kind: a.kind, note: a.note, due: a.due, status: a.status },
+          ...{ outcome: a.outcome, contacted_on: a.doneOn, chance: a.chance },
+        })),
         approved_names: links.map((l) => ({ name: l.name, table: names.get(l.tableId) ?? '', approved: l.decidedAt })),
         answers_to_hubspot: calls.map((c) => ({ at: c.at, object: c.objectId, answer: c.answer })),
       });

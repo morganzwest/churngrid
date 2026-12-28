@@ -239,7 +239,7 @@ export function Screen() {
         )}
       </Card>
       <div className="cols">
-        <Card title="Copies" about="Each is dated and never changed." flush>
+        <Card title="Copies" about="Each is dated, and only changed when somebody is erased." flush>
           {source.copies.length === 0 ? (
             <p className="muted inset">The first one is on its way.</p>
           ) : (
@@ -251,7 +251,16 @@ export function Screen() {
               columns={[
                 { title: 'Copy', cell: (c) => `v${c.number}` },
                 { title: 'Taken', cell: (c) => moment(c.at) },
-                { title: 'Rows', number: true, cell: (c) => number(c.rows) },
+                {
+                  title: 'Rows',
+                  number: true,
+                  cell: (c) => (
+                    <>
+                      {number(c.rows)}
+                      {c.erased > 0 && <div className="muted small">{many(c.erased, 'record')} erased</div>}
+                    </>
+                  ),
+                },
                 { title: 'Shape', cell: (c) => `v${c.shape}` },
                 {
                   title: 'Fingerprint',

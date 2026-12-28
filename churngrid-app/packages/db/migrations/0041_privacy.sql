@@ -68,6 +68,9 @@ create table churngrid.suppressed_ids (
     references churngrid.source_tables (org_id, workspace_id, id) on delete cascade
 );
 
+-- The erasures that took rows out of a copy (FR-153)
+alter table churngrid.snapshots add erased text[] not null default '{}';
+
 -- Copies that are over, while a later one still uses some of their parts
 create table churngrid.old_copies (
   id           text primary key,
@@ -109,6 +112,8 @@ grant select, insert, delete, update (state, record_id, found, number, counts, p
   on churngrid.record_requests to churngrid_app;
 grant select, insert on churngrid.suppressed_ids to churngrid_app;
 grant select, insert, delete on churngrid.old_copies to churngrid_app;
+-- What was seen by looking back and ahead is about everybody together, so it is worked out again without the record
+grant delete on churngrid.watches to churngrid_app;
 
 -- What the application itself can never change or delete, erasing and clearing can. Only the worker knows the password of
 -- this role, and it is bound to one tenant at a time as well
@@ -123,7 +128,7 @@ begin
     execute format('grant select on churngrid.%I to churngrid_privacy', t);
   end loop;
 end $$;
-grant delete, update (rows, fingerprint, tables) on churngrid.snapshots to churngrid_privacy;
+grant delete, update (rows, fingerprint, tables, erased) on churngrid.snapshots to churngrid_privacy;
 grant update (body, note, fingerprint) on churngrid.setting_versions to churngrid_privacy;
 grant delete on churngrid.name_links, churngrid.scores, churngrid.single_scores, churngrid.hubspot_calls to churngrid_privacy;
 grant update (result) on churngrid.datasets to churngrid_privacy;

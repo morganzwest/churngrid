@@ -808,9 +808,15 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.1190.0
         version: 3.1196.0
+      '@churngrid/actions':
+        specifier: workspace:*
+        version: link:../actions
       '@churngrid/testing':
         specifier: workspace:*
         version: link:../testing
+      '@churngrid/watching':
+        specifier: workspace:*
+        version: link:../watching
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(postgres@4.3.0)

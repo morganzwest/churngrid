@@ -163,6 +163,7 @@ export async function rowsIn(
 export async function eraseTable(
   o: WithKeeper,
   work: Work,
+  request: string,
   table: string,
   meant: Meant[],
 ): Promise<{ rows: number; copies: number }> {
@@ -208,7 +209,10 @@ export async function eraseTable(
       const all = Object.values(tables).reduce((n, t) => n + t.rows, 0);
       await tx
         .update(snapshots)
-        .set({ tables, rows: all, fingerprint: ofCopy(tables) })
+        .set({
+          ...{ tables, rows: all, fingerprint: ofCopy(tables) },
+          erased: [...new Set([...copy.erased, request])],
+        })
         .where(eq(snapshots.id, copy.id));
       marked++;
     }

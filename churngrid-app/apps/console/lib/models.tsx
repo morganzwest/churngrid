@@ -20,6 +20,8 @@ export interface VersionRow {
   quality: Quality;
   low_confidence: boolean;
   tenth: Tested['tenth'];
+  /** It learned from somebody who was erased, and has to be replaced by this day (FR-154). */
+  replaceBy: string | null;
 }
 interface Goal {
   id: string;
@@ -124,7 +126,15 @@ export function VersionTable({ versions, goal }: { versions: VersionRow[]; goal:
             </>
           ),
         },
-        { title: 'Status', cell: (v) => <StageBadge stage={v.stage} /> },
+        {
+          title: 'Status',
+          cell: (v) => (
+            <>
+              <StageBadge stage={v.stage} />
+              {v.replaceBy && v.stage !== 'retired' && <div className="muted small">Replace by {day(v.replaceBy)}</div>}
+            </>
+          ),
+        },
         {
           title: 'Riskiest tenth',
           cell: (v) => `${number(v.tenth.found)} of ${number(v.tenth.rows)} ${goal.question.past}`,

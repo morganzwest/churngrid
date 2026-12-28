@@ -78,7 +78,7 @@ export const TABLES: Record<string, Place> = {
   source_tables: { plain: `id ${OURS} source_id position name label key synced added` },
   schema_versions: { plain: `${OURS} source_id number tables change person created_at` },
   snapshots: {
-    plain: `id ${OURS} source_id number shape taken_at`,
+    plain: `id ${OURS} source_id number shape taken_at erased`,
     held: { rows: 'count', fingerprint: 'count', tables: 'count' },
   },
 
@@ -146,6 +146,13 @@ export const TABLES: Record<string, Place> = {
     held: { name: 'delete', result: 'delete' },
   },
   retries: { plain: `${OURS} person retry at asked made` },
+
+  // What people do about a score, and what was seen by looking back and ahead
+  actions: {
+    plain: `id ${OURS} goal_id kind owner due status outcome done_on chance version_id changes person created_at`,
+    held: { record_id: 'delete', note: 'words' },
+  },
+  watches: { plain: `${OURS} goal_id look version_id run_id run_at day at`, held: { result: 'forget' } },
 
   // Telling people and other systems
   notifications: { plain: `id ${OURS} user_id kind ref person created_at read_at over_at mail_at mail_tries` },

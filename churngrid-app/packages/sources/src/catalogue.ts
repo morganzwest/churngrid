@@ -82,7 +82,7 @@ export interface SourcePage extends Omit<SourceRow, 'tables'> {
   /** What has to be settled before it is copied again. */
   change: { id: string; tables: ({ id: string; label: string } & TableChange)[] } | null;
   tables: SourceTable[];
-  copies: { id: string; number: number; at: Date; rows: number; shape: number; fingerprint: string }[];
+  copies: { id: string; number: number; at: Date; rows: number; shape: number; fingerprint: string; erased: number }[];
   shapes: { number: number; change: string; person: string; at: Date }[];
 }
 
@@ -186,6 +186,7 @@ export class Sources {
         rows: c.rows,
         shape: c.shape,
         fingerprint: Buffer.from(c.fingerprint).toString('hex'),
+        erased: c.erased.length,
       })),
       shapes: found.shapes.map((s) => ({ number: s.number, change: s.change, person: s.person, at: s.createdAt })),
     };

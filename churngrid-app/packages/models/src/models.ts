@@ -49,6 +49,8 @@ export interface VersionRow {
   quality: Quality;
   low_confidence: boolean;
   tenth: Tested['tenth'];
+  /** It learned from a record that was erased, and may not be put live from this day on (FR-154). */
+  replaceBy: Date | null;
 }
 /** One training, at work or ended. */
 export interface Training {
@@ -415,13 +417,14 @@ async function sameMap(tx: Tx, goalId: string, a: Saved<'map'> | null, b: Saved<
 }
 
 const headOf = (
-  row: Pick<typeof modelVersions.$inferSelect, 'number' | 'stage' | 'note' | 'person' | 'createdAt'>,
+  row: Pick<typeof modelVersions.$inferSelect, 'number' | 'stage' | 'note' | 'person' | 'createdAt' | 'replaceBy'>,
 ) => ({
   number: row.number,
   stage: row.stage,
   note: row.note,
   person: row.person,
   at: row.createdAt,
+  replaceBy: row.replaceBy,
 });
 /** For the lists, without the whole result, which can be large. */
 async function rowsOf(tx: Tx, goalId: string, most = 1000): Promise<VersionRow[]> {
@@ -433,6 +436,7 @@ async function rowsOf(tx: Tx, goalId: string, most = 1000): Promise<VersionRow[]
       note: modelVersions.note,
       person: modelVersions.person,
       createdAt: modelVersions.createdAt,
+      replaceBy: modelVersions.replaceBy,
       best: sql<Tested>`${result} #> '{methods,0}'`,
       low: sql<boolean>`(${result} ->> 'low_confidence')::boolean`,
     })

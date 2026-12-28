@@ -119,8 +119,26 @@ export function Warnings({ page }: { page: VersionPage }) {
   const best = bestOf(page);
   // Not known for versions from before this was counted
   const contacted = (dataset.contacted ?? 0) / dataset.rows;
+  const over = page.replaceBy !== null && Date.parse(page.replaceBy) < Date.now();
   return (
     <>
+      {page.replaceBy && page.stage !== 'retired' && (
+        <Message
+          tone={over ? 'bad' : 'warn'}
+          title={
+            over
+              ? page.stage === 'live'
+                ? `Should have been replaced by ${day(page.replaceBy)}.`
+                : 'Too late to go live.'
+              : `To be replaced by ${day(page.replaceBy)}.`
+          }
+        >
+          It learned from a {question.noun} that was erased, among all the others.{' '}
+          {over && page.stage !== 'live'
+            ? 'Train a new version.'
+            : 'Train a new version, and put that one live instead.'}
+        </Message>
+      )}
       {quality === 'guessing' && (
         <Message tone="bad" title="No better than guessing.">
           Its order is too close to a random one to be of use, so it cannot go live. Add older records or another

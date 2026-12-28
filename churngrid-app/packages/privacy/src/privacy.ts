@@ -18,6 +18,8 @@ export interface RequestPage {
   id: string;
   kind: Request['kind'];
   state: Request['state'];
+  /** Something is still being done for it. */
+  working: boolean;
   /** Such as ERA-001, once somebody has confirmed it. */
   name: string | null;
   goal: string;
@@ -33,6 +35,8 @@ export interface RequestPage {
   progress: { percent: number; doing: string | null } | null;
 }
 export interface PrivacyPage {
+  /** Something is being erased. */
+  working: boolean;
   rules: Rules;
   questions: { id: string; name: string; noun: string }[];
   erasures: RequestPage[];
@@ -62,6 +66,7 @@ export class Privacy {
         .where(isNotNull(modelVersions.replaceBy))
         .orderBy(modelVersions.replaceBy, modelVersions.number);
       return {
+        working: rows.some((r) => r.state === 'waiting'),
         rules: await rulesOf(tx),
         questions: questions.map(({ id, question }) => ({ id, name: question.name, noun: question.noun })),
         erasures: await Promise.all(rows.map((r) => shown(tx, r))),
@@ -249,6 +254,7 @@ async function shown(tx: Tx, row: Request): Promise<RequestPage> {
   const work = open && row.jobId ? await job(tx, row.jobId) : undefined;
   return {
     ...{ id: row.id, kind: row.kind, state: row.state, goal: row.goalId, person: row.person, at: row.createdAt },
+    working: open,
     name: row.number === null ? null : called(row.number),
     question: question.name,
     noun: question.noun,

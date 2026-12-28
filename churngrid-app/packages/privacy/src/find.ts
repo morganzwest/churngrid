@@ -9,6 +9,7 @@ import { copiesOf, heldOf, partsOf, rowsIn, trace } from './files.ts';
 import { type MapOf, meantIn, onlyIts, type Reach, reachOf } from './reach.ts';
 
 const {
+  actions,
   batches,
   datasets,
   modelVersions,
@@ -213,6 +214,8 @@ export interface Found {
   tables: { table: string; name: string; rows: number; all: number }[];
   scores: number;
   single: number;
+  /** What people do about it, or have done. */
+  actions: number;
   /** What another system sent about it since the last copy. */
   later: number;
   /** Files and batches of the last week that it is in. They go whole. */
@@ -228,7 +231,7 @@ export async function foundFor(o: WithEngine, work: Work, record: Traced): Promi
   const { length: together } = await batchesWith(o, work, record);
   return o.db.withTenant(tenant, async (tx) => {
     const names = await tableNames(tx);
-    const count = async (of: typeof scores | typeof singleScores) => {
+    const count = async (of: typeof scores | typeof singleScores | typeof actions) => {
       let n = 0;
       for (const [goal, ids] of record.ids)
         n += await tx.$count(of, and(eq(of.goalId, goal), inArray(of.recordId, ids)));
@@ -258,6 +261,7 @@ export async function foundFor(o: WithEngine, work: Work, record: Traced): Promi
         ),
       scores: await count(scores),
       single: await count(singleScores),
+      actions: await count(actions),
       later: record.later.length,
       batches: together,
       similar: waiting.map((w) => ({ ...w, table: names.get(w.table) ?? 'A table', rows: Number(w.rows) })),

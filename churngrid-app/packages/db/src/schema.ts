@@ -378,6 +378,8 @@ export const snapshots = churngrid.table('snapshots', {
   /** By the table's ID. `at` is the copy its list of parts is with, which is an earlier one if nothing changed. */
   tables: jsonb('tables').$type<Record<string, { rows: number; fingerprint: string; at: string }>>().notNull(),
   takenAt: when('taken_at').defaultNow(),
+  /** The erasures that took rows out of it. */
+  erased: text('erased').array().notNull().default([]),
 });
 
 export const apiKeys = churngrid.table('api_keys', {

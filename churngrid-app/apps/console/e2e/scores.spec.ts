@@ -3,12 +3,13 @@ import { workbook } from './files.ts';
 import { choose, main } from './firm.ts';
 import { live } from './live.ts';
 import { mailsTo } from './people.ts';
+import { privacy } from './privacy.ts';
 import { dialog, slow, started, title } from './sources.ts';
 import { expect, looksRight, type Page, test } from './test.ts';
 import { watching } from './watching.ts';
 
 test.use({ expected: [/status of (404|409|422)/], actionTimeout: 15_000 });
-test.setTimeout(300_000);
+test.setTimeout(420_000);
 const scored = { timeout: 60_000 };
 
 test('everyone is scored when a version goes live, and people see who, why and since when', async ({ page }) => {
@@ -145,6 +146,7 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await scoreOne(page);
   await actions(page, base);
   await watching(page, base);
+  await privacy(page, base);
 });
 
 /** Rows that are in no source, one of them with a problem, and what is left once they are deleted. */

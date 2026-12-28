@@ -18,7 +18,7 @@ export const privacy: Record<string, Route<unknown>> = {
     return { ...page, erasures: page.erasures.map(named) };
   }),
   'POST /privacy/keep': route(
-    'privacy',
+    'config',
     z.strictObject({ singleDays: whole, runMonths: whole, copyMonths: whole, trailMonths: whole }),
     async ({ privacy, auth }, place, form) => {
       // What is older than this is gone after the next night

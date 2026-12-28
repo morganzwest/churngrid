@@ -1,5 +1,5 @@
 'use client';
-import { chanceOf, factValue, percent, pounds } from '@churngrid/contract';
+import { can, chanceOf, factValue, percent, pounds } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -49,7 +49,7 @@ export function Screen() {
 }
 
 function Client() {
-  const { to, goal: open } = useHere();
+  const { organisation, to, goal: open } = useHere();
   const asked = open.question;
   const id = useSearchParams().get('id') ?? '';
   const of = useOf();
@@ -89,6 +89,11 @@ function Client() {
                   Score this {question.noun}
                 </Link>
               </>
+            )}
+            {can(organisation.role, 'privacy') && (
+              <Link className="btn" href={to(`privacy?record=${encodeURIComponent(client.id)}`)}>
+                Export or erase
+              </Link>
             )}
             <Button kind="primary" why={why} onClick={() => setAdding(true)}>
               Create an action

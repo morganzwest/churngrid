@@ -1,6 +1,8 @@
+import { Actions } from '@churngrid/actions';
 import { schema } from '@churngrid/db';
 import { check } from '@churngrid/ledger';
 import { Records } from '@churngrid/maps';
+import { allWork, Watching } from '@churngrid/watching';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { csv } from '../../maps/test/start.ts';
 import { clients, HEAD } from '../../models/test/clients.ts';
@@ -11,7 +13,7 @@ import { fault, send, settled } from '../../sources/test/start.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
 
-const { ledgerEntries, runs, snapshots, sources } = schema;
+const { actions, ledgerEntries, runs, snapshots, sources } = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let p: ReturnType<typeof startPrivacy>;
 let made: Awaited<ReturnType<typeof a.live>>;
@@ -22,7 +24,7 @@ let records: Records;
 let gone: { id: string; name: string; words: string[] };
 let left: string;
 beforeAll(async () => {
-  a = await startScores();
+  a = await startScores(allWork);
   p = startPrivacy(a.s, a.engined);
   single = new SingleScores(a.engined, a.s.copies);
   batches = new Batches(a.engined, a.s.copies);
@@ -47,6 +49,14 @@ async function together(...ids: string[]) {
 const put = (id: string) =>
   records.put(made.who, { table: 'Clients', id, record: { 'Client ID': id, 'Company Name': gone.name } });
 let file: string;
+/** Once the newest run was looked at. */
+const lookedAhead = async () => {
+  const watching = new Watching(a.s.parts);
+  await expect
+    .poll(async () => (await watching.forecast(made.who)).working, { timeout: 60_000, interval: 200 })
+    .toBe(false);
+  return (await watching.forecast(made.who)).look.said?.result;
+};
 
 it('starts with clients that are scored', async () => {
   made = await a.live();
@@ -63,10 +73,19 @@ it('finds everything about a client, before anybody confirms', async () => {
   await put(gone.id);
   file = await together(gone.id, left);
   await together(left);
+  const act = (record: string, note: string) =>
+    new Actions(a.s.parts).create(
+      who,
+      { goal, records: [record], kind: 'call', owner: null, due: new Date().toISOString().slice(0, 10), note },
+      {},
+    );
+  await act(gone.id, 'Ask how they are');
+  await act(left, `Knows ${gone.name} well`);
+  expect((await lookedAhead())?.movers.map((m) => m.record)).toContain(gone.id);
   await a.s.t.asAdmin((admin) => admin`update churngrid.promotions set reason = ${`It finds ${gone.name} in time`}`);
   const found = await places(a.s, who, gone.words);
-  for (const table of ['batches', 'ledger_entries', 'promotions', 'record_changes', 'scores', 'single_scores'])
-    expect(found).toContain(table);
+  const tables = ['actions', 'batches', 'ledger_entries', 'promotions', 'record_changes', 'scores', 'single_scores'];
+  for (const table of [...tables, 'watches']) expect(found).toContain(table);
   for (const folder of ['snapshots/', 'datasets/', 'runs/', 'batches/']) expect(found.join()).toContain(folder);
 
   expect((await p.found(who, goal, 'C-0')).problem).toMatch(/^Nothing with this ID/);
@@ -79,7 +98,7 @@ it('finds everything about a client, before anybody confirms', async () => {
         { name: 'Clients', rows: 1, all: 1 },
         { name: 'Calls', rows: 4, all: 4 },
       ],
-      ...{ scores: 1, single: 1, later: 1, batches: 1, similar: [] },
+      ...{ scores: 1, single: 1, actions: 1, later: 1, batches: 1, similar: [] },
       versions: [{ number: 1, stage: 'live' }],
     },
   });
@@ -100,7 +119,14 @@ it('gives a copy of everything about a client', async () => {
       { table: 'Clients', rows: [{ 'Client ID': gone.id, 'Company Name': gone.name }] },
       { table: 'Calls', rows: Array(4).fill({ 'Client Ref': gone.words[2] }) },
     ],
-    questions: [{ ids: [gone.id], scores: [{ name: gone.name }], single_scores: [{ asked_through: 'Console' }] }],
+    questions: [
+      {
+        ids: [gone.id],
+        scores: [{ name: gone.name }],
+        single_scores: [{ asked_through: 'Console' }],
+        actions: [{ kind: 'call' }],
+      },
+    ],
   });
 });
 
@@ -114,10 +140,16 @@ it('leaves nothing but the ID in the audit trail', async () => {
     counts: { rows: 5, tables: 2, scores: 2, runs: 1, datasets: 1, batches: 1, versions: [{ goal, number: 1 }] },
   });
   await a.scored(who);
+  expect((await lookedAhead())?.records).toBe((before.run?.records ?? 0) - 1);
+  expect(await inside((tx) => tx.select({ note: actions.note }).from(actions))).toEqual([
+    { note: 'Knows [erased] well' },
+  ]);
   expect(await places(a.s, who, gone.words)).toEqual(['ledger_entries']);
   expect(await inside(check)).toMatchObject({ ok: true });
   const all = await inside((tx) => tx.select().from(ledgerEntries));
   expect(JSON.stringify(all)).not.toContain(gone.name);
+  // Its copies say so, each of them once
+  expect((await inside((tx) => tx.select().from(snapshots))).map((s) => s.erased)).toEqual([[id], [id]]);
   // The first run has one record less, and everything that says what it is made of fits
   const [first] = await inside((tx) => tx.select().from(runs).orderBy(runs.at));
   expect(first?.records).toBe((before.run?.records ?? 0) - 1);
