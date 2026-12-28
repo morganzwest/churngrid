@@ -1,8 +1,9 @@
-import type { Auth, Place } from '@churngrid/auth';
+import type { Auth, Place, Trip } from '@churngrid/auth';
 import {
   AUDIT_GROUPS,
   type AuditGroup,
   ColumnType,
+  FIRST_ROLES,
   FileChoices,
   type Permission,
   ROLES,
@@ -54,6 +55,75 @@ const trail: Record<string, Route<unknown>> = {
     z.strictObject(filter),
     async ({ auth }, place, form) =>
       new Response(await auth.trail.copy(place, form), { headers: { 'content-type': 'application/x-ndjson' } }),
+  ),
+};
+/**
+ * Sends the browser to an identity provider. The provider answers from its own site, by a form or a link, and a cookie
+ * that stays at home would not come back with it. So this one may travel, is worth nothing by itself, and is used once.
+ */
+export const TRIP = '__Host-churngrid-sign-on';
+export const leave = ({ address, secret }: Trip) =>
+  Response.json(
+    { address },
+    { headers: { 'set-cookie': `${TRIP}=${secret}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=None` } },
+  );
+const done = { saved: true };
+/** Company sign-on (FR-21 to FR-24), and the rules for signing in (FR-16). */
+const signOn: Record<string, Route<unknown>> = {
+  'GET /sign-on': route('team', nothing, ({ auth }, place) => auth.signOn.read(place)),
+  'POST /sign-on/domains': route('team', z.strictObject({ name: text }), async ({ auth }, place, form) => {
+    await auth.signOn.addDomain(place, form.name);
+    return done;
+  }),
+  'POST /sign-on/domains/check': route('team', z.strictObject({ name: text }), async ({ auth }, place, form) => {
+    await auth.signOn.checkDomain(place, form.name);
+    return done;
+  }),
+  'POST /sign-on/domains/remove': route('team', z.strictObject({ name: text }), async ({ auth }, place, form) => {
+    await auth.signOn.removeDomain(place, form.name);
+    return done;
+  }),
+  'POST /sign-on/provider': route(
+    'team',
+    z.union([
+      z.strictObject({ protocol: z.literal('saml'), name: text, metadata: z.string().max(60_000) }),
+      z.strictObject({
+        protocol: z.literal('oidc'),
+        name: text,
+        issuer: text,
+        clientId: text,
+        secret: z.string().max(2000),
+      }),
+    ]),
+    async ({ auth }, place, form) => {
+      await auth.signOn.setProvider(place, form);
+      return done;
+    },
+  ),
+  'POST /sign-on/test': route('team', nothing, async ({ auth }, place) => leave(await auth.signOn.test(place))),
+  'POST /sign-on/switch': route(
+    'team',
+    z.strictObject({
+      on: z.boolean().optional(),
+      required: z.boolean().optional(),
+      keeper: text.optional(),
+      firstRole: z.enum(FIRST_ROLES).optional(),
+    }),
+    async ({ auth }, place, form) => {
+      await auth.signOn.set(place, form);
+      return done;
+    },
+  ),
+  'POST /sign-in-rules': route(
+    'team',
+    z.strictObject({
+      sessionHours: z.union([z.literal(4), z.literal(8), z.literal(12), z.literal(24)]).optional(),
+      trustDays: z.union([z.literal(0), z.literal(7), z.literal(30)]).optional(),
+    }),
+    async ({ auth }, place, form) => {
+      await auth.signOn.setRules(place, form);
+      return done;
+    },
   ),
 };
 /** Whose workspace it is. The route has opened one, so there is one. */
@@ -244,6 +314,7 @@ export const ROUTES: Record<string, Route<unknown>> = {
     await auth.organisations.remove(place, form.id);
     return { removed: true };
   }),
+  ...signOn,
   ...trail,
   ...inWorkspace(trail),
   ...inWorkspace(sources),

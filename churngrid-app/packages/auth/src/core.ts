@@ -3,6 +3,7 @@ import { and, type Db, eq, gt, isNull, ne, sql, type Tenant, type Tx } from '@ch
 import { asPeople, links, mails, sessions, tries, users } from '@churngrid/db/people';
 import { type AnchorStore, append } from '@churngrid/ledger';
 import type { Vault } from '@churngrid/vault';
+import type { Send } from './oidc.ts';
 import { type PasswordCost, Passwords } from './password.ts';
 import { deviceName, fingerprint, newSecret } from './secrets.ts';
 import { ADDRESS, count } from './tries.ts';
@@ -45,6 +46,8 @@ export interface Session {
   expiresAt: Date;
   /** When a code or a passkey was last given here. Never, on a trusted device. */
   provedAt: Date | null;
+  /** The organisation whose sign-on made it. It opens that one and nothing else. */
+  through: string | null;
   user: { id: string; name: string; email: string };
 }
 /** The secret goes to the browser and is kept nowhere else. */
@@ -59,6 +62,8 @@ export interface Belongs {
   /** What this organisation allows (FR-16). */
   trustDays: number;
   sessionHours: number;
+  /** The provider this person has to come through. It then opens for no other sign-in (FR-23). */
+  company: string | null;
 }
 export interface Mail {
   to: string;
@@ -69,6 +74,11 @@ export interface AuthOptions {
   db: Db;
   /** Seals the key of each authenticator app. */
   vault: Vault;
+  /** The way out, on behalf of one organisation: text records in the DNS, and requests to its identity provider. */
+  outside: {
+    texts(orgId: string, name: string): Promise<string[]>;
+    send(orgId: string, ...request: Parameters<Send>): ReturnType<Send>;
+  };
   /** Where people open ChurnGrid, such as https://churngrid.example. The only place an email links to (SEC-26). */
   address: string;
   breached: (password: string) => Promise<boolean>;
@@ -99,6 +109,12 @@ export const person = (id: string, from: From): Actor => ({
   route: 'Console',
   address: from.address,
 });
+
+/** What the database said was wrong, by its code. */
+export const codeOf = (error: unknown): string | undefined => {
+  const e = error as { code?: string; cause?: { code?: string } };
+  return e.cause?.code ?? e.code;
+};
 
 /** What every part of signing in is made of. Not exported from the package. */
 export class Core {
@@ -163,11 +179,12 @@ export class Core {
     strength: Session['strength'],
     from: From,
     now: Date,
-    more: { lasts?: number; provedAt?: Date } = {},
+    more: { lasts?: number; provedAt?: Date | undefined; through?: string } = {},
   ): Promise<SignedIn> {
     const secret = newSecret();
     const id = newId('session');
     const provedAt = more.provedAt ?? null;
+    const through = more.through ?? null;
     const expiresAt = new Date(now.getTime() + (more.lasts ?? LASTS.password));
     await tx.insert(sessions).values({
       id,
@@ -180,6 +197,7 @@ export class Core {
       seenAt: now,
       expiresAt,
       provedAt,
+      through,
     });
     if (strength === 'full') await tx.update(users).set({ seenAt: now }).where(eq(users.id, user.id));
     // One half-finished sign-in at a time is enough
@@ -188,7 +206,14 @@ export class Core {
       .where(and(eq(sessions.userId, user.id), eq(sessions.strength, 'password'), ne(sessions.id, id)));
     return {
       secret,
-      session: { id, strength, expiresAt, provedAt, user: { id: user.id, name: user.name, email: user.email } },
+      session: {
+        id,
+        strength,
+        expiresAt,
+        provedAt,
+        through,
+        user: { id: user.id, name: user.name, email: user.email },
+      },
     };
   }
 
@@ -198,11 +223,29 @@ export class Core {
     if (strength !== 'full' || !provedAt || this.o.now().getTime() - provedAt.getTime() > PROOF_LASTS)
       throw new AuthFault('again', 'Confirm that it is you before this change.');
   }
+  /** Refused after the right password or passkey when every organisation of the person asks for company sign-on. */
+  async mayComeIn(userId: string, from: From): Promise<void> {
+    const all = await this.belongs(userId);
+    const [first] = all;
+    if (!first || all.some((o) => !o.company)) return;
+    await this.tell(userId, from, 'signin.failed', 'Refused: company sign-on is required');
+    throw new AuthFault('refused', `${first.name} asks everyone to use company sign-on. Use that button instead.`);
+  }
   async proved(tx: Tx, sessionId: string): Promise<void> {
     await tx.update(sessions).set({ provedAt: this.o.now() }).where(eq(sessions.id, sessionId));
   }
 
-  organisationsOf(userId: string): Promise<Belongs[]> {
+  /** Stops a change to somebody's own account. Whoever runs a company's provider can sign in as anybody there. */
+  own(session: Session): void {
+    if (session.through)
+      throw new AuthFault(
+        'refused',
+        'You came in through company sign-on. Sign in with your password to change this. If you have none, choose one under Forgotten password.',
+      );
+  }
+
+  /** Everywhere a person belongs, whether or not this session opens it. */
+  belongs(userId: string): Promise<Belongs[]> {
     return this.people(async (tx) => {
       const rows = await tx.execute<{
         org_id: string;
@@ -211,6 +254,7 @@ export class Core {
         status: string;
         trust_days: number;
         session_hours: number;
+        company: string | null;
       }>(sql`select * from churngrid.organisations_of(${userId})`);
       return rows
         .filter((r) => r.status === 'active')
@@ -220,22 +264,28 @@ export class Core {
           role: r.role,
           trustDays: r.trust_days,
           sessionHours: r.session_hours,
+          company: r.company,
         }));
     });
   }
+  /** What this session opens. */
+  async organisationsOf({ user, through }: Pick<Session, 'user' | 'through'>): Promise<Belongs[]> {
+    return (await this.belongs(user.id)).filter((o) => (through ? o.id === through : !o.company));
+  }
 
   /** The strictest of what the person's organisations allow. */
-  async limits(userId: string): Promise<{ trustDays: number; lasts: number }> {
-    const all = await this.organisationsOf(userId);
+  async limits(userId: string, through: string | null = null): Promise<{ trustDays: number; lasts: number }> {
+    const all = (await this.belongs(userId)).filter((o) => !through || o.id === through);
     return {
       trustDays: Math.min(30, ...all.map((o) => o.trustDays)),
       lasts: Math.min(24, ...all.map((o) => o.sessionHours)) * HOUR,
     };
   }
 
-  /** Writes to the audit trail of every organisation the person belongs to. */
-  async tell(userId: string, from: From, type: AuditType, text: string): Promise<void> {
-    for (const { id } of await this.organisationsOf(userId)) {
+  /** Writes to the audit trail of every organisation the person belongs to, or of the one a session came through. */
+  async tell(userId: string, from: From, type: AuditType, text: string, through: string | null = null): Promise<void> {
+    for (const { id } of await this.belongs(userId)) {
+      if (through && id !== through) continue;
       const tenant: Tenant = { orgId: id, actor: person(userId, from) };
       await this.o.db.withTenant(tenant, (tx) => append(tx, tenant, { type, text }));
     }

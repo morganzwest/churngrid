@@ -45,6 +45,17 @@ const auth = new Auth({
   db: t.db,
   vault,
   address,
+  outside: {
+    // Stands in for the DNS, where every record is in place but those of a domain that begins with “waiting”
+    texts: async (_, name) =>
+      (
+        await t.asAdmin(
+          (sql) => sql`select record from churngrid.domains
+          where '_churngrid.' || name = ${name} and name not like 'waiting%'`,
+        )
+      ).map((row) => row.record),
+    send: async () => Promise.reject(new Error('There are no providers here')),
+  },
   // Stands in for the list of stolen passwords, which is on the internet. Somebody looking around tries real ones
   breached: async (p) => (sample ? /stolen|password|qwerty|12345/i : /stolen/).test(p),
   evenMs: 100,

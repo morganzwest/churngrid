@@ -1,8 +1,10 @@
 'use client';
+import { SIGN_ON_FAULTS, type SignOnFault } from '@churngrid/contract';
 import { Button, CodeBoxes, Dialog, Field, LinkButton, Message, TextField } from '@churngrid/ui';
-import { Fingerprint } from '@churngrid/ui/icons';
+import { Company, Fingerprint } from '@churngrid/ui/icons';
 import { useState } from 'react';
 import { ask, Refused } from './ask.ts';
+import { throughProvider } from './company.ts';
 import type { Me } from './me.ts';
 import { withPasskey } from './passkey.ts';
 import { useCode } from './second-step.tsx';
@@ -28,12 +30,43 @@ export function useAgain(me: Me | undefined, hasPasskey = me?.hasPasskey ?? fals
       open={Boolean(answer)}
       onClose={() => answer?.give(false)}
       title="Confirm that it is you"
-      about="This change needs a new code. You will not be asked again for 10 minutes."
+      about={`${me?.through ? 'Sign in once more with your company.' : 'This change needs a new code.'} You will not be asked again for 10 minutes.`}
     >
-      {answer && me && <Confirm me={me} hasPasskey={hasPasskey} done={() => answer.give(true)} />}
+      {answer && me?.through && <ThroughProvider me={me} done={() => answer.give(true)} />}
+      {answer && me && !me.through && <Confirm me={me} hasPasskey={hasPasskey} done={() => answer.give(true)} />}
     </Dialog>
   );
   return { guard, dialog };
+}
+
+/** Somebody who came through company sign-on has shown nothing here, so the provider asks them once more. */
+function ThroughProvider({ me, done }: { me: Me; done: () => void }) {
+  const [waiting, setWaiting] = useState<AbortController>();
+  const [problem, setProblem] = useState('');
+  const go = async () => {
+    const mine = new AbortController();
+    setWaiting(mine);
+    setProblem('');
+    try {
+      const outcome = await throughProvider('again', '/auth/again/company/begin', me.token, mine.signal);
+      if (outcome === 'ok') return done();
+      if (outcome !== 'stopped') setProblem(SIGN_ON_FAULTS[outcome as SignOnFault] ?? outcome);
+    } catch (e) {
+      setProblem((e as Refused).message);
+    }
+    setWaiting(undefined);
+  };
+  return (
+    <div className="stack">
+      {problem && <Message tone="bad">{problem}</Message>}
+      <div className="row">
+        <Button kind="primary" icon={Company} busy={Boolean(waiting)} onClick={go} data-first>
+          {waiting ? 'Waiting for the other window' : 'Company sign-on'}
+        </Button>
+        {waiting && <LinkButton onClick={() => waiting.abort()}>Stop waiting</LinkButton>}
+      </div>
+    </div>
+  );
 }
 
 function Confirm({ me, hasPasskey, done }: { me: Me; hasPasskey: boolean; done: () => void }) {

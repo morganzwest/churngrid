@@ -13,7 +13,10 @@
     "@churngrid/db": "workspace:*",
     "@churngrid/ledger": "workspace:*",
     "@churngrid/vault": "workspace:*",
-    "@simplewebauthn/server": "^14.2.1"
+    "@node-saml/node-saml": "^5.2.0",
+    "@simplewebauthn/server": "^14.2.1",
+    "@xmldom/xmldom": "^0.8.15",
+    "openid-client": "^6.9.1"
   },
   "devDependencies": {
     "@churngrid/testing": "workspace:*"

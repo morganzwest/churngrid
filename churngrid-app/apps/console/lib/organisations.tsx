@@ -15,6 +15,8 @@ export interface Organisation {
   id: string;
   name: string;
   role: Role;
+  /** The provider to come through before it opens. */
+  company: string | null;
   workspaces: Workspace[];
 }
 /** "an Owner", "a Viewer". */

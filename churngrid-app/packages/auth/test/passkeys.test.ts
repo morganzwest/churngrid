@@ -39,6 +39,19 @@ describe('a passkey', () => {
     const { passkeys } = await on.auth.account.read(session);
     expect(passkeys).toMatchObject([{ name: 'Work laptop', usedAt: new Date(on.now()) }]);
   });
+  it('does not get round company sign-on where that is required', async () => {
+    const who = await on.ready();
+    const key = await add(who.session);
+    const keeper = (await on.ready()).session.user.id;
+    await on.t.asAdmin(async (sql) => {
+      await sql`insert into churngrid.domains (org_id, name, record, proved_at)
+        values (${who.orgId}, 'harbour.example', ${'x'.repeat(40)}, now())`;
+      await sql`insert into churngrid.sso_connections
+        (org_id, protocol, name, issuer, entry, certificates, tested_at, is_on, required, keeper)
+        values (${who.orgId}, 'saml', 'Harbour ID', 'x', 'x', '{x}', now(), true, true, ${keeper})`;
+    });
+    expect((await on.fault(signIn(key))).message).toContain('asks everyone to use company sign-on');
+  });
   it.each<[string, SoftKeyFaults]>([
     ['made for another site', { origin: 'https://churngrid.example.evil.example' }],
     ['made for another address', { host: 'evil.example' }],

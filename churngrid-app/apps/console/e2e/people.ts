@@ -15,9 +15,9 @@ export const linkTo = async (page: Page, where: 'confirm' | 'reset' | 'invite', 
   await expect.poll(find).toBeTruthy();
   return (await find()) ?? '';
 };
-export const signUp = async (page: Page, email: string) => {
+export const signUp = async (page: Page, email: string, organisation = 'Harbour IT Support') => {
   await page.goto('/sign-up');
-  await page.getByLabel('Organisation').fill('Harbour IT Support');
+  await page.getByLabel('Organisation').fill(organisation);
   await page.getByLabel('Your name').fill('Marta Ellis');
   await page.getByLabel('Work email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);

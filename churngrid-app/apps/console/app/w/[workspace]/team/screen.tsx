@@ -33,6 +33,8 @@ interface Person {
 interface Member extends Person {
   status: 'active' | 'suspended';
   twoStep: boolean;
+  /** Whether they can come in through company sign-on. */
+  company: boolean;
   seenAt: string | null;
 }
 interface Invitation extends Person {
@@ -89,10 +91,13 @@ export function Screen() {
   const fixed = (r: Row) => {
     if (!mayTeam) return whoCan('team');
     if (r.role === 'owner' && organisation.role !== 'owner') return 'Only an Owner can change an Owner.';
+    if (r.role === 'owner' && me.through)
+      return 'You came in through company sign-on. Only an Owner who signs in with a password or a passkey can change this.';
     if (r.is === 'member' && r.role === 'owner' && owners < 2) return 'An organisation needs at least one Owner.';
     return undefined;
   };
-  const roles = ROLES.filter((r) => r !== 'owner' || organisation.role === 'owner').map((r) => ({
+  const mayMakeOwners = organisation.role === 'owner' && !me.through;
+  const roles = ROLES.filter((r) => r !== 'owner' || mayMakeOwners).map((r) => ({
     value: r,
     label: ROLE_NAMES[r],
   }));
@@ -122,7 +127,9 @@ export function Screen() {
       r.is === 'member'
         ? {
             title: `Remove ${r.name}?`,
-            about: 'They are signed out everywhere at once. What they did stays in the audit trail.',
+            about: `They are signed out everywhere at once. What they did stays in the audit trail.${
+              r.company ? ' Remove them at your identity provider too, or company sign-on lets them in again.' : ''
+            }`,
             yes: 'Remove',
             work: () => change('/members/remove', { id: r.id }, `${r.name} removed`),
           }
@@ -195,7 +202,14 @@ export function Screen() {
               },
               {
                 title: 'Two-step',
-                cell: (r) => (r.is === 'invitation' ? 'At first sign-in' : r.twoStep ? 'On' : 'Not yet'),
+                cell: (r) =>
+                  r.is === 'invitation'
+                    ? 'At first sign-in'
+                    : r.twoStep
+                      ? 'On'
+                      : r.company
+                        ? 'At your provider'
+                        : 'Not yet',
               },
               {
                 title: 'Last seen',
@@ -275,7 +289,7 @@ export function Screen() {
           ]}
         />
       </Card>
-      <Invite open={inviting} roles={roles} onClose={() => setInviting(false)} done={read} />
+      <Invite open={inviting} roles={roles} guard={guard} onClose={() => setInviting(false)} done={read} />
       <Dialog
         open={Boolean(question)}
         onClose={() => setQuestion(undefined)}
@@ -304,6 +318,7 @@ export function Screen() {
 function Invite(props: {
   open: boolean;
   roles: { value: Role; label: string }[];
+  guard: ReturnType<typeof useAgain>['guard'];
   onClose: () => void;
   done: () => Promise<void>;
 }) {
@@ -311,6 +326,7 @@ function Invite(props: {
   const say = useToast();
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
+  const { guard } = props;
   return (
     <Dialog
       open={props.open}
@@ -335,7 +351,7 @@ function Invite(props: {
           e.preventDefault();
           const values = valuesOf(form.current);
           run(async () => {
-            await ask(`/organisations/${organisation.id}/invitations`, values, me.token);
+            if (!(await guard(() => ask(`/organisations/${organisation.id}/invitations`, values, me.token)))) return;
             props.onClose();
             say(`Invitation sent to ${values.email}`);
             await props.done();

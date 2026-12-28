@@ -1,3 +1,4 @@
+import { get } from 'node:http';
 import { createServer as createHttps } from 'node:https';
 import { type AddressInfo, connect, createServer as createTcp, type Server } from 'node:net';
 import { newId } from '@churngrid/contract';
@@ -13,6 +14,13 @@ const keys = makeTokenKeys();
 const tokens = new TokenMaker(keys.privateKey);
 
 const names: Record<string, () => string[]> = {};
+const texts: Record<string, () => string[][] | Promise<string[][]>> = {
+  '_churngrid.harbour.example': () => [['one'], ['in ', 'two pieces']],
+  '_churngrid.slow.example': () => new Promise(() => {}),
+  '_churngrid.broken.example': () => {
+    throw Object.assign(new Error('The server failed'), { code: 'ESERVFAIL' });
+  },
+};
 const lookups: string[] = [];
 const dialled: string[] = [];
 const log: Passed[] = [];
@@ -53,6 +61,12 @@ beforeAll(async () => {
       wait: 500,
       most: 3,
       log: (entry) => log.push(entry),
+      texts: async (name) => {
+        lookups.push(name);
+        const answer = texts[name];
+        if (!answer) throw Object.assign(new Error('No such name'), { code: 'ENOTFOUND' });
+        return answer();
+      },
       lookup: async (host) => {
         lookups.push(host);
         const answer = names[host];
@@ -186,6 +200,23 @@ describe('the guard', () => {
     ] as const)
       expect(await ask(target, t), target).toBe('token-refused');
     expect(lookups).toEqual([]);
+  });
+  it('looks up the text records of the one name its token has', async () => {
+    const read = (name: string) => outside().texts(me, `_churngrid.${name}`);
+    expect(await read('harbour.example')).toEqual(['one', 'in two pieces']);
+    expect(log).toMatchObject([{ org, host: '_churngrid.harbour.example', outcome: 'looked-up' }]);
+    expect(await read('nowhere.example')).toEqual([]);
+    expect(await problem(read('slow.example'))).toBe('timed-out');
+    expect(await problem(read('broken.example'))).toBe('connection-failed');
+    lookups.length = 0;
+    const web = tokens.passage({ ...me, use: 'web', host: '_churngrid.harbour.example', port: 443 }, 60);
+    for (const headers of [{}, { 'proxy-authorization': `Bearer ${web}` }])
+      expect(await new Promise((done) => get(`${guard}/texts`, { headers }, (a) => done(a.resume().statusCode)))).toBe(
+        407,
+      );
+    expect(lookups).toEqual([]);
+    // And that token opens nothing
+    expect(await problem(outside().connect(me, 'names', 'db.example', 5432))).toBe('port-refused');
   });
   it('is not an ordinary proxy', async () => {
     const answer = await globalThis.fetch(`${guard}/anything`);

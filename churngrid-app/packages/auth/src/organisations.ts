@@ -1,11 +1,12 @@
 import { newId, ROLE_NAMES, type Role } from '@churngrid/contract';
-import { and, asc, eq, gt, inArray, ne, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { and, asc, eq, gt, inArray, isNotNull, ne, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import { asPeople, authenticators, links, mails, sessions, users } from '@churngrid/db/people';
 import { append } from '@churngrid/ledger';
 import {
   AuthFault,
   badLink,
   type Core,
+  codeOf,
   type FieldFault,
   FORM,
   type From,
@@ -16,9 +17,9 @@ import {
   stillGood,
 } from './core.ts';
 import { passwordFault } from './password.ts';
-import { looksLikeEmail, normalEmail } from './secrets.ts';
+import { domainOf, looksLikeEmail, normalEmail } from './secrets.ts';
 
-const { invitations, ledgerEntries, memberships, organisations, workspaces } = schema;
+const { domains, invitations, ledgerEntries, memberships, organisations, ssoConnections, workspaces } = schema;
 /** Somebody in one of their organisations. Everything below happens there and nowhere else. */
 export interface Place {
   tenant: Tenant;
@@ -30,11 +31,20 @@ export interface Place {
 const INVITATIONS_A_DAY = 100;
 
 const fields = (faults: FieldFault[]) => new AuthFault('form', FORM, { faults });
+export const NOT_THROUGH =
+  'You came in through company sign-on. Only somebody who signs in with a password or a passkey can change this.';
 const LAST_OWNER = 'An organisation needs at least one Owner. Make someone else an Owner first.';
-const isLastOwner = (error: unknown) => {
-  const e = error as { code?: string; cause?: { code?: string } };
-  return (e.cause?.code ?? e.code) === 'CG001';
-};
+const KEEPER = 'This Owner keeps other access while company sign-on is required. Choose another under Sign-on first.';
+
+/** The name of the provider, if an organisation asks everybody of this domain to come through it. */
+async function requiredOf(tx: Tx, domain: string): Promise<string | undefined> {
+  const [row] = await tx
+    .select({ name: ssoConnections.name })
+    .from(ssoConnections)
+    .innerJoin(domains, eq(domains.orgId, ssoConnections.orgId))
+    .where(and(ssoConnections.required, isNotNull(domains.provedAt), eq(domains.name, domain)));
+  return row?.name;
+}
 
 export class Organisations {
   readonly #core: Core;
@@ -44,7 +54,7 @@ export class Organisations {
 
   /** Undefined for an organisation the person is not in, exactly as for one that does not exist. Asked at every request. */
   async enter(session: Session, orgId: string, from: From): Promise<Place | undefined> {
-    const mine = (await this.#core.organisationsOf(session.user.id)).find((o) => o.id === orgId);
+    const mine = (await this.#core.organisationsOf(session)).find((o) => o.id === orgId);
     return mine && { tenant: { orgId, actor: person(session.user.id, from) }, role: mine.role, session, from };
   }
   /** The same place, now in one of its workspaces. */
@@ -60,9 +70,12 @@ export class Organisations {
 
   /** Every organisation of a person, with its workspaces. */
   async list(session: Session, from: From) {
-    const mine = await this.#core.organisationsOf(session.user.id);
+    const { through } = session;
+    const mine = (await this.#core.belongs(session.user.id)).filter((o) => !through || o.id === through);
     return Promise.all(
-      mine.map(async ({ id, name, role }) => {
+      mine.map(async ({ id, name, role, company }) => {
+        // Named, because the person belongs there, but closed until they come through its provider
+        if (company && !through) return { id, name, role, company, workspaces: [] };
         const tenant: Tenant = { orgId: id, actor: person(session.user.id, from) };
         const rows = await this.#core.o.db.withTenant(tenant, (tx) =>
           tx
@@ -70,7 +83,7 @@ export class Organisations {
             .from(workspaces)
             .orderBy(asc(workspaces.name)),
         );
-        return { id, name, role, workspaces: rows };
+        return { id, name, role, company: null, workspaces: rows };
       }),
     );
   }
@@ -115,13 +128,27 @@ export class Organisations {
       }));
       const known = new Map(people.users.map((u) => [u.id, u]));
       const ready = new Set(people.ready.map((r) => r.id));
+      const [company] = await tx.select({ on: ssoConnections.isOn }).from(ssoConnections);
+      const proved = await tx.select({ name: domains.name }).from(domains).where(isNotNull(domains.provedAt));
+      const mayCome = (email: string) => Boolean(company?.on) && proved.some((d) => d.name === domainOf(email));
       return {
         members: members
           .flatMap((m) => {
             const user = known.get(m.userId);
             if (!user) return [];
             const { id, name, email, seenAt } = user;
-            return [{ id, name, email, seenAt, role: m.role, status: m.status, twoStep: ready.has(id) }];
+            return [
+              {
+                id,
+                name,
+                email,
+                seenAt,
+                role: m.role,
+                status: m.status,
+                company: mayCome(email),
+                twoStep: ready.has(id),
+              },
+            ];
           })
           .sort((a, b) => a.name.localeCompare(b.name, 'en-GB')),
         invitations: asked.map(({ id, name, email, role, expiresAt }) => ({
@@ -146,6 +173,8 @@ export class Organisations {
     if (!looksLikeEmail(email)) faults.push({ field: 'email', message: 'Enter a full email address.' });
     if (faults.length) throw fields(faults);
     this.#mayHandle(place, form.role);
+    // As for changing somebody's role, because it comes to the same
+    if (form.role === 'owner' || form.role === 'admin') this.#core.recentlyProved(place.session);
     const id = newId('invitation');
     const { orgId } = place.tenant;
     await this.#in(place, async (tx) => {
@@ -234,8 +263,8 @@ export class Organisations {
   async leave(place: Place): Promise<void> {
     const { id } = place.session.user;
     await this.#change(place, id, async (tx) => {
-      await append(tx, place.tenant, { type: 'member.removed', text: 'Left the organisation', ref: id });
       await tx.delete(memberships).where(eq(memberships.userId, id));
+      await append(tx, place.tenant, { type: 'member.removed', text: 'Left the organisation', ref: id });
       return true;
     });
   }
@@ -258,7 +287,8 @@ export class Organisations {
       const [known] = row
         ? await asPeople(tx, () => tx.select({ id: users.id }).from(users).where(eq(users.email, row.email)))
         : [];
-      return row && { ...row, hasAccount: Boolean(known) };
+      const company = row && (await requiredOf(tx, domainOf(row.email)));
+      return row && { ...row, hasAccount: Boolean(known), company: company ?? null };
     });
     if (!seen) throw badLink();
     return seen;
@@ -267,18 +297,21 @@ export class Organisations {
   /** Joins. Somebody without an account makes one here: the link has shown already that the address is theirs (FR-11). */
   async accept(secret: string, form: { name: string; password: string } | undefined, from: From): Promise<void> {
     const now = this.#core.o.now();
-    const { hasAccount, email } = await this.look(secret);
+    const { hasAccount, email, company } = await this.look(secret);
     const link = await this.#link(secret, now);
-    let account: { name: string; password: string } | undefined;
+    let account: { name: string; password: string | null; passwordAt: Date | null } | undefined;
     if (!hasAccount) {
       const name = form?.name.trim() ?? '';
       const faults: FieldFault[] = [];
       if (!name || name.length > 120)
         faults.push({ field: 'name', message: name ? 'Use at most 120 characters.' : 'Enter your name.' });
-      const fault = await passwordFault(form?.password ?? '', email, this.#core.o.breached);
+      // Where company sign-on is required, a password would open nothing
+      const fault = company ? undefined : await passwordFault(form?.password ?? '', email, this.#core.o.breached);
       if (fault) faults.push({ field: 'password', message: fault });
       if (faults.length) throw fields(faults);
-      account = { name, password: await this.#core.passwords.hash(form?.password ?? '') };
+      account = company
+        ? { name, password: null, passwordAt: null }
+        : { name, password: await this.#core.passwords.hash(form?.password ?? ''), passwordAt: now };
     }
     const newcomer = newId('user');
     await this.#core.o.db.withTenant(this.#outsider(link.orgId), async (tx) => {
@@ -294,7 +327,7 @@ export class Organisations {
         if (account)
           await tx
             .insert(users)
-            .values({ id: newcomer, email: row.email, passwordAt: now, ...account })
+            .values({ id: newcomer, email: row.email, ...account })
             .onConflictDoNothing({ target: users.email });
         const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.email, row.email));
         return user?.id;
@@ -315,10 +348,14 @@ export class Organisations {
   #outsider(orgId: string): Tenant {
     return { orgId, actor: { kind: 'system', id: 'invitation', route: 'Console', address: null } };
   }
-  /** Only an Owner makes, changes or removes an Owner (FR-10). */
+  /**
+   * Only an Owner makes, changes or removes an Owner (FR-10), and not with only a provider's word for who they are.
+   * Whoever has taken a provider over could otherwise make an Owner who no longer needs it (FR-21a).
+   */
   #mayHandle(place: Place, ...roles: Role[]): void {
-    if (roles.includes('owner') && place.role !== 'owner')
-      throw new AuthFault('refused', 'Only an Owner can make, change or remove an Owner.');
+    if (!roles.includes('owner')) return;
+    if (place.role !== 'owner') throw new AuthFault('refused', 'Only an Owner can make, change or remove an Owner.');
+    if (place.session.through) throw new AuthFault('refused', NOT_THROUGH);
   }
   async #invitation(tx: Tx, place: Place, id: string) {
     const [row] = await tx.select().from(invitations).where(eq(invitations.id, id));
@@ -369,7 +406,9 @@ export class Organisations {
           );
       });
     } catch (error) {
-      if (isLastOwner(error)) throw new AuthFault('refused', LAST_OWNER);
+      const code = codeOf(error);
+      if (code === 'CG001') throw new AuthFault('refused', LAST_OWNER);
+      if (code === 'CG002') throw new AuthFault('refused', KEEPER);
       throw error;
     }
   }

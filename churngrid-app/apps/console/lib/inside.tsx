@@ -1,7 +1,7 @@
 'use client';
 import { can } from '@churngrid/contract';
 import { Card, Empty, Head, Menu, Message, Shell, Switcher, useToast } from '@churngrid/ui';
-import { Box, Check, Compass, Dashboard, Database, Ledger, LogOut, Plus, User, Users } from '@churngrid/ui/icons';
+import { Box, Check, Compass, Dashboard, Database, Key, Ledger, LogOut, Plus, User, Users } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { createContext, type ReactNode, useContext, useState } from 'react';
@@ -35,6 +35,7 @@ export function Inside({ children }: { children: ReactNode }) {
   const [adding, setAdding] = useState<Organisation>();
   const organisation = organisations?.find((o) => o.workspaces.some((w) => w.id === id));
   const workspace = organisation?.workspaces.find((w) => w.id === id);
+  const closed = organisations?.find((o) => o.company);
   if (!me || !organisation || !workspace)
     return (
       <Frame me={me} fault={fault || problem} link={['Workspaces', '/workspaces']}>
@@ -45,14 +46,16 @@ export function Inside({ children }: { children: ReactNode }) {
             <Card>
               <Empty
                 icon={Compass}
-                title="There is nothing at this address"
+                title={closed ? 'This may need company sign-on' : 'There is nothing at this address'}
                 actions={
                   <Link className="btn primary" href="/workspaces">
                     See your workspaces
                   </Link>
                 }
               >
-                The workspace may be gone, or you may no longer be in its organisation.
+                {closed
+                  ? `${closed.name} asks for company sign-on now. Go through it from your workspaces.`
+                  : 'The workspace may be gone, or you may no longer be in its organisation.'}
               </Empty>
             </Card>
           </>
@@ -69,7 +72,13 @@ export function Inside({ children }: { children: ReactNode }) {
           { title: 'Work', places: [{ title: 'Overview', href: `${at}/overview`, icon: Dashboard }] },
           { title: 'Data', places: [{ title: 'Sources', href: `${at}/sources`, icon: Database }] },
           { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: Ledger }] },
-          { title: 'Organisation', places: [{ title: 'Team', href: `${at}/team`, icon: Users }] },
+          {
+            title: 'Organisation',
+            places: [
+              { title: 'Team', href: `${at}/team`, icon: Users },
+              { title: 'Sign-on', href: `${at}/sign-on`, icon: Key },
+            ],
+          },
         ]}
         notice={problem && <Message tone="bad">{problem}</Message>}
         switchers={

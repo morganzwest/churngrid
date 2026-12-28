@@ -1,5 +1,5 @@
-import { lookup as systemLookup } from 'node:dns/promises';
-import { createServer, type Server } from 'node:http';
+import { resolveTxt, lookup as systemLookup } from 'node:dns/promises';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import type { PassageClaims } from '@churngrid/contract';
 import type { TokenChecker } from '@churngrid/tokens';
@@ -23,7 +23,7 @@ export interface Passed {
   job: string | null;
   host: string;
   port: number;
-  outcome: 'connected' | Refusal;
+  outcome: 'connected' | 'looked-up' | Refusal;
   sent?: number;
   received?: number;
 }
@@ -34,11 +34,15 @@ export interface GuardOptions {
   log?: (entry: Passed) => void;
   /** Given only by tests. */
   lookup?: (host: string) => Promise<string[]>;
+  texts?: (name: string) => Promise<string[][]>;
   dial?: (address: string, port: number) => Socket;
   wait?: number;
   idle?: number;
   most?: number;
 }
+
+/** Where the text records of a name are asked for, with a token that names it. */
+export const TEXTS = '/texts';
 
 const split = (target: string) => {
   const match = target.match(/^(?:\[([0-9a-f:.]+)\]|([^:[\]]+)):(\d{1,5})$/i);
@@ -82,7 +86,47 @@ export function makeGuard(options: GuardOptions): Server {
       socket.on('error', () => finish('connection-failed'));
     });
 
+  const texts = options.texts ?? resolveTxt;
+  const passageOf = (request: IncomingMessage) => {
+    const token = request.headers['proxy-authorization']?.match(/^Bearer (\S+)$/)?.[1];
+    return options.checker.passage(token ?? '');
+  };
+  /** The text records of one name, for proving that somebody runs a domain (FR-21). */
+  const readTexts = async (request: IncomingMessage, response: ServerResponse) => {
+    let claims: PassageClaims;
+    try {
+      claims = passageOf(request);
+      if (claims.use !== 'names') throw new Error('For something else');
+    } catch {
+      return response.writeHead(REFUSALS['token-refused'], { 'x-refused': 'token-refused' }).end();
+    }
+    const { org, job, host, port } = claims;
+    const say = (outcome: Passed['outcome']) =>
+      options.log?.({ at: new Date().toISOString(), org, job, host, port, outcome });
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<Refusal>((done) => {
+      timer = setTimeout(done, wait, 'timed-out');
+    });
+    const found = await Promise.race([
+      texts(host).catch((e: { code?: string }): string[][] | Refusal =>
+        // There is no such name, or it has no text. Either is an answer
+        e.code === 'ENOTFOUND' || e.code === 'ENODATA' ? [] : 'connection-failed',
+      ),
+      late,
+    ]);
+    clearTimeout(timer);
+    if (typeof found === 'string') {
+      say(found);
+      return response.writeHead(REFUSALS[found], { 'x-refused': found }).end();
+    }
+    say('looked-up');
+    // A long text arrives in pieces
+    const all = found.slice(0, 100).map((pieces) => pieces.join('').slice(0, 1000));
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(all));
+  };
+
   const server = createServer((request, response) => {
+    if (request.url === TEXTS && request.method === 'GET') return void readTexts(request, response);
     // It is not an ordinary proxy: nothing can be fetched through it in the clear
     response.writeHead(request.url === '/health' ? 200 : 405).end();
   });
@@ -108,8 +152,7 @@ export function makeGuard(options: GuardOptions): Server {
       );
     };
     try {
-      const token = request.headers['proxy-authorization']?.match(/^Bearer (\S+)$/)?.[1];
-      claims = options.checker.passage(token ?? '');
+      claims = passageOf(request);
     } catch {
       return refuse('token-refused');
     }

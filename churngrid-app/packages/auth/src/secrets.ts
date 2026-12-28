@@ -1,10 +1,20 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { domainToASCII } from 'node:url';
 
 /** 256 random bits, for a session or a link. Only `fingerprint` of it is ever saved (SEC-11). */
 export const newSecret = () => randomBytes(32).toString('base64url');
 export const fingerprint = (text: string) => createHash('sha256').update(text).digest();
 
-export const normalEmail = (email: string) => email.trim().normalize('NFKC').toLowerCase();
+/** In small letters, and the domain as the DNS writes it, so that one address has one spelling. */
+export function normalEmail(email: string): string {
+  const typed = email.trim().normalize('NFKC').toLowerCase();
+  const at = typed.lastIndexOf('@');
+  const domain = typed.slice(at + 1);
+  // It reads its text as part of a web address, and would drop what follows a slash
+  const known = /^[\p{L}\p{M}\p{N}.-]+$/u.test(domain) ? domainToASCII(domain) : '';
+  return typed.slice(0, at + 1) + (known || domain);
+}
+export const domainOf = (email: string) => email.slice(email.lastIndexOf('@') + 1);
 /** Good enough to catch a slip. The link that is sent is what proves the address. */
 export const looksLikeEmail = (email: string) =>
   email.length <= 254 && /^[^\s@<>"(),:;[\]\\]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.)+[\p{L}\p{N}-]{2,63}$/u.test(email);

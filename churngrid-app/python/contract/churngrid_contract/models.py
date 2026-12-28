@@ -359,7 +359,7 @@ class PassageClaims(Message):
     for_: Annotated[Literal["guard"], Field(alias="for")]
     org: Annotated[str | None, Field(pattern="^org_[0-9A-HJKMNP-TV-Z]{26}$")]
     job: Annotated[str | None, Field(pattern="^job_[0-9A-HJKMNP-TV-Z]{26}$")]
-    use: Literal["web", "database", "storage", "mail"]
+    use: Literal["web", "database", "storage", "mail", "names"]
     host: Annotated[str, Field(max_length=253, min_length=1)]
     port: Annotated[int, Field(ge=1, le=65535)]
     expires: Annotated[int, Field(gt=0, le=9007199254740991)]

@@ -1360,6 +1360,18 @@ pre.code {
   max-height: 460px;
   tab-size: 2;
 }
+.copytext {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.copytext code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.copytext .btn {
+  flex: none;
+}
 .codebox {
   position: relative;
 }

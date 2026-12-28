@@ -9,6 +9,7 @@ import {
   Code,
   CodeBoxes,
   ColumnChart,
+  CopyText,
   DateField,
   Dialog,
   Dropdown,
@@ -432,6 +433,12 @@ export function Screen() {
           <KeyValues
             items={[
               ['Version', 'Version 4'],
+              [
+                'Address',
+                <CopyText key="a" name="the address">
+                  https://churngrid.example/api
+                </CopyText>,
+              ],
               ['Fingerprint', <code key="f">9f2c41d07ab3</code>],
             ]}
           />

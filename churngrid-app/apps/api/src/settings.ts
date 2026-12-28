@@ -127,7 +127,17 @@ export function makeParts(s: Settings) {
   const store = new Store({ s3, bucket: s.CHURNGRID_S3_FILES, vault, db });
   return {
     db,
-    auth: new Auth({ db, vault, anchors, address: s.CHURNGRID_ADDRESS, breached }),
+    auth: new Auth({
+      db,
+      vault,
+      anchors,
+      outside: {
+        texts: (org, name) => outside.texts({ org, job: null }, name),
+        send: (org, request) => outside.send({ org, job: null }, request, 1024 * 1024),
+      },
+      address: s.CHURNGRID_ADDRESS,
+      breached,
+    }),
     mailer: s.CHURNGRID_MAIL ? new Mailer(outside, { url: s.CHURNGRID_MAIL, from: s.CHURNGRID_MAIL_FROM }) : undefined,
     tokens,
     outside,

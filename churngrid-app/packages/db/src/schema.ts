@@ -1,4 +1,4 @@
-import { type ColumnPlan, type FileChoices, type Mark, type Refusal, ROLES } from '@churngrid/contract';
+import { type ColumnPlan, FIRST_ROLES, type FileChoices, type Mark, type Refusal, ROLES } from '@churngrid/contract';
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, customType, integer, jsonb, pgSchema, smallint, text, timestamp } from 'drizzle-orm/pg-core';
 
@@ -13,6 +13,7 @@ export const organisations = churngrid.table('organisations', {
   createdAt: when('created_at').defaultNow(),
   trustDays: smallint('trust_days').notNull().default(30),
   sessionHours: smallint('session_hours').notNull().default(12),
+  firstRole: text('first_role', { enum: FIRST_ROLES }).notNull().default('viewer'),
 });
 
 export const workspaces = churngrid.table('workspaces', {
@@ -31,6 +32,39 @@ export const memberships = churngrid.table('memberships', {
     .notNull()
     .default('active'),
   createdAt: when('created_at').defaultNow(),
+  source: text('source', { enum: ['invited', 'sso', 'scim'] })
+    .notNull()
+    .default('invited'),
+});
+
+export const domains = churngrid.table('domains', {
+  orgId: text('org_id').notNull(),
+  name: text('name').notNull(),
+  record: text('record').notNull(),
+  provedAt: timestamp('proved_at', { withTimezone: true }),
+  createdAt: when('created_at').defaultNow(),
+});
+export const ssoConnections = churngrid.table('sso_connections', {
+  orgId: text('org_id').primaryKey(),
+  protocol: text('protocol', { enum: ['saml', 'oidc'] }).notNull(),
+  name: text('name').notNull(),
+  issuer: text('issuer').notNull(),
+  entry: text('entry'),
+  certificates: text('certificates').array(),
+  clientId: text('client_id'),
+  secretId: text('secret_id'),
+  testedAt: timestamp('tested_at', { withTimezone: true }),
+  asksAgain: boolean('asks_again').notNull().default(false),
+  isOn: boolean('is_on').notNull().default(false),
+  required: boolean('required').notNull().default(false),
+  keeper: text('keeper'),
+});
+export const signOns = churngrid.table('sign_ons', {
+  hash: bytes('hash').primaryKey(),
+  orgId: text('org_id').notNull(),
+  kind: text('kind', { enum: ['sign-in', 'test', 'again'] }).notNull(),
+  sessionId: text('session_id'),
+  expiresAt: when('expires_at'),
 });
 
 export const invitations = churngrid.table('invitations', {

@@ -5,6 +5,7 @@ import { PASSWORD, postgresServer } from './containers.ts';
 import { makeDatabase } from './database.ts';
 
 export { PASSWORD, THEIR_HOST, vaultServer } from './containers.ts';
+export { type OidcFaults, type SamlFaults, type SamlSaid, StandInOidc, StandInSaml } from './providers.ts';
 export { startObjects, startReader } from './services.ts';
 export { SoftKey, type SoftKeyFaults } from './soft-key.ts';
 export {

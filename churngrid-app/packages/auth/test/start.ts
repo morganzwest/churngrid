@@ -5,14 +5,21 @@ import { LocalKey, Vault } from '@churngrid/vault';
 import { Auth, AuthFault, type AuthOptions, type Mail, type Session } from '../src/index.ts';
 import { codeAt, stepAt } from '../src/totp.ts';
 
+/** For tests that ask nobody. */
+export const NOTHING_OUTSIDE: AuthOptions['outside'] = {
+  texts: async () => [],
+  send: async () => Promise.reject(new Error('Nothing is outside in this test')),
+};
 const PASSWORD = 'otter candle bridge 42';
 /** Accounts on a throwaway database, with a clock that only moves when it is told to. */
 export async function start(options: Partial<AuthOptions> = {}) {
   const t = await startDatabase();
   let clock = Date.parse('2026-03-02T09:00:00Z');
+  const now = () => options.now?.().getTime() ?? clock;
   const auth = new Auth({
     db: t.db,
     vault: new Vault(new LocalKey(randomBytes(32))),
+    outside: NOTHING_OUTSIDE,
     address: 'https://churngrid.example',
     breached: async () => false,
     now: () => new Date(clock),
@@ -26,7 +33,7 @@ export async function start(options: Partial<AuthOptions> = {}) {
     clock += minutes * 60_000;
   };
   const from = () => ({ address: `198.51.100.${n % 250}`, agent: 'Mozilla/5.0 (Windows NT 10.0) Firefox/140.0' });
-  const code = (key: string, steps = 0) => codeAt(key, stepAt(new Date(clock)) + steps);
+  const code = (key: string, steps = 0) => codeAt(key, stepAt(new Date(now())) + steps);
   const wrong = (key: string) => {
     const near = [-1, 0, 1].map((d) => code(key, d));
     return ['000000', '000001', '000002', '000003'].find((c) => !near.includes(c)) ?? '';
@@ -53,7 +60,7 @@ export async function start(options: Partial<AuthOptions> = {}) {
     const mail = (await post()).find((m) => m.to === email);
     await auth.confirm(mail?.text.match(/#(\S+)/)?.[1] ?? '', from());
     const { session } = await signIn(email);
-    const [org] = await auth.organisationsOf(session.user.id);
+    const [org] = await auth.organisations.list(session, from());
     return { email, session, orgId: org?.id ?? '' };
   };
   /** Somebody whose app is set up, half a minute later, so that a new code can be used. */
@@ -71,6 +78,5 @@ export async function start(options: Partial<AuthOptions> = {}) {
     auth.second.finish(session, { kind: 'recovery', code: value, trust: false }, from());
   const trail = (orgId: string) =>
     t.db.withTenant({ orgId, actor: ACTOR }, async (tx) => (await read(tx)).map((e) => `${e.type}: ${e.text}`));
-  const now = () => clock;
   return { t, auth, pass, from, code, wrong, fault, post, signIn, join, ready, give, recover, trail, now };
 }

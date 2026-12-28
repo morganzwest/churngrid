@@ -1,13 +1,23 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { AuthFault, type From, type Place, type Session, type SignedIn, TooBusy } from '@churngrid/auth';
+import { AuthFault, type From, type Outcome, type Place, type Session, type SignedIn, TooBusy } from '@churngrid/auth';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@churngrid/auth/passkeys';
-import { can, Fault, PERMISSIONS, type Permission, type ProblemKind, problem, whoCan } from '@churngrid/contract';
+import {
+  can,
+  Fault,
+  NOT_SAID,
+  OPEN_FAULTS,
+  PERMISSIONS,
+  type Permission,
+  type ProblemKind,
+  problem,
+  whoCan,
+} from '@churngrid/contract';
 import { PIECE } from '@churngrid/sources';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { inside, ROUTES, type Services } from './organisations.ts';
+import { inside, leave, ROUTES, type Services, TRIP } from './organisations.ts';
 
 export interface ApiOptions extends Services {
   /** Where people open ChurnGrid. A change asked for by any other site is refused. */
@@ -56,6 +66,8 @@ const tokenFor = (secret: string) => createHmac('sha256', secret).update('churng
 /** The only thing that is not sent as JSON: one piece of a file. */
 const PIECES = '/api/organisations/:org/workspaces/:workspace/uploads/:upload/pieces/:number';
 const aPiece = (c: C) => c.req.method === 'PUT' && /^\/api\/organisations\/.+\/pieces\/\d{1,4}$/.test(c.req.path);
+/** The only change that another site may ask for: a company's identity provider answers with a form (FR-22). */
+const aSignOn = (c: C) => c.req.method === 'POST' && /^\/api\/sign-on\/\w{1,40}\/saml$/.test(c.req.path);
 /** Each is held in memory until storage has it, so only so many at once in one process. */
 const PIECES_AT_ONCE = 24;
 const same = (a: string, b: string) => {
@@ -129,11 +141,13 @@ export function makeApi(options: ApiOptions) {
       status: 413,
       headers: { 'content-type': 'application/problem+json' },
     });
-  const [small, large] = [64 * 1024, PIECE].map((maxSize) => bodyLimit({ maxSize, onError: tooLarge }));
-  app.use((c, next) => (aPiece(c) ? large : small)?.(c, next) ?? next());
+  const [small, answer, large] = [64 * 1024, 256 * 1024, PIECE].map((maxSize) =>
+    bodyLimit({ maxSize, onError: tooLarge }),
+  );
+  app.use((c, next) => (aPiece(c) ? large : aSignOn(c) ? answer : small)?.(c, next) ?? next());
   // A browser always says which site a change came from, and no page can alter it
   app.use(async (c, next) => {
-    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !aSignOn(c)) {
       const type = c.req.header('content-type')?.split(';')[0]?.trim();
       if (c.req.header('origin') !== origin || type !== (aPiece(c) ? 'application/octet-stream' : 'application/json'))
         return refuse(c, 'not-allowed', 'Changes can only be made from ChurnGrid itself.');
@@ -207,11 +221,41 @@ export function makeApi(options: ApiOptions) {
     return c.json({ next: 'ready' });
   });
 
+  app.post('/api/auth/sign-on', async (c) =>
+    leave(await auth.signOn.begin((await read(c, FORMS.email)).email, from(c))),
+  );
+  /** Somebody comes back from a provider. They get a page and not JSON, with a reason only if it is theirs to know. */
+  const comeBack = async (c: C, answer: { saml: string } | { oidc: string }) => {
+    const refused = (why: string) => c.redirect(`/sign-in?sign-on=${why}`, 303);
+    const secret = getCookie(c, TRIP) ?? '';
+    deleteCookie(c, TRIP, { path: '/', secure: true });
+    let done: Outcome;
+    try {
+      done = await auth.signOn.finish(c.req.param('org') ?? '', secret, answer, from(c));
+    } catch (error) {
+      log?.({ event: 'request-failed', route: 'sign-on', error: error instanceof Error ? error.name : 'unknown' });
+      return refused(NOT_SAID);
+    }
+    const { kind, fault, signedIn } = done;
+    if (signedIn) keep(c, signedIn);
+    if (kind !== 'sign-in') return c.redirect(`/sign-on?kind=${kind}&outcome=${fault ?? 'ok'}`, 303);
+    if (!fault) return c.redirect('/workspaces', 303);
+    return refused(OPEN_FAULTS.includes(fault) ? fault : NOT_SAID);
+  };
+  app.get('/api/sign-on/:org/oidc', (c) => comeBack(c, { oidc: new URL(c.req.url).search }));
+  app.post('/api/sign-on/:org/saml', async (c) => {
+    const { SAMLResponse } = await c.req.parseBody().catch(() => ({ SAMLResponse: '' }));
+    return comeBack(c, { saml: typeof SAMLResponse === 'string' ? SAMLResponse : '' });
+  });
+
   // Before a risky change (FR-18). Whatever makes one calls `auth.recentlyProved`, and this answers it
   app.post('/api/auth/again', signedIn('full'), async (c) => {
     await auth.second.again(c.get('session'), codeOf(await read(c, FORMS.again)), from(c));
     return c.json({ confirmed: true });
   });
+  app.post('/api/auth/again/company/begin', signedIn('full'), async (c) =>
+    leave(await auth.signOn.beginAgain(c.get('session'), from(c))),
+  );
   app.post('/api/auth/again/passkey/begin', signedIn('full'), async (c) =>
     c.json(await auth.passkeys.beginAgain(c.get('session'))),
   );
@@ -258,7 +302,15 @@ export function makeApi(options: ApiOptions) {
   app.get('/api/me', signedIn('password'), async (c) => {
     const { user } = c.get('session');
     const next = await auth.second.next(c.get('session'));
-    return c.json({ name: user.name, email: user.email, ...next, token: tokenFor(c.get('secret')) });
+    const through = Boolean(c.get('session').through);
+    return c.json({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      ...next,
+      through,
+      token: tokenFor(c.get('secret')),
+    });
   });
   app.get('/api/organisations', signedIn('full'), async (c) =>
     c.json({ organisations: await auth.organisations.list(c.get('session'), from(c)) }),

@@ -24,6 +24,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 | T2.4 Upload and Sources pages            | Done         | A file is sent in pieces, and a lost connection or a closed page carries on from there. Preview, corrections, sources, dated copies and shape history. A workbook is read to the end.                                                                                                                                          |
 | T2.5 PostgreSQL                          | Done         | Test and list tables, then copy, over TLS and only through the guard. A sync asks for changed rows only, and ends up the same as a whole read. Tried on versions 13 and 18 in containers, not on a hosted one such as Amazon RDS                                                                                               |
 | T2.6 Schedules and changed shapes        | Done         | Every hour, day or week, or by hand. Three more tries when a database is away. A column with another name is found by its values and settled in one step, and so are columns that went, came or hold something else. Emails come with notifications (T9.5), and guarding a source that a question uses comes with the data map |
+| T9.1 Domains and company sign-on         | Part done    | SAML and OpenID Connect, tested against stand-in providers of our own and a set of hostile documents. **Two real providers in test accounts still have to be tried by a person.** It cannot be tried with `pnpm try`, because a provider's address has to begin https://                                                       |
 
 ## Differences from the plan
 
@@ -76,3 +77,13 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **A new column in a file is copied from the next file on,** because the file itself is deleted once it has been read.
 - **A sync that finds nothing new makes no new copy.** The page then shows when it was last checked.
 - **The first piece of an upload is a few bytes longer than the others,** because the file's header goes in front of it. S3, MinIO and SeaweedFS accept that. A store that wants every piece the same size, such as Cloudflare R2, would refuse it.
+- **Only an Owner gives or changes the identity provider's details.** Whoever runs the provider can sign in as anyone at the company, Owners included, so an Admin could otherwise become an Owner. Admins do the rest.
+- **A session made by company sign-on opens that company's organisation and no other,** and cannot change the person's password, passkeys or second step. The company's provider has no say over the other organisations of the same person.
+- **Whoever signs on with the company proves themselves again at the provider,** not with a code of ours, and the provider has to say that they signed in within the last five minutes. Not every provider does, and some only when it is switched on there. The test of the settings shows it, and the page says what will not work.
+- **Each organisation has its own addresses for its provider,** so an answer meant for one company can never be taken for another's.
+- **Someone invited as an Admin or Owner opens the invitation before they first sign on,** so the provider alone never makes one.
+- **Changing the provider, switching it off or removing a proved domain signs out everyone it had let in,** because it may be changed after somebody took it over. Whoever came in through it cannot do any of these.
+- **A proved domain passes to another organisation that shows its own text record, once the old record is gone.** Nothing looks at the records in between, so an organisation has to remove a domain that it gives up.
+- **Whether an answer was late, repeated or never asked for is not in the audit trail,** because nothing then shows whose it was, and anybody could send such answers. Other refusals are, up to a hundred an hour for each organisation.
+- **Inviting an Admin or an Owner asks for a code first,** as changing somebody's role does.
+- **The cookie of a sign-on that is under way is `SameSite=None`,** because a SAML answer arrives as a form from another site. It lasts ten minutes, works once and opens nothing by itself.

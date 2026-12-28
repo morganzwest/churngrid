@@ -4,7 +4,7 @@ import { isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import type { PassageClaims } from '@churngrid/contract';
 import type { TokenMaker } from '@churngrid/tokens';
-import type { Refusal } from './guard.ts';
+import { type Refusal, TEXTS } from './guard.ts';
 
 export type EgressProblem =
   Refusal | 'guard-unreachable' | 'address-not-valid' | 'redirect-refused' | 'answer-too-large' | 'certificate-refused';
@@ -62,6 +62,31 @@ export class Outside {
         if (answer.statusCode === 200) return done(socket);
         socket.destroy();
         fail(new EgressError((answer.headers['x-refused'] as Refusal | undefined) ?? 'guard-unreachable'));
+      });
+      asked.on('timeout', () => asked.destroy(new Error('late')));
+      asked.on('error', () => fail(new EgressError('guard-unreachable')));
+      asked.end();
+    });
+  }
+
+  /** The text records of a name. None is an answer too. The guard looks them up, because nothing else can. */
+  texts(behalf: Behalf, name: string): Promise<string[]> {
+    const token = this.#tokens.passage({ ...behalf, use: 'names', host: name, port: 53 }, 60);
+    return new Promise((done, fail) => {
+      const asked = httpRequest(new URL(TEXTS, this.#guard), {
+        headers: { 'proxy-authorization': `Bearer ${token}` },
+        timeout: this.#wait,
+        agent: false,
+      });
+      asked.on('response', (answer) => {
+        const chunks: Buffer[] = [];
+        answer.on('data', (chunk: Buffer) => chunks.push(chunk));
+        answer.on('error', () => fail(new EgressError('guard-unreachable')));
+        answer.on('end', () =>
+          answer.statusCode === 200
+            ? done(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+            : fail(new EgressError((answer.headers['x-refused'] as Refusal | undefined) ?? 'guard-unreachable')),
+        );
       });
       asked.on('timeout', () => asked.destroy(new Error('late')));
       asked.on('error', () => fail(new EgressError('guard-unreachable')));

@@ -4,7 +4,7 @@ import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
-import { QUICK, SoftKey, startDatabase, type TestDatabase } from '@churngrid/testing';
+import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeApi } from '../src/app.ts';
@@ -19,6 +19,8 @@ const log: object[] = [];
 /** The pieces of files that got as far as the service, which is tested with real storage by itself. */
 const pieces: { org: string; person: string; upload: string; number: number; bytes: number }[] = [];
 let hold: Promise<void> | undefined;
+/** What the DNS says about any domain. */
+let record = '';
 class Counted extends Uploads {
   override async piece(tenant: Parameters<Uploads['piece']>[0], upload: string, number: number, bytes: Uint8Array) {
     await hold;
@@ -40,6 +42,7 @@ beforeAll(async () => {
   auth = new Auth({
     db: t.db,
     vault: new Vault(new LocalKey(randomBytes(32))),
+    outside: { texts: async () => [record], send: async () => Promise.reject(new Error('Nothing is outside here')) },
     address: HOME,
     breached: async () => false,
     evenMs: 0,
@@ -76,6 +79,8 @@ const account = async () => {
   expect((await post('/api/auth/confirm', { link })).status).toBe(200);
   return email;
 };
+const cookies = (answer: Response) =>
+  Object.fromEntries(answer.headers.getSetCookie().map((c) => (c.split(';')[0] ?? '').split('=') as [string, string]));
 const codeNow = (key: string) => codeAt(key, stepAt(new Date()));
 const signIn = async (email: string) => {
   const answer = await post('/api/auth/sign-in', { email, password: PASSWORD });
@@ -122,10 +127,6 @@ describe('signing in', () => {
 });
 
 describe('the second step', () => {
-  const cookies = (answer: Response) =>
-    Object.fromEntries(
-      answer.headers.getSetCookie().map((c) => (c.split(';')[0] ?? '').split('=') as [string, string]),
-    );
   const as = async (cookie: string) => {
     const me = await json(await app.request('/api/me', { headers: { cookie } }));
     return { cookie, 'x-churngrid-token': me.token };
@@ -183,6 +184,7 @@ describe('your account', () => {
     '/api/auth/again',
     '/api/auth/again/passkey/begin',
     '/api/auth/again/passkey',
+    '/api/auth/again/company/begin',
     '/api/account/passkeys',
     '/api/account/passkeys/remove',
     '/api/account/devices/remove',
@@ -239,28 +241,28 @@ describe('your account', () => {
   });
 });
 
+/** Somebody signed in with both steps. */
+const person = async () => {
+  const cookie = (await signIn(await account())).set.split(';')[0] ?? '';
+  const ask = async (c: string) => json(await app.request('/api/me', { headers: { cookie: c } }));
+  const first = { cookie, 'x-churngrid-token': (await ask(cookie)).token };
+  const { key } = await json(await post('/api/auth/second-step/begin', {}, first));
+  const done = await post('/api/auth/second-step/confirm', { code: codeNow(key) }, first);
+  const full = done.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+  const headers = { cookie: full, 'x-churngrid-token': (await ask(full)).token };
+  const { organisations } = await json(await app.request('/api/organisations', { headers }));
+  const org = organisations[0].id as string;
+  const { id } = await json(await post(`/api/organisations/${org}/workspaces`, { name: 'UK', about: '' }, headers));
+  return { headers, org, workspace: id as string };
+};
 describe('every route in an organisation', () => {
-  const PIECES = 'PUT /workspaces/:workspace/uploads/:upload/pieces/:number';
-  /** Somebody signed in with both steps. */
-  const person = async () => {
-    const cookie = (await signIn(await account())).set.split(';')[0] ?? '';
-    const ask = async (c: string) => json(await app.request('/api/me', { headers: { cookie: c } }));
-    const first = { cookie, 'x-churngrid-token': (await ask(cookie)).token };
-    const { key } = await json(await post('/api/auth/second-step/begin', {}, first));
-    const done = await post('/api/auth/second-step/confirm', { code: codeNow(key) }, first);
-    const full = done.headers.getSetCookie()[0]?.split(';')[0] ?? '';
-    const headers = { cookie: full, 'x-churngrid-token': (await ask(full)).token };
-    const { organisations } = await json(await app.request('/api/organisations', { headers }));
-    const org = organisations[0].id as string;
-    const { id } = await json(await post(`/api/organisations/${org}/workspaces`, { name: 'UK', about: '' }, headers));
-    return { headers, org, workspace: id as string };
-  };
   const call = (route: string, org: string, headers: Record<string, string>, body: object = {}, workspace = 'x') => {
     const [method, path] = route.split(' ');
     const url = `/api/organisations/${org}${path?.replace(':workspace', workspace)}`;
     return method === 'GET' ? app.request(url, { headers }) : post(url, body, headers);
   };
 
+  const PIECES = 'PUT /workspaces/:workspace/uploads/:upload/pieces/:number';
   it('is in the list with the right permission, and there is no other', () => {
     const there = app.routes
       .filter((r) => r.path.startsWith('/api/organisations/') && r.method !== 'ALL')
@@ -277,6 +279,14 @@ describe('every route in an organisation', () => {
       'POST /invitations/withdraw': 'team',
       'POST /members/role': 'team',
       'POST /members/remove': 'team',
+      'GET /sign-on': 'team',
+      'POST /sign-on/domains': 'team',
+      'POST /sign-on/domains/check': 'team',
+      'POST /sign-on/domains/remove': 'team',
+      'POST /sign-on/provider': 'team',
+      'POST /sign-on/test': 'team',
+      'POST /sign-on/switch': 'team',
+      'POST /sign-in-rules': 'team',
       'GET /audit': 'audit',
       'GET /audit/people': 'audit',
       'POST /audit/check': 'audit',
@@ -433,6 +443,73 @@ describe('every route in an organisation', () => {
       expect((await call(route, 'x', {})).status, route).toBe(401);
       expect((await call(route, 'x', { cookie, 'x-churngrid-token': token })).status, route).toBe(403);
     }
+  });
+});
+
+describe('company sign-on', () => {
+  const at = (path: string, org: string) => `/api/organisations/${org}/sign-on${path}`;
+  /** The answer of a provider, posted by its page and so from its own site. */
+  const comeBack = (acs: string, saml: string, cookie: string) =>
+    app.request(new URL(acs).pathname, {
+      method: 'POST',
+      body: new URLSearchParams({ SAMLResponse: saml }).toString(),
+      headers: { origin: 'https://id.harbour.example', 'content-type': 'application/x-www-form-urlencoded', cookie },
+    });
+  const trip = (answer: Response) => answer.headers.get('set-cookie')?.split(';')[0] ?? '';
+
+  it('goes to the provider and back, for a test, a sign-in and a risky change', async () => {
+    const { headers, org } = await person();
+    const provider = await StandInSaml.make();
+    const domain = `firm${n}.example`;
+    const email = `robin@${domain}`;
+    await post(at('/domains', org), { name: domain }, headers);
+    record = (await json(await app.request(at('', org), { headers }))).domains[0].record;
+    expect((await post(at('/domains/check', org), { name: domain }, headers)).status).toBe(200);
+    const details = { protocol: 'saml', name: 'Harbour ID', metadata: provider.metadata() };
+    expect((await post(at('/provider', org), details, headers)).status).toBe(200);
+
+    const go = async (asked: Response, faults = {}) => {
+      expect(asked.status).toBe(200);
+      const set = asked.headers.get('set-cookie');
+      for (const part of ['__Host-churngrid-sign-on=', 'Path=/', 'Secure', 'HttpOnly', 'SameSite=None', 'Max-Age=600'])
+        expect(set).toContain(part);
+      const said = StandInSaml.read((await json(asked)).address);
+      return comeBack(said.acs, provider.answer({ ...said, email }, faults), trip(asked));
+    };
+    const tested = await go(await post(at('/test', org), {}, headers));
+    expect([tested.status, tested.headers.get('location')]).toEqual([303, '/sign-on?kind=test&outcome=ok']);
+    const wrong = await go(await post(at('/test', org), {}, headers), { audience: 'https://other.example' });
+    expect(wrong.headers.get('location')).toBe('/sign-on?kind=test&outcome=audience');
+    const usual = { on: true, firstRole: 'viewer' };
+    expect((await post(at('/switch', org), usual, headers)).status).toBe(200);
+
+    const back = await go(await post('/api/auth/sign-on', { email }));
+    expect([back.status, back.headers.get('location')]).toEqual([303, '/workspaces']);
+    const cookie = `__Host-churngrid=${cookies(back)['__Host-churngrid']}`;
+    expect(back.headers.getSetCookie().find((c) => c.startsWith('__Host-churngrid='))).toContain('SameSite=Lax');
+    const me = await json(await app.request('/api/me', { headers: { cookie } }));
+    expect(me).toMatchObject({ email, next: 'ready', through: true });
+    // Somebody signing in is told what is theirs to know, and the rest is in the trail
+    const no = await go(await post('/api/auth/sign-on', { email }), { audience: 'https://other.example' });
+    expect(no.headers.get('location')).toBe('/sign-in?sign-on=refused');
+    const { entries } = await json(await app.request(`/api/organisations/${org}/audit?group=Sign-in`, { headers }));
+    expect(entries[0]).toMatchObject({ who: 'ChurnGrid', text: expect.stringContaining('made for another service') });
+
+    const mine = { cookie, 'x-churngrid-token': me.token };
+    const again = await go(await post('/api/auth/again/company/begin', {}, mine));
+    expect(again.headers.get('location')).toBe('/sign-on?kind=again&outcome=ok');
+  });
+  it('takes an answer only in the browser that asked, and nothing else from another site', async () => {
+    const acs = `https://churngrid.example/api/sign-on/${newId('organisation')}/saml`;
+    for (const cookie of ['', '__Host-churngrid-sign-on=made-up']) {
+      const answer = await comeBack(acs, 'AAAA', cookie);
+      expect([answer.status, answer.headers.get('location')]).toEqual([303, '/sign-in?sign-on=old']);
+    }
+    expect((await comeBack(acs, 'A'.repeat(300_000), '')).status).toBe(413);
+    for (const path of [`${acs}/more`, acs.replace(/\/saml$/, '/oidc'), acs.replace('sign-on', 'auth')])
+      expect((await comeBack(path, 'AAAA', '')).status, path).toBe(403);
+    const link = await app.request('/api/sign-on/x/oidc?code=a&state=b');
+    expect(link.headers.get('location')).toBe('/sign-in?sign-on=old');
   });
 });
 

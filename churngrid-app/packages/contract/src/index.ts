@@ -7,4 +7,5 @@ export * from './prepare.ts';
 export * from './problems.ts';
 export * from './reading.ts';
 export * from './recipe.ts';
+export * from './sign-on.ts';
 export * from './words.ts';

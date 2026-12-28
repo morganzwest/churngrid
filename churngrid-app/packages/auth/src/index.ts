@@ -16,7 +16,6 @@ import { Account } from './account.ts';
 import {
   AuthFault,
   type AuthOptions,
-  type Belongs,
   badLink,
   Core,
   type FieldFault,
@@ -37,6 +36,7 @@ import { Passkeys } from './passkeys.ts';
 import { passwordFault } from './password.ts';
 import { SecondStep } from './second.ts';
 import { fingerprint, looksLikeEmail, newSecret, normalEmail } from './secrets.ts';
+import { SignOn } from './sign-on.ts';
 import { Trail } from './trail.ts';
 import { count, forget, PERSON } from './tries.ts';
 
@@ -44,7 +44,6 @@ export { breachedList } from './breached.ts';
 export {
   AuthFault,
   type AuthOptions,
-  type Belongs,
   type FieldFault,
   type From,
   LASTS,
@@ -54,6 +53,7 @@ export {
 } from './core.ts';
 export type { Place } from './organisations.ts';
 export { TooBusy } from './password.ts';
+export type { Outcome, Trip } from './sign-on.ts';
 
 const REFUSED = 'The email or password is not right.';
 export class Auth {
@@ -65,6 +65,8 @@ export class Auth {
   readonly organisations: Organisations;
   /** What a person sees and can end under Your account. */
   readonly account: Account;
+  /** Company sign-on: how an organisation sets it up, and people who come through it. */
+  readonly signOn: SignOn;
   readonly trail: Trail;
   constructor(options: AuthOptions) {
     this.#core = new Core(options);
@@ -72,6 +74,7 @@ export class Auth {
     this.passkeys = new Passkeys(this.#core);
     this.organisations = new Organisations(this.#core);
     this.account = new Account(this.#core);
+    this.signOn = new SignOn(this.#core);
     this.trail = new Trail(this.#core, options.anchors);
   }
 
@@ -179,6 +182,7 @@ export class Auth {
       }
       if (!user) throw new AuthFault('refused', REFUSED);
       await this.#core.people((tx) => forget(tx, 'sign-in', email));
+      await this.#core.mayComeIn(user.id, from);
       const trusted = device ? await this.second.trusted(user, device, from, now) : undefined;
       return trusted ?? this.#core.people((tx) => this.#core.begin(tx, user, 'password', from, now));
     });
@@ -250,18 +254,15 @@ export class Auth {
         await tx.update(sessions).set({ seenAt: now }).where(eq(sessions.id, row.s.id));
         await tx.update(users).set({ seenAt: now }).where(eq(users.id, row.s.userId));
       }
-      const { id, strength, expiresAt, provedAt, userId } = row.s;
-      return { id, strength, expiresAt, provedAt, user: { id: userId, name: row.name, email: row.email } };
+      const { id, strength, expiresAt, provedAt, through, userId } = row.s;
+      return { id, strength, expiresAt, provedAt, through, user: { id: userId, name: row.name, email: row.email } };
     });
   }
 
   async signOut(session: Session, from: From): Promise<void> {
     await this.#core.people((tx) => tx.delete(sessions).where(eq(sessions.id, session.id)));
-    if (session.strength === 'full') await this.#core.tell(session.user.id, from, 'session.ended', 'Signed out');
-  }
-
-  organisationsOf(userId: string): Promise<Belongs[]> {
-    return this.#core.organisationsOf(userId);
+    if (session.strength === 'full')
+      await this.#core.tell(session.user.id, from, 'session.ended', 'Signed out', session.through);
   }
 
   /** Sends what is waiting. A link is made at the moment of sending, and nothing but its fingerprint is kept. */

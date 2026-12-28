@@ -27,6 +27,8 @@ import { type NewKey, RecoveryCodes, ScanThis, SHOWN_ONCE, useCode } from '../..
 import { ago, day } from '../../lib/time.ts';
 
 interface Account {
+  /** Whether this came through company sign-on. Then the parts that are the person's own stay closed. */
+  through: boolean;
   authenticatorSince: string | null;
   recoveryCodesLeft: number;
   passkeys: { id: string; name: string; addedAt: string; usedAt: string | null }[];
@@ -40,6 +42,7 @@ interface Session {
   startedAt: string;
   seenAt: string;
   here: boolean;
+  company: boolean;
 }
 /** What the dialog shows: a key for the new phone, and then the codes that come with it. */
 type Step = { key: NewKey } | { codes: string[] };
@@ -82,46 +85,54 @@ export function Screen() {
       {!account && !fault && !problem && <Moment />}
       {me && account && (
         <>
-          <div className="cols">
-            <Card
-              title="Two-step sign-in"
-              about={
-                account.authenticatorSince && `On since ${day(account.authenticatorSince)}. It cannot be switched off.`
-              }
-            >
-              <div className="stack">
-                <div className="row">
-                  <Button
-                    icon={Mobile}
-                    onClick={() =>
-                      open(async () => ({ key: await ask<NewKey>('/auth/second-step/begin', {}, me.token) }))
-                    }
-                  >
-                    Move to a new phone
-                  </Button>
+          {account.through ? (
+            <Message tone="info">
+              You came in through company sign-on. Your second step and your passkeys can only be changed after signing
+              in with a password.
+            </Message>
+          ) : (
+            <div className="cols">
+              <Card
+                title="Two-step sign-in"
+                about={
+                  account.authenticatorSince &&
+                  `On since ${day(account.authenticatorSince)}. It cannot be switched off.`
+                }
+              >
+                <div className="stack">
+                  <div className="row">
+                    <Button
+                      icon={Mobile}
+                      onClick={() =>
+                        open(async () => ({ key: await ask<NewKey>('/auth/second-step/begin', {}, me.token) }))
+                      }
+                    >
+                      Move to a new phone
+                    </Button>
+                  </div>
+                  <div>
+                    <h3>Recovery codes</h3>
+                    <p className={left < 3 ? 'small' : 'muted small'}>
+                      {left} of 8 left. {left < 3 ? 'Make new ones soon.' : 'Kept only as fingerprints.'}
+                    </p>
+                  </div>
+                  <div className="row">
+                    <Button
+                      onClick={() =>
+                        open(async () => ({
+                          codes: (await ask<{ recoveryCodes: string[] }>('/account/recovery-codes', {}, me.token))
+                            .recoveryCodes,
+                        }))
+                      }
+                    >
+                      Make new codes
+                    </Button>
+                  </div>
                 </div>
-                <div>
-                  <h3>Recovery codes</h3>
-                  <p className={left < 3 ? 'small' : 'muted small'}>
-                    {left} of 8 left. {left < 3 ? 'Make new ones soon.' : 'Kept only as fingerprints.'}
-                  </p>
-                </div>
-                <div className="row">
-                  <Button
-                    onClick={() =>
-                      open(async () => ({
-                        codes: (await ask<{ recoveryCodes: string[] }>('/account/recovery-codes', {}, me.token))
-                          .recoveryCodes,
-                      }))
-                    }
-                  >
-                    Make new codes
-                  </Button>
-                </div>
-              </div>
-            </Card>
-            <Passkeys me={me} account={account} guard={guard} read={read} change={change} />
-          </div>
+              </Card>
+              <Passkeys me={me} account={account} guard={guard} read={read} change={change} />
+            </div>
+          )}
           <Card
             title="Where you are signed in"
             flush
@@ -144,6 +155,7 @@ export function Screen() {
                     <span className="row">
                       <strong>{s.device}</strong>
                       {s.here && <Badge tone="ok">This one</Badge>}
+                      {s.company && <Badge>Company sign-on</Badge>}
                     </span>
                   ),
                 },
@@ -165,28 +177,32 @@ export function Screen() {
               ]}
             />
           </Card>
-          <Card title="Trusted devices" about="These sign in with your password alone, until the trust runs out.">
-            {account.devices.length === 0 && <p className="muted">None. You can trust one as you give a code.</p>}
-            <div className="stack sm">
-              {account.devices.map((d) => (
-                <div key={d.id} className="row apart">
-                  <span>
-                    <strong>{d.device}</strong>
-                    <br />
-                    <span className="muted small">
-                      trusted {ago(d.trustedAt)}, used {ago(d.usedAt)}
+          {!account.through && (
+            <Card title="Trusted devices" about="These sign in with your password alone, until the trust runs out.">
+              {account.devices.length === 0 && <p className="muted">None. You can trust one as you give a code.</p>}
+              <div className="stack sm">
+                {account.devices.map((d) => (
+                  <div key={d.id} className="row apart">
+                    <span>
+                      <strong>{d.device}</strong>
+                      <br />
+                      <span className="muted small">
+                        trusted {ago(d.trustedAt)}, used {ago(d.usedAt)}
+                      </span>
                     </span>
-                  </span>
-                  <Button
-                    small
-                    onClick={() => change('/account/devices/remove', { id: d.id }, 'That device is no longer trusted')}
-                  >
-                    Stop trusting
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </Card>
+                    <Button
+                      small
+                      onClick={() =>
+                        change('/account/devices/remove', { id: d.id }, 'That device is no longer trusted')
+                      }
+                    >
+                      Stop trusting
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
           <Card title="Appearance" about="Kept in this browser only.">
             <Appearance />
           </Card>

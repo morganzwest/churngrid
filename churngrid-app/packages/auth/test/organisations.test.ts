@@ -47,6 +47,7 @@ describe('an invitation', () => {
       role: 'manager',
       organisation: 'Harbour IT Support',
       hasAccount: false,
+      company: null,
     });
     expect(
       (await on.fault(on.auth.organisations.accept(link, { name: '', password: 'short' }, on.from()))).faults.map(
@@ -83,7 +84,7 @@ describe('an invitation', () => {
     const { link } = await ask(a.place, 'viewer', b.email);
     expect((await on.auth.organisations.look(link)).hasAccount).toBe(true);
     await on.auth.organisations.accept(link, undefined, on.from());
-    expect(await on.auth.organisationsOf(b.session.user.id)).toHaveLength(2);
+    expect(await on.auth.organisations.list(b.session, on.from())).toHaveLength(2);
     // Their own organisation has not opened to the other
     expect(await on.auth.organisations.enter(a.session, b.orgId, on.from())).toBeUndefined();
   });

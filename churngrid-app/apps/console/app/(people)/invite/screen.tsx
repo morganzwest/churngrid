@@ -4,6 +4,7 @@ import { Button, Field, Message, TextField } from '@churngrid/ui';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ask, type Refused, useForm, valuesOf } from '../../../lib/ask.ts';
+import { toProvider } from '../../../lib/company.ts';
 import { Moment } from '../../../lib/frame.tsx';
 import { useLink } from '../../../lib/link.ts';
 import { aRole } from '../../../lib/organisations.tsx';
@@ -14,6 +15,8 @@ interface Invitation {
   role: Role;
   organisation: string;
   hasAccount: boolean;
+  /** The provider that everybody has to come through, if there is one. */
+  company: string | null;
 }
 export function Screen() {
   const link = useLink();
@@ -43,21 +46,30 @@ export function Screen() {
         </p>
       </>
     );
-  const { organisation, role, email, hasAccount } = invitation;
+  const { organisation, role, email, hasAccount, company } = invitation;
   if (joined)
     return (
       <>
         <div role="status">
           <h1>You have joined {organisation}</h1>
           <p className="muted">
-            {hasAccount
-              ? 'It is now in your list of workspaces.'
-              : 'Sign in with the password you just chose. You then set up two-step sign-in.'}
+            {company
+              ? `Everyone here signs in through ${company}.`
+              : hasAccount
+                ? 'It is now in your list of workspaces.'
+                : 'Sign in with the password you just chose. You then set up two-step sign-in.'}
           </p>
         </div>
-        <Link className="btn primary" href={hasAccount ? '/workspaces' : '/sign-in'}>
-          {hasAccount ? 'See your workspaces' : 'Sign in'}
-        </Link>
+        {(message || faults.email) && <Message tone="bad">{message || faults.email}</Message>}
+        {company ? (
+          <Button kind="primary" busy={busy} onClick={() => run(() => toProvider(email))}>
+            Continue to {company}
+          </Button>
+        ) : (
+          <Link className="btn primary" href={hasAccount ? '/workspaces' : '/sign-in'}>
+            {hasAccount ? 'See your workspaces' : 'Sign in'}
+          </Link>
+        )}
       </>
     );
   return (
@@ -90,13 +102,19 @@ export function Screen() {
             <Field label="Work email" hint="The invitation only works for this address.">
               <TextField type="email" value={email} autoComplete="username" readOnly />
             </Field>
-            <Field
-              label="Choose a password"
-              hint="At least 12 characters. A few unrelated words work well."
-              error={faults.password}
-            >
-              <TextField name="password" type="password" autoComplete="new-password" />
-            </Field>
+            {company ? (
+              <p className="muted">
+                You need no password. {organisation} signs people in through {company}.
+              </p>
+            ) : (
+              <Field
+                label="Choose a password"
+                hint="At least 12 characters. A few unrelated words work well."
+                error={faults.password}
+              >
+                <TextField name="password" type="password" autoComplete="new-password" />
+              </Field>
+            )}
           </>
         )}
         <Button kind="primary" type="submit" busy={busy}>

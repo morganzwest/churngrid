@@ -1868,7 +1868,8 @@
             "web",
             "database",
             "storage",
-            "mail"
+            "mail",
+            "names"
           ]
         },
         "host": {

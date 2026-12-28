@@ -50,6 +50,7 @@ export class Passkeys {
   async beginAdd(session: Session, name: string) {
     // Before the device is asked, so that nothing is made there for a form that would be refused
     nameOf(name);
+    this.#core.own(session);
     this.#core.recentlyProved(session);
     const { id: userId, email, name: userName } = session.user;
     const mine = await this.#core.people((tx) => tx.select().from(passkeys).where(eq(passkeys.userId, userId)));
@@ -69,6 +70,7 @@ export class Passkeys {
   }
 
   async add(session: Session, form: { name: string; answer: RegistrationResponseJSON }, from: From): Promise<void> {
+    this.#core.own(session);
     this.#core.recentlyProved(session);
     const name = nameOf(form.name);
     const done = await verifyRegistrationResponse({
@@ -104,6 +106,7 @@ export class Passkeys {
   }
 
   async remove(session: Session, id: string, from: From): Promise<void> {
+    this.#core.own(session);
     const gone = await this.#core.people((tx) =>
       tx
         .delete(passkeys)
@@ -129,6 +132,7 @@ export class Passkeys {
       await this.#core.slowDown(from, now);
       throw refused();
     }
+    await this.#core.mayComeIn(userId, from);
     const { lasts } = await this.#core.limits(userId);
     const signedIn = await this.#core.people(async (tx) => {
       const [user] = await tx.select().from(users).where(eq(users.id, userId));
@@ -140,10 +144,12 @@ export class Passkeys {
   }
 
   /** The same question for somebody who is signed in, before a risky change (FR-18). */
-  beginAgain(session: Session) {
+  async beginAgain(session: Session) {
+    this.#core.own(session);
     return this.#ask('again', session.id);
   }
   async again(session: Session, answer: AuthenticationResponseJSON, from: From): Promise<void> {
+    this.#core.own(session);
     if ((await this.#check(answer, 'again', session.id)) !== session.user.id) {
       await this.#core.tell(session.user.id, from, 'signin.failed', 'A passkey was refused before a risky change');
       throw new AuthFault('refused', 'That passkey was not accepted. Try again, or use a code.');

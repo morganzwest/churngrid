@@ -2,6 +2,9 @@
 export const ROLES = ['owner', 'admin', 'analyst', 'manager', 'viewer'] as const;
 export type Role = (typeof ROLES)[number];
 
+/** What somebody can be given when they sign on for the first time. Never Admin or Owner (FR-24). */
+export const FIRST_ROLES = ['analyst', 'manager', 'viewer'] as const satisfies readonly Role[];
+
 export const ROLE_NAMES: Record<Role, string> = {
   owner: 'Owner',
   admin: 'Admin',

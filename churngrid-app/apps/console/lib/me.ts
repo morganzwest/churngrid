@@ -4,11 +4,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { ask, type Refused } from './ask.ts';
 
 export interface Me {
+  id: string;
   name: string;
   email: string;
   next: 'set-up' | 'code' | 'ready';
   trustDays: number;
   hasPasskey: boolean;
+  /** Came in through company sign-on, so only that organisation is open and nothing of their own can be changed. */
+  through: boolean;
   /** Goes with every change, and only fits this session. */
   token: string;
 }

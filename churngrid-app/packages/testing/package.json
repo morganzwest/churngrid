@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./providers": "./src/providers.ts",
     "./sample": "./src/sample.ts",
     "./sample-database": "./src/sample-database.ts",
     "./workbook": "./src/workbook.ts"
@@ -15,6 +16,7 @@
     "@churngrid/egress": "workspace:*",
     "@churngrid/tokens": "workspace:*",
     "postgres": "^4.3.0",
-    "selfsigned": "^5.4.0"
+    "selfsigned": "^5.4.0",
+    "xml-crypto": "^6.4.0"
   }
 }

@@ -45,7 +45,7 @@ export class SecondStep {
 
   /** What a person does next, for how many days they may trust their device, and whether they have a passkey to offer. */
   async next(session: Session): Promise<{ next: 'set-up' | 'code' | 'ready'; trustDays: number; hasPasskey: boolean }> {
-    const { trustDays } = await this.#core.limits(session.user.id);
+    const { trustDays } = await this.#core.limits(session.user.id, session.through);
     const mine = eq(passkeys.userId, session.user.id);
     const hasPasskey = (await this.#core.people((tx) => tx.$count(passkeys, mine))) > 0;
     if (session.strength === 'full') return { next: 'ready', trustDays, hasPasskey };
@@ -56,7 +56,8 @@ export class SecondStep {
   /** Makes a key for an authenticator app. Asking again in the same sign-in gives the same one, so a page can be reloaded. */
   async begin(session: Session, from: From): Promise<{ key: string; link: string }> {
     const { id: userId, email } = session.user;
-    const [org] = await this.#core.organisationsOf(userId);
+    this.#core.own(session);
+    const [org] = await this.#core.belongs(userId);
     if (!org) throw new AuthFault('refused', 'You do not belong to an organisation. Ask an owner to invite you again.');
     const give = (key: string) => ({ key, link: setUpLink(key, email) });
     const waiting = await this.#core.people(async (tx) => {
@@ -87,6 +88,7 @@ export class SecondStep {
    */
   async confirm(session: Session, code: string, from: From): Promise<SignedIn & { recoveryCodes: string[] }> {
     const { user } = session;
+    this.#core.own(session);
     const { now, last } = await this.#mayTry(session, from);
     const { active, waiting } = await this.#core.people(async (tx) => ({
       active: await find(tx, user.id, 'active'),
@@ -132,6 +134,7 @@ export class SecondStep {
 
   /** A new set of recovery codes. The old set stops working (FR-15). */
   async newCodes(session: Session, from: From): Promise<string[]> {
+    this.#core.own(session);
     this.#core.recentlyProved(session);
     const { id: userId } = session.user;
     const codes = await this.#core.people(async (tx) => {
@@ -144,6 +147,7 @@ export class SecondStep {
 
   /** Asked of somebody who is signed in, before a risky change (FR-18). */
   async again(session: Session, given: { kind: Kind; code: string }, from: From): Promise<void> {
+    this.#core.own(session);
     const { now, last } = await this.#mayTry(session, from);
     const used = await this.#use(session, given, from, now);
     if ('wrong' in used) throw await this.#wrong(session, from, now, last, given.kind, used.wrong);

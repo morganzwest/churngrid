@@ -70,6 +70,7 @@ export const sessions = churngrid.table('sessions', {
   seenAt: when('seen_at').defaultNow(),
   expiresAt: when('expires_at'),
   provedAt: timestamp('proved_at', { withTimezone: true }),
+  through: text('through'),
 });
 export const authenticators = churngrid.table('authenticators', {
   userId: text('user_id').notNull(),

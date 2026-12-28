@@ -5,6 +5,7 @@ import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Auth, AuthFault, type AuthOptions, type Mail } from '../src/index.ts';
 import { FULL_COST } from '../src/password.ts';
+import { NOTHING_OUTSIDE } from './start.ts';
 
 const PASSWORD = 'otter candle bridge 42';
 const HOME = 'https://churngrid.example';
@@ -18,6 +19,7 @@ const make = (more: Partial<AuthOptions> = {}) =>
   new Auth({
     db: t.db,
     vault,
+    outside: NOTHING_OUTSIDE,
     address: HOME,
     breached: async (p) => p === 'correct horse battery',
     now: () => new Date(clock),
@@ -52,7 +54,7 @@ const join = async (organisation = 'Harbour IT Support') => {
   const mail = (await post()).find((m) => m.to === email);
   await auth.confirm(linkIn(mail), from());
   const { session } = await auth.signIn({ email, password: PASSWORD }, from());
-  const [org] = await auth.organisationsOf(session.user.id);
+  const [org] = await auth.organisations.list(session, from());
   if (!org) throw new Error('No organisation');
   return { email, userId: session.user.id, org };
 };

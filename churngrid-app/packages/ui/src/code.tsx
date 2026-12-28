@@ -4,14 +4,29 @@ import { highlight, type Language } from './highlight.ts';
 import { Copy } from './icons.tsx';
 import { useToast } from './overlay.tsx';
 
-/** Code is always coloured and can always be copied (FR-8). */
-export function Code(props: { language: Language; children: string }) {
+function useCopy(text: string) {
   const say = useToast();
-  const copy = () =>
-    navigator.clipboard.writeText(props.children).then(
+  return () =>
+    navigator.clipboard.writeText(text).then(
       () => say('Copied'),
       () => say('Your browser blocked copying. Select the text and copy it instead.', 'bad'),
     );
+}
+
+/** One short value to take somewhere else. */
+export function CopyText({ name, children }: { name: string; children: string }) {
+  const copy = useCopy(children);
+  return (
+    <span className="copytext">
+      <code>{children}</code>
+      <Button small icon={Copy} label={`Copy ${name}`} onClick={copy} />
+    </span>
+  );
+}
+
+/** Code is always coloured and can always be copied (FR-8). */
+export function Code(props: { language: Language; children: string }) {
+  const copy = useCopy(props.children);
   return (
     <div className="codebox">
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: long lines have to be scrolled by keyboard too */}
