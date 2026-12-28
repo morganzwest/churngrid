@@ -136,7 +136,7 @@ export function makeApi(options: ApiOptions) {
   );
   app.use((c, next) => (aPiece(c) ? large : aSignOn(c) ? answer : small)?.(c, next) ?? next());
   // Before what follows, which is about browsers and people
-  app.route('/v1', makePublic({ keys: options.keys, proxies, log }));
+  app.route('/v1', makePublic({ keys: options.keys, proxies, log, address: origin }));
   // A browser always says which site a change came from, and no page can alter it
   app.use(async (c, next) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !aSignOn(c)) {

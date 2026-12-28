@@ -10,6 +10,7 @@ export * from './model.ts';
 export * from './permissions.ts';
 export * from './prepare.ts';
 export * from './problems.ts';
+export * from './public.ts';
 export * from './reading.ts';
 export * from './recipe.ts';
 export * from './settings.ts';

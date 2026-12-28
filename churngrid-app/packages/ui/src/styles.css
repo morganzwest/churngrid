@@ -162,6 +162,10 @@ pre,
   font-family: "Space Mono", ui-monospace, Consolas, monospace;
   font-size: 0.88em;
 }
+/* A secret in a field that is not one for passwords, so that no browser fills it in or offers to keep it */
+.masked {
+  -webkit-text-security: disc;
+}
 .ic {
   width: 16px;
   height: 16px;
@@ -2341,6 +2345,7 @@ td strong.wrap {
   border-radius: var(--r);
   padding: 2px;
   flex-wrap: wrap;
+  justify-self: start;
 }
 .seg button {
   background: none;

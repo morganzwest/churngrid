@@ -482,12 +482,12 @@ function Add(props: { open: boolean; onClose: () => void; add: (form: object) =>
 }
 
 /** What whoever writes the other side has to know. */
-function Checking() {
+export function Checking() {
   const [language, setLanguage] = useState<keyof typeof GENUINE>('python');
   return (
     <>
       <Segmented
-        label="Language"
+        label="Language of the check"
         options={[
           { value: 'python', label: 'Python' },
           { value: 'js', label: 'JavaScript' },
@@ -495,11 +495,11 @@ function Checking() {
         value={language}
         onChange={(l) => setLanguage(l as typeof language)}
       />
-      <Code language={language} name="the code">
+      <Code language={language} name="the check">
         {GENUINE[language]}
       </Code>
       <ul className="hint">
-        <li>ChurnGrid sends a POST request with JSON. “Send a test” shows you one.</li>
+        <li>ChurnGrid sends a POST request with JSON. “Send a test” beside a webhook shows you one.</li>
         <li>Give this code the body exactly as it arrived, before anything reads it as JSON.</li>
         <li>Answer with a status from 200 to 299 within 10 seconds, and do the work afterwards.</li>
         <li>

@@ -18,7 +18,7 @@ const copied = async (page: Page) => {
   await expect(dialog).toBeVisible();
   const [key = '', sample = ''] = await dialog.locator('pre').allTextContents();
   expect(key).toMatch(/^cg_[\w-]{43}$/);
-  const [, url = ''] = /curl (\S+) -H "Authorization: Bearer \$CHURNGRID_KEY"$/.exec(sample) ?? [];
+  const [, url = ''] = /"(\S+)" \\\n {2}-H "Authorization: Bearer \$CHURNGRID_KEY"$/.exec(sample) ?? [];
   expect(sample).toContain(`export CHURNGRID_KEY="${key}"`);
   // By itself, as another system would, without the cookies of the page
   // biome-ignore lint/style/noRestrictedGlobals: a test, to our own server
@@ -93,4 +93,44 @@ test('a key is made, used, replaced and revoked', async ({ page }) => {
   await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
   expect((await first.ask()).status).toBe(401);
   expect((await second.ask()).status).toBe(200);
+});
+
+test('the guide shows how to make a first call, and the page can make it', async ({ page }) => {
+  await started(page);
+  await page.getByRole('button', { name: 'Create a key' }).click();
+  const form = page.getByRole('dialog', { name: 'Create an API key' });
+  await form.getByLabel('Name').fill('Guide');
+  await form.getByLabel('Read scores and runs').check();
+  await form.getByRole('button', { name: 'Create' }).click();
+  const { dialog, key } = await copied(page);
+  await dialog.getByRole('button', { name: 'I have copied it' }).click();
+
+  await page.getByRole('tab', { name: 'Guide' }).click();
+  const sample = page.getByRole('tabpanel').locator('pre').first();
+  await expect(sample).toContainText('curl ');
+  await looksRight(page);
+  await page.getByRole('group', { name: 'Language of the first call' }).getByRole('button', { name: 'Python' }).click();
+  await expect(sample).toContainText('from urllib.request');
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download as OpenAPI' }).click();
+  const file = await (await download).createReadStream();
+  const text = Buffer.concat(await file.toArray()).toString();
+  // It names the address that the sample does
+  const { servers } = JSON.parse(text);
+  await expect(sample).toContainText(`${servers[0].url}/key`);
+
+  await page.getByRole('tab', { name: 'Try it' }).click();
+  await expect(page.getByText('Nothing sent yet')).toBeVisible();
+  await looksRight(page);
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Answered 401')).toBeVisible();
+  await looksRight(page);
+  // Only what is pasted is hidden
+  await page.getByLabel('Key', { exact: true }).fill(key);
+  await expect(page.getByLabel('Key', { exact: true })).toHaveCSS('-webkit-text-security', 'disc');
+  await expect(page.locator('pre').first()).toHaveCSS('-webkit-text-security', 'none');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Answered 200')).toBeVisible();
+  await expect(page.getByRole('tabpanel').locator('pre')).toContainText('"scores:read"');
+  await looksRight(page);
 });

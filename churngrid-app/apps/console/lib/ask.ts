@@ -39,6 +39,28 @@ export async function ask<T = unknown>(path: string, body?: object, token?: stri
   throw refused(answer.status, said);
 }
 
+export interface Answered {
+  status: number;
+  ms: number;
+  body: unknown;
+}
+/** Asks the public API as another system would: with a key, and without the cookie of whoever is signed in. */
+export async function callWithKey(path: string, key: string): Promise<Answered> {
+  const started = Date.now();
+  // biome-ignore lint/style/noRestrictedGlobals: in a browser, and only ever to our own address
+  const answer = await fetch(path, {
+    // A browser refuses to send anything else in a header, and without it the key is simply wrong
+    headers: key ? { authorization: `Bearer ${key.replaceAll(/[^\x21-\x7e]/g, '')}` } : {},
+    credentials: 'omit',
+  }).catch(() => {
+    throw new Refused({ status: 0, detail: 'ChurnGrid cannot be reached. Check your connection and try again.' });
+  });
+  const body = await answer.json().catch(() => {
+    throw new Refused({ status: 0, detail: 'ChurnGrid did not answer properly. Try again in a minute.' });
+  });
+  return { status: answer.status, ms: Date.now() - started, body };
+}
+
 /** Sends one piece of a file. */
 export async function sendBytes(path: string, bytes: ArrayBuffer, token: string, signal: AbortSignal): Promise<void> {
   const headers = { 'content-type': 'application/octet-stream', 'x-churngrid-token': token };

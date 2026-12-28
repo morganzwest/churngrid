@@ -22,7 +22,8 @@ beforeEach(() => {
 let n = 0;
 const make = (can: KeyPermission[], more = {}) =>
   keys.make(harbour, { name: `Key ${++n}`, can, days: 30, addresses: [], ...more });
-const open = (options = {}) => makePublic({ keys, proxies: 1, log: (entry) => log.push(entry), ...options });
+const open = (options = {}) =>
+  makePublic({ keys, address: 'https://churngrid.example', proxies: 1, log: (entry) => log.push(entry), ...options });
 const ask = (app: ReturnType<typeof open>, path: string, authorization: string, address = '203.0.113.7') =>
   app.request(path, { headers: { authorization, 'x-forwarded-for': address } });
 
@@ -66,7 +67,7 @@ describe('the public API', () => {
   it('lets a key do exactly what it was given', async () => {
     const all = Object.keys(KEY_PERMISSIONS) as KeyPermission[];
     const routes = Object.fromEntries(all.map((needs) => [`GET /${needs}`, { needs, run: () => ({}) }]));
-    const app = makePublic({ keys, proxies: 1 }, routes);
+    const app = makePublic({ keys, proxies: 1, address: 'https://churngrid.example' }, routes);
     for (const given of all) {
       const { key } = await make([given]);
       for (const needs of all) {
@@ -89,7 +90,7 @@ describe('the public API', () => {
     const { key } = await make(['scores:read']);
     const fails = () => Promise.reject(new TypeError('secret words'));
     const app = makePublic(
-      { keys, proxies: 1, log: (entry) => log.push(entry) },
+      { keys, address: 'https://churngrid.example', proxies: 1, log: (entry) => log.push(entry) },
       { 'GET /scores/:record': { needs: null, run: fails } },
     );
     const answer = await ask(app, '/scores/C-1002', `Bearer ${key}`);

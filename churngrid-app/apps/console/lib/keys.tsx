@@ -1,5 +1,5 @@
 'use client';
-import { KEY_DAYS, KEY_PERMISSIONS, type KeyPermission } from '@churngrid/contract';
+import { KEY_DAYS, KEY_PERMISSIONS, type KeyPermission, samplesOf } from '@churngrid/contract';
 import {
   Badge,
   Button,
@@ -242,7 +242,7 @@ export function ApiKeys() {
               can do and when it ends.
             </p>
             <Code language="bash" name="the command">
-              {`export CHURNGRID_KEY="${made.key}"\ncurl ${location.origin}/v1/key -H "Authorization: Bearer $CHURNGRID_KEY"`}
+              {`export CHURNGRID_KEY="${made.key}"\n${samplesOf(location.origin, 'GET /key').curl.trimEnd()}`}
             </Code>
           </>
         )}
