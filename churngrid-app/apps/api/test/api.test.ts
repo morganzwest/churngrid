@@ -499,7 +499,7 @@ describe('every route in an organisation', () => {
       for (const [route, { needs }] of Object.entries(ROUTES).filter(([r]) => r !== 'POST /leave')) {
         const { status } = await call(route, org, headers, { wrong: true }, workspace);
         // Those that read one thing are asked without saying which
-        const read = route.startsWith('GET') && !/\/(one|rows)$/.test(route);
+        const read = route.startsWith('GET') && !/\/(one|rows|preview)$/.test(route);
         // Nobody is on a list of data health before there is a data map
         const good = route.endsWith('/health/list') ? 404 : read ? 200 : 422;
         expect(status, `${role} ${route}`).toBe(can(role, needs) ? good : 403);

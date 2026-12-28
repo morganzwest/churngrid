@@ -4,7 +4,7 @@ import type { Outside } from '@churngrid/egress';
 import { save } from '@churngrid/settings';
 import { makeMember } from '@churngrid/testing';
 import { Webhooks } from '@churngrid/webhooks';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { fault, somebody, type Workspace } from '../../sources/test/start.ts';
 import { allWork, Lists, lastScore, scoreDue } from '../src/index.ts';
 import { scoreAll } from '../src/work.ts';
@@ -328,15 +328,20 @@ it('tells people when it does not finish, until it has', async () => {
 it('stops when somebody asks, and tries a failed day again a few times only', async () => {
   const { who, goal } = made;
   const before = (await a.scores.overview(who)).run;
+  // Held where it is past its turn, and it gets no further before it was stopped
+  let giveUp = (_: Error) => {};
+  const held = new Promise<never>((_, reject) => {
+    giveUp = reject;
+  });
+  const writing = vi.spyOn(a.s.parts.store, 'passToWrite').mockReturnValueOnce(held);
   await a.scores.scoreEveryone(who, { goal });
-  const status = (is: 'waiting' | 'running') =>
-    inside(who, (tx) => tx.$count(jobs, and(eq(jobs.kind, 'score'), eq(jobs.status, is))));
-  await expect.poll(() => status('running'), { timeout: 20_000, interval: 20 }).toBe(1);
-  // Another waits behind it, and both are meant
+  await expect.poll(() => writing.mock.calls.length, { timeout: 20_000, interval: 20 }).toBe(1);
+  // Another waits behind it, and both are meant. The worker looks at it now and then, to see whether it is its turn
   await inside(who, (tx) => scoreAll(tx, who, goal, 'sync'));
-  // The worker takes it for a moment, to see that it is not its turn
-  await expect.poll(() => status('waiting'), { interval: 20 }).toBe(1);
+  const waiting = () => inside(who, (tx) => tx.$count(jobs, and(eq(jobs.kind, 'score'), eq(jobs.status, 'waiting'))));
+  await expect.poll(waiting, { timeout: 20_000, interval: 20 }).toBe(1);
   await a.scores.stop(who, { goal });
+  giveUp(new Error('Stopped'));
   const page = await a.scored(who);
   expect(page).toMatchObject({ run: before, scoring: { stopping: false, problem: null } });
   expect(await fault(a.scores.stop(who, { goal }))).toBe('Nobody is being scored now.');
