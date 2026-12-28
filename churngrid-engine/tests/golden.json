@@ -554,7 +554,7 @@
     },
     {
      "title": "Company age and overdue accounts",
-     "why": "From the public Companies House register. Sends company numbers outside ChurnGrid, so it starts switched off.",
+     "why": "From the public Companies House register. Nothing is sent until it is on.",
      "on": false
     }
    ],
@@ -6599,7 +6599,7 @@
     },
     {
      "title": "Company age and overdue accounts",
-     "why": "From the public Companies House register. Sends company numbers outside ChurnGrid, so it starts switched off.",
+     "why": "From the public Companies House register. Nothing is sent until it is on.",
      "on": false
     }
    ],

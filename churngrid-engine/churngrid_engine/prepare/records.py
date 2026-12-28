@@ -344,8 +344,6 @@ _FILLED_LATER, _ENOUGH = 0.2, 20
 def _known(asked: Asked, fact: Fact, main: Main, joined: Mapping[str, Joined]) -> Fact:
     """Since when a fact is certain. For one from a dated table that may be all along."""
     step = next((s for s, made in asked.works if made.key == fact.key), None)
-    if step is not None and STEPS[step.kind].dated:
-        return fact
     table = joined.get(getattr(step, "table", None) or "")
     if table is None or table.span is None:
         return fact.model_copy(update={"known_from": _first_filled(asked, fact, step, main, table)})

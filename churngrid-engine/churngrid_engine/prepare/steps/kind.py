@@ -22,9 +22,6 @@ type Column = np.ndarray | pl.Series
 
 
 class StepKind:
-    # Whether what it is worked out from says itself since when it is so
-    dated = False
-
     def wants(self, step: Step, asked: Asked) -> list[Want]:
         """Columns it reads: of its own table when it names one, and of the main table when it does not."""
         return []

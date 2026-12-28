@@ -9,9 +9,6 @@ class Companies(StepKind):
     """What Companies House says (FR-57). The app asks and turns the filing history into days, because the
     engine reaches nothing outside. Here each day is judged by those days."""
 
-    # A register says itself since when something is so
-    dated = True
-
     def wants(self, step, asked):
         return [("text", step.column)]
 
@@ -41,8 +38,4 @@ class Companies(StepKind):
         return "Company age and overdue accounts"
 
     def why(self, step, seen):
-        return (
-            "From the public Companies House register. Sends company numbers outside ChurnGrid, "
-            "so it starts switched off.",
-            None,
-        )
+        return "From the public Companies House register. Nothing is sent until it is on.", None

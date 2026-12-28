@@ -50,11 +50,11 @@ class At:
         return self._ready.main.rows[name].gather(self._row)
 
     def company(self, column: str) -> tuple[np.ndarray, Register]:
-        """The register, and the place in it of each record. Which company a record is has nothing to do with
-        the day, so the newest copy that holds the record says it."""
-        main, register = self._ready.main, self._ready.register
-        newest = np.searchsorted(main.keys, windows.first_of(np.arange(len(main.records)) + 1)) - 1
-        return register.places(main.rows[called("text", column)].gather(newest))[self.record], register
+        """The register, and the place in it of each record, by the number as it was known then. Some firms
+        blank a number or fill it in later, and only for those who stayed or left. The past must not show
+        that."""
+        register = self._ready.register
+        return register.places(self.own(called("text", column))), register
 
     def joined(self, table: str) -> Joined:
         return self._ready.joined[table]

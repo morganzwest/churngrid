@@ -57,12 +57,17 @@ def test_each_record_has_its_own_company_and_one_without_an_answer_none() -> Non
     assert told([], clients=clients)[OVERDUE] == [None] * 4
 
 
-def test_the_newest_copy_says_which_company_it_is() -> None:
-    copies = [(MARCH, [client(1, ref=None)]), (JUNE, [client(1, ref="DEMO-009")]), (TODAY, [client(1)])]
-    assert told([answer(late=[(MARCH, JUNE)])], JUNE, TODAY, clients=copies)[OVERDUE] == [1, 0]
-    ready = gather(asked(TODAY, firm(copies), recipe=ASKED, companies=[answer()]))
-    # So nothing about it was learned later than it happened
-    assert {f.key: f.known_from for f in ready.facts if f.key in (AGE, OVERDUE)} == {AGE: None, OVERDUE: None}
+def test_a_number_that_is_blanked_or_filled_in_later_does_not_say_who_left() -> None:
+    late = [answer(late=[(MARCH, JUNE)])]
+    # Blanked once the client has left
+    left = [(MARCH, [client(1)]), (JUNE, [client(1, ref=None)])]
+    assert told(late, JUNE, TODAY, clients=left)[OVERDUE] == [1, None]
+    # Filled in after some had left already, so nobody has it before that day
+    filled = [(MARCH, [client(1, ref=None), client(2, ref=None)]), (JUNE + DAY, [client(1)])]
+    assert told(late, JUNE, clients=filled)[OVERDUE] == [None]
+    ready = gather(asked(TODAY, firm(filled), recipe=ASKED, companies=late))
+    known = {f.key: f.known_from for f in ready.facts if f.key in (AGE, OVERDUE)}
+    assert known == {AGE: JUNE + DAY, OVERDUE: JUNE + DAY}
 
 
 def test_a_column_that_is_left_out_is_not_asked_about() -> None:
