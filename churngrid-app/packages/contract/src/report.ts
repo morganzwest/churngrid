@@ -220,7 +220,16 @@ export function reportWords(data: ReportData): ReportWords {
     ],
     month: [
       [capital(nouns), number(before.records), number(after.records), change(before.records, after.records, number)],
-      ...(joined ? [[`New ${nouns}`, '', '', `+${number(joined.records)}`] as [string, string, string, string]] : []),
+      ...(joined
+        ? [
+            [`New ${nouns}`, '', '', joined.records ? `+${number(joined.records)}` : '0'] as [
+              string,
+              string,
+              string,
+              string,
+            ],
+          ]
+        : []),
       [`${capital(nouns)} who ${gone}`, '', '', left.records > 0 ? `−${number(left.records)}` : '0'],
       ...(paid
         ? ([
@@ -230,7 +239,7 @@ export function reportWords(data: ReportData): ReportWords {
               pounds(after.money ?? 0),
               change(before.money ?? 0, after.money ?? 0, pounds),
             ],
-            ...(joined ? [[`From new ${nouns}`, '', '', `+${pounds(joined.money ?? 0)}`]] : []),
+            ...(joined ? [[`From new ${nouns}`, '', '', joined.money ? `+${pounds(joined.money)}` : pounds(0)]] : []),
             [`Lost with ${nouns} who ${gone}`, '', '', left.money ? `−${pounds(left.money)}` : pounds(0)],
           ] as [string, string, string, string][])
         : []),

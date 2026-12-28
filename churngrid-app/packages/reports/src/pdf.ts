@@ -207,8 +207,10 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
   if (words.forecast && data.forecast) {
     const { title, about, range, rows } = words.forecast;
     heading(title);
-    paragraph(`${about} ${range}`, { size: 9, color: GREY }, { after: 8 });
     const { months } = data.forecast;
+    const { low } = scaleOf(months);
+    const scale = low > 0 ? ` The scale starts at ${short(low, 4)}.` : '';
+    paragraph(`${about} ${range}${scale}`, { size: 9, color: GREY }, { after: 8 });
     const options: How = {
       alt: `A chart of the monthly revenue to expect. ${rows.map(([when, much, likely]) => `${when}: ${much}${likely && `, likely ${likely}`}.`).join(' ')}`,
       bbox: [LEFT, y, LEFT + width, y + 160],
@@ -298,20 +300,22 @@ function has(doc: PDFKit.PDFDocument, letter: string): boolean {
   return font.hasGlyphForCodePoint(letter.codePointAt(0) ?? 0);
 }
 
+type Months = NonNullable<ReportData['forecast']>['months'];
 const STEPS = [1, 2, 2.5, 5, 10];
-/** What to expect as a line, with the likely range around it. The scale begins near the lowest amount. */
-function chart(
-  doc: PDFKit.PDFDocument,
-  months: NonNullable<ReportData['forecast']>['months'],
-  at: { x: number; y: number; width: number },
-): void {
-  const height = 140;
-  const [x0, x1] = [at.x + 46, at.x + at.width - 4];
+/** It begins near the lowest amount, because amounts are often within a few per cent of each other. */
+function scaleOf(months: Months) {
   const [least, most] = [Math.min(...months.map((m) => m.low)), Math.max(...months.map((m) => m.high))];
   const spread = Math.max(most - least, most * 0.02, 1);
   const ten = 10 ** Math.floor(Math.log10(spread / 4));
   const step = ten * (STEPS.find((s) => s * ten * 5 >= spread) ?? 10);
-  const [low, high] = [Math.max(0, Math.floor(least / step) * step), Math.ceil(most / step) * step || step];
+  return { low: Math.max(0, Math.floor(least / step) * step), high: Math.ceil(most / step) * step || step, step };
+}
+
+/** What to expect as a line, with the likely range around it. */
+function chart(doc: PDFKit.PDFDocument, months: Months, at: { x: number; y: number; width: number }): void {
+  const height = 140;
+  const [x0, x1] = [at.x + 46, at.x + at.width - 4];
+  const { low, high, step } = scaleOf(months);
   const X = (i: number) => x0 + (i / (months.length - 1)) * (x1 - x0);
   const Y = (amount: number) => at.y + height - ((amount - low) / (high - low)) * height;
   doc.font('regular').fontSize(8);
