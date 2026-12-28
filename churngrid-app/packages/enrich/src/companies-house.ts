@@ -83,8 +83,14 @@ export class CompaniesHouse {
           : null,
       },
       history: (lines?.items ?? []).flatMap(({ date, description = '', description_values: values = {} }) => {
-        const kind = ACCOUNTS.test(description) ? 'accounts' : NOTICE.test(description) ? 'notice' : null;
-        const madeUpTo = Day.safeParse(kind === 'notice' ? values.new_date : values.made_up_date);
+        const kind = ACCOUNTS.test(description)
+          ? 'accounts'
+          : NOTICE.exec(description)
+            ? description.endsWith('shortened')
+              ? 'shortened'
+              : 'changed'
+            : null;
+        const madeUpTo = Day.safeParse(kind === 'accounts' ? values.made_up_date : values.new_date);
         return kind && madeUpTo.success ? [{ kind, filed: date, madeUpTo: madeUpTo.data }] : [];
       }),
       whole: !found.accounts || (lines !== null && lines.items.length >= lines.total_count),

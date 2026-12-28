@@ -14,7 +14,7 @@ import {
 } from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
   companyFacts,
   companyMark,
@@ -359,6 +359,21 @@ it('tries again later when something broke over here', async () => {
   broken = false;
   await waited();
   await expect.poll(async () => (await enrich.page(harbour)).companies?.problem, { timeout: 20_000 }).toBeNull();
+});
+
+it('says that something broke over here after it had begun, too, and nobody waits for it', async () => {
+  holds('01234567');
+  await switchOn();
+  await quiet();
+  await t.asAdmin((admin) => admin`delete from churngrid.company_answers where org_id = ${harbour.orgId}`);
+  await waited();
+  vi.spyOn(parts.vault, 'open').mockRejectedValue(new Error('No key'));
+  await inside((tx) => queueLookups(tx, harbour));
+  const now = async () => (await enrich.page(harbour)).companies;
+  await expect.poll(now, { timeout: 20_000 }).toMatchObject({ problem: 'broken', asking: false, left: 1 });
+  vi.restoreAllMocks();
+  await waited();
+  await expect.poll(now, { timeout: 20_000 }).toMatchObject({ problem: null, known: 1 });
 });
 
 it('asks again before an answer is 30 days old, and forgets it after that', async () => {

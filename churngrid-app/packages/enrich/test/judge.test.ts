@@ -109,7 +109,7 @@ describe('whether accounts were overdue', () => {
   it('gives three months to whoever makes a period shorter', () => {
     const short = [
       ...years(2015, 2023),
-      { kind: 'notice', madeUpTo: '2024-06-30', filed: '2025-03-20' } as const,
+      { kind: 'shortened', madeUpTo: '2024-06-30', filed: '2025-03-20' } as const,
       accounts('2024-06-30', '2025-06-20'),
     ];
     const given = company({ accounts: { last: '2024-06-30', due: '2027-03-31', overdue: false } });
@@ -167,7 +167,7 @@ describe('what the register cannot say', () => {
       expect([day, at(gone, day)]).toEqual([day, at(here, day)]);
     expect(at(gone, '2026-06-02')).toBeNull();
     // A notice made the last period shorter
-    const notice: Filing = { kind: 'notice', filed: '2024-08-01', madeUpTo: '2024-06-30' };
+    const notice: Filing = { kind: 'shortened', filed: '2024-08-01', madeUpTo: '2024-06-30' };
     const shorter = judge(
       company({ closed: '2026-06-01', accounts: last }),
       [...years(2015, 2023), notice],
@@ -178,6 +178,15 @@ describe('what the register cannot say', () => {
     // Never filed any, and closed after they were due
     const none = company({ closed: '2018-01-01', accounts: { last: null, due: null, overdue: false } });
     expect(judge(none, [], true, TODAY).late).toEqual([{ from: '2017-03-11', until: '2018-01-01' }]);
+  });
+  it('gives no more time for a period that was made longer', () => {
+    const history: Filing[] = [
+      ...years(2015, 2023),
+      { kind: 'changed', filed: '2025-09-20', madeUpTo: '2025-01-31' },
+      accounts('2025-01-31', '2025-12-10'),
+    ];
+    const firm = company({ accounts: { last: '2025-01-31', due: '2027-01-31', overdue: false } });
+    expect(judge(firm, history, true, TODAY).late.at(-1)).toEqual({ from: '2025-11-01', until: '2025-12-10' });
   });
   it('is not late for a company that is too young to have filed any', () => {
     const young = { created: '2026-02-01', accounts: { last: null, due: '2027-11-01', overdue: false } };

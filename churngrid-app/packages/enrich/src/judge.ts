@@ -16,8 +16,8 @@ export interface Company {
 }
 /** One line of its filing history that says something about accounts. */
 export interface Filing {
-  /** Accounts, or a notice that a period ends on another day. */
-  kind: 'accounts' | 'notice';
+  /** Accounts, or a notice that a period ends on another day, and whether that made it shorter. */
+  kind: 'accounts' | 'shortened' | 'changed';
   /** The day it reached the register. */
   filed: string;
   /** Up to which day the accounts are made, or the new last day of the period. */
@@ -61,7 +61,7 @@ export function judge(
       late.length = 0;
       continue;
     }
-    const due = dueDay(company, madeUpTo, first ? created : null, notice(history, madeUpTo));
+    const due = dueDay(company, madeUpTo, first ? created : null, shortened(history, madeUpTo));
     // On the day itself nobody knew yet that they would arrive
     if (filed > due) late.push({ from: next(due), until: filed });
   }
@@ -77,7 +77,7 @@ export function judge(
     const due =
       accounts.due ??
       (end
-        ? dueDay(company, end, known ? null : created, notice(history, end))
+        ? dueDay(company, end, known ? null : created, shortened(history, end))
         : created && months(created, 12 + allowed(company)));
     if (due && due < closed) late.push({ from: next(due), until: closed });
     return { ...base, from, until: closed, late: late.slice(-MOST) };
@@ -97,16 +97,16 @@ function firstOfEach(history: Filing[]): Filing[] {
   }
   return [...found.values()].sort((a, b) => (a.madeUpTo < b.madeUpTo ? -1 : 1));
 }
-const notice = (history: Filing[], madeUpTo: string) =>
+const shortened = (history: Filing[], madeUpTo: string) =>
   history
-    .flatMap((f) => (f.kind === 'notice' && f.madeUpTo === madeUpTo ? [f.filed] : []))
+    .flatMap((f) => (f.kind === 'shortened' && f.madeUpTo === madeUpTo ? [f.filed] : []))
     .sort()
     .at(-1);
 
 /** The end that the newest notice gave to a period after some day. */
 const noticedLast = (history: Filing[], after: string) =>
   history
-    .filter((f) => f.kind === 'notice' && f.madeUpTo > after)
+    .filter((f) => f.kind !== 'accounts' && f.madeUpTo > after)
     .sort((a, b) => (a.filed < b.filed ? -1 : 1))
     .at(-1)?.madeUpTo;
 

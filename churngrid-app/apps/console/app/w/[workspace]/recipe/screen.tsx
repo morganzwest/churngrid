@@ -159,7 +159,10 @@ export function Screen() {
         </Card>
       )}
       {version && draft && (
-        <Draft {...{ version, draft, changed }} sends={Boolean(outside?.on) && companies !== 'off'} />
+        <Draft
+          {...{ version, draft, changed }}
+          sends={Boolean(outside?.on) && companies !== 'off' && companies.problem !== 'refused'}
+        />
       )}
       <LookupStatus state={outside?.on ? companies : undefined} />
       {GROUPS.map(({ group, title, about }) => {

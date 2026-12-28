@@ -250,7 +250,14 @@ async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Iterable<s
     await keep();
   } catch (error) {
     if (error instanceof Off) return again;
-    if (!(error instanceof NoAnswer)) throw error;
+    if (!(error instanceof NoAnswer)) {
+      // The next try finds that it has to rest, and so never says that this one broke
+      if (!work.signal.aborted)
+        await o.db.withTenant(tenant, async (tx) => {
+          if ((await service(tx, true))?.key === now.key) await change(tx, { problem: 'broken' });
+        });
+      throw error;
+    }
     // Not even the one that is always there can be read
     why = error.why === 'unclear' ? 'away' : error.why;
     await keep().catch((e) => {
