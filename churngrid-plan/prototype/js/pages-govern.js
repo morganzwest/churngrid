@@ -33,7 +33,7 @@ A.copyaudit = () => { const L = audRows(); copyText(L.map(e => JSON.stringify(e)
 
 /* ---------- developers ---------- */
 const SCOPES = { 'scores:write': 'Score records', 'scores:read': 'Read scores and runs', 'records:write': 'Send new and changed records', 'models:read': 'Read versions and results' };
-const EVENTS = { 'score.high': 'A record becomes high risk', 'run.finished': 'A scoring run finishes', 'model.live': 'A version goes live', 'source.drift': 'A source changes shape', 'model.suggested': 'Monitoring suggests a new version' };
+const EVENTS = { 'score.high': 'A record becomes high risk', 'run.finished': 'A scoring run finishes', 'model.live': 'A version goes live', 'source.drift': 'A source changes shape', 'model.suggested': 'A version that ChurnGrid suggests is trained' };
 const apiBase = 'https://api.churngrid.example';
 const hmac = async (secret, text) => { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), b = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(text))); return [...b].map(x => x.toString(16).padStart(2, '0')).join(''); };
 const sampleRec = () => { const t = mainTable(), M = cur('map')?.data, c = active()[0]; if (!c) return { id: 'C-1001', rec: {} }; const rec = {}; t.cols.forEach((k, i) => { if (['use', 'role'].includes(M.use[k]) && ![M.outcome.col, M.outcome.at, M.id].includes(k) && !E.isBlank(c.row[i])) rec[k] = c.row[i]; }); return { id: c.id, rec }; };
