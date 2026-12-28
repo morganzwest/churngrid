@@ -15,8 +15,9 @@ import { GoingLive, History, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Privacy } from '@churngrid/privacy';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, Batches, Comparing, isErased, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
+import { afterLive, Batches, Comparing, isErased, lastScore, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
+import { Reports } from '@churngrid/reports';
 import { Approvals, Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
@@ -249,6 +250,7 @@ export function makeParts(s: Settings) {
     watching: new Watching({ db }),
     single: new SingleScores({ db, store, engine, tokens, vault }, copies),
     privacy: new Privacy({ db, store }),
+    reports: new Reports({ db, store, people: (tenant) => auth.everyone(tenant) }),
     anchors,
     engine,
     reader: new Inside(s.CHURNGRID_READER),

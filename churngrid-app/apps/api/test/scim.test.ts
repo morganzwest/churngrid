@@ -19,6 +19,7 @@ import { Privacy } from '@churngrid/privacy';
 import { Recipes } from '@churngrid/recipes';
 import { Batches, Comparing, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
+import { Reports } from '@churngrid/reports';
 import { Approvals, Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -90,6 +91,7 @@ beforeAll(async () => {
     notifications: new Notifications(parts),
     batches: new Batches(parts, copies),
     privacy: new Privacy(parts),
+    reports: new Reports({ ...parts, people: (tenant) => auth.everyone(tenant) }),
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
     actions: new Actions(parts),
     watching: new Watching(parts),

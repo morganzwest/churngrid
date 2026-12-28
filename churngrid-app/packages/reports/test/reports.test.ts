@@ -1,0 +1,212 @@
+import { newId } from '@churngrid/contract';
+import { eq, inArray, schema } from '@churngrid/db';
+import { makeMember } from '@churngrid/testing';
+import { allWork, Watching } from '@churngrid/watching';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { clients } from '../../models/test/clients.ts';
+import { COUNT } from '../../scores/test/calls.ts';
+import { startScores } from '../../scores/test/start.ts';
+import { fault, somebody } from '../../sources/test/start.ts';
+import { makeDue, Reports, reportWork } from '../src/index.ts';
+import { firstOf, lastOf, monthsFrom } from '../src/months.ts';
+import { readPdf } from './plain/read.ts';
+
+const { ledgerEntries, notifications, reportSettings, watches } = schema;
+let a: Awaited<ReturnType<typeof startScores>>;
+let made: Awaited<ReturnType<typeof a.live>>;
+let reports: Reports;
+let watching: Watching;
+/** People of the organisation, as the console lists them. */
+let people: { id: string; name: string; email: string; active: boolean }[] = [];
+const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/London' });
+const month = monthsFrom(today.slice(0, 7), -1);
+beforeAll(async () => {
+  a = await startScores((o) => ({ ...allWork(o), ...reportWork(o) }));
+  reports = new Reports({ ...a.s.parts, people: async () => people });
+  watching = new Watching(a.s.parts);
+});
+afterAll(() => a?.stop());
+const inside = <T>(work: Parameters<typeof a.s.t.db.withTenant<T>>[1]) => a.s.t.db.withTenant(made.who, work);
+async function ended() {
+  await expect
+    .poll(async () => (await reports.page(made.who)).working, { timeout: 120_000, interval: 200 })
+    .toBe(false);
+  return reports.page(made.who);
+}
+async function make() {
+  await reports.make(made.who, { goal: made.goal, month });
+  const { reports: all, problem } = await ended();
+  expect(problem).toBeNull();
+  return reports.report(made.who, all[0]?.id ?? '');
+}
+
+it('has no month before one was scored near its end', async () => {
+  made = await a.live();
+  await expect
+    .poll(async () => (await watching.monitor(made.who)).working, { timeout: 240_000, interval: 300 })
+    .toBe(false);
+  expect(await reports.page(made.who)).toMatchObject({
+    ...{ working: false, problem: null, live: 1, dated: true, next: null, reports: [] },
+    ...{ months: [], settings: { auto: false, names: true } },
+  });
+  expect(await fault(reports.make(made.who, { goal: made.goal, month }))).toBeDefined();
+});
+
+it('has the figures of the pages that they come from, and counts who came and went', async () => {
+  const { who } = made;
+  const all = clients({ count: COUNT }).map((row) => ({
+    ...{ id: String(row[0]), name: String(row[1]), began: String(row[4]), money: Number(row[5]) },
+    left: row[6] === null ? null : String(row[6]),
+  }));
+  const [first, last] = [firstOf(month), lastOf(month)];
+  const gone = all.filter((c) => c.left && c.left >= first && c.left <= last);
+  expect(gone.length).toBeGreaterThan(1);
+  // As if everybody had been scored at the end of last month, and once before it with the first who left among them
+  const run = made.page.run;
+  const at = new Date((run?.at.getTime() ?? 0) - 1000).toISOString();
+  await a.s.t.asAdmin(async (admin) => {
+    await admin`update churngrid.runs set day = ${last} where id = ${run?.id ?? ''}`;
+    const id = newId('run');
+    await admin`insert into churngrid.runs select (jsonb_populate_record(r, ${admin.json({
+      ...{ id, day: lastOf(monthsFrom(month, -1)), high_records: 3, at },
+    })})).* from churngrid.runs r where id = ${run?.id ?? ''}`;
+    await admin`insert into churngrid.scores select (jsonb_populate_record(s, ${admin.json({
+      ...{ run_id: id, record_id: gone[0]?.id ?? '', chance: 0.97, at },
+    })})).* from churngrid.scores s where run_id = ${run?.id ?? ''} and rank = 1`;
+  });
+  expect((await reports.page(who)).months[0]).toBe(month);
+  const { data, ...report } = await make();
+  expect(report).toMatchObject({ number: 1, month, version: 1, person: who.actor.id, changed: null });
+
+  const sum = (some: { money: number }[]) => some.reduce((total, c) => total + c.money, 0);
+  const on = (day: string) => all.filter((c) => c.began <= day && (c.left === null || c.left > day));
+  const counted = (some: { money: number }[]) => ({ records: some.length, money: sum(some) });
+  expect(data.flow).toEqual({
+    before: counted(on(lastOf(monthsFrom(month, -1)))),
+    after: counted(on(last)),
+    joined: counted(all.filter((c) => c.began >= first && c.began <= last)),
+    left: counted(gone),
+  });
+  const most = gone.toSorted((x, y) => y.money - x.money).slice(0, 10);
+  expect(data.left.map((r) => r.money)).toEqual(most.map((c) => c.money));
+  for (const r of data.left)
+    expect(gone).toContainEqual(expect.objectContaining({ id: r.id, name: r.name, left: r.day }));
+  expect(data.warned).toEqual({ scored: 1, marked: 1 });
+
+  // The Overview, the list of clients, and the pages of the forecast and of monitoring
+  expect(data.run).toEqual({
+    ...{ day: last, version: 1, records: run?.records, high: run?.high, value: run?.value },
+  });
+  expect(data.earlier).toEqual({ day: lastOf(monthsFrom(month, -1)), high: 3 });
+  const { rows } = await a.scores.clients(who, { search: '', sort: 'value', down: true, page: 0 });
+  expect(data.top).toEqual(
+    rows.slice(0, 10).map(({ id, name, owner, money, chance, value }) => ({ id, name, owner, money, chance, value })),
+  );
+  const forecast = (await watching.forecast(who)).look.said;
+  expect(data.forecast).toEqual({
+    ...{ day: forecast?.day, version: 1, total: forecast?.result.total, large: null },
+    months: forecast?.result.months.map(({ expected, low, high }) => ({ expected, low, high })),
+  });
+  expect([data.past, data.contact]).toEqual([null, null]);
+
+  const pdf = await readPdf(await reports.download(who, report.id));
+  expect(pdf).toMatchObject({ pages: 2, loose: [] });
+  expect(pdf.text).toContain(report.fingerprint.slice(0, 16));
+  for (const { name } of [...data.top, ...data.left]) expect(pdf.text).toContain(name);
+  const said = await inside((tx) =>
+    tx
+      .select({ type: ledgerEntries.type, text: ledgerEntries.text })
+      .from(ledgerEntries)
+      .where(inArray(ledgerEntries.type, ['report.made', 'report.downloaded']))
+      .orderBy(ledgerEntries.seq),
+  );
+  expect(said.map((e) => e.text)).toEqual([
+    expect.stringMatching(/^Asked for the /),
+    expect.stringMatching(/^REP-001: .* report made$/),
+    expect.stringMatching(/^REP-001: .* report downloaded as a PDF$/),
+  ]);
+});
+
+it('tells whoever was chosen, and shows no names when they are off', async () => {
+  const { who, goal } = made;
+  const lee = await makeMember(a.s.t, who.orgId, 'viewer');
+  people = [{ id: lee, name: 'Lee', email: 'lee@harbour.example', active: true }];
+  await reports.tell(who, { goal, person: lee, told: true });
+  expect(await fault(reports.tell(who, { goal, person: 'usr_nobody', told: true }))).toBeDefined();
+  await reports.set(who, { goal, names: false });
+  const { data, id } = await make();
+  expect((await reports.page(who)).people).toEqual([expect.objectContaining({ id: lee, told: true })]);
+  expect([...data.top, ...data.left].every((r) => r.name === null)).toBe(true);
+  expect((await readPdf(await reports.download(who, id))).text).not.toMatch(/Client \d+ Ltd/);
+  const told = await inside((tx) => tx.select().from(notifications).where(eq(notifications.kind, 'report.ready')));
+  expect(told.map((n) => [n.userId, n.ref])).toEqual([[lee, id]]);
+});
+
+it('says that contact works only once two months in a row say so', async () => {
+  const all = {
+    ...{ contacts: 60, left: 3, contacted: 0.05, similar: 0.2, before: 0.2, similar_before: 0.2 },
+    ...{ difference: 0.15, low: 0.05, high: 0.25, answer: 'more_staying' },
+  };
+  const result = { all, kinds: [], money: 500, not_used: { early: 0 }, compared: [] };
+  const looked = (day: string) =>
+    inside(async (tx) => {
+      const [like] = await tx.select().from(watches).where(eq(watches.look, 'forecast'));
+      if (!like) throw new Error('Nothing was looked at');
+      const set = { day, result };
+      await tx
+        .insert(watches)
+        .values({ ...like, look: 'impact', ...set })
+        .onConflictDoUpdate({ target: [watches.goalId, watches.look], set });
+    });
+  await looked(`${monthsFrom(month, 0)}-15`);
+  expect((await make()).data.contact).toMatchObject({ answer: 'unconfirmed', contacted: null, difference: null });
+  // Another look in the same month is not a second month
+  await looked(`${monthsFrom(month, 0)}-20`);
+  expect((await make()).data.contact).toMatchObject({ answer: 'unconfirmed' });
+  await looked(`${monthsFrom(month, 1)}-02`);
+  expect((await make()).data.contact).toMatchObject({ answer: 'more_staying', contacted: 0.05, money: 500 });
+});
+
+it('makes one on the 2nd of each month, once, and says so when it cannot', async () => {
+  const { who, goal } = made;
+  const next = monthsFrom(month, 1);
+  await reports.set(who, { goal, auto: true });
+  const { settings, next: day, reports: before } = await reports.page(who);
+  expect(settings).toEqual({ auto: true, names: false });
+  expect(day).toMatch(/-02$/);
+  await makeDue(a.s.t.db);
+  expect((await ended()).reports).toHaveLength(before.length);
+  // As if it had been on for longer
+  await inside((tx) => tx.update(reportSettings).set({ done: monthsFrom(month, -1) }));
+  const due = new Date(`${next}-03T12:00:00Z`);
+  await Promise.all([makeDue(a.s.t.db, due), makeDue(a.s.t.db, due)]);
+  const { reports: after } = await ended();
+  expect(after).toHaveLength(before.length + 1);
+  expect(after[0]).toMatchObject({ month, person: 'system' });
+  // Nobody was scored near the end of a month that is two years ahead
+  await makeDue(a.s.t.db, new Date(`${monthsFrom(month, 24)}-03T12:00:00Z`));
+  expect((await ended()).problem).toMatchObject({
+    month: monthsFrom(month, 23),
+    why: expect.stringMatching(/^Nobody was scored near the end of/),
+  });
+  const failed = await inside((tx) => tx.select().from(notifications).where(eq(notifications.kind, 'report.failed')));
+  expect(failed.length).toBeGreaterThan(0);
+});
+
+it('is not shown once somebody has changed it, and never to another workspace', async () => {
+  const [newest] = (await reports.page(made.who)).reports;
+  const id = newest?.id ?? '';
+  const other = await somebody(a.s.t.db);
+  await expect(reports.report(other, id)).rejects.toThrow('There is no such report here');
+  await expect(reports.download(other, id)).rejects.toThrow('There is no such report here');
+  await expect(
+    inside((tx) =>
+      tx
+        .update(schema.reports)
+        .set({ fingerprint: 'a'.repeat(64) })
+        .where(eq(schema.reports.id, id)),
+    ),
+  ).rejects.toThrow();
+  await a.s.t.asAdmin((admin) => admin`update churngrid.reports set fingerprint = ${'a'.repeat(64)} where id = ${id}`);
+  await expect(reports.report(made.who, id)).rejects.toThrow('does not match its fingerprint');
+});

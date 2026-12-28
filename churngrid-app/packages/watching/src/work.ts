@@ -202,7 +202,7 @@ const watch = (o: WithEngine): Handler => ({
 });
 
 /** The facts are the ones of the version that is live, whatever the settings are by now. */
-async function dataOf(o: WithEngine, tenant: Workspace, goal: string, now: Now, since?: string) {
+export async function dataOf(o: WithEngine, tenant: Workspace, goal: string, now: Now, since?: string) {
   const { map, recipe, horizon } = now.settings;
   const { data } = await gathered(o, tenant, {
     goal,

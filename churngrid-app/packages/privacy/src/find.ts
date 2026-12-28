@@ -4,6 +4,7 @@ import { noteKey } from '@churngrid/enrich';
 import { aboutOf, meansOne, tableNames } from '@churngrid/maps';
 import { CannotDo, type Work } from '@churngrid/queue';
 import type { WithEngine } from '@churngrid/recipes';
+import { reportsWith } from '@churngrid/reports';
 import { goals, version } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { copiesOf, heldOf, partsOf, rowsIn, trace } from './files.ts';
@@ -324,6 +325,8 @@ export interface Found {
   later: number;
   /** Files and batches of the last week that it is in. They go whole. */
   batches: number;
+  /** What the finished reports are called that name it. */
+  reports: string[];
   /** Rows under a name that is like its own, and that nobody has approved (FR-153). */
   similar: { table: string; name: string; rows: number }[];
   /** Versions that learned from it (FR-154). */
@@ -333,6 +336,7 @@ export async function foundFor(o: WithEngine, work: Work, record: Traced): Promi
   const { tenant } = work;
   const learned = await learnedFrom(o, work, record);
   const { length: together } = await batchesWith(o, work, record);
+  const inReports = await reportsWith(o, tenant, record.ids);
   return o.db.withTenant(tenant, async (tx) => {
     const names = await tableNames(tx);
     const count = async (of: typeof scores | typeof singleScores | typeof actions) => {
@@ -373,6 +377,7 @@ export async function foundFor(o: WithEngine, work: Work, record: Traced): Promi
       actions: await count(actions),
       later: record.later.length,
       batches: together,
+      reports: inReports,
       similar: waiting.map((w) => ({ ...w, table: names.get(w.table) ?? 'A table', rows: Number(w.rows) })),
       versions: learned.map((v) => ({
         ...{ goal: v.goalId, number: v.number, stage: v.stage },

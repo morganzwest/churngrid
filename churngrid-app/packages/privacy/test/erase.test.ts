@@ -2,6 +2,7 @@ import { Actions } from '@churngrid/actions';
 import { schema } from '@churngrid/db';
 import { check } from '@churngrid/ledger';
 import { Records } from '@churngrid/maps';
+import { Reports, reportWork } from '@churngrid/reports';
 import { allWork, Watching } from '@churngrid/watching';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { csv } from '../../maps/test/start.ts';
@@ -20,11 +21,15 @@ let made: Awaited<ReturnType<typeof a.live>>;
 let single: SingleScores;
 let batches: Batches;
 let records: Records;
+let reports: Reports;
+/** A finished report that names them. */
+let report: Awaited<ReturnType<Reports['report']>>;
 /** Somebody who is still a client, and what they are called in every table. */
 let gone: { id: string; name: string; words: string[] };
 let left: string;
 beforeAll(async () => {
-  a = await startScores(allWork);
+  a = await startScores((o) => ({ ...allWork(o), ...reportWork(o) }));
+  reports = new Reports({ ...a.s.parts, people: async () => [] });
   p = startPrivacy(a.s, a.engined);
   single = new SingleScores(a.engined, a.s.copies);
   batches = new Batches(a.engined, a.s.copies);
@@ -48,6 +53,20 @@ async function together(...ids: string[]) {
 }
 const put = (id: string) =>
   records.put(made.who, { table: 'Clients', id, record: { 'Client ID': id, 'Company Name': gone.name } });
+/** A report about last month, as if everybody had been scored at its end. */
+async function reported() {
+  const { who, goal, page } = made;
+  const now = new Date();
+  const last = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 0)).toISOString().slice(0, 10);
+  const [run] = await inside((tx) => tx.select().from(runs));
+  const on = (day: string) =>
+    a.s.t.asAdmin((admin) => admin`update churngrid.runs set day = ${day} where id = ${page.run?.id ?? ''}`);
+  await on(last);
+  await reports.make(who, { goal, month: last.slice(0, 7) });
+  await expect.poll(async () => (await reports.page(who)).working, { timeout: 60_000 }).toBe(false);
+  report = await reports.report(who, (await reports.page(who)).reports[0]?.id ?? '');
+  await on(run?.day ?? '');
+}
 let file: string;
 /** Once the newest run was looked at. */
 const lookedAhead = async () => {
@@ -83,10 +102,12 @@ it('finds everything about a client, before anybody confirms', async () => {
   await act(left, `Knows ${gone.name} well`);
   expect((await lookedAhead())?.movers.map((m) => m.record)).toContain(gone.id);
   await a.s.t.asAdmin((admin) => admin`update churngrid.promotions set reason = ${`It finds ${gone.name} in time`}`);
+  await reported();
   const found = await places(a.s, who, gone.words);
   const tables = ['actions', 'batches', 'ledger_entries', 'promotions', 'record_changes', 'scores', 'single_scores'];
   for (const table of [...tables, 'watches']) expect(found).toContain(table);
-  for (const folder of ['snapshots/', 'datasets/', 'runs/', 'batches/']) expect(found.join()).toContain(folder);
+  for (const folder of ['snapshots/', 'datasets/', 'runs/', 'batches/', report.id])
+    expect(found.join()).toContain(folder);
 
   expect((await p.found(who, goal, 'C-0')).problem).toMatch(/^No client here has this as its ID or its name/);
   const named = await p.found(who, goal, gone.name);
@@ -101,7 +122,7 @@ it('finds everything about a client, before anybody confirms', async () => {
         { name: 'Clients', rows: 1, all: 1, by: ['Client ID'] },
         { name: 'Calls', rows: 4, all: 4, by: ['Client Ref'] },
       ],
-      ...{ scores: 1, single: 1, actions: 1, later: 1, batches: 1, similar: [] },
+      ...{ scores: 1, single: 1, actions: 1, later: 1, batches: 1, reports: ['REP-001'], similar: [] },
       versions: [{ number: 1, stage: 'live' }],
     },
   });
@@ -146,8 +167,22 @@ it('leaves nothing but the ID in the audit trail', async () => {
   await p.privacy.confirm(who, { id, typed: ` ${gone.id} ` });
   expect(await p.ended(who, id)).toMatchObject({
     ...{ state: 'done', name: 'ERA-001', record: null, found: null, problem: null },
-    counts: { rows: 5, tables: 2, scores: 2, runs: 1, datasets: 1, batches: 1, versions: [{ goal, number: 1 }] },
+    counts: {
+      rows: 5,
+      tables: 2,
+      scores: 2,
+      runs: 1,
+      datasets: 1,
+      batches: 1,
+      reports: 1,
+      versions: [{ goal, number: 1 }],
+    },
   });
+  const now = await reports.report(who, report.id);
+  expect(now.changed).not.toBeNull();
+  expect(now.fingerprint).not.toBe(report.fingerprint);
+  expect(now.data.run.records).toBe(report.data.run.records - 1);
+  expect(now.data.top).toEqual(report.data.top.filter((r) => r.id !== gone.id));
   await a.scored(who);
   expect((await lookedAhead())?.records).toBe((before.run?.records ?? 0) - 1);
   expect(await inside((tx) => tx.select({ note: actions.note }).from(actions))).toEqual([

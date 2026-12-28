@@ -3,6 +3,7 @@ import { zstdDecompressSync } from 'node:zlib';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
 import type { Item } from '@churngrid/storage';
 import { parquetMetadata, parquetReadObjects } from 'hyparquet';
+import { readPdf } from '../../reports/test/plain/read.ts';
 import type { Started, Workspace } from '../../sources/test/start.ts';
 
 function itemOf(path: string): Item {
@@ -18,6 +19,7 @@ function itemOf(path: string): Item {
     models: { kind: 'model', version: id, file: third.replace('.json', '') as 'model' },
     runs: { kind: 'run', run: id, ...(table ? { table } : {}) },
     batches: { kind: 'batch', batch: id, file: third as 'scores.csv' },
+    reports: { kind: 'report', report: id, file: third as 'report.json' },
     uploads: { kind: 'upload', upload: id },
     looks: { kind: 'look', of: id, number },
     names: { kind: 'names', job: id, number },
@@ -30,6 +32,7 @@ function itemOf(path: string): Item {
 /** The text of a file, whatever it is. */
 async function opened({ store }: Started, who: Workspace, path: string): Promise<string> {
   const bytes = await store.readAll(who, itemOf(path));
+  if (path.endsWith('.pdf')) return (await readPdf(bytes)).text;
   if (bytes.subarray(0, 4).toString() !== 'PAR1') return bytes.toString('utf8');
   const file = Uint8Array.from(bytes).buffer;
   const metadata = parquetMetadata(file);

@@ -22,6 +22,7 @@
     "@churngrid/privacy": "workspace:*",
     "@churngrid/queue": "workspace:*",
     "@churngrid/recipes": "workspace:*",
+    "@churngrid/reports": "workspace:*",
     "@churngrid/scores": "workspace:*",
     "@churngrid/settings": "workspace:*",
     "@churngrid/sources": "workspace:*",

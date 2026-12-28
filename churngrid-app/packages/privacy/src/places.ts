@@ -154,6 +154,14 @@ export const TABLES: Record<string, Place> = {
   },
   watches: { plain: `${OURS} goal_id look version_id run_id run_at day at`, held: { result: 'forget' } },
 
+  // What a report says is in its files
+  report_settings: { plain: `${OURS} goal_id names done` },
+  report_people: { plain: `${OURS} goal_id user_id` },
+  reports: {
+    plain: `id ${OURS} goal_id number month version person made_at changed_at contact_day contact`,
+    held: { fingerprint: 'count' },
+  },
+
   // Telling people and other systems
   notifications: { plain: `id ${OURS} user_id kind ref person created_at read_at over_at mail_at mail_tries` },
   digests: { plain: `${OURS} goal_id day time many band skip names next_at` },

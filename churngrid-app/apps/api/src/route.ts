@@ -13,6 +13,7 @@ import type { Privacy } from '@churngrid/privacy';
 import type { Recipes } from '@churngrid/recipes';
 import type { Batches, Comparing, Lists, Scores, SingleScores } from '@churngrid/scores';
 import type { Questions } from '@churngrid/settings';
+import type { Reports } from '@churngrid/reports';
 import type { Approvals, Connections, Sources, Uploads } from '@churngrid/sources';
 import type { Watching } from '@churngrid/watching';
 import type { Webhooks } from '@churngrid/webhooks';
@@ -42,6 +43,7 @@ export interface Services {
   notifications: Notifications;
   privacy: Privacy;
   questions: Questions;
+  reports: Reports;
   recipes: Recipes;
   scores: Scores;
   single: SingleScores;

@@ -28,6 +28,7 @@ import { outside } from './outside.ts';
 import { privacy } from './privacy.ts';
 import { questions } from './questions.ts';
 import { recipes } from './recipes.ts';
+import { reports } from './reports.ts';
 import { inside, known, mayReach, nothing, type Route, route, text } from './route.ts';
 import { scores } from './scores.ts';
 import { watching } from './watching.ts';
@@ -450,5 +451,6 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(watching),
   ...inWorkspace(outside),
   ...inWorkspace(privacy),
+  ...inWorkspace(reports),
   ...inWorkspace(notifications),
 };

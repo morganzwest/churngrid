@@ -1,0 +1,56 @@
+import { monthName, ReportData, reportName, withoutRecords } from '@churngrid/contract';
+import { asc, type Db, eq, schema } from '@churngrid/db';
+import { append } from '@churngrid/ledger';
+import { dayOf, type WithEngine } from '@churngrid/recipes';
+import type { Workspace } from '@churngrid/sources';
+import { fingerprintOf, write } from './work.ts';
+
+const { reports } = schema;
+type Ids = ReadonlyMap<string, readonly string[]>;
+/** Every report with the file of its figures. */
+async function* kept(o: Pick<WithEngine, 'db' | 'store'>, tenant: Workspace) {
+  const all = await o.db.withTenant(tenant, (tx) => tx.select().from(reports).orderBy(asc(reports.number)));
+  for (const report of all) {
+    const file = await o.store.readAll(tenant, { kind: 'report', report: report.id, file: 'report.json' });
+    yield { report, file, data: ReportData.parse(JSON.parse(file.toString())) };
+  }
+}
+
+/** The names of the reports that name one of these records of each question. */
+export async function reportsWith(o: Pick<WithEngine, 'db' | 'store'>, tenant: Workspace, ids: Ids): Promise<string[]> {
+  const found: string[] = [];
+  for await (const { report, data } of kept(o, tenant))
+    if (withoutRecords(data, new Set(ids.get(report.goalId)), data.made)) found.push(reportName(report.number));
+  return found;
+}
+
+/**
+ * Takes records out of every finished report, which nothing else ever changes (FR-161). Gives how many reports had one.
+ * `keeper` is the only connection that may do it.
+ */
+export async function eraseFromReports(
+  o: Pick<WithEngine, 'db' | 'store'> & { keeper: Db },
+  tenant: Workspace,
+  ids: Ids,
+): Promise<number> {
+  let changed = 0;
+  for await (const { report, file, data } of kept(o, tenant)) {
+    const now = withoutRecords(data, new Set(ids.get(report.goalId)), dayOf(new Date()));
+    // Without the record, but not as it was written down: an earlier try stopped between the file and its fingerprint
+    const half = data.changed !== null && fingerprintOf(file) !== report.fingerprint;
+    if (!now && !half) continue;
+    const fingerprint = await write(o, tenant, report, now ?? data);
+    await o.keeper.withTenant(tenant, (tx) =>
+      tx.update(reports).set({ fingerprint, changedAt: new Date() }).where(eq(reports.id, report.id)),
+    );
+    await o.db.withTenant(tenant, (tx) =>
+      append(tx, tenant, {
+        type: 'report.changed',
+        text: `${reportName(report.number)}: one record erased from the ${monthName(report.month)} report`,
+        ...{ goal: report.goalId, ref: report.id, detail: { before: report.fingerprint, fingerprint } },
+      }),
+    );
+    changed += 1;
+  }
+  return changed;
+}

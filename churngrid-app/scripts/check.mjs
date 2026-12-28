@@ -40,7 +40,7 @@ const checks = {
     'packages/books',
   ],
   'Interface and sample tests': ['vitest', 'run', 'packages/ui', 'packages/testing'],
-  'Privacy rules': ['vitest', 'run', 'packages/privacy/test/plain'],
+  'Privacy and report rules': ['vitest', 'run', 'packages/privacy/test/plain', 'packages/reports/test/plain'],
   'Console in a browser': [
     'node',
     'scripts/turn.mjs',
@@ -89,7 +89,12 @@ const withDocker = fast
         'packages/digest',
         'packages/privacy',
       ],
-      'Forecast, monitoring and “Did it work?” tests': ['vitest', 'run', 'packages/watching'],
+      'Forecast, monitoring, “Did it work?” and monthly report tests': [
+        'vitest',
+        'run',
+        'packages/watching',
+        'packages/reports',
+      ],
     };
 // A package whose tests nobody runs looks just like one whose tests pass
 const named = Object.values({ ...checks, ...withDocker }).flat();

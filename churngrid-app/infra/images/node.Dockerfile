@@ -14,6 +14,7 @@ RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /us
 WORKDIR /app
 COPY --from=build /src/dist/${PROGRAM}.mjs main.mjs
 COPY --from=build /src/dist/migrations migrations
-ENV NODE_ENV=production CHURNGRID_MIGRATIONS=/app/migrations
+COPY --from=build /src/dist/fonts fonts
+ENV NODE_ENV=production CHURNGRID_MIGRATIONS=/app/migrations CHURNGRID_FONTS=/app/fonts
 USER 10001:10001
 CMD ["node", "main.mjs"]

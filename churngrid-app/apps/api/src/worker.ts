@@ -7,6 +7,7 @@ import { anchorAll } from '@churngrid/ledger';
 import { sendDue as sendNotifications, tidy as tidyNotifications } from '@churngrid/notifications';
 import { clearDue, privacyWork } from '@churngrid/privacy';
 import { late, Worker } from '@churngrid/queue';
+import { makeDue, reportWork } from '@churngrid/reports';
 import { scoreDue, tidyBatches } from '@churngrid/scores';
 import { syncDue, tidy } from '@churngrid/sources';
 import { allWork } from '@churngrid/watching';
@@ -25,7 +26,11 @@ const send = mailer && posting(auth, (mail) => mailer.send(mail));
 const MANY_LOCKED = 5;
 const worker = new Worker({
   db,
-  handlers: { ...allWork({ ...parts, address: settings.CHURNGRID_ADDRESS }), ...privacyWork({ ...parts, keeper }) },
+  handlers: {
+    ...allWork({ ...parts, address: settings.CHURNGRID_ADDRESS }),
+    ...reportWork(parts),
+    ...privacyWork({ ...parts, keeper }),
+  },
   schedules: {
     'anchor-audit': {
       everySeconds: 3600,
@@ -78,6 +83,7 @@ const worker = new Worker({
     'score-everyone': { everySeconds: 900, run: () => scoreDue(db) },
     // More often than once a night, because one of them may have been stopped
     'clear-old': { everySeconds: 900, run: () => clearDue({ db }) },
+    'make-reports': { everySeconds: 900, run: () => makeDue(db) },
     'send-webhooks': {
       everySeconds: 2,
       run: (signal) => sendDue({ db, vault, outside: parts.hooksOutside, log: say }, signal),

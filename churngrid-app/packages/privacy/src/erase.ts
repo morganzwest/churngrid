@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, ne, schema, sql, type Tx } from '@churngrid/d
 import { append } from '@churngrid/ledger';
 import { over, tell } from '@churngrid/notifications';
 import { CannotDo, type Handler, job, type Work } from '@churngrid/queue';
+import { eraseFromReports } from '@churngrid/reports';
 import { afterRows, forgetBatch } from '@churngrid/scores';
 import { goal } from '@churngrid/settings';
 import { block, forgetLooks, type Workspace } from '@churngrid/sources';
@@ -33,6 +34,7 @@ export interface Counts {
   datasets: number;
   /** Files and batches that were scored together. */
   batches: number;
+  reports: number;
   versions: { goal: string; number: number }[];
 }
 
@@ -59,8 +61,10 @@ export const look = (o: WithKeeper): Handler => ({
       const traced = await findRecord(o, work, { goal: asked.goalId, record }, wanted);
       work.progress(80, 'Looking through what versions learned from');
       const found = await foundFor(o, work, traced);
-      const { scores, single, actions, later, batches, tables } = found;
-      return scores + single + actions + later + batches + tables.length > 0 ? { traced, found } : undefined;
+      const { scores, single, actions, later, batches, reports, tables } = found;
+      return scores + single + actions + later + batches + reports.length + tables.length > 0
+        ? { traced, found }
+        : undefined;
     };
     work.progress(5, 'Looking through every copy');
     const its = (await by(asked.recordId)) ?? (await byName());
@@ -128,7 +132,7 @@ async function ended(tx: Tx, refs: unknown, problem: string | null): Promise<Req
 }
 
 const NOTHING: Counts = {
-  ...{ rows: 0, tables: 0, copies: 0, scores: 0, runs: 0, datasets: 0, batches: 0 },
+  ...{ rows: 0, tables: 0, copies: 0, scores: 0, runs: 0, datasets: 0, batches: 0, reports: 0 },
   versions: [],
 };
 type Learned = Awaited<ReturnType<typeof markVersions>>;
@@ -150,6 +154,7 @@ export function tally(before: Counts | null, stages: Record<string, unknown>): C
   all.scores += (went?.scores ?? 0) + (went?.single ?? 0);
   all.runs += its<{ files: number }>('runs')?.files ?? 0;
   all.batches += its<{ together: number }>('batches')?.together ?? 0;
+  all.reports += its<{ changed: number }>('reports')?.changed ?? 0;
   all.datasets += Object.entries(stages).filter(([name, erased]) => name.startsWith(DATASET) && erased !== 0).length;
   const learned = its<Learned>('versions');
   const known = new Set(all.versions.map((v) => `${v.goal} ${v.number}`));
@@ -203,6 +208,7 @@ export const erase = (o: WithKeeper): Handler => ({
       return { together: its.length };
     });
     await part('runs', () => eraseRuns(o, work, record));
+    await part('reports', async () => ({ changed: await eraseFromReports(o, tenant, record.ids) }));
     const tables = [...record.tables];
     for (const [i, [table, meant]] of tables.entries()) {
       work.progress(40 + (55 * i) / tables.length, 'Writing the copies again');

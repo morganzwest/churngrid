@@ -19,8 +19,9 @@ import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/no
 import { clearDue, Privacy, privacyWork } from '@churngrid/privacy';
 import { Worker } from '@churngrid/queue';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, Batches, Comparing, isErased, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
+import { afterLive, Batches, Comparing, isErased, lastScore, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
+import { Reports, reportWork } from '@churngrid/reports';
 import { Approvals, Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
@@ -198,7 +199,11 @@ const letters = { db: t.db, address, people: (tenant: Parameters<typeof auth.eve
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
-  handlers: { ...allWork({ ...parts, address }), ...privacyWork({ ...parts, keeper: connect(t.urls.privacy) }) },
+  handlers: {
+    ...allWork({ ...parts, address }),
+    ...reportWork(parts),
+    ...privacyWork({ ...parts, keeper: connect(t.urls.privacy) }),
+  },
   schedules: {
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
     'send-notifications': {
@@ -259,6 +264,7 @@ const services = {
   actions: new Actions(parts),
   watching: new Watching(parts),
   privacy: new Privacy(parts),
+  reports: new Reports({ ...parts, people: letters.people }),
 };
 const api = makeApi({ ...services, address, log: say });
 serve({

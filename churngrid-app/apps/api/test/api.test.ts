@@ -17,6 +17,7 @@ import { Worker } from '@churngrid/queue';
 import { Recipes } from '@churngrid/recipes';
 import { Batches, Comparing, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
+import { Reports } from '@churngrid/reports';
 import { Approvals, Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { ACTOR, QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -85,6 +86,7 @@ const services = () => {
     notifications: new Notifications(parts),
     batches: new Batches(parts, copies),
     privacy: new Privacy(parts),
+    reports: new Reports({ ...parts, people: (tenant) => auth.everyone(tenant) }),
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
     actions: new Actions(parts),
     watching: new Watching(parts),
@@ -483,6 +485,12 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/privacy/again': 'privacy',
       'POST /workspaces/:workspace/privacy/close': 'privacy',
       'POST /workspaces/:workspace/privacy/download': 'privacy',
+      'GET /workspaces/:workspace/reports': 'read',
+      'GET /workspaces/:workspace/reports/one': 'read',
+      'POST /workspaces/:workspace/reports/make': 'build',
+      'POST /workspaces/:workspace/reports/settings': 'config',
+      'POST /workspaces/:workspace/reports/people': 'config',
+      'POST /workspaces/:workspace/reports/download': 'read',
       'GET /workspaces/:workspace/digest': 'read',
       'GET /workspaces/:workspace/digest/preview': 'read',
       'POST /workspaces/:workspace/digest': 'config',

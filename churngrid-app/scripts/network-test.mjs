@@ -151,6 +151,7 @@ const BY_THE_CLOCK = [
   'ask-companies-again',
   'check-approvals',
   'clear-old',
+  'make-reports',
   'renew-hubspot',
   'score-everyone',
   'seal-webhooks',
