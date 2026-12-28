@@ -107,9 +107,8 @@ export class Maps {
 
   async page(tenant: Workspace, goalId?: string | undefined): Promise<MapPage> {
     const tables = await tablesNow(this.#o, tenant);
-    const page = await this.#in(tenant, async (tx) => {
+    const read = async (tx: Tx) => {
       const question = await goal(tx, goalId);
-      // Before the rest. If it ended in between, the page would say that nothing was counted and nothing is coming
       const jobs = await working(tx, question.id);
       const state = await stateOf(tx, question.id, tables);
       const { map } = state;
@@ -134,7 +133,9 @@ export class Maps {
           : null,
         ends: await lastEnds(tx, question.id),
       };
-    });
+    };
+    // If the count ended half way through, the page would say that nothing was counted and nothing is coming
+    const page = await this.#o.db.withTenant(tenant, read, { oneMoment: true });
     const { question, state, counts, names, ends } = page;
     const { map, version, draft, gone } = state;
     const main = map && tables.find((t) => t.id === map.main);

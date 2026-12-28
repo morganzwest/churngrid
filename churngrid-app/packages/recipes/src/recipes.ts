@@ -68,9 +68,8 @@ export class Recipes {
   }
 
   async page(tenant: Workspace, goalId?: string): Promise<RecipePage> {
-    return this.#db.withTenant(tenant, async (tx) => {
+    const read = async (tx: Tx): Promise<RecipePage> => {
       const question = await goal(tx, goalId);
-      // Before the rest. If it ended in between, the page would say that nothing is there and nothing is coming
       const job = await updating(tx, question.id);
       const state = await stateOf(tx, question.id);
       const { map, version, draft, recipe, behind } = state;
@@ -114,7 +113,9 @@ export class Recipes {
             ? (job.problem ?? 'ChurnGrid has not worked them out for this data map yet.')
             : null,
       };
-    });
+    };
+    // If the work ended half way through, the page would say that nothing is there and nothing is coming
+    return this.#db.withTenant(tenant, read, { oneMoment: true });
   }
 
   /** What one step does to real rows (FR-55), or every fact for a few records. */
