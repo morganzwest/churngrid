@@ -87,7 +87,12 @@ export interface ConnectionState {
   found: FileProfile | null;
 }
 
-export const KINDS = { file: 'File', postgres: 'PostgreSQL', mysql: 'MySQL or MariaDB' } as const;
+export const KINDS = {
+  file: 'File',
+  postgres: 'PostgreSQL',
+  mysql: 'MySQL or MariaDB',
+  sqlserver: 'SQL Server',
+} as const;
 export const EVERY = {
   hour: 'Every hour',
   day: 'Daily at 02:00',

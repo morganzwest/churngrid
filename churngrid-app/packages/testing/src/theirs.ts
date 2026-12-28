@@ -7,11 +7,13 @@ import { TokenChecker } from '@churngrid/tokens';
 import postgres from 'postgres';
 import {
   askMysql,
+  askSqlServer,
   certificateOf,
   type Family,
   mysqlServer,
   oldPostgresServer,
   postgresServer,
+  sqlServer,
   THEIR_HOST,
 } from './containers.ts';
 import { makeDatabase } from './database.ts';
@@ -83,6 +85,30 @@ export async function startMysql(family: Family = 'mysql'): Promise<AnyDatabase>
   };
 }
 
+export async function startSqlServer(): Promise<AnyDatabase> {
+  const port = await sqlServer();
+  const held = dial({ host: '127.0.0.1', port }).on('error', () => {});
+  const database = `harbour_${randomBytes(4).toString('hex')}`;
+  const user = `reader_${database}`;
+  const password = `Aa1-${randomBytes(18).toString('base64url')}`;
+  await askSqlServer('master', `create database ${database}; alter database ${database} set recovery simple`);
+  await askSqlServer(database, `create login ${user} with password = '${password}'; create user ${user}`);
+  return {
+    kind: 'sqlserver',
+    port,
+    database,
+    user,
+    password,
+    certificate: await certificateOf('sqlserver'),
+    sql: (text) => askSqlServer(database, text),
+    stop: async () => {
+      const alone = `alter database ${database} set single_user with rollback immediate`;
+      await askSqlServer('master', `${alone}; drop database ${database}; drop login ${user}`);
+      held.destroy();
+    },
+  };
+}
+
 const PUBLIC = '93.184.216.34';
 /** Stands in for the internet. Every name leads to a public address, and that to a port on this machine. */
 export async function startGuard(publicKey: string) {
@@ -144,5 +170,19 @@ insert into clients select i, concat('Client ', i), concat('person', i, '@client
 insert into invoices select uuid(), 1 + i % 5000, '2024-01-01' + interval i % 700 day, i % 900, i % 7 = 0 from counted;
 analyze table clients, invoices;
 grant select on clients to ${user}; grant select on invoices to ${user};`;
-export const fillTheirs = (db: AnyDatabase) =>
-  db.sql(db.kind === 'postgres' ? harbour(db.user) : harbourInMysql(db.user));
+/** And in those of SQL Server. */
+const harbourInSqlServer = (user: string) => `
+create table clients (id int primary key, [Company Name] nvarchar(200) not null, contact_email nvarchar(max), [plan] varchar(20),
+  monthly_fee decimal(10,2), seats smallint, is_active bit, signed_on date, updated_at datetime2 not null default sysutcdatetime());
+create table invoices (invoice_no uniqueidentifier primary key default newid(), client_id int not null references clients,
+  issued date not null, amount money, paid_late bit);
+create table counted (i int primary key);
+insert into counted select value from generate_series(1, 30000);
+insert into clients select i, concat('Client ', i), concat('person', i, '@client', i, '.example'),
+  choose(1 + i % 3, 'Basic', 'Standard', 'Premium'), 100 + i, i % 40, iif(i % 5 <> 0, 1, 0), dateadd(day, i, '2021-01-01'),
+  dateadd(day, -3, sysutcdatetime()) from counted where i <= 5000;
+insert into invoices (client_id, issued, amount, paid_late)
+  select 1 + i % 5000, dateadd(day, i % 700, '2024-01-01'), i % 900, iif(i % 7 = 0, 1, 0) from counted;
+grant select on clients to ${user}; grant select on invoices to ${user};`;
+const HARBOURS = { postgres: harbour, mysql: harbourInMysql, sqlserver: harbourInSqlServer };
+export const fillTheirs = (db: AnyDatabase) => db.sql(HARBOURS[db.kind](db.user));

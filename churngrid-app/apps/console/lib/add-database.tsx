@@ -19,6 +19,12 @@ grant select on all tables in schema public to churngrid_reader;`,
 grant select on \`your_database\`.* to 'churngrid_reader'@'${address}';`,
       )
       .join('\n'),
+  sqlserver: () => `-- In the database called master, and by itself
+create login churngrid_reader with password = <your own, in quotes>;
+
+-- Then in the database that ChurnGrid reads
+create user churngrid_reader for login churngrid_reader;
+alter role db_datareader add member churngrid_reader;`,
 };
 
 /** A sign-in on its way in: tried, looked at, and forgotten again if nobody uses it. */
@@ -112,16 +118,23 @@ export function DatabaseForm(props: {
       {message && <Message tone="bad">{message}</Message>}
       <div className="fields pairs">
         <Field label="Host" error={fault('host')}>
-          <TextField name="host" defaultValue={now?.host ?? ''} maxLength={300} spellCheck={false} data-first />
+          <TextField
+            name="host"
+            defaultValue={now?.host ?? ''}
+            maxLength={300}
+            spellCheck={false}
+            autoCapitalize="none"
+            data-first
+          />
         </Field>
         <Field label="Port" error={fault('port')}>
           <TextField name="port" defaultValue={String(now?.port ?? PORTS[kind])} inputMode="numeric" maxLength={5} />
         </Field>
         <Field label="Database" error={fault('database')}>
-          <TextField name="database" defaultValue={now?.database ?? ''} spellCheck={false} />
+          <TextField name="database" defaultValue={now?.database ?? ''} spellCheck={false} autoCapitalize="none" />
         </Field>
         <Field label="User" error={fault('user')}>
-          <TextField name="user" defaultValue={now?.user ?? ''} spellCheck={false} />
+          <TextField name="user" defaultValue={now?.user ?? ''} spellCheck={false} autoCapitalize="none" />
         </Field>
         <Field
           wide
@@ -141,7 +154,9 @@ export function DatabaseForm(props: {
         <summary>Make a sign-in that can only read</summary>
         <p className="muted small">
           Put in a long password of your own{kind === 'mysql' && ' and the name of your database'}, then run this as an
-          administrator of the database. ChurnGrid never writes there, and a sign-in like this makes sure of it.
+          administrator of the server. ChurnGrid never writes there, and a sign-in like this makes sure of it.
+          {kind === 'sqlserver' &&
+            ' The server has to allow SQL Server authentication, and not only Windows or Microsoft Entra ID. Its passwords need capitals, small letters and figures. If the database allows snapshot isolation, a copy holds every row as it was at one moment. Otherwise a row that changes while it is read can be missed until the next copy.'}
         </p>
         <Code language="sql">{READERS[kind](about?.addresses ?? [])}</Code>
       </details>

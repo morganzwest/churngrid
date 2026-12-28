@@ -41,7 +41,8 @@ export function connector(
   const run = (text: string) => db().sql(text);
   const signIn = (more: Partial<SignIn> = {}) => their().signIn(db(), more);
   const rows = (from: number, to: number, row: (i: number) => string) =>
-    Array.from({ length: to - from + 1 }, (_, i) => `(${row(from + i)})`).join();
+    // Each on a line of its own, because the program that asks SQL Server cuts long lines in two
+    Array.from({ length: to - from + 1 }, (_, i) => `(${row(from + i)})`).join(',\n');
 
   describe('a database of any kind', () => {
     it('is looked at, copied, and read one record at a time', async () => {

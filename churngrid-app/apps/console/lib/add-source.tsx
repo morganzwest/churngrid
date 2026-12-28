@@ -84,6 +84,7 @@ export function AddSource({ open, onClose }: { open: boolean; onClose: () => voi
           options={[
             { value: 'postgres', icon: Database, title: KINDS.postgres, note: 'Read-only database sign-in' },
             { value: 'mysql', icon: Database, title: KINDS.mysql, note: 'Read-only database sign-in' },
+            { value: 'sqlserver', icon: Database, title: KINDS.sqlserver, note: '2016 or later, or Azure SQL' },
             { value: 'file', icon: FileUp, title: 'Upload a file', note: 'XLSX, CSV, TSV, Parquet or JSON Lines' },
           ]}
         />

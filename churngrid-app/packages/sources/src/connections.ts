@@ -211,6 +211,10 @@ function check(form: SignIn): SignIn {
   const plain = (value: string) => value.trim().replace(/^\[(.*)\]$/, '$1');
   const host = plain(form.host).toLowerCase().replace(/\.$/, '');
   if (!host) throw wrong('host', 'Enter a host name.');
+  if (host.includes('\\'))
+    throw wrong('host', 'Leave out the name of the instance, and enter the port that it listens on.');
+  if (!isAddress(host) && /^tcp:|[,:]\d+$/.test(host))
+    throw wrong('host', 'Enter only the name of the server. The port has a field of its own.');
   if (/[\s/@?#]|:\/\//.test(host)) throw wrong('host', 'Enter only the host name, without a web address or sign-in.');
   if (host.length > 253 || !(isAddress(host) || /^[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?$/.test(host)))
     throw wrong('host', 'This is not a host name.');
@@ -228,6 +232,8 @@ function check(form: SignIn): SignIn {
   const user = text('user', 'user name');
   if (!form.password) throw wrong('password', 'Enter the password.');
   if (form.password.length > 1000 || form.password.includes('\0')) throw wrong('password', 'This is not a password.');
+  if (form.kind === 'sqlserver' && form.password.length > 128)
+    throw wrong('password', 'This is not a password. SQL Server takes up to 128 characters.');
   return { ...form, host, database, user, authority: certificates(form.authority) };
 }
 

@@ -141,7 +141,7 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 **Try to break it:** a wrong password (five in a row and ChurnGrid stops trying for 15 minutes, so that it cannot lock the account), or `127.0.0.1` or `localhost` as the host.
 
-"MySQL or MariaDB" is there too, but the made-up firm has no such database. To try it, use one of your own that has an address on the internet and TLS.
+"MySQL or MariaDB" and "SQL Server" are there too, but the made-up firm has neither. To try one, use a database of your own that has an address on the internet and TLS. SQL Server has to be 2016 or later, or Azure SQL.
 
 ## 11. Invite somebody
 

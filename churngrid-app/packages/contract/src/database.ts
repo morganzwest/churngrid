@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { FilePass } from './engine.ts';
 import { COMPARING, CompareResult, CopyResult, FileProfile, TablePlan } from './reading.ts';
 
-export const DATABASES = ['postgres', 'mysql'] as const;
+export const DATABASES = ['postgres', 'mysql', 'sqlserver'] as const;
 export type DatabaseKind = (typeof DATABASES)[number];
 /** Where a server of each kind usually listens. */
-export const PORTS: Record<DatabaseKind, number> = { postgres: 5432, mysql: 3306 };
+export const PORTS: Record<DatabaseKind, number> = { postgres: 5432, mysql: 3306, sqlserver: 1433 };
 
 /** What one job needs to sign in to somebody's own database, for a few minutes. It is never written down. */
 export const DatabasePass = z
@@ -36,7 +36,9 @@ export const ConnectProblem = z
     'sign-in-refused',
     'no-such-database',
     'too-many-connections',
+    'busy',
     'not-let-in',
+    'sent-elsewhere',
     'nothing-readable',
     'broken-off',
   ])

@@ -4,7 +4,7 @@ import postgres from 'postgres';
 import { PASSWORD, postgresServer } from './containers.ts';
 import { makeDatabase } from './database.ts';
 
-export { PASSWORD, strangersCertificate, THEIR_HOST, vaultServer } from './containers.ts';
+export { PASSWORD, SQL_PASSWORD, strangersCertificate, THEIR_HOST, vaultServer } from './containers.ts';
 export { type OidcFaults, type SamlFaults, type SamlSaid, StandInOidc, StandInSaml } from './providers.ts';
 export { type Received, startReceiver } from './receiver.ts';
 export { startEngine, startObjects, startReader } from './services.ts';
@@ -15,6 +15,7 @@ export {
   startGuard,
   startMysql,
   startPostgres,
+  startSqlServer,
   type TestGuard,
   type TheirDatabase,
 } from './theirs.ts';

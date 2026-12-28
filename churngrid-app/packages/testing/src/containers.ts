@@ -16,6 +16,8 @@ const POSTGRES = 'postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922
 const OLD_POSTGRES = 'postgres:13-alpine';
 const MYSQL = 'mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea';
 const MARIADB = 'mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0';
+const SQL_SERVER =
+  'mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff';
 const OBJECTS = 'chrislusf/seaweedfs@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef';
 const VAULT = 'hashicorp/vault:1.21';
 
@@ -94,9 +96,9 @@ const LEAN =
   '-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=32MB -c max_connections=200 -c max_wal_size=256MB -c autovacuum_max_workers=1';
 
 /** A certificate that somebody made for their own database, and signed themselves. */
-const ownCertificate = () =>
+const ownCertificate = (keyType: 'ec' | 'rsa' = 'ec') =>
   generate([{ name: 'commonName', value: THEIR_HOST }], {
-    keyType: 'ec',
+    keyType,
     extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: THEIR_HOST }] }],
   });
 export const strangersCertificate = async () => (await ownCertificate()).cert;
@@ -170,8 +172,48 @@ export async function askMysql(family: Family, database: string, text: string): 
   return said;
 }
 /** The certificate that a server of ours is using. */
-export const certificateOf = async (family: Family) =>
-  (await docker('exec', FAMILY[family].name, 'cat', '/tmp/own.crt')).said;
+export const certificateOf = async (which: Family | 'sqlserver') =>
+  (await docker('exec', which === 'sqlserver' ? SQL_NAME : FAMILY[which].name, 'cat', '/tmp/own.crt')).said;
+
+const SQL_NAME = named('sqlserver');
+/** It takes no password without several kinds of characters. */
+export const SQL_PASSWORD = 'Made-up-42';
+/**
+ * SQL Server, in the edition that costs nothing for development and tests. Whoever starts it accepts Microsoft's licence
+ * for that. It does not start with less than 2 GB, so only `pnpm check:sqlserver` uses it.
+ */
+export async function sqlServer(): Promise<number> {
+  const pair = await ownCertificate('rsa');
+  return shared({
+    name: SQL_NAME,
+    image: SQL_SERVER,
+    memory: '2g',
+    options: [
+      ...['--publish', '127.0.0.1::1433', '--env', 'ACCEPT_EULA=Y', '--env', 'MSSQL_PID=Developer'],
+      ...['--env', `MSSQL_SA_PASSWORD=${SQL_PASSWORD}`, '--env', 'MSSQL_MEMORY_LIMIT_MB=1300'],
+      ...['--env', `CERT=${pair.cert}`, '--env', `KEY=${pair.private}`],
+    ],
+    command: `echo "$CERT" > /tmp/own.crt; echo "$KEY" > /tmp/own.key; chmod 600 /tmp/own.key
+printf '[network]\ntlscert = /tmp/own.crt\ntlskey = /tmp/own.key\ntlsprotocols = 1.2\n' > /var/opt/mssql/mssql.conf
+/opt/mssql/bin/sqlservr > /tmp/said`,
+    watch: 1433,
+    port: 1433,
+    ready: async () => (await sqlcmd('master', 'select 1')).ok,
+  });
+}
+const sqlcmd = (database: string, text: string) =>
+  dockerWith(
+    // Some statements have to be the first of theirs
+    `set nocount on;\ngo\n${text}\ngo\n`,
+    ...['exec', '-i', '-e', `SQLCMDPASSWORD=${SQL_PASSWORD}`, SQL_NAME, '/opt/mssql-tools18/bin/sqlcmd'],
+    ...['-S', '127.0.0.1', '-U', 'sa', '-C', '-I', '-b', '-f', '65001', '-d', database],
+  );
+/** Runs statements as whoever owns the server. */
+export async function askSqlServer(database: string, text: string): Promise<string> {
+  const { ok, said } = await sqlcmd(database, text);
+  if (!ok) throw new Error(said);
+  return said;
+}
 
 const OBJECT_PORT = 8333;
 export const postgresServer = () => postgresAt(DATABASE, POSTGRES, '320m', [5432, OBJECT_PORT]);

@@ -162,7 +162,7 @@ type Outcome =
   | { missing: string[]; retyped: string[] }
   | { failed: ConnectProblem };
 /** Outside trouble that may be over in a while. Nobody sits and waits for a scheduled copy, so it can (FR-45). */
-const PASSING: ConnectProblem[] = ['name-not-found', 'no-answer', 'too-many-connections', 'broken-off'];
+const PASSING: ConnectProblem[] = ['name-not-found', 'no-answer', 'too-many-connections', 'busy', 'broken-off'];
 type Table = typeof sourceTables.$inferSelect;
 /** How the rows of one table are asked for. */
 interface Ask {

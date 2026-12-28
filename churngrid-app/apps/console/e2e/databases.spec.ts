@@ -114,6 +114,26 @@ test('MySQL and MariaDB have a form of their own', async ({ page }) => {
   await looksRight(page);
 });
 
+test('SQL Server has a form of its own', async ({ page }) => {
+  await started(page);
+  const who = await customer(page);
+  await page.getByRole('button', { name: 'Add a source' }).click();
+  await dialog(page)
+    .getByRole('button', { name: /^SQL Server/ })
+    .click();
+  await expect(dialog(page).getByLabel('Port')).toHaveValue('1433');
+  await dialog(page).getByText('Make a sign-in that can only read').click();
+  await expect(dialog(page).getByText('alter role db_datareader add member')).toBeVisible();
+  await looksRight(page);
+  await fillSignIn(page, { ...who, host: 'tcp:sql.example,1433' });
+  await testIt(page);
+  await said(page, 'The port has a field of its own.');
+  await fillSignIn(page, { ...who, host: '127.0.0.1' });
+  await testIt(page);
+  await said(page, 'This address is not allowed.');
+  await looksRight(page);
+});
+
 test('a database with many tables can be searched, and warns about a sign-in that can write', async ({ page }) => {
   await started(page);
   const { at, who } = await ownTables(

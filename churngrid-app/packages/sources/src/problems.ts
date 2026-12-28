@@ -25,7 +25,7 @@ export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
   'certificate-refused': {
     field: 'authority',
     title: 'The certificate of the database is not trusted',
-    text: 'It is for another name, it has expired, or nobody ChurnGrid knows has signed it. If the database has a certificate authority of its own, add its certificate. A certificate that MySQL made for itself does not name its server, so it needs one that does.',
+    text: 'It is for another name, it has expired, or nobody ChurnGrid knows has signed it. If the database has a certificate authority of its own, add its certificate. A certificate that MySQL or SQL Server made for itself does not name its server, so the server needs one that does.',
   },
   'sign-in-refused': {
     field: 'password',
@@ -42,10 +42,20 @@ export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
     title: 'The database has no room for another connection',
     text: 'Every connection it allows is in use. Try again in a few minutes.',
   },
+  busy: {
+    field: 'host',
+    title: 'The database is busy',
+    text: 'It is still starting, has too much to do, or something else holds on to one of its tables. Try again in a few minutes.',
+  },
   'not-let-in': {
     field: 'host',
     title: 'The database refuses connections from ChurnGrid',
-    text: 'Its server answered, but it does not accept connections from this address, or has blocked it after too many failures. Its administrator can allow it again.',
+    text: 'Its server answered, but it does not accept connections from this address, or has blocked it after too many failures. Its administrator has to allow the address of ChurnGrid. In Azure that is under Networking.',
+  },
+  'sent-elsewhere': {
+    field: 'host',
+    title: 'The server sends ChurnGrid to another address',
+    text: 'ChurnGrid only connects to the server that you enter. In Azure, set the connection policy of the server to Proxy.',
   },
   'nothing-readable': {
     field: 'user',

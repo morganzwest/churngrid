@@ -181,7 +181,7 @@ class DatabasePass(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["postgres", "mysql"]
+    kind: Literal["postgres", "mysql", "sqlserver"]
     host: Annotated[str, Field(max_length=253, min_length=1)]
     port: Annotated[int, Field(ge=1, le=65535)]
     database: Annotated[str, Field(max_length=128, min_length=1)]
@@ -1500,7 +1500,9 @@ class TableCompareResult(Message):
             "sign-in-refused",
             "no-such-database",
             "too-many-connections",
+            "busy",
             "not-let-in",
+            "sent-elsewhere",
             "nothing-readable",
             "broken-off",
         ]
@@ -1525,7 +1527,9 @@ class TableCopyResult(Message):
             "sign-in-refused",
             "no-such-database",
             "too-many-connections",
+            "busy",
             "not-let-in",
+            "sent-elsewhere",
             "nothing-readable",
             "broken-off",
         ]
@@ -1647,7 +1651,7 @@ class FileProfile(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["csv", "json", "xlsx", "parquet", "postgres", "mysql"]
+    kind: Literal["csv", "json", "xlsx", "parquet", "postgres", "mysql", "sqlserver"]
     separator: Literal[",", ";", "\t", "|"] | None
     encoding: Literal["utf-8", "utf-16-le", "utf-16-be", "windows-1252"] | None
     unread: Annotated[int, Field(ge=0, le=9007199254740991)]
@@ -1753,7 +1757,9 @@ class ConnectResult(Message):
             "sign-in-refused",
             "no-such-database",
             "too-many-connections",
+            "busy",
             "not-let-in",
+            "sent-elsewhere",
             "nothing-readable",
             "broken-off",
         ]

@@ -7,7 +7,7 @@ import io
 import socket
 import ssl
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -95,13 +95,22 @@ def handshake(line: socket.socket) -> Iterator[None]:
         raise NoConnectionError("broken-off") from None
 
 
-def over_tls(line: socket.socket, given: DatabasePass) -> ssl.SSLSocket:
+def _directly(trust: ssl.SSLContext, line: socket.socket, host: str) -> ssl.SSLSocket:
+    return trust.wrap_socket(line, server_hostname=host)
+
+
+def over_tls(
+    line: socket.socket,
+    given: DatabasePass,
+    begin: Callable[[ssl.SSLContext, socket.socket, str], Any] = _directly,
+) -> Any:
+    """`begin` is for a server that has a way of its own to do it."""
     trust = _trust(given.authority and given.model_dump()["authority"])
     with handshake(line):
-        return trust.wrap_socket(line, server_hostname=given.host)
+        return begin(trust, line, given.host)
 
 
-class _Incoming(io.RawIOBase):
+class Incoming(io.RawIOBase):
     """What comes over the line until the time is up, however little of it comes at once."""
 
     def __init__(self, line: socket.socket, seconds: float) -> None:
@@ -125,9 +134,9 @@ class _Incoming(io.RawIOBase):
 class Careful:
     """The connection as the driver sees it. It never takes a message that is too large, and never waits for ever."""
 
-    def __init__(self, line: socket.socket, seconds: float) -> None:
+    def __init__(self, line: Any, seconds: float) -> None:
         self._line = line
-        self._in = io.BufferedReader(_Incoming(line, seconds), 64 * 1024)
+        self._in = io.BufferedReader(Incoming(line, seconds), 64 * 1024)
         self._out = line.makefile("wb")
         # How much more may come. Set again for each question
         self.left: int = LARGEST_ANSWER
@@ -152,6 +161,10 @@ class Careful:
         if not 0 <= size <= LARGEST_MESSAGE or self.left < 0:
             raise NoConnectionError("broken-off")
         return self._in.read(size)
+
+    def recv_into(self, into: memoryview, size: int) -> int:
+        into[:size] = self.read(size)
+        return size
 
     def write(self, data: bytes) -> None:
         self._out.write(data)

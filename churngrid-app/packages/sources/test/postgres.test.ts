@@ -171,6 +171,9 @@ describe('a connection that fails', () => {
     expect(await begin({ host: ' ' })).toBe('Enter a host name.');
     for (const host of ['postgres://db.example', 'db.example/x', 'me@db.example', 'db example'])
       expect(await begin({ host })).toContain('only the host name');
+    for (const host of ['tcp:db.example,1433', 'db.example:5432'])
+      expect(await begin({ host })).toContain('The port has a field of its own');
+    expect(await begin({ host: 'pc\\sqlexpress' })).toContain('the name of the instance');
     for (const host of ['-x', 'dé.example', 'a'.repeat(254)])
       expect(await begin({ host })).toBe('This is not a host name.');
     for (const port of [0, 22, 443, 1023, 65_536, Number.NaN])

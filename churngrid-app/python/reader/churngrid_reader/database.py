@@ -21,11 +21,12 @@ from .copying import Copy, read_part, source_name
 from .mysql import MySql
 from .postgres import Postgres
 from .refusal import RefusedError
+from .sqlserver import SqlServer
 from .table import Notes
 from .way_out import NoConnectionError
 
 type Report = Callable[[int], None]
-KINDS: dict[str, type[Database]] = {"postgres": Postgres, "mysql": MySql}
+KINDS: dict[str, type[Database]] = {"postgres": Postgres, "mysql": MySql, "sqlserver": SqlServer}
 
 
 def sign_in(given: DatabasePass, seconds: float) -> Database:
