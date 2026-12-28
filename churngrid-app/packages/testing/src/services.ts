@@ -66,7 +66,7 @@ async function startService(project: string, module: string, publicKey: string, 
   let ours = false;
   child.on('exit', (code) => {
     // Otherwise every test after it fails without a word about why
-    if (!ours) console.error(`${module} ended by itself at ${new Date().toISOString()}, with code ${code}`);
+    if (!ours) process.stderr.write(`${module} ended by itself at ${new Date().toISOString()}, with code ${code}\n`);
   });
   const address = `http://127.0.0.1:${port}`;
   for (let tries = 0; ; tries++) {
