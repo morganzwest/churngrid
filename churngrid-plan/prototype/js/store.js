@@ -1,6 +1,6 @@
 /* State, tenancy, versions, permissions, the audit chain, and the simulated history of each workspace. */
 'use strict';
-const DAY = 864e5, VERSION = 9;
+const DAY = 864e5, VERSION = 10;
 const ROLES = ['Owner', 'Admin', 'Analyst', 'Account manager', 'Viewer'];
 /* The same matrix as BUILD_PLAN section 5.2 */
 const PERMS = {

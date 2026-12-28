@@ -461,12 +461,14 @@
       if (opts.cancelled && opts.cancelled()) return null;
     }
     const best = algos.slice().sort((a, b) => results[b].eval.ap - results[a].eval.ap)[0], w = results[best];
-    const rule = bestRule(feats, split); let final = w.model;
+    const rule = bestRule(feats, split); let final = w.model; if (rule) { rule.good = asGood(rule.score, w.eval, split.test); delete rule.score; }
     if (opts.refit !== false) { final = await fit(best, feats, set.rows, opts.seed, s => say((done + s) / total, 'Refitting the winner on every month')); final.cal = w.model.cal; const zz = set.rows.map(r => raw(final, r.x)); final.cal = shift(final.cal, zz, mean(set.rows.map(r => r.y))); }
     const timing = opts.timing ? await trainTiming(set, best, opts, (s, t) => say((done + 1 + s * 3) / total, t)) : null; if (opts.cancelled && opts.cancelled()) return null;
     say(1, 'Checking the result');
     const samp = split.test.filter((_, i) => i % Math.max(1, Math.floor(split.test.length / 90)) === 0), imp = {}; for (const r of samp) for (const q of explain(final, r.x).parts) imp[q.key] = (imp[q.key] || 0) + Math.abs(q.pts) / samp.length;
-    const ref = {}; for (const f of feats) if (f.kind !== 'cat') { const c = final.cols.find(c => c.f === f.key); ref[f.key] = { cuts: c ? c.cuts : [], h: hist(c, set.rows.map(r => r.x[f.key])) }; } else { const g = {}; set.rows.forEach(r => g[r.x[f.key]] = (g[r.x[f.key]] || 0) + 1 / set.rows.length); ref[f.key] = { cat: g }; }
+    const ref = {}, known = v => v !== null && v !== undefined && !Number.isNaN(v), since = f => { const from = Math.min(...set.rows.filter(r => known(r.x[f.key])).map(r => r.asOf)); return set.rows.filter(r => !(r.asOf < from)); }; // Blank for everybody before its table began, which is no change
+    for (const f of feats) if (f.kind !== 'cat') { const c = final.cols.find(c => c.f === f.key); ref[f.key] = { cuts: c ? c.cuts : [], h: hist(c, since(f).map(r => r.x[f.key])) }; } else { const g = {}; set.rows.forEach(r => g[r.x[f.key]] = (g[r.x[f.key]] || 0) + 1 / set.rows.length); ref[f.key] = { cat: g }; }
+    for (const f of feats) ref[f.key].who = new Set(since(f).map(r => r.id)).size;
     return { algo: best, model: final, timing, eval: w.eval, all: algos.map(a => ({ algo: a, auc: results[a].eval.auc, ap: results[a].eval.ap, brier: results[a].eval.brier, lift: results[a].eval.lift, topHit: results[a].eval.topHit })), rule, split: { kind: split.kind, from: split.from, to: split.to, train: split.train.length, test: split.test.length, gap: split.gap }, importance: Object.entries(imp).map(([key, v]) => ({ key, v })).sort((a, b) => b.v - a.v), ref, feats, rows: set.rows.length, outcomes: new Set(set.rows.filter(r => r.y).map(r => r.id)).size, records: new Set(set.rows.map(r => r.id)).size };
   }
   /* ---------- when: the same method asked about other windows, each tested on later months of its own ---------- */
@@ -492,13 +494,21 @@
   }
   /* Chance of having left by any day, joining the windows up smoothly */
   function by(t, ch) { const K = Object.keys(ch).map(Number).sort((a, b) => a - b), H = v => -Math.log(1 - Math.min(0.9999, v)); let d0 = 0, h0 = 0; for (const k of K) { const h1 = H(ch[k]); if (t <= k) return 1 - Math.exp(-(h0 + (h1 - h0) * (t - d0) / (k - d0))); d0 = k; h0 = h1; } return 1 - Math.exp(-h0); }
-  /* How far past forecasts missed, beyond plain luck, as a share of the number expected. Never under 10%. */
-  const missBy = cuts => { const c = cuts.filter(c => c.exp >= 3); return Math.max(0.1, Math.sqrt(Math.max(0, mean(c.map(c => ((c.act - c.exp) ** 2 - c.exp) / c.exp ** 2)) || 0))); };
-  /* list: [{money, ch}]. The range covers luck and past misses, and holds 8 times in 10. */
-  function forecast(list, cuts, months = 6) {
-    const total = list.reduce((s, c) => s + c.money, 0), k = missBy(cuts), out = [{ m: 0, exp: total, lo: total, hi: total, lost: 0, n: 0 }];
-    for (let m = 1; m <= months; m++) { let lost = 0, v = 0, n = 0; for (const c of list) { const p = by(m * 30, c.ch); lost += c.money * p; v += c.money ** 2 * p * (1 - p); n += p; } const e = 1.28 * Math.sqrt(v + (k * lost) ** 2); out.push({ m, exp: total - lost, lo: Math.max(0, total - lost - e), hi: Math.min(total, total - lost + e), lost, n }); }
-    return { months: out, total, miss: k };
+  /* How far past forecasts missed, beyond plain luck, as a share of the number expected. Never under 10%.
+     `wide` is how far to go to each side for it. Windows of 180 days that begin a month apart share most of who left, so six of them
+     say little more than one, and the range has to be wider (Student's t). */
+  const FEW = [[0, 1.28], [1 / 12, 1.356], [1 / 6, 1.44], [1 / 4, 1.533], [1 / 3, 1.638], [1 / 2, 1.886], [1, 3.078]];
+  function missBy(cuts, days) {
+    const c = cuts.filter(c => c.exp >= 3); if (!c.length) return { miss: 0.1, wide: 0.128 };
+    const miss = Math.sqrt(Math.max(0, mean(c.map(c => ((c.act - c.exp) ** 2 - c.exp) / c.exp ** 2)))), at = c.map(c => c.asOf), v = 1 / ((Math.max(...at) - Math.min(...at)) / days + 1), i = FEW.findIndex((p, i) => i && v <= p[0]), [x0, y0] = FEW[i - 1], [x1, y1] = FEW[i];
+    return { miss: Math.max(0.1, miss), wide: Math.max(0.128, miss * (y0 + (y1 - y0) * (v - x0) / (x1 - x0))) };
+  }
+  /* list: [{money, ch}], timing: how each window did. The range covers luck and past misses, and holds 8 times in 10. A month alone is
+     further out than half a year, in which good and bad months meet, so each month uses the shortest window that reaches it. */
+  function forecast(list, timing, months = 6) {
+    const total = list.reduce((s, c) => s + c.money, 0), days = Object.keys(timing).map(Number).sort((a, b) => a - b), miss = days.map(d => missBy(timing[d].cuts, d)), out = [{ m: 0, exp: total, lo: total, hi: total, lost: 0, n: 0 }];
+    for (let m = 1; m <= months; m++) { let lost = 0, v = 0, n = 0; for (const c of list) { const p = by(m * 30, c.ch); lost += c.money * p; v += c.money ** 2 * p * (1 - p); n += p; } const w = miss[Math.max(0, days.findIndex(d => d >= m * 30))].wide, e = Math.sqrt(1.28 ** 2 * v + (w * lost) ** 2); out.push({ m, exp: total - lost, lo: Math.max(0, total - lost - e), hi: Math.min(total, total - lost + e), lost, n }); }
+    return { months: out, total, miss: miss[miss.length - 1].miss };
   }
 
   /* ---------- did contact help? each contacted record against similar ones nobody contacted ----------
@@ -522,26 +532,32 @@
     }
     return { rows: out, skip };
   }
-  function effect(rows) {
+  /* With several answers side by side, the ranges are wide enough for all of them to be right together 19 times in 20. */
+  function effect(rows, answers = 1) {
     const n = rows.length; if (!n) return { n: 0, verdict: 'few' };
     // A similar one with a slightly smaller chance counts for a little more, or calling the riskiest first would look as if it made them leave
     const S = rows.flatMap(r => r.sim.map(x => ({ id: x.id, y: x.y, w: r.p / x.p / r.sim.length / n }))), sum = (l, f) => l.reduce((s, x) => s + f(x), 0), t = mean(rows.map(r => r.y)), c = sum(S, x => x.w * x.y), all = sum(S, x => x.w);
     // One client can stand beside many contacts, so what it adds is taken together. One more on each side, or nobody leaving would seem certain
     const part = {}, add = (id, v) => { part[id] = (part[id] || 0) + v; }; rows.forEach(r => add(r.id, (t - r.y) / n)); S.forEach(x => add(x.id, (x.y - c / all) * x.w));
-    const wide = 1.96 * Math.sqrt(sum(Object.values(part), v => v * v) + 1 / n ** 2 + sum(S, x => x.w ** 2) / n), lo = Math.max(-1, c - t - wide), hi = Math.min(1, c - t + wide), few = n < IMPACT.minContacted || (t + c) * n < IMPACT.minLeft; return { n, left: rows.reduce((s, r) => s + r.y, 0), t, c, before: mean(rows.map(r => r.p)), cBefore: mean(rows.map(r => r.cp)), diff: c - t, lo, hi, verdict: few ? 'few' : lo > 0 ? 'helped' : hi < 0 ? 'worse' : 'unclear' };
+    const wide = quantile(1 - 0.025 / answers) * Math.sqrt(sum(Object.values(part), v => v * v) + 1 / n ** 2 + sum(S, x => x.w ** 2) / n), lo = Math.max(-1, c - t - wide), hi = Math.min(1, c - t + wide), few = n < IMPACT.minContacted || (t + c) * n < IMPACT.minLeft; return { n, left: rows.reduce((s, r) => s + r.y, 0), t, c, before: mean(rows.map(r => r.p)), cBefore: mean(rows.map(r => r.cp)), diff: c - t, lo, hi, verdict: few ? 'few' : lo > 0 ? 'helped' : hi < 0 ? 'worse' : 'unclear' };
   }
 
   const shift = (c, z, rate) => { let lo = -8, hi = 8; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; mean(z.map(v => sig(c.a * v + c.b + m))) > rate ? hi = m : lo = m; } return { a: c.a, b: c.b + Math.max(-1.5, Math.min(1.5, lo)) }; };
+  /* Whether the rule does as well: the leavers that only one of the two finds, taken together for each record, are within what luck gives */
+  function asGood(score, e, test) {
+    const tenth = l => new Set(l.map((_, i) => i).sort((a, b) => l[b] - l[a]).slice(0, e.top)), a = tenth(e.p), b = tenth(score), by = {}; test.forEach((r, i) => { if (r.y) by[r.id] = (by[r.id] || 0) + a.has(i) - b.has(i); }); const d = Object.values(by);
+    return e.auc < 0.58 || d.reduce((s, v) => s + v, 0) <= 1.28 * Math.sqrt(d.reduce((s, v) => s + v * v, 0));
+  }
   function bestRule(feats, split) { // the best "sort by one column" rule, chosen on training rows, judged on test rows
-    let b = null; for (const f of feats) { if (f.kind === 'cat') continue; const g = r => Number.isNaN(r.x[f.key]) ? -1e6 : r.x[f.key]; let a = auc(split.train.map(g), split.train.map(r => r.y)), s = 1; if (a < 0.5) { a = 1 - a; s = -1; } if (!b || a > b.a) b = { a, f, s, g }; }
-    if (!b) return null; const e = evaluate(split.test.map(r => b.s * b.g(r)), split.test.map(r => r.y), null, split.test.map(r => r.id)); return { key: b.f.key, label: b.f.label, dir: b.s > 0 ? 'highest' : 'lowest', topHit: e.topHit, auc: e.auc, gains: e.gains };
+    let b = null; for (const f of feats) { for (const v of f.kind === 'cat' ? [...new Set(split.train.map(r => r.x[f.key]))].filter(v => v) : [null]) { const g = r => v ? +(r.x[f.key] === v) : Number.isNaN(r.x[f.key]) ? -1e6 : r.x[f.key]; let a = auc(split.train.map(g), split.train.map(r => r.y)), s = 1; if (a < 0.5) { a = 1 - a; s = -1; } if (!b || a > b.a) b = { a, f, s, g, v }; } }
+    if (!b) return null; const e = evaluate(split.test.map(r => b.s * b.g(r)), split.test.map(r => r.y), null, split.test.map(r => r.id)); return { key: b.f.key, label: b.f.label, value: b.v, score: split.test.map(r => b.s * b.g(r)), dir: b.s > 0 ? 'highest' : 'lowest', topHit: e.topHit, auc: e.auc, gains: e.gains };
   }
   /* ---------- drift: population stability index ---------- */
   const hist = (c, vals) => { const h = new Array(8).fill(0), cuts = c ? c.cuts : [], pick = [1, 2, 3, 4, 5, 6].map(i => cuts[Math.floor(i / 7 * cuts.length)]).filter((v, i, a) => v !== undefined && a.indexOf(v) === i); vals.forEach(v => { if (v === null || v === undefined || Number.isNaN(v)) h[7]++; else { let i = 0; while (i < pick.length && v > pick[i]) i++; h[i]++; } }); return h.map(v => v / Math.max(1, vals.length)); };
   const quantile = p => { const t = Math.sqrt(-2 * Math.log(1 - p)); return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t ** 3); }; // of the normal distribution, for p over a half
   function drift(tr, rows) {
     return tr.feats.map(f => { const r = tr.ref[f.key]; if (!r) return null; let a, b; if (r.cat) { const g = {}; rows.forEach(q => g[q.x[f.key]] = (g[q.x[f.key]] || 0) + 1 / rows.length); const ks = [...new Set([...Object.keys(r.cat), ...Object.keys(g)])]; a = ks.map(k => r.cat[k] || 0); b = ks.map(k => g[k] || 0); } else { const c = tr.model.cols.find(c => c.f === f.key); a = r.h; b = hist(c, rows.map(q => q.x[f.key])); } // Few clients never have quite the same shares, even when nothing changed. One false alarm in 100 months, over all the facts
-      const g = a.length - 1, z = quantile(1 - 0.01 / tr.feats.length), luck = g * (1 - 2 / (9 * g) + z * Math.sqrt(2 / (9 * g))) ** 3, apart = rows.length * a.reduce((s, p, i) => { const e = Math.max(p, 0.005); return s + (Math.max(b[i], 0.005) - e) ** 2 / e; }, 0);
+      const g = a.length - 1, z = quantile(1 - 0.01 / tr.feats.length), luck = g * (1 - 2 / (9 * g) + z * Math.sqrt(2 / (9 * g))) ** 3, apart = rows.length * r.who / (rows.length + r.who) * a.reduce((s, p, i) => { const e = Math.max(p, 0.005); return s + (Math.max(b[i], 0.005) - e) ** 2 / e; }, 0);
       return { key: f.key, label: f.label, luck: apart < luck, psi: a.reduce((s, p, i) => { const e = Math.max(p, 0.005), q = Math.max(b[i], 0.005); return s + (q - e) * Math.log(q / e); }, 0) }; }).filter(Boolean).sort((x, y) => y.psi - x.psi);
   }
 

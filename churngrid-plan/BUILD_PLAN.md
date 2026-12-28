@@ -533,7 +533,7 @@ Checked on the Train page and in setup, before anyone can train.
 | Check | Stops training | Warns |
 |---|---|---|
 | **FR-64** Records with history | Fewer than 100 | – |
-| **FR-65** Known "yes" outcomes | Fewer than 30 | Fewer than 100: results are marked "Low confidence" everywhere they appear |
+| **FR-65** Known "yes" outcomes | Fewer than 30 | Fewer than 100, or fewer than 25 in the test: results are marked "Low confidence" everywhere they appear |
 | **FR-66** Dated outcomes | – | No dates: weaker, random test |
 | **FR-67** Leaks | A single fact separates the outcomes almost perfectly (over 95 in 100), or a column is filled in for over 60% of "yes" records and under 5% of the rest. Also a table with no dates, or one matched by name, that covers one group far more than the other (a gap over 50 points), such as a list that holds only current clients | – |
 | **FR-68** Balance | – | Over half the rows are "yes" |
@@ -547,7 +547,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 - **FR-71** Rare outcomes are weighted by the square root of the ratio of "no" to "yes", up to 12. No rows are copied, removed or invented.
 - **FR-72** Chances are calibrated, so that of the records given 30%, about 30 in 100 do leave. This uses three passes over the training months. In each pass a record's rows are all on the same side.
 - **FR-73** The winner is then refitted on all months. The published results always come from the test before the refit, and the page says so.
-- **FR-74** Every version is compared with two plain alternatives: picking at random, and sorting by the single best column, where being one value of a category counts as a column too. If it does not clearly beat the simple rule, the page says so and suggests using the rule until there is more data.
+- **FR-74** Every version is compared with two plain alternatives: picking at random, and sorting by the single best column, where being one value of a category counts as a column too. If it does not clearly beat the simple rule, the page says so and suggests using the rule until there is more data. A version that is no better than guessing never beats it.
 
 #### When, as well as whether
 
@@ -587,7 +587,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 | Unknown field, not a number, not a date, below zero, start date in the future | Refused with a message for each field (422) |
 | Missing value | Scored as unknown, with a warning |
 | Category never seen in training | Counts as "other", with a warning |
-| Number over 1.5 times the highest seen | Scored, with a warning to take care |
+| Number over 1.5 times the highest seen, which is rounded up so that it is nobody's own number | Scored, with a warning to take care |
 | No related rows sent | Facts about them count as none, with a warning |
 | The record has already left | Scored, with a warning |
 
@@ -612,7 +612,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 #### What revenue to expect
 
 - **FR-143** The forecast adds up monthly fees multiplied by the chance of still being there, for each of the next six months. It covers today's clients only. New sales, price changes and early renewals are not in it, and the page says so.
-- **FR-144** The likely range covers two things: luck in who leaves, and how far this version's past forecasts missed by more than luck, never taken as less than 10%. It should hold the truth 8 times in 10. The page lists the clients who move the forecast most, and shows how earlier forecasts compared with what happened. Without dates, a money column or learned windows, it says which is missing and where to fix it.
+- **FR-144** The likely range covers two things: luck in who leaves, and how far this version's past forecasts of the same window missed by more than luck, never taken as less than 10%. Test windows that overlap say the same thing twice, so with few that do not the range is wider. It should hold the truth 8 times in 10. The page lists the clients who move the forecast most, and shows how earlier forecasts compared with what happened. Without dates, a money column or learned windows, it says which is missing and where to fix it.
 
 ### 9.4 Actions
 
@@ -622,8 +622,8 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 #### Did it work?
 
-- **FR-145** Each finished contact is compared with up to three similar clients: scored in the same run by the same version, with a close chance, and not contacted by then. Both sides are checked on the same day, 14 days after the contact, and followed for the question's window from there. Everyone compared was still a client on that day. Someone contacted later still counts as not contacted, because leaving them out would remove clients who had stayed and flatter the result. A similar client with a slightly smaller chance counts for a little more, or calling the riskiest first would look as if it made them leave. One client who stands beside many contacts still counts as one client when the likely range is worked out.
-- **FR-146** The page gives four answers and no others: contact is **linked to more staying**, **linked to more leaving**, **no clear difference**, or **too early to say**. The last is used under 30 contacts, or when under 10 are known to have left on the two sides together. The difference always has a likely range, and an answer is only given when the range does not cross zero. Contacts that could not be used are counted by reason. The words are "linked to", with one sentence on why this is not proof.
+- **FR-145** Each finished contact is compared with up to three similar clients: scored in the same run by the same version, with a close chance, and not contacted by then. Both sides are checked on the same day, 14 days after the contact, and followed for the question's window from there. Everyone compared was still a client on that day, and the data did not yet say that they would leave. Hardly anybody calls a client who has given notice, so beside those any contact would seem to help. Someone contacted later still counts as not contacted, because leaving them out would remove clients who had stayed and flatter the result. A similar client with a slightly smaller chance counts for a little more, or calling the riskiest first would look as if it made them leave. One client who stands beside many contacts still counts as one client when the likely range is worked out.
+- **FR-146** The page gives four answers and no others: contact is **linked to more staying**, **linked to more leaving**, **no clear difference**, or **too early to say**. The last is used under 30 contacts, or when under 10 are known to have left on the two sides together. The difference always has a likely range, and an answer is only given when the range does not cross zero. The ranges of the kinds of contact are wide enough for all of them to hold together. Looked at every month, luck gives an answer sooner or later, so emails and reports mention one only when two months in a row say the same. Contacts that could not be used are counted by reason. The words are "linked to", with one sentence on why this is not proof.
 
 #### One client over time
 
@@ -632,7 +632,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 ### 9.5 Monitoring and renewal
 
 - **FR-96** **Did past scores come true?** Once a run is old enough for its window to have passed, its scores are compared with what happened: how many were expected, how many left, and how many marked high risk did.
-- **FR-97** **Has the data changed?** Today's facts are compared with the training data by population stability index. Under 0.1 is **Steady**, 0.1 to 0.25 is **Shifting**, 0.25 and over is **Changed**. Blanks count as a group of their own. With few records, a change that luck alone could make is **Steady** too.
+- **FR-97** **Has the data changed?** Today's facts are compared with the training data by population stability index. Under 0.1 is **Steady**, 0.1 to 0.25 is **Shifting**, 0.25 and over is **Changed**. Blanks count as a group of their own, but not those from before a table began. With few records, now or in training, a change that luck alone could make is **Steady** too.
 - **FR-98** Retraining rules: suggest a new version when a change score reaches 0.25, or when the live version is 90 days old. Both can be changed. ChurnGrid may train the suggestion itself, and tells someone it is ready.
 - **FR-99** Comparing two versions shows what would change for today's records, what each relies on, and how each did in its test. If they were tested on different months, the page warns that small differences mean little, and offers to test the older one again on the newer months.
 
