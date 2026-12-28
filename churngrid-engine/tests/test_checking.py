@@ -447,7 +447,8 @@ def test_what_the_rows_of_those_who_left_held_was_taken_out() -> None:
     """The rows are there, and say nothing any more."""
     rows = [{**row, "amount": None if i < 120 else 5 + i % 3} for i in range(200) for row in bills(i)]
     line = leaked(firm(tables={BILLS: rows}))
-    assert (line["code"], line["level"], line["label"]) == ("leak_alone", "stop", "Average amount (90 days)")
+    told = ("leak_alone", "stop", "Average amount in bills (90 days)")
+    assert (line["code"], line["level"], line["label"]) == told
 
 
 def test_an_average_that_tells_too_well_with_a_yes_or_no_that_has_a_day() -> None:
@@ -463,7 +464,8 @@ def test_an_average_that_tells_too_well_with_a_yes_or_no_that_has_a_day() -> Non
     outcome = {"kind": "yes_no", "column": "renews", "at": "left"}
     given = firm(300, 120, each=said, tables={BILLS: rows}, map=used(renews="role", outcome=outcome))
     line = leaked(given)
-    assert (line["code"], line["level"], line["label"]) == ("leak_alone", "warn", "Average amount (90 days)")
+    told = ("leak_alone", "warn", "Average amount in bills (90 days)")
+    assert (line["code"], line["level"], line["label"]) == told
 
 
 def test_going_quiet_before_leaving_is_no_leak() -> None:

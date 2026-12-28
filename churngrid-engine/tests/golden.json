@@ -424,7 +424,7 @@
     },
     {
      "title": "Tidy IDs before matching",
-     "why": "18 rows find their record only when capitals, leading zeros, spaces and dashes are ignored.",
+     "why": "18 rows match only when capitals, leading zeros, spaces and dashes are ignored.",
      "on": true
     },
     {
@@ -444,17 +444,17 @@
     },
     {
      "title": "Join Invoices",
-     "why": "Matched on client_id. 100% of rows find their record. Only rows dated before each reference date are counted.",
+     "why": "Matched on client_id. 100% of rows have a match. Only rows dated before each reference date are counted.",
      "on": true
     },
     {
      "title": "Join Tickets",
-     "why": "Matched on client_id. 100% of rows find their record. Only rows dated before each reference date are counted.",
+     "why": "Matched on client_id. 100% of rows have a match. Only rows dated before each reference date are counted.",
      "on": true
     },
     {
      "title": "Join Account details",
-     "why": "Matched on company_no to company_number. 100% of rows find their record. It has no dates, so past values are not known.",
+     "why": "company_no is matched to company_number. 100% of rows have a match. It has no dates, so past values are not known.",
      "on": true
     },
     {
@@ -503,12 +503,12 @@
      "on": true
     },
     {
-     "title": "Average hours",
+     "title": "Average hours in tickets",
      "why": "Average over the last 90 days of tickets.",
      "on": true
     },
     {
-     "title": "Average satisfaction",
+     "title": "Average satisfaction in tickets",
      "why": "Average over the last 90 days of tickets.",
      "on": true
     },
@@ -548,7 +548,7 @@
      "on": true
     },
     {
-     "title": "Average minutes",
+     "title": "Average minutes in call log",
      "why": "Average over the last 90 days of call log.",
      "on": true
     },
@@ -3511,11 +3511,11 @@
      "kind": "number"
     },
     {
-     "label": "Average hours (90 days)",
+     "label": "Average hours in tickets (90 days)",
      "kind": "number"
     },
     {
-     "label": "Average satisfaction (90 days)",
+     "label": "Average satisfaction in tickets (90 days)",
      "kind": "number"
     },
     {
@@ -3547,7 +3547,7 @@
      "kind": "number"
     },
     {
-     "label": "Average minutes (90 days)",
+     "label": "Average minutes in call log (90 days)",
      "kind": "number"
     }
    ],
@@ -4445,7 +4445,7 @@
    "suggested": [
     {
      "title": "Remove repeated records",
-     "why": "No repeats today. Stays on to catch future ones.",
+     "why": "No repeats today. It catches any that arrive later.",
      "on": true
     },
     {
@@ -5678,7 +5678,7 @@
    "suggested": [
     {
      "title": "Remove repeated records",
-     "why": "No repeats today. Stays on to catch future ones.",
+     "why": "No repeats today. It catches any that arrive later.",
      "on": true
     },
     {
@@ -6566,7 +6566,7 @@
    "suggested": [
     {
      "title": "Remove repeated records",
-     "why": "No repeats today. Stays on to catch future ones.",
+     "why": "No repeats today. It catches any that arrive later.",
      "on": true
     },
     {

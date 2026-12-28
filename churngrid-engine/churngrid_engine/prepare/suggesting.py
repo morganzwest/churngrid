@@ -59,7 +59,7 @@ def _steps(seen: Seen) -> Iterator[dict[str, Any]]:
                 "kind": "spellings",
                 "column": column,
                 "fix": [
-                    {"was": was, "becomes": to}
+                    {"was": was, "becomes": to, "suggested": to}
                     for was, to in fix.items()
                     if len(was) <= 200 and len(to) <= 200
                 ][:1000],

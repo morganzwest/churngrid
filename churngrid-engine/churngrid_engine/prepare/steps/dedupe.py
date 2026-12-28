@@ -32,7 +32,7 @@ class Dedupe(StepKind):
     def why(self, step, seen):
         extra = seen.repeats["rows"].sum() - seen.repeats.height
         if not extra:
-            return "No repeats today. Stays on to catch future ones.", 0
+            return "No repeats today. It catches any that arrive later.", 0
         said = many(extra, "row repeats", "rows repeat")
         return f"{said} an ID already seen. The most complete row is kept.", extra
 

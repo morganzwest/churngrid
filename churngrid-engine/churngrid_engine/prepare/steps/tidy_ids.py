@@ -14,10 +14,10 @@ class TidyIds(StepKind):
         rows = sum(one.tidied for one in found)
         clashing = sum(one.match.clashing for one in found)
         said = (
-            f"{many(rows, 'row finds its', 'rows find their')} record only when capitals, leading zeros, "
+            f"{many(rows, 'row matches', 'rows match')} only when capitals, leading zeros, "
             "spaces and dashes are ignored."
             if rows
-            else "No differences today. Stays on to catch future ones."
+            else "No differences today. It catches any that arrive later."
         )
         if clashing:
             said += (

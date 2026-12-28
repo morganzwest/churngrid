@@ -21,7 +21,8 @@ class Joining(StepKind):
                 f"{many(found.values.height, 'name')} are approved, and only those are used.",
                 found.matched,
             )
-        to = "" if join.main == seen.asked.map.id else f" to {join.main}"
+        same = join.main == seen.asked.map.id
+        on = f"Matched on {join.column}." if same else f"{join.column} is matched to {join.main}."
         share = round(100 * found.matched / found.rows) if found.rows else 0
         if join.date and not seen.asked.usable(join):
             use = "The outcome has no day, so nobody can say which rows came before it. Shown but not used."
@@ -31,7 +32,7 @@ class Joining(StepKind):
             use = "It has no dates, so past values are not known."
         else:
             use = "It has no dates and several rows for a record, so it is shown but not used."
-        return f"Matched on {join.column}{to}. {share}% of rows find their record. {use}", found.matched
+        return f"{on} {share}% of rows have a match. {use}", found.matched
 
     def show(self, step, seen):
         if step.table not in seen.matches:

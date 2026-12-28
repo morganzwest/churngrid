@@ -14,7 +14,7 @@ class Dates(StepKind):
         columns = len(seen.columns("date"))
         return (
             f"{many(columns, 'date column is', 'date columns are')} read as days. "
-            "What is not a date is unknown.",
+            "Anything that is not a date counts as unknown.",
             None,
         )
 
