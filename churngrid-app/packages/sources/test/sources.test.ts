@@ -310,8 +310,10 @@ describe('a source', () => {
 
   it('is renamed and removed, and its copies go after 30 days', async () => {
     const { id } = await add();
-    await add('ref,hours\nT-1,2\n', 'Tickets', 'tickets.csv');
+    const tickets = await add('ref,hours\nT-1,2\n', 'Tickets', 'tickets.csv');
     await settled(s, who, id);
+    // Otherwise its copy may be the newest thing in the audit trail
+    await settled(s, who, tickets.id);
     expect(await fault(s.sources.rename(who, { id, name: 'tickets' }))).toBe('Another source already has this name.');
     await s.sources.rename(who, { id, name: 'Our clients' });
     expect((await s.sources.one(who, id)).name).toBe('Our clients');
