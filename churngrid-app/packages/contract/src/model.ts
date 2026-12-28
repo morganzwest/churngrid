@@ -332,8 +332,8 @@ export const ForecastRequest = z
     do: z.literal('forecast'),
     map: DataMap,
     run: PastRun,
-    // How its version did in the longest window that it learned, from `TrainResult`
-    dates: WindowTested.shape.dates,
+    // How its version did in each window that it learned, from `TrainResult`
+    windows: z.array(WindowTested.pick({ days: true, dates: true })).max(4),
   })
   .meta({ id: 'ForecastRequest' });
 export type ForecastRequest = z.infer<typeof ForecastRequest>;
@@ -347,7 +347,7 @@ export const ForecastResult = z
     months: z
       .array(z.strictObject({ month: count, expected: money, low: money, high: money, lost: money, leaving: money }))
       .max(7),
-    // How far past forecasts missed by more than luck, as a share
+    // How far past forecasts of the longest window missed by more than luck, as a share
     miss: z.number().min(0),
     records: count,
     // Active, but nothing says what they pay
@@ -389,7 +389,9 @@ const effect = {
   // The average chance before the contact, on both sides
   before: Chance.nullable(),
   similar_before: Chance.nullable(),
-  // Fewer leaving, as a share, and where the truth should be 19 times in 20
+  // Fewer leaving, as a share, and where the truth should be 19 times in 20. For the kinds that is all of them together,
+  // so each of them has a wider range than it would have alone. Somebody who looks every month will see luck give an answer
+  // sooner or later, so nothing should be announced before two months in a row say the same
   difference: z.number().nullable(),
   low: z.number().nullable(),
   high: z.number().nullable(),
@@ -402,7 +404,16 @@ export const ImpactResult = z
     // The average monthly fee of the ones compared
     money: money.nullable(),
     // Contacts that could not be used, by reason
-    not_used: z.strictObject({ early: count, repeated: count, not_scored: count, already_left: count, alone: count }),
+    not_used: z.strictObject({
+      early: count,
+      repeated: count,
+      not_scored: count,
+      already_left: count,
+      // Two weeks after the contact the day they would leave was in the data already
+      leaving: count,
+      gone_from_data: count,
+      alone: count,
+    }),
     compared: z
       .array(
         z.strictObject({

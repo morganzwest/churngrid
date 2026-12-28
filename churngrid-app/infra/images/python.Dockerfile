@@ -22,5 +22,7 @@ RUN rm -rf /usr/local/lib/python3.13/site-packages/pip* /usr/local/bin/pip* && a
 COPY --from=build /env /env
 RUN mkdir --mode=700 /scratch && chown 10001:10001 /scratch
 ENV PATH=/env/bin:/usr/local/bin:/usr/bin:/bin PYTHONUNBUFFERED=1 MODULE=${MODULE}
+# For the questions that the server answers itself. Without these each library takes every processor there is
+ENV POLARS_MAX_THREADS=2 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2
 USER 10001:10001
 CMD ["sh", "-c", "exec python -m ${MODULE}"]

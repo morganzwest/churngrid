@@ -67,7 +67,7 @@ const result = fc.record(
   {
     record_id: fc.string({ minLength: 1, maxLength: 40 }),
     probability: chance,
-    average: chance,
+    starting_point: chance,
     chances: fc.record(
       { '30': chance, '60': chance, '90': chance, '180': chance },
       { requiredKeys: [], noNullPrototype: true },
@@ -87,7 +87,7 @@ const result = fc.record(
     ),
     warnings: fc.constant([{ field: null, message: 'No related rows were sent.' }]),
   },
-  { requiredKeys: ['record_id', 'probability', 'average', 'reasons', 'warnings'], noNullPrototype: true },
+  { requiredKeys: ['record_id', 'probability', 'starting_point', 'reasons', 'warnings'], noNullPrototype: true },
 );
 
 describe('messages', () => {
@@ -133,13 +133,13 @@ describe('messages', () => {
     const check = (name: string, body: unknown) => ajv.validate({ $ref: `contract#/$defs/${name}` }, body);
     for (const body of await fc.sample(request, { numRuns: 100 })) expect(check('ScoreRequest', body)).toBe(true);
     for (const body of await fc.sample(result, { numRuns: 100 })) expect(check('ScoreResult', body)).toBe(true);
-    expect(check('ScoreResult', { record_id: 'C-1', probability: 2, average: 0, reasons: [], warnings: [] })).toBe(
-      false,
-    );
+    expect(
+      check('ScoreResult', { record_id: 'C-1', probability: 2, starting_point: 0, reasons: [], warnings: [] }),
+    ).toBe(false);
   });
 
   it('refuse fields they do not know', () => {
-    const good = { record_id: 'C-1', probability: 0.1, average: 0.1, reasons: [], warnings: [] };
+    const good = { record_id: 'C-1', probability: 0.1, starting_point: 0.1, reasons: [], warnings: [] };
     expect(ScoreResult.safeParse(good).success).toBe(true);
     expect(ScoreResult.safeParse({ ...good, model: 'x' }).success).toBe(false);
   });

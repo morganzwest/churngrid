@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from churngrid_service.errors import AlteredError, CannotDoError
+from churngrid_service.sealed import DamagedFileError
 
 type Report = Callable[[int], None]
 
@@ -25,6 +26,10 @@ def talkative(_: dict[str, Any], report: Any) -> None:
 
 def refuse(_: dict[str, Any], __: Report) -> None:
     raise CannotDoError("The table has no dates.")
+
+
+def damaged(_: dict[str, Any], __: Report) -> None:
+    raise DamagedFileError
 
 
 def crash(_: dict[str, Any], __: Report) -> None:

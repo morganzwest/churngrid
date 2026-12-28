@@ -411,6 +411,8 @@ class NotUsed(Message):
     repeated: Annotated[int, Field(ge=0, le=9007199254740991)]
     not_scored: Annotated[int, Field(ge=0, le=9007199254740991)]
     already_left: Annotated[int, Field(ge=0, le=9007199254740991)]
+    leaving: Annotated[int, Field(ge=0, le=9007199254740991)]
+    gone_from_data: Annotated[int, Field(ge=0, le=9007199254740991)]
     alone: Annotated[int, Field(ge=0, le=9007199254740991)]
 
 
@@ -1396,6 +1398,14 @@ class FactsPreview(Message):
     rows: Annotated[list[PreparedRow], Field(max_length=50)]
 
 
+class Window(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    days: Literal[30, 60, 90, 180]
+    dates: Annotated[list[MonthTested], Field(max_length=400)]
+
+
 class ForecastRequest(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1403,7 +1413,7 @@ class ForecastRequest(Message):
     do: Literal["forecast"]
     map: DataMap
     run: PastRun
-    dates: Annotated[list[MonthTested], Field(max_length=400)]
+    windows: Annotated[list[Window], Field(max_length=4)]
 
 
 class MatchRequest(Message):

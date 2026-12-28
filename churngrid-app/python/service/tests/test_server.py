@@ -78,6 +78,7 @@ def test_needs_the_right_token(serve) -> None:
     ("target", "says", "again"),
     [
         ("refuse", "The table has no dates.", False),
+        ("damaged", "so it was not used", False),
         ("crash", "Something went wrong on our side", True),
         ("die", "too much memory or time", False),
         ("missing", "Something went wrong on our side", True),
@@ -87,6 +88,7 @@ def test_says_how_a_job_failed_and_never_quotes_a_row(serve, target: str, says: 
     [event] = ask(serve(app(target)))
     assert (event["type"], event["again"]) == ("failed", again)
     assert says in event["problem"]
+    assert event.get("altered", False) == (target == "damaged")
     assert "Harbour" not in json.dumps(event)
 
 

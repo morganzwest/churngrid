@@ -13,7 +13,8 @@ from typing import Any, Protocol
 
 from churngrid_contract.models import JobEvent
 
-from churngrid_service.errors import CannotDoError, told
+from churngrid_service.errors import AlteredError, CannotDoError, told
+from churngrid_service.sealed import DamagedFileError
 
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 
@@ -66,6 +67,8 @@ def main() -> None:
         say(type="done", result=result)
     except CannotDoError as error:
         say(**told(error))
+    except DamagedFileError:
+        say(**told(AlteredError("A file is not the one that was kept, so it was not used.")))
     except MemoryError:
         say(type="failed", problem="This needed more memory than one job may use.", again=False)
     except Exception as error:

@@ -1941,11 +1941,45 @@
         "run": {
           "$ref": "#/$defs/PastRun"
         },
-        "dates": {
-          "maxItems": 400,
+        "windows": {
+          "maxItems": 4,
           "type": "array",
           "items": {
-            "$ref": "#/$defs/MonthTested"
+            "type": "object",
+            "properties": {
+              "days": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "const": 30
+                  },
+                  {
+                    "type": "number",
+                    "const": 60
+                  },
+                  {
+                    "type": "number",
+                    "const": 90
+                  },
+                  {
+                    "type": "number",
+                    "const": 180
+                  }
+                ]
+              },
+              "dates": {
+                "maxItems": 400,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/MonthTested"
+                }
+              }
+            },
+            "required": [
+              "days",
+              "dates"
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -1953,7 +1987,7 @@
         "do",
         "map",
         "run",
-        "dates"
+        "windows"
       ],
       "additionalProperties": false
     },
@@ -2276,6 +2310,16 @@
               "minimum": 0,
               "maximum": 9007199254740991
             },
+            "leaving": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "gone_from_data": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
             "alone": {
               "type": "integer",
               "minimum": 0,
@@ -2287,6 +2331,8 @@
             "repeated",
             "not_scored",
             "already_left",
+            "leaving",
+            "gone_from_data",
             "alone"
           ],
           "additionalProperties": false

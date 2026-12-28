@@ -52,13 +52,13 @@ def test_every_value_survives(message: dict) -> None:
 
 
 def test_missing_and_null_stay_different() -> None:
-    body = {"record_id": "C-1", "probability": 0.2, "average": 0.1, "reasons": [], "warnings": []}
+    body = {"record_id": "C-1", "probability": 0.2, "starting_point": 0.1, "reasons": [], "warnings": []}
     assert "chances" not in ScoreResult.model_validate(body).to_json()
     with_window = ScoreResult.model_validate({**body, "chances": {"30": 0.1}})
     assert json.loads(with_window.to_json())["chances"] == {"30": 0.1}
 
 
-@pytest.mark.parametrize("points", ["1", None, float("nan"), 101])
+@pytest.mark.parametrize("points", ["1", None, float("nan"), float("inf")])
 def test_refuses_bad_numbers(points: object) -> None:
     with pytest.raises(ValidationError):
         Reason.model_validate({"fact": "a", "label": "A", "value": None, "points": points, "raw": 0.0})
