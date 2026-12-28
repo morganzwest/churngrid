@@ -142,13 +142,14 @@ The cost is a boundary to look after. Three rules keep it cheap:
 
 ### 2.4 Facts to confirm before relying on them
 
-These could not be confirmed from public documentation. Each has a task that settles it, and the design works either way.
+These could not be confirmed from public documentation. Each has a task that settles it, and the design works either way. What HubSpot's documentation does say, and what somebody has to try in a real account, is in `docs/HUBSPOT.md` of `churngrid-app`.
 
 | Fact | Why it matters | Safe design until known | Task |
 |---|---|---|---|
-| How long HubSpot waits for a workflow action to answer | A slow answer could be treated as a failure | Answer within 2 seconds, otherwise reply "blocked" and finish by callback | T8.1 |
-| Which permission HubSpot's callback needs | The workflow could wait for ever | Expiry of one hour on every blocked action, after which the workflow carries on | T8.1 |
-| HubSpot refresh token lifetime and batch read size | Lost connections, refused calls | Store a replaced refresh token whenever one arrives. Read 100 records at a time | T8.1 |
+| How long HubSpot waits for a workflow action to answer. Its documentation does not say | A slow answer could be treated as a failure | Answer within 2 seconds, otherwise reply that the action is waiting and finish by callback | T8.1 |
+| Which permission HubSpot's callback needs. Its pages do not agree | The workflow could wait for ever | Expiry of one hour on every waiting action, after which the workflow carries on | T8.1 |
+| Whether renewing gives a new HubSpot refresh token. One is said to last until the app is removed | Lost connections | Store a replaced refresh token whenever one arrives, and say so when a connection ends | T8.1 |
+| Whether HubSpot signs workflow actions with version 2 only, as documented, or with version 3 too | Version 2 holds no time, so an old request cannot be told from a new one | Check version 3 when it is there and version 2 otherwise. The callback ID stops a repeat (FR-136) | T8.1 |
 | Jev's retention period, processing agreement, and any UK or EU region | Whether personal text may be sent at all | Off by default. Text is masked. The switch says plainly where text goes | T8.6 |
 | How well Jev's stated confidence matches reality | Whether it can be used as a fact | Use the chosen option's probability, and let the leak and value checks judge the result | T8.6 |
 | Whether QuickBooks and Sage offer a read-only permission | ChurnGrid may be given more than it needs. QuickBooks' public pages show none. Sage's are unclear | The connector contains no code that can write, and the guard allows only reading calls to those addresses | T8.8 |
@@ -1011,30 +1012,30 @@ A webhook has one address and any of these events. A workspace can have 20.
 **What happens.** HubSpot sends the record type and record ID. ChurnGrid checks the request, finds the workspace from the HubSpot account, pulls every field the live version needs, scores it, and gives the answer back to the workflow, where later steps can branch on it.
 
 - **FR-130** ChurnGrid is a native HubSpot app using OAuth. Nobody copies a key. Tokens are sealed. Access tokens are renewed from their stated expiry, and a new refresh token replaces the old one whenever one arrives.
-- **FR-131** Every request is checked before anything is read: signature version 3 over method, address, body and time, compared in constant time, and no older than 5 minutes. A failure answers 401 and is recorded.
-- **FR-132** The HubSpot account in the request decides the workspace. Nothing in the body can choose another.
+- **FR-131** Every request is checked before anything is read, and compared in constant time. HubSpot signs workflow actions with version 2 of its signature: the app's secret, method, address and body. That holds no time, so a copied request is stopped by FR-136. When a request carries version 3, which does hold the time, that one is checked and it may be no older than 5 minutes. A failure answers 401 before anything is looked up. It is counted in the installation's log and not in a customer's trail, because anybody can send one that names any account.
+- **FR-132** The HubSpot account in the signed request decides the workspace, and nothing else in it can choose another. An account is connected to one workspace at a time, and the question must be one of that workspace.
 - **FR-133** The mapping names the HubSpot property that holds the record's ID in ChurnGrid. If the question's data comes from HubSpot, that is the record ID and every mapped property is read fresh. If it comes from elsewhere, the ID is read from HubSpot and the rest comes from the connected sources.
 - **FR-134** The action answers with `churngrid_chance`, `churngrid_risk`, `churngrid_main_reason`, `churngrid_value_at_risk`, `churngrid_model_version` and `churngrid_score_id`. If allowed, the same values are saved on the record, in properties ChurnGrid creates. It never writes to any other property.
 - **FR-135** If the answer is ready within 2 seconds it is given straight away. If not, ChurnGrid replies that the action is waiting, with an expiry of one hour, and finishes it through HubSpot's callback. The workflow is never left waiting for ever.
-- **FR-136** A repeat of the same callback ID gives the same answer without scoring again.
+- **FR-136** A repeat of the same callback ID gives the same answer without scoring again, for four days: HubSpot tries again for three. After that a repeat is refused. The callback ID is taken before scoring starts, and is kept.
 - **FR-137** A record that cannot be scored (no live version, not found, invalid fields) lets the workflow carry on, with `churngrid_risk` empty and the reason in ChurnGrid's log.
 - **FR-138** Disconnecting deletes the tokens and stops the action. So does removing the app in HubSpot.
 
-The action's definition, as in the prototype:
+The action's definition, as in the prototype. An app has one for every account, so it names all four record types. Shortened here to two of the six answers:
 
 ```json
 {
   "uid": "send_record_for_evaluation",
   "type": "workflow-action",
   "config": {
-    "actionUrl": "https://hubspot.churngrid.example/actions/evaluate",
+    "actionUrl": "https://churngrid.example/api/hubspot/evaluate",
     "isPublished": true,
     "supportedClients": [{ "client": "WORKFLOWS" }],
-    "objectTypes": ["0-2", "0-3"],
+    "objectTypes": ["0-1", "0-2", "0-3", "0-5"],
     "inputFields": [{
       "typeDefinition": {
         "name": "question", "type": "enumeration", "fieldType": "select",
-        "optionsUrl": "https://hubspot.churngrid.example/actions/questions"
+        "optionsUrl": "https://churngrid.example/api/hubspot/questions"
       },
       "supportedValueTypes": ["STATIC_VALUE"],
       "isRequired": true
@@ -1047,7 +1048,9 @@ The action's definition, as in the prototype:
       "actionName": "Send record for evaluation",
       "appDisplayName": "ChurnGrid",
       "actionDescription": "Scores this record and says why",
-      "actionCardContent": "Evaluate with {{question}}"
+      "actionCardContent": "Evaluate with {{question}}",
+      "inputFieldLabels": { "question": "Question" },
+      "outputFieldLabels": { "churngrid_chance": "Chance", "churngrid_risk": "Risk" }
     } }
   }
 }
@@ -1135,7 +1138,7 @@ What is worth protecting: customer rows, source credentials, model bundles, the 
 | **T-8** | Credentials leak through logs or error text | SEC-12, FR-33 | Planted secrets searched for in all output | – |
 | **T-9** | A swapped or altered model file runs code or gives false scores | SEC-30, 31, FR-79 | Pickle, altered JSON and oversized trees are all refused | Someone who can change both the database and storage. The audit chain shows the change |
 | **T-10** | Poisoned data trains a biased model | Leak and drift checks, the simple-rule comparison, a person's decision to go live, one-step rollback | Planted columns | Slow, careful poisoning by someone trusted. Lineage shows where it came from |
-| **T-11** | A forged or repeated HubSpot request | FR-131, 132, 136 | Forged, old, altered and repeated requests | HubSpot's own account being taken over |
+| **T-11** | A forged or repeated HubSpot request | FR-131, 132, 136 | Forged, altered and repeated requests, and old ones with version 3 | HubSpot's own account being taken over, a leaked app secret until it is replaced, and a copied request showing the names of questions |
 | **T-12** | A stolen API key | Hash only, one workspace, least permission, expiry, allowed addresses, last-used date, quick replacement | Each limit tested | Use until noticed. `score.single` entries show it |
 | **T-13** | Guessing passwords or codes, or using a stolen session | FR-13 to 18. Sessions tied to a device, ended on role change | Automated attempts | Passkeys remove most of it |
 | **T-14** | Text in a note tells Jev what to answer | Fixed question, typed answer, no tools, one note at a time. The answer is one fact among many | Notes with planted instructions | One client's fact can be nudged. Averages over many notes dampen it |
@@ -1167,12 +1170,13 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | Source copies | 24 months | 3 to 84 months | A copy behind a live version is kept until it is replaced |
 | Audit trail | 84 months | 12 to 120 months | |
 | Uploaded files | 24 hours | Fixed | Only the resulting copy stays |
+| Answers to HubSpot | 4 days | Fixed | For a repeat of the same request (FR-136) |
 | Backups | 35 days | Set for each installation | Erased records leave backups when they expire |
 
 - **FR-152** **Export.** Everything held about one record: rows, related rows, scores, reasons and actions, as JSON.
 - **FR-153** **Erasure.** Someone types the ID to confirm. ChurnGrid then:
   1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased";
-  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, names in actions, its links by name in every map version, kept Jev answers and lookups;
+  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, names in actions, its links by name in every map version, kept Jev answers and lookups, and kept answers to HubSpot;
   3. adds a keyed hash of its ID to a blocked list, so that the next sync does not bring it back;
   4. lists the versions that learned from it;
   5. records the request with a reference and counts, and no name.
@@ -1488,15 +1492,22 @@ def explain(model: TreeModel, row: xgb.DMatrix) -> Explanation:
 const MAX_AGE_MS = 5 * 60_000;
 
 export function isGenuine(req: SignedRequest, clientSecret: string, now = Date.now()): boolean {
-  const sent = Number(req.headers["x-hubspot-request-timestamp"]);
-  if (!Number.isFinite(sent) || Math.abs(now - sent) > MAX_AGE_MS) return false;
-
-  // The raw body, exactly as received: parsing first would change it
-  const text = req.method + decodeSignedUri(req.url) + req.rawBody + String(sent);
-  const want = createHmac("sha256", clientSecret).update(text, "utf8").digest();
-  const got = Buffer.from(req.headers["x-hubspot-signature-v3"] ?? "", "base64");
-  return got.length === want.length && timingSafeEqual(got, want);
+  // The public address from the settings, never the Host header. The raw body, because parsing first would change it
+  const { method, url, rawBody, headers } = req;
+  const v3 = headers["x-hubspot-signature-v3"];
+  if (v3 !== undefined) {
+    const sent = Number(headers["x-hubspot-request-timestamp"]);
+    if (!Number.isFinite(sent) || Math.abs(now - sent) > MAX_AGE_MS) return false;
+    const text = method + decodeSignedUri(url) + rawBody + String(sent);
+    return same(Buffer.from(v3, "base64"), createHmac("sha256", clientSecret).update(text, "utf8").digest());
+  }
+  // Version 2, which HubSpot documents for workflow actions. It holds no time: the callback ID stops a repeat
+  const text = clientSecret + method + url + rawBody;
+  const got = Buffer.from(headers["x-hubspot-signature"] ?? "", "hex");
+  return same(got, createHash("sha256").update(text, "utf8").digest());
 }
+
+const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
 ```
 
 ### 17.9 Going live
@@ -1783,7 +1794,7 @@ Tests: retries, changing DNS. Deps: T7.2, T0.7.
 ### Phase 8: HubSpot, more sources and Jev
 
 **T8.1 · HubSpot questions settled · S**
-Goal: answer the first three rows of 2.4 in a developer test account with made-up records.
+Goal: answer the HubSpot rows of 2.4, first from the documentation and then in a developer test account with made-up records.
 Accept: a written note with evidence, and any change to 13.4.
 Tests: none. Deps: none. A person has to create the test account.
 
@@ -1794,7 +1805,7 @@ Tests: a stand-in HubSpot server. Deps: T8.1, T0.7.
 
 **T8.3 · Send record for evaluation · L**
 Goal: the workflow action from request to answer (17.8, FR-131 to FR-137).
-Accept: a real workflow in the test account branches on the answer. Forged, old and repeated requests behave as in the prototype.
+Accept: a real workflow in the test account branches on the answer. Forged and repeated requests behave as in the prototype, and an old one with version 3 is refused.
 Tests: signature vectors, slow answers, callback repeats. Deps: T8.2, T5.2.
 
 **T8.4 · HubSpot as a source · M**
