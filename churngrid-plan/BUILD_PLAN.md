@@ -233,7 +233,7 @@ The prototype is the reference for layout, wording and behaviour. A screen is fi
 | Manage | HubSpot | `hubspot` | Connect, match record types to questions, try the workflow action |
 | | Developers | `developers` | API keys, Guide, Try it, Webhooks |
 | | Settings | `settings` | Question and bands, Workspace, Team, Sign-on and SCIM, Connections, Privacy |
-| | Your account | `account` | Second step, recovery codes, passkeys, trusted devices, sessions, weekly emails |
+| | Your account | `account` | Second step, recovery codes, passkeys, trusted devices, sessions, which emails to get |
 
 Everywhere: the workspace and question switchers, Find (Ctrl K), notifications, light and dark, your menu. Find also opens **Components**, the page in 4.5. The product has it in development builds only.
 
@@ -645,6 +645,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 ### 9.7 The digest and the report
 
+- **FR-171** **Notifications.** People are told when a source stops, new spellings of names wait, a version is ready, waits for them or was decided on, or ChurnGrid paused a webhook. Only those whose role can do something about it are told, once until it is put right. The bell on every page of a workspace holds them for 90 days. About two minutes later they also go by email, all that waits for a person in one, unless it was read or put right by then. An email says in general what happened, names nobody and nothing, and links to the page. Everyone chooses in Your account which kinds they get by email, for each organisation.
 - **FR-149** **Weekly digest.** Off until someone switches it on. Each manager gets their own riskiest clients, with the chance, the value at risk, what changed and two reasons. Managers are matched to people by name, and anyone unmatched is listed as getting nothing until someone chooses. It goes only to active members of the organisation, on a chosen day and time, and can be skipped when there is nothing to say. Everyone can stop theirs in Your account.
 - **FR-159** The digest can show IDs instead of names. Its link needs a sign-in. ChurnGrid records who it was sent to and how many clients it listed, and does not keep the contents.
 - **FR-160** **Monthly report.** Two pages: a summary in plain sentences, four headline figures, how the month went, who left and what their last score said, the ten highest values at risk, the forecast, whether contact worked and whether past scores came true. Made by hand for any month with a scoring run near its end, or on the 2nd of each month. The people chosen get a link, never the file. The PDF is for board members without an account.
@@ -1866,7 +1867,7 @@ Accept: after erasure, a search of the database, storage and caches finds the ID
 Tests: search of everything, time travel. Deps: T6.3.
 
 **T9.5 · Notifications and email · S**
-Goal: in the console and by email, with choices.
+Goal: FR-171.
 Accept: notification emails hold no client details, only a link. The digest (T9.8) is the one exception.
 Tests: end to end. Deps: T9.3.
 
