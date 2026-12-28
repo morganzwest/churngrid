@@ -16,8 +16,8 @@ METHODS: dict[Method, str] = {
     "random_forest": "Random forest",
     "logistic_regression": "Logistic regression",
 }
-# The last digit of a sum depends on how it was shared out, so a job that trains always gets this many (FR-77).
-# The service sees to it
+# The last digit of a sum depends on how it was shared out, so a job that trains always gets this many
+# (FR-77). The service sees to it
 THREADS = 4
 # With fewer rows than this, sharing the work out takes longer than the work
 WORTH_SHARING = 50_000

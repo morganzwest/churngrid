@@ -95,7 +95,9 @@ def score_one(claims: JobClaims, body: dict[str, Any]) -> dict[str, Any]:
     except (BundleRefusedError, DamagedFileError) as error:
         raise AlteredError(ALTERED) from error
     try:
-        facts, warnings = facts_of_one(asked.map, asked.recipe, asked.tables, asked.one, asked.as_of)
+        facts, warnings = facts_of_one(
+            asked.map, asked.recipe, asked.tables, asked.one, asked.as_of, version.manifest.facts
+        )
     except RecordRefusedError as error:
         # A name that nobody knows can be as long as somebody likes, and there can be many
         said = {"refused": [{"field": f[:300], "message": m[:500]} for f, m in error.errors[:1000]]}
