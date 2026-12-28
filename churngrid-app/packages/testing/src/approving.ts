@@ -22,16 +22,26 @@ export const turns = () => ({
 export async function startTokens<G>(
   there: ReturnType<typeof turns>,
   /** `form`: the app says there who it is, and not in a header. */
-  at: { host: string; path: string; app?: 'form'; access?: (grant: G) => string },
+  at: {
+    host: string;
+    path: string;
+    app?: 'form';
+    access?: (grant: G) => string;
+    /** A refresh token goes on, and no other is given with the next access token. */
+    keeps?: boolean;
+  },
 ) {
   const codes = new Map<string, G>();
   const refreshes = new Map<string, G>();
   const accesses = new Map<string, { grant: G; until: number }>();
-  const hand = (grant: G): Said => {
-    const [access_token, refresh_token] = [at.access?.(grant) ?? secret('access'), secret('refresh')];
+  const hand = (grant: G, renewed: boolean): Said => {
+    const access_token = at.access?.(grant) ?? secret('access');
     accesses.set(access_token, { grant, until: Date.now() + there.lasts * 1000 });
+    const body = { access_token, expires_in: there.lasts, token_type: 'bearer' };
+    if (renewed && at.keeps) return { status: 200, body };
+    const refresh_token = secret('refresh');
     refreshes.set(refresh_token, grant);
-    return { status: 200, body: { access_token, refresh_token, expires_in: there.lasts, token_type: 'bearer' } };
+    return { status: 200, body: { ...body, refresh_token } };
   };
   const others = new Map<string, (form: URLSearchParams) => Said>();
   const isApp = ({ headers, body }: Asked) => {
@@ -46,17 +56,16 @@ export async function startTokens<G>(
     if (there.fault !== undefined) return there.fault ? { status: there.fault } : undefined;
     const other = others.get(asked.url.pathname);
     if (asked.method !== 'POST' || (asked.url.pathname !== at.path && !other)) return { status: 404 };
-    if (!isApp(asked)) return { status: 401, body: { error: 'invalid_client' } };
+    // Whoever has a token may end it at Google, without saying which app they are
+    if (!isApp(asked) && !(other && at.keeps)) return { status: 401, body: { error: 'invalid_client' } };
     const form = new URLSearchParams(asked.body);
     if (other) return other(form);
-    // Each of them works once
-    const [from, given] =
-      form.get('grant_type') === 'refresh_token'
-        ? [refreshes, form.get('refresh_token') ?? '']
-        : [codes, form.get('code') ?? ''];
+    const renewed = form.get('grant_type') === 'refresh_token';
+    const [from, given] = renewed ? [refreshes, form.get('refresh_token') ?? ''] : [codes, form.get('code') ?? ''];
     const grant = from.get(given);
-    from.delete(given);
-    return grant === undefined ? { status: 400, body: { error: 'invalid_grant' } } : hand(grant);
+    // Each of them works once
+    if (!(renewed && at.keeps)) from.delete(given);
+    return grant === undefined ? { status: 400, body: { error: 'invalid_grant' } } : hand(grant, renewed);
   });
   return {
     service,

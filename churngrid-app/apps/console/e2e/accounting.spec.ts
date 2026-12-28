@@ -92,7 +92,7 @@ test('coming back from Xero without an approval says what to do', async ({ page 
   await started(page);
   const sources = page.url();
   await page.goto('/books/connected');
-  await expect(title(page)).toHaveText('Your accounts are not connected');
+  await expect(title(page)).toHaveText('Nothing was connected');
   await expect(page.getByRole('link', { name: 'Go to your workspaces' })).toBeVisible();
   await looksRight(page);
   await page.goto(sources);

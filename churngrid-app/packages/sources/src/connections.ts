@@ -1,17 +1,19 @@
 import { X509Certificate } from 'node:crypto';
 import {
-  BOOKS,
-  type BooksKind,
+  APPROVED,
+  type ApprovedKind,
   type ConnectProblem,
   type DatabasePass,
   Fault,
+  type FileChoices,
   FileProfile,
-  isBooks,
+  isApproved,
+  isFetched,
   newId,
   type Refusal,
   type SignInKind,
 } from '@churngrid/contract';
-import { and, eq, gt, ne, schema, sql, type Tx } from '@churngrid/db';
+import { and, eq, gt, inArray, ne, schema, sql, type Tx } from '@churngrid/db';
 import { isAddress, portOk } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 import { enqueue, job } from '@churngrid/queue';
@@ -25,6 +27,7 @@ const { connections, sources } = schema;
 export type Connection = typeof connections.$inferSelect;
 const MOST_REFUSED = 5;
 const WAIT = 15 * 60;
+const LONGEST_LINK = 4000;
 const HOUR = 3600;
 /** The reader stops with a table from HubSpot after 25 minutes. */
 const HALF_HOUR = 1800;
@@ -55,6 +58,8 @@ export interface ConnectionState {
   progress: number;
   problem: { field: string; refusal: Refusal } | null;
   found: FileProfile | null;
+  /** What was corrected in the preview of a sheet or a link. */
+  choices: FileChoices;
 }
 
 /** Sign-ins to somebody's own database, on their way to becoming a source. Each belongs to whoever made it. */
@@ -74,8 +79,8 @@ export class Connections {
     const trust = this.#o.roles ? { arn: this.#o.roles.arn, externalId: tenant.orgId } : null;
     const own = this.#o.hubspot;
     const hubspot = { app: own?.ready ?? false, connected: (await own?.account(tenant)) ?? null };
-    const books: BooksKind[] = this.#o.approvals?.kinds ?? [];
-    const known = { addresses: this.#outgoing, trust, hubspot, books, now: null as Known | null };
+    const apps: ApprovedKind[] = this.#o.approvals?.kinds ?? [];
+    const known = { addresses: this.#outgoing, trust, hubspot, apps, now: null as Known | null };
     if (source === undefined) return known;
     const [row] = await this.#in(tenant, (tx) =>
       tx
@@ -101,6 +106,18 @@ export class Connections {
         : form.kind === 's3'
           ? checkBucket(form, this.#o.roles !== undefined)
           : check(form);
+    return this.#start(tenant, given);
+  }
+
+  /** The same for a link to a file, which is sealed like a password. Only its server is ever named again (FR-176). */
+  async link(tenant: Workspace, form: { link: string }): Promise<{ id: string }> {
+    const url = checkLink(form.link);
+    const { hostname: host, port } = url;
+    const at = { host, port: Number(port || 443), database: host.slice(0, 128), user: 'link' };
+    return this.#start(tenant, { kind: 'link', ...at, password: url.href, authority: '' });
+  }
+
+  async #start(tenant: Workspace, given: Omit<SignIn, 'kind'> & { kind: Connection['kind'] }): Promise<{ id: string }> {
     const id = newId('connection');
     const { orgId, workspaceId } = tenant;
     await this.#in(tenant, async (tx) => {
@@ -129,14 +146,32 @@ export class Connections {
     return { id };
   }
 
+  /** Fetches a sheet or a link again, and reads it with what somebody corrected in the preview (FR-177). */
+  async again(tenant: Workspace, id: string, choices: FileChoices): Promise<void> {
+    await this.#in(tenant, async (tx) => {
+      const { kind } = await myConnection(tx, tenant, id);
+      if (!isFetched(kind)) throw gone();
+      await countTest(tx, tenant.orgId);
+      const [free] = await tx
+        .update(connections)
+        .set({ status: 'testing', problem: null, choices })
+        .where(and(eq(connections.id, id), inArray(connections.status, ['ready', 'refused'])))
+        .returning({ id: connections.id });
+      if (!free) throw new Fault('not-allowed', 'This is being read at the moment.');
+      const jobId = await enqueue(tx, tenant, { kind: 'connect', refs: { connection: id } });
+      await tx.update(connections).set({ jobId }).where(eq(connections.id, id));
+    });
+  }
+
   async state(tenant: Workspace, id: string): Promise<ConnectionState> {
     const { row, progress } = await this.#in(tenant, async (tx) => {
       const row = await myConnection(tx, tenant, id);
       return { row, progress: row.jobId ? ((await job(tx, row.jobId))?.progress ?? 0) : 0 };
     });
-    const { kind, status, problem } = row;
+    const { kind, status, problem, choices } = row;
     const found = status === 'ready' ? await foundIn(this.#o, tenant, id) : null;
-    return { id, kind, name: kind === 'hubspot' ? 'HubSpot' : row.database, status, progress, problem, found };
+    const name = kind === 'hubspot' ? 'HubSpot' : row.database;
+    return { id, kind, name, status, progress, problem, found, choices };
   }
 
   async drop(tenant: Workspace, id: string): Promise<void> {
@@ -178,17 +213,17 @@ export async function removeConnection(
 ): Promise<void> {
   const after = await o.db.withTenant(tenant, async (tx) => {
     const after = await forget(o, tx, tenant, row);
-    if (isBooks(row.kind))
+    if (isApproved(row.kind))
       await append(tx, tenant, {
         type: 'source.removed',
-        text: `Approval of ${BOOKS[row.kind]} forgotten, because no source used it`,
+        text: `Approval of ${APPROVED[row.kind]} forgotten, because no source used it`,
         ref: row.id,
       });
     return after;
   });
   await after();
 }
-/** Gives back what is left to do once the transaction is over: an accounting system hears that the approval has ended. */
+/** Gives back what is left to do once the transaction is over: whoever approved it hears that this has ended. */
 export async function forget(
   o: Pick<Parts, 'store' | 'vault' | 'approvals'>,
   tx: Tx,
@@ -198,7 +233,7 @@ export async function forget(
   // Its keys may be renewed at this moment, and then others have to go than those that were there before
   const [row] = await tx.select().from(connections).where(eq(connections.id, id)).for('update');
   if (!row) return async () => {};
-  const after = isBooks(row.kind) && o.approvals ? await o.approvals.leaving(tx, tenant, row) : async () => {};
+  const after = isApproved(row.kind) && o.approvals ? await o.approvals.leaving(tx, tenant, row) : async () => {};
   // The files first. If this stops half way, the row is still there to say what is left
   await o.store.removeLooks(tenant, row.id);
   await tx.delete(connections).where(eq(connections.id, row.id));
@@ -218,7 +253,7 @@ export async function passFor(
   first = false,
 ): Promise<DatabasePass> {
   const { kind, host, port, database, username: user, credential, authority, region, folder } = row;
-  if (isBooks(kind)) throw new Error('Nobody signs in to an accounting system');
+  if (isApproved(kind) || kind === 'link') throw new Error('Nobody signs in to this');
   const files = region !== null && folder !== null;
   const behalf = { org: tenant.orgId, job: jobId };
   const [use, lasts] =
@@ -253,7 +288,7 @@ const account = (c: { kind: string; host: string; port: number }, user: string) 
   user,
 ];
 /** After five refusals ChurnGrid leaves the account alone for a while, whoever asks (FR-33). */
-async function mayTry(tx: Tx, c: SignIn): Promise<void> {
+async function mayTry(tx: Tx, c: Pick<Connection, 'kind' | 'host' | 'port'> & { user: string }): Promise<void> {
   const refused = await tried(tx, account(c, c.user));
   if (!refused || refused.count < MOST_REFUSED) return;
   const wait = Math.max(1, Math.ceil((refused.until.getTime() - Date.now()) / 1000));
@@ -270,8 +305,8 @@ const waiting = (c: Pick<Connection, 'kind'>, seconds: number) => {
   return `The ${whose} refused this sign-in five times. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, so that the account is not locked.`;
 };
 export async function countTry(tx: Tx, tenant: Workspace, c: Connection, failed?: ConnectProblem): Promise<void> {
-  // A role or an approval has no secret that somebody could guess, and nothing that could be locked
-  if (isRole(c.username) || isBooks(c.kind)) return;
+  // A role, an approval or a link has no account that could be locked
+  if (isRole(c.username) || isApproved(c.kind) || c.kind === 'link') return;
   const what = account(c, c.username);
   if (failed === 'sign-in-refused') await addTry(tx, tenant.orgId, what, WAIT, true);
   // Only a sign-in that worked says that the password is right
@@ -324,6 +359,27 @@ function check(form: SignIn): SignIn {
     throw wrong('password', 'This is not a password. SQL Server takes up to 128 characters.');
   const { kind, port, password } = form;
   return { kind, host, port, database, user, password, authority: certificates(form.authority) };
+}
+
+/** The page of a Google sheet itself, and not one of the ways to get a file out of it. */
+const SHEET_PAGE = /^\/spreadsheets\/(u\/\d+\/)?d\/(?!e\/)[^/]+(\/(edit|view|preview|htmlview)?)?$/;
+function checkLink(given: string): URL {
+  const link = given.trim();
+  if (!link) throw wrong('link', 'Paste the link.');
+  if (/^http:/i.test(link)) throw wrong('link', 'ChurnGrid only connects over https.');
+  const url = URL.canParse(link) ? new URL(link) : undefined;
+  if (url?.protocol !== 'https:') throw wrong('link', 'This is not a link. It starts with https://');
+  if (link.length > LONGEST_LINK) throw wrong('link', 'This link is too long.');
+  if (url.username || url.password) throw wrong('link', 'Leave out the name and the password in front of the server.');
+  if (!portOk('web', Number(url.port || 443))) throw wrong('link', 'This port belongs to another kind of service.');
+  if (url.hostname === 'docs.google.com' && SHEET_PAGE.test(url.pathname))
+    throw wrong(
+      'link',
+      'This is the page on which people edit the sheet. Connect it as Google Sheets instead, or make a link with the steps below.',
+    );
+  // It is for a browser, and no server ever hears it
+  url.hash = '';
+  return url;
 }
 
 /** The same for files. At Amazon a role is borrowed, if this installation can. Everywhere else there is a key. */

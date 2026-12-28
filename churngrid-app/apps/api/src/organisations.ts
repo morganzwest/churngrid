@@ -1,8 +1,8 @@
 import { GROUP_ROLES, type Trip } from '@churngrid/auth';
 import {
+  APPROVED_KINDS,
   AUDIT_GROUPS,
   type AuditGroup,
-  BOOKS_KINDS,
   ColumnType,
   FIRST_ROLES,
   FileChoices,
@@ -253,14 +253,27 @@ const sources: Record<string, Route<unknown>> = {
     }),
     ({ connections }, place, form) => connections.start(inside(place), form),
   ),
+  'POST /connections/link': route(
+    'build',
+    z.strictObject({ link: z.string().max(10_000) }),
+    ({ connections }, place, form) => connections.link(inside(place), form),
+  ),
+  'POST /connections/again': route(
+    'build',
+    z.strictObject({ id: text, choices: FileChoices }),
+    async ({ connections }, place, form) => {
+      await connections.again(inside(place), form.id, form.choices);
+      return { started: true };
+    },
+  ),
   'POST /connections/approve': route(
     'build',
-    z.strictObject({ kind: z.enum(BOOKS_KINDS) }),
+    z.strictObject({ kind: z.enum(APPROVED_KINDS) }),
     ({ approvals }, place, form) => approvals.begin(inside(place), form.kind),
   ),
   'POST /connections/approved': route(
     'build',
-    z.strictObject({ code: z.string().min(1).max(2000), state: text, company: text.optional() }),
+    z.strictObject({ code: z.string().min(1).max(2000), state: text, company: z.string().max(10_000).optional() }),
     ({ approvals }, place, form) => approvals.finish(inside(place), form),
   ),
   'GET /connections/one': route('build', source, ({ connections }, place, form) =>

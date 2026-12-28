@@ -36,6 +36,8 @@ export const day = (given: string | null | undefined) => /^\d{4}-\d\d-\d\d/.exec
 export interface Company {
   id: string;
   name: string;
+  /** Whose approval it is, at a service that can only end all approvals of one person. */
+  account?: string;
 }
 /** Some invoices, and how many there are in all. */
 export interface Page {
@@ -46,9 +48,12 @@ export interface Page {
 /** More than this is not read. It is half the calls that the smallest plan of Xero allows in a day. */
 export const MOST_INVOICES = 500_000;
 
-/** One accounting system. Nothing here can change what is in it. */
-export interface Books {
-  /** Where the books are read, for the record of where a source leads. */
+/**
+ * A service where somebody approves ChurnGrid instead of giving it a password. Nothing here can change what is in it.
+ * The company is the one that was approved, or the sheet.
+ */
+export interface Service {
+  /** Where it is read, for the record of where a source leads. */
   host: string;
   /** The page on which somebody approves the app. */
   approval(app: App, back: string, state: string): string;
@@ -59,8 +64,11 @@ export interface Books {
   company(read: Read, tokens: Tokens, named?: string): Promise<Company | null>;
   /** Whether the company can still be read. */
   still(read: Read, company: string): Promise<boolean>;
-  /** Every invoice that was approved, a page at a time. With `newest` one page of the latest. */
-  invoices(read: Read, company: string, newest?: boolean): AsyncGenerator<Page>;
   /** Takes the approval back over there. */
   end(line: Line, app: App, tokens: Tokens, read: Read, company: string): Promise<void>;
+}
+/** One accounting system. */
+export interface Books extends Service {
+  /** Every invoice that was approved, a page at a time. With `newest` one page of the latest. */
+  invoices(read: Read, company: string, newest?: boolean): AsyncGenerator<Page>;
 }

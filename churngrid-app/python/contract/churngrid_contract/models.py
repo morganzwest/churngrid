@@ -1975,6 +1975,7 @@ class TableCompareResult(Message):
             "too-many-files",
             "open-to-anyone",
             "not-connected",
+            "web-page",
             "broken-off",
         ]
         | None
@@ -2007,6 +2008,7 @@ class TableCopyResult(Message):
             "too-many-files",
             "open-to-anyone",
             "not-connected",
+            "web-page",
             "broken-off",
         ]
         | None
@@ -2271,6 +2273,7 @@ class ConnectResult(Message):
             "too-many-files",
             "open-to-anyone",
             "not-connected",
+            "web-page",
             "broken-off",
         ]
         | None

@@ -1,5 +1,5 @@
 'use client';
-import { BOOKS, type BooksKind } from '@churngrid/contract';
+import { APPROVED, type ApprovedKind, type BooksKind } from '@churngrid/contract';
 import { Button, KeyValues, Message } from '@churngrid/ui';
 import { useEffect, useState } from 'react';
 import type { useDatabase } from './add-database.tsx';
@@ -22,9 +22,9 @@ const ALSO_READS: Record<BooksKind, string> = {
   sage: 'The reference you gave each contact, if you use one',
 };
 
-/** What ChurnGrid does in an accounting system, and the way there to approve it (FR-139). */
-export function BooksForm(props: {
-  kind: BooksKind;
+/** What ChurnGrid does over there, and the way to approve it in an accounting system or at Google (FR-139, FR-175). */
+export function ApprovalForm(props: {
+  kind: ApprovedKind;
   database: ReturnType<typeof useDatabase>;
   /** The source that is connected again. */
   source?: string;
@@ -34,7 +34,7 @@ export function BooksForm(props: {
   const { me } = useHere();
   const at = useAt();
   const { kind, source, database } = props;
-  const name = BOOKS[kind];
+  const name = APPROVED[kind];
   const [about, setAbout] = useState<AboutSignIn>();
   const [busy, setBusy] = useState(false);
   const [fault, setFault] = useState('');
@@ -68,12 +68,13 @@ export function BooksForm(props: {
   if (looking || connection?.status === 'ready')
     return (
       <p className="muted" role="status">
-        ChurnGrid is approved in {name}. Reading the newest invoices, which can take a minute.
+        ChurnGrid is approved in {name}. Reading {kind === 'sheets' ? 'the sheet' : 'the newest invoices'}, which can
+        take a minute.
       </p>
     );
   const why =
-    about && !about.books.includes(kind)
-      ? `${name} cannot be connected here yet. Ask whoever runs ChurnGrid for you to set it up. Until then, you can export your invoices and upload the file.`
+    about && !about.apps.includes(kind)
+      ? `${name} cannot be connected here yet. Ask whoever runs ChurnGrid for you to set it up. Until then, you can ${kind === 'sheets' ? 'publish the sheet as a CSV and add it as a link, or download it and upload the file' : 'export your invoices and upload the file'}.`
       : undefined;
   return (
     <div className="stack">
@@ -83,15 +84,33 @@ export function BooksForm(props: {
           {refused.text} To try again, connect once more below.
         </Message>
       )}
-      <p>You approve ChurnGrid inside {name}, so no password or key is typed or pasted here.</p>
+      <p>
+        {kind === 'sheets'
+          ? 'You approve ChurnGrid at Google and choose one sheet there, so no password is typed or pasted here.'
+          : `You approve ChurnGrid inside ${name}, so no password or key is typed or pasted here.`}
+      </p>
       <KeyValues
-        items={[
-          ['Copies', 'Sales invoices: who, how much, when due, when paid'],
-          ['Also reads', ALSO_READS[kind]],
-          ['Never copies', 'Bank details, bills you pay, payroll or journals'],
-          ['Never writes', `Nothing in ${name} is changed`],
-        ]}
+        items={
+          kind === 'sheets'
+            ? [
+                ['Copies', 'The one sheet you choose: every visible tab that holds a table'],
+                ['Never sees', 'Anything else in your Google Drive'],
+                ['Never writes', 'Nothing in the sheet is changed'],
+              ]
+            : [
+                ['Copies', 'Sales invoices: who, how much, when due, when paid'],
+                ['Also reads', ALSO_READS[kind]],
+                ['Never copies', 'Bank details, bills you pay, payroll or journals'],
+                ['Never writes', `Nothing in ${name} is changed`],
+              ]
+        }
       />
+      {kind === 'sheets' && (
+        <Message tone="info">
+          Google has no approval that only reads one file. Its page will say that ChurnGrid may also change the files
+          you choose. ChurnGrid never changes anything there, and stops any request of its own that would.
+        </Message>
+      )}
       {kind === 'quickbooks' && (
         <Message tone="info">
           QuickBooks has no approval that only reads. Its page will ask you to let ChurnGrid change your accounts too.

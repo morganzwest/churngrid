@@ -132,7 +132,7 @@ They are lines in `infra/.env`. After each change, give `cg up -d` **and replace
 | `CHURNGRID_OUTGOING`                               | The addresses that ChurnGrid connects from. It shows them to whoever has to let it through a firewall                                       |
 | `CHURNGRID_READS_AT_ONCE`                          | How many files or databases are read at the same time. Two, and each may need 4 GB                                                          |
 | `CHURNGRID_HUBSPOT_ID`, `CHURNGRID_HUBSPOT_SECRET` | Your app at HubSpot: [how to make it](../hubspot-app/README.md)                                                                             |
-| `CHURNGRID_BOOKS_APPS`                             | Your apps at [accounting systems](ACCOUNTING.md), on one line between single quotes: `'{"xero":{"id":"…","secret":"…"}}'`                   |
+| `CHURNGRID_BOOKS_APPS`                             | Your apps at [accounting systems](ACCOUNTING.md) and [Google](GOOGLE-SHEETS.md), on one line: `'{"xero":{"id":"…","secret":"…"}}'`          |
 | `CHURNGRID_AWS_ACCESS`                             | Who you are at Amazon, to read files with a role: `'{"arn":"…","accessKeyId":"…","secretAccessKey":"…"}'`                                   |
 | `CHURNGRID_EARLIER_KEY`                            | The key from before, while it is [being replaced](#a-suspected-break-in)                                                                    |
 | `CHURNGRID_HTTP_PORT`, `CHURNGRID_HTTPS_PORT`      | Other ports than 80 and 443. For HTTPS, put the port into `CHURNGRID_ADDRESS` too, and set `CHURNGRID_FRONT` to the same address without it |

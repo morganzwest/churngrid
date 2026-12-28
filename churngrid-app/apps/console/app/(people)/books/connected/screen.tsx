@@ -7,7 +7,7 @@ import { ask, type Refused } from '../../../../lib/ask.ts';
 import { cameFor } from '../../../../lib/books.tsx';
 import type { Me } from '../../../../lib/me.ts';
 
-/** Where an accounting system sends somebody back to. It has one address for every workspace, and `state` says which. */
+/** Where an accounting system or Google sends somebody back to. It has one address for every workspace, and `state` says which. */
 export function Screen() {
   const router = useRouter();
   const [problem, setProblem] = useState('');
@@ -19,13 +19,15 @@ export function Screen() {
     sent.current = true;
     const query = new URLSearchParams(location.search);
     const [code, state] = [query.get('code'), query.get('state') ?? ''];
-    // QuickBooks names the company here
-    const company = query.get('realmId') ?? undefined;
+    // QuickBooks names the company here, and Google the sheet
+    const company = query.get('realmId') ?? query.get('picked_file_ids') ?? undefined;
     // It has no business in the history of the browser
     history.replaceState(null, '', location.pathname);
     const [, org, workspace] = /^(org_\w{26})\.(ws_\w{26})\./.exec(state) ?? [];
     if (!org)
-      return setProblem('This page only works when your accounting system sends you here. Start from “Add a source”.');
+      return setProblem(
+        'This page only works when another service sends you here, after you approved ChurnGrid there. Start from “Add a source”.',
+      );
     const source = cameFor();
     const page = `/w/${workspace}/sources${source ? `/${source}` : ''}`;
     setBack({ to: page, name: source ? 'Back to the source' : 'Back to your sources' });
@@ -51,7 +53,7 @@ export function Screen() {
   }, [router]);
   return (
     <>
-      <h1>{problem ? 'Your accounts are not connected' : 'Connecting your accounts'}</h1>
+      <h1>{problem ? 'Nothing was connected' : 'Connecting'}</h1>
       {problem ? (
         <>
           <Message tone="bad">{problem}</Message>

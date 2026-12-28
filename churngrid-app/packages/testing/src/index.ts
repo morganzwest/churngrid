@@ -14,6 +14,7 @@ export {
   vaultServer,
 } from './containers.ts';
 export { makeDatabase } from './database.ts';
+export { type MadeUpSheet, madeUpSheet, startGoogle, startLinks } from './google.ts';
 export { type StandInHubSpot, startHubSpot } from './hubspot.ts';
 export { type JevAsked, startJev } from './jev.ts';
 export { type OidcFaults, type SamlFaults, type SamlSaid, StandInOidc, StandInSaml } from './providers.ts';

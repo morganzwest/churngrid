@@ -1,6 +1,6 @@
 'use client';
 import type { FileChoices, FileProfile, TableProfile } from '@churngrid/contract';
-import { BOOKS_KINDS, type ColumnType, isBooks } from '@churngrid/contract';
+import { BOOKS_KINDS, type ColumnType, isApproved } from '@churngrid/contract';
 import {
   Badge,
   Button,
@@ -16,12 +16,13 @@ import {
   TextField,
   useToast,
 } from '@churngrid/ui';
-import { Box, Database, FileUp, Flow, Receipt } from '@churngrid/ui/icons';
+import { Box, Database, File, FileUp, Flow, Link, Receipt } from '@churngrid/ui/icons';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { DatabaseForm, useDatabase } from './add-database.tsx';
 import { FileSteps, useAt, useFile } from './add-file.tsx';
-import { ask, goTo, type Refused, useForm } from './ask.ts';
-import { BooksForm } from './books.tsx';
+import { LinkForm } from './add-link.tsx';
+import { ask, goTo, Refused, useForm } from './ask.ts';
+import { ApprovalForm } from './books.tsx';
 import { useHere } from './inside.tsx';
 import { FLAGS, KINDS, many, number, share, TYPES } from './sources.ts';
 
@@ -46,17 +47,17 @@ const suggested = (found: FileProfile): ChosenTable[] =>
     columns: t.columns.map(({ name, type, writing, flag }) => ({ name, type, writing, keep: !flag })),
   }));
 
-/** One that was just approved in an accounting system, as the address says it. */
+/** One that was just approved over there, as the address says it. */
 export const approvedIn = (query: URLSearchParams) => {
   const [id, kind] = [query.get('connection') ?? '', query.get('kind') ?? ''];
-  return id && isBooks(kind) ? { id, kind } : undefined;
+  return id && isApproved(kind) ? { id, kind } : undefined;
 };
 
 /** The four moves of adding a source: its kind, the way in, the tables and a name (FR-32). */
 export function AddSource(props: {
   open: boolean;
   onClose: () => void;
-  /** Somebody is back from an accounting system, and goes on with this one. */
+  /** Somebody is back from approving this one, and goes on with it. */
   approved?: ReturnType<typeof approvedIn>;
   added: (source: string) => void;
 }) {
@@ -120,6 +121,13 @@ export function AddSource(props: {
               ...{ value, icon: Receipt, title: KINDS[value] },
               note: 'Sales invoices and when they were paid',
             })),
+            { value: 'sheets', icon: File, title: KINDS.sheets, note: 'One sheet that you choose at Google' },
+            {
+              value: 'link',
+              icon: Link,
+              title: KINDS.link,
+              note: 'An https address that gives the file',
+            },
             { value: 'file', icon: FileUp, title: 'Upload a file', note: 'XLSX, CSV, TSV, Parquet or JSON Lines' },
           ]}
         />
@@ -139,21 +147,25 @@ export function AddSource(props: {
       <p className="sr" role="status">
         {(upload || connection) && 'The tables are here. Choose what to copy.'}
       </p>
-      {kind && isBooks(kind) && !connection && <BooksForm kind={kind} database={database} after={after} />}
-      {kind && kind !== 'file' && !isBooks(kind) && (
+      {kind && isApproved(kind) && !connection && <ApprovalForm kind={kind} database={database} after={after} />}
+      {kind && kind !== 'file' && !isApproved(kind) && (
         // Kept behind the tables, so that going back does not mean typing everything again
         <div hidden={Boolean(connection)}>
-          <DatabaseForm kind={kind} database={database} />
+          {kind === 'link' ? <LinkForm database={database} /> : <DatabaseForm kind={kind} database={database} />}
         </div>
       )}
       {connection?.found && (
         <Choose
-          key={connection.id}
+          key={`${connection.id} ${JSON.stringify(connection.choices)}`}
           found={connection.found}
           name={connection.name}
           from={{ connection: connection.id }}
           done={done}
-        />
+        >
+          {(kind === 'sheets' || kind === 'link') && (
+            <ReadAgain found={connection.found} choices={connection.choices} again={database.again} />
+          )}
+        </Choose>
       )}
     </Dialog>
   );
@@ -437,20 +449,29 @@ function ReadAgain(props: {
   const [row, setRow] = useState(heading ? String(heading) : '');
   const [fault, setFault] = useState('');
   const field = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
   if (!found.separator && !found.encoding && !heading) return null;
-  const go = () => {
+  const go = async () => {
     const at = Number(row);
     if (heading && !(Number.isInteger(at) && at >= 1 && at <= 1000)) {
       setFault('Enter a row from 1 to 1,000.');
       return goTo(field.current);
     }
     setFault('');
-    return props.again({
+    setMessage('');
+    setBusy(true);
+    const again = props.again({
       ...choices,
       ...(found.separator && separator !== found.separator ? { separator: separator as ',' } : {}),
       ...(found.encoding && encoding !== found.encoding ? { encoding: encoding as 'utf-8' } : {}),
       ...(heading && at !== heading ? { heading_row: at } : {}),
     });
+    await again.catch((e) => {
+      if (!(e instanceof Refused)) throw e;
+      setMessage(e.message);
+    });
+    setBusy(false);
   };
   const same =
     separator === (found.separator ?? '') &&
@@ -459,6 +480,7 @@ function ReadAgain(props: {
   return (
     <details className="more">
       <summary>Not what you expected? Change how the file is read</summary>
+      {message && <Message tone="bad">{message}</Message>}
       <div className="fields">
         {found.separator && (
           <Field label="Between values">
@@ -477,7 +499,7 @@ function ReadAgain(props: {
         )}
       </div>
       <div className="row">
-        <Button onClick={go} why={same ? 'Change something above first.' : undefined}>
+        <Button onClick={go} busy={busy} why={same ? 'Change something above first.' : undefined}>
           Read it again
         </Button>
       </div>

@@ -178,13 +178,13 @@ export async function startBucket(trusts: (id: string) => Promise<boolean> | boo
       const role = form.get('RoleArn');
       const may = role === ROLES.open || (role === ROLES.good && (await trusts(form.get('ExternalId') ?? '')));
       const { keyId, secret } = OBJECT_KEY;
+      const said = (status: number, body: string) => ({ status, headers: {}, body, bytes: Buffer.from(body) });
       return may && asked.url === 'https://sts.eu-west-2.amazonaws.com/'
-        ? {
-            status: 200,
-            headers: {},
-            body: `<Credentials><AccessKeyId>${keyId}</AccessKeyId><SecretAccessKey>${secret}</SecretAccessKey><SessionToken>made-up</SessionToken></Credentials>`,
-          }
-        : { status: 403, headers: {}, body: '<Error><Code>AccessDenied</Code></Error>' };
+        ? said(
+            200,
+            `<Credentials><AccessKeyId>${keyId}</AccessKeyId><SecretAccessKey>${secret}</SecretAccessKey><SessionToken>made-up</SessionToken></Credentials>`,
+          )
+        : said(403, '<Error><Code>AccessDenied</Code></Error>');
     },
     stop: async () => {
       s3.destroy();

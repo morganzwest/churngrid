@@ -1,5 +1,5 @@
 'use client';
-import { BOOKS, can, isBooks, whoCan } from '@churngrid/contract';
+import { APPROVED, can, isApproved, isBooks, whoCan } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -21,9 +21,10 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DatabaseForm, OpenHubSpot, useDatabase } from '../../../../../lib/add-database.tsx';
 import { FileSteps, useAt, useFile } from '../../../../../lib/add-file.tsx';
+import { LinkForm } from '../../../../../lib/add-link.tsx';
 import { approvedIn } from '../../../../../lib/add-source.tsx';
 import { ask, Refused, useForm, valuesOf } from '../../../../../lib/ask.ts';
-import { BooksForm } from '../../../../../lib/books.tsx';
+import { ApprovalForm } from '../../../../../lib/books.tsx';
 import { Changed, Noted } from '../../../../../lib/changed.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
@@ -41,6 +42,10 @@ import {
 } from '../../../../../lib/sources.ts';
 import { ago, moment, momentHere } from '../../../../../lib/time.ts';
 import { Status } from '../screen.tsx';
+
+/** What somebody does when a source can no longer be read. */
+const again = (kind: SourcePage['kind']) =>
+  isApproved(kind) ? 'Connect again' : kind === 'link' ? 'Change the link' : 'Change the sign-in';
 
 export function Screen() {
   const { me, organisation, workspace, goal, to } = useHere();
@@ -140,9 +145,9 @@ export function Screen() {
     }
     setBusy(false);
   };
-  const books = isBooks(source.kind) ? BOOKS[source.kind] : undefined;
   const maps = questionsOf(source.tables);
   const several = maps.length > 1;
+  const approvedAt = isApproved(source.kind) ? APPROVED[source.kind] : undefined;
   const [use] = source.tables.flatMap((t) => t.usedBy);
   const wait = why ?? (syncing ? 'Wait until this copy has finished.' : undefined);
   return (
@@ -172,7 +177,7 @@ export function Screen() {
                     ? [{ label: 'Open HubSpot', icon: Flow, onSelect: () => router.push(`/w/${workspace.id}/hubspot`) }]
                     : [
                         {
-                          label: books ? 'Connect again' : 'Change the sign-in',
+                          label: again(source.kind),
                           icon: Key,
                           onSelect: () => setOpen('sign-in'),
                           why: wait,
@@ -211,7 +216,7 @@ export function Screen() {
             tone={source.status === 'failed' ? 'bad' : 'warn'}
             title={`${source.problem.title}.`}
             actions={
-              waiting || (books && !source.ended) ? (
+              waiting || ((approvedAt || source.kind === 'link') && !source.ended) ? (
                 <Button small why={why} busy={busy && !open} onClick={sync}>
                   Try now
                 </Button>
@@ -219,7 +224,7 @@ export function Screen() {
                 (source.kind === 'hubspot' && <OpenHubSpot small />) ||
                 (source.ended && (
                   <Button small why={why} onClick={() => setOpen('sign-in')}>
-                    Connect again
+                    {again(source.kind)}
                   </Button>
                 ))
               )
@@ -309,7 +314,7 @@ export function Screen() {
         open={open === 'remove'}
         onClose={() => setOpen(undefined)}
         title={`Remove ${source.name}?`}
-        about={`Its copies are deleted after 30 days. ${books ? `ChurnGrid can no longer read ${books} through it, and ends its approval there unless another source uses the same company. ` : ''}The audit trail stays.`}
+        about={`Its copies are deleted after 30 days. ${approvedAt ? `ChurnGrid can no longer read ${approvedAt} through it, and ends its approval there unless another source uses the same ${source.kind === 'sheets' ? 'Google account' : 'company'}. ` : ''}The audit trail stays.`}
         footer={
           <>
             <Button onClick={() => setOpen(undefined)}>Cancel</Button>
@@ -381,7 +386,7 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
             ? 'Paused until the change is settled.'
             : kind === 'hubspot'
               ? 'Paused until it can be read again. Press “Sync now” once HubSpot is connected.'
-              : `Paused until it can be read again. ${isBooks(source.kind) ? 'Connect it again' : 'Change the sign-in'}, or press “Sync now” once it works.`;
+              : `Paused until it can be read again. ${again(source.kind)}, or press “Sync now” once it works.`;
   return (
     <Card title="Schedule">
       <div className="fields even">
@@ -518,7 +523,9 @@ function Reconnect({ open, source, approved, onClose, done }: Part & { approved:
   }, [approved, resume]);
   const ready = open && connection?.status === 'ready' ? connection.id : '';
   const id = source.id;
-  const books = isBooks(source.kind) ? BOOKS[source.kind] : undefined;
+  const { kind } = source;
+  const approvedAt = isApproved(kind) ? APPROVED[kind] : undefined;
+  const what = kind === 'link' ? 'link' : 'sign-in';
   const asked = useRef('');
   useEffect(() => {
     if (!ready || asked.current === ready) return;
@@ -529,9 +536,9 @@ function Reconnect({ open, source, approved, onClose, done }: Part & { approved:
         setAfter(undefined);
         onClose();
         say(
-          books
-            ? `${books} is connected again, and the invoices are being copied`
-            : 'The new sign-in works, and the tables are being copied',
+          approvedAt
+            ? `${approvedAt} is connected again, and ${isBooks(kind) ? 'the invoices are' : 'the sheet is'} being copied`
+            : `The new ${what} works, and the tables are being copied`,
         );
         await done();
       },
@@ -540,7 +547,7 @@ function Reconnect({ open, source, approved, onClose, done }: Part & { approved:
         setAfter(e.problem.errors?.[0] ?? { field: 'host', message: e.message });
       },
     );
-  }, [ready, at, id, books, me.token, drop, onClose, say, done]);
+  }, [ready, at, id, approvedAt, kind, what, me.token, drop, onClose, say, done]);
   const close = () => {
     drop();
     setAfter(undefined);
@@ -551,14 +558,16 @@ function Reconnect({ open, source, approved, onClose, done }: Part & { approved:
       open={open}
       onClose={close}
       wide
-      title={books ? `Connect ${books} again` : 'Change the sign-in'}
-      about={`${source.kind === 'sage' ? `Sign in to Sage as somebody who can open only “${source.detail}”.` : books ? `Choose “${source.detail}” there.` : 'It is tried first, and must lead to the same tables.'} The copies so far stay as they are.`}
+      title={approvedAt ? `Connect ${approvedAt} again` : again(kind)}
+      about={`${kind === 'sage' ? `Sign in to Sage as somebody who can open only “${source.detail}”.` : approvedAt ? `Choose “${source.detail}” there.` : 'It is tried first, and must lead to the same tables.'} The copies so far stay as they are.`}
       footer={<Button onClick={close}>Close</Button>}
     >
-      {isBooks(source.kind) ? (
-        <BooksForm kind={source.kind} database={database} source={id} after={after?.message} />
+      {isApproved(kind) ? (
+        <ApprovalForm kind={kind} database={database} source={id} after={after?.message} />
+      ) : kind === 'link' ? (
+        <LinkForm database={database} after={after?.message} />
       ) : (
-        source.kind !== 'file' && <DatabaseForm kind={source.kind} database={database} source={id} after={after} />
+        kind !== 'file' && <DatabaseForm kind={kind} database={database} source={id} after={after} />
       )}
     </Dialog>
   );

@@ -1,5 +1,5 @@
 import type { ColumnFlag, ColumnType, FileChoices, FileProfile, Refusal } from '@churngrid/contract';
-import { BOOKS, type BooksKind } from '@churngrid/contract';
+import { APPROVED, type ApprovedKind } from '@churngrid/contract';
 import { CircleAlert, CircleCheck, Refresh, TriangleAlert } from '@churngrid/ui/icons';
 
 /** What the API says about a source. Times arrive as text. */
@@ -51,7 +51,7 @@ interface NewColumn {
 export interface SourcePage extends Omit<SourceRow, 'tables'> {
   every: keyof typeof EVERY;
   dueAt: string | null;
-  /** An accounting system does not let ChurnGrid in, so somebody has to approve it again. */
+  /** Nothing can be copied until somebody approves it again, or pastes another link. */
   ended: boolean;
   /** What has to be settled before it is copied again. */
   change: {
@@ -104,8 +104,8 @@ export interface AboutSignIn {
   /** Whether this installation has an app at HubSpot, and the account that the workspace is connected to. */
   hubspot: { app: boolean; connected: { account: string; portal: number } | null };
   now: Known | null;
-  /** The accounting systems in which this installation has an app. */
-  books: BooksKind[];
+  /** Where this installation has an app that somebody can approve. */
+  apps: ApprovedKind[];
 }
 export interface ConnectionState {
   id: string;
@@ -113,6 +113,7 @@ export interface ConnectionState {
   status: 'testing' | 'ready' | 'refused' | 'used';
   problem: { field: string; refusal: Refusal } | null;
   found: FileProfile | null;
+  choices: FileChoices;
 }
 
 export const KINDS = {
@@ -122,7 +123,8 @@ export const KINDS = {
   sqlserver: 'SQL Server',
   s3: 'Amazon S3 or compatible',
   hubspot: 'HubSpot',
-  ...BOOKS,
+  ...APPROVED,
+  link: 'CSV from a link',
 } as const;
 export const EVERY = {
   hour: 'Every hour',

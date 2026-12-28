@@ -1,9 +1,11 @@
 import {
-  BOOKS,
+  APPROVED,
   type ColumnPlan,
   type ColumnType,
   Fault,
+  isApproved,
   isBooks,
+  isFetched,
   newId,
   PORTS,
   type Refusal,
@@ -21,7 +23,7 @@ import type { Copies, Row } from './copies.ts';
 import { guessKeys } from './keys.ts';
 import { type Manifest, placeOf, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
-import { problemOf } from './problems.ts';
+import { needsSomebody } from './problems.ts';
 import { lookOf, mine, useUpload } from './uploads.ts';
 import { gone, wrong } from './wrong.ts';
 
@@ -81,7 +83,7 @@ export interface SourcePage extends Omit<SourceRow, 'tables'> {
   every: Every;
   /** Null when nothing is planned, also because something has to be put right first. */
   dueAt: Date | null;
-  /** An accounting system does not let ChurnGrid in, so somebody has to approve it again. */
+  /** Nothing can be copied until somebody approves it again, or pastes another link. */
   ended: boolean;
   /** What has to be settled before it is copied again. */
   change: { id: string; tables: ({ id: string; label: string } & TableChange)[] } | null;
@@ -169,9 +171,7 @@ export class Sources {
       ...found.base,
       every,
       dueAt,
-      ended:
-        isBooks(kind) &&
-        found.source.problem?.title === problemOf('sign-in-refused', { kind, username: '' }).refusal.title,
+      ended: needsSomebody(kind, found.source.problem),
       change:
         changed &&
         (await this.#changes(tenant, id, changed, found.tables).then(
@@ -224,7 +224,12 @@ export class Sources {
         throw new Fault('the-form-has-problems', 'These are not the tables that were found. Add the source again.');
       if (!t.columns.some((c) => c.keep))
         throw wrong('tables', `Keep at least one column${known.name ? ` of “${known.name}”` : ''}.`);
-      return { id: newId('table'), label: known.name ?? stem(from.detail), known, columns: t.columns };
+      return {
+        id: newId('table'),
+        label: known.name ?? (from.kind === 'link' ? name : stem(from.detail)),
+        known,
+        columns: t.columns,
+      };
     });
     const keys = guessKeys(
       chosen.map((t) => ({
@@ -447,26 +452,35 @@ export class Sources {
       const source = await here(tx, form.id);
       if (source.kind !== next.kind) throw gone();
       const lost = (await tables_(tx, form.id)).find((t) => !next.found.tables.some((f) => f.name === t.name));
-      if (lost) throw wrong('database', `There is no table called “${lost.label}” here that the sign-in may read.`);
+      if (lost)
+        throw isFetched(source.kind)
+          ? wrong('link', `There is no table called “${lost.label}” here.`)
+          : wrong('database', `There is no table called “${lost.label}” here that the sign-in may read.`);
       await claim(tx, form.id);
       const [old] = await tx
         .select()
         .from(connections)
         .where(eq(connections.id, source.connectionId ?? ''));
-      if (old && isBooks(old.kind) && old.username !== next.company)
+      if (old && isApproved(old.kind) && old.username !== next.company)
         throw new Fault(
           'not-allowed',
-          `This source is “${old.database}” in ${BOOKS[old.kind]}, and you approved “${next.detail}”. Connect the same company, or add the other one as a source of its own.`,
+          `This source is “${old.database}” in ${APPROVED[old.kind]}, and you approved “${next.detail}”. Connect the same ${old.kind === 'sheets' ? 'sheet' : 'company'}, or add the other one as a source of its own.`,
         );
       await tx.update(sources).set({ detail: next.detail }).where(eq(sources.id, form.id));
       // It may be another database, where the last copy says nothing about what has changed
       await tx.update(sourceTables).set({ synced: null }).where(eq(sourceTables.sourceId, form.id));
+      // What somebody corrected in the first preview goes on (FR-177)
+      if (old) await tx.update(connections).set({ choices: old.choices }).where(eq(connections.id, form.connection));
       await next.take(tx, form.id);
       // The approval is the same one over there, so it is not given back
       if (old) await forget(this.#o, tx, tenant, old);
       await append(tx, tenant, {
         type: 'source.changed',
-        text: isBooks(source.kind) ? `${BOOKS[source.kind]} connected again` : 'Sign-in changed',
+        text: isApproved(source.kind)
+          ? `${APPROVED[source.kind]} connected again`
+          : source.kind === 'link'
+            ? 'Link changed'
+            : 'Sign-in changed',
         ref: form.id,
       });
     });
@@ -600,7 +614,7 @@ function nameOf(given: string): string {
   return name;
 }
 const where = (c: Connection) => {
-  if (isBooks(c.kind)) return c.database;
+  if (isApproved(c.kind) || c.kind === 'link') return c.database;
   if (c.kind === 's3') return `s3://${c.database}/${c.folder}`.slice(0, 300);
   if (c.kind === 'hubspot') return `${c.username} (account ${c.database})`.slice(0, 300);
   return `${c.host}${c.port === PORTS[c.kind] ? '' : `:${c.port}`} / ${c.database}`.slice(0, 300);

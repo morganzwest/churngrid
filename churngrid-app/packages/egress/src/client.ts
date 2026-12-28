@@ -1,4 +1,4 @@
-import { request as httpRequest, validateHeaderValue } from 'node:http';
+import { request as httpRequest, type IncomingMessage, validateHeaderValue } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
@@ -39,23 +39,35 @@ export interface Answer {
   status: number;
   headers: Record<string, string | string[] | undefined>;
   body: string;
+  /** The same as it came, for what is no text. */
+  bytes: Buffer;
 }
 
+/** What a link to a file gave (FR-176). */
+export interface Download {
+  status: number;
+  headers: Answer['headers'];
+  body: AsyncIterable<Buffer>;
+}
+const DOWNLOAD = { redirects: 5, most: 200 * 1024 * 1024, whole: 10 * 60_000 };
+
 /**
- * Somebody's books are only ever read, whatever an approval would allow (FR-139). The guard cannot see inside a
- * connection, so this is where a call that would write is stopped, whoever wrote it.
+ * Somebody's books and sheets are only ever read, whatever an approval would allow (FR-139, FR-175). The guard cannot
+ * see inside a connection, so this is where a call that would write is stopped, whoever wrote it. Not every address of
+ * Google's is here, because keys of an installation may be kept there.
  */
-const BOOKS = /(^|\.)(xero|intuit|sage|sageone)\.com\.?$/;
-/** Asks for tokens or gives an approval back, which is no part of the books. */
+const THEIRS = /(^|\.)(xero|intuit|sage|sageone)\.com\.?$|^(www|drive|sheets|oauth2)\.googleapis\.com\.?$/;
+/** Asks for tokens or gives an approval back, which is no part of what is read. */
 const APPROVALS = [
   /^POST identity\.xero\.com\/connect\/token$/,
   /^DELETE api\.xero\.com\/Connections\/[0-9a-f-]{36}$/,
   /^POST oauth\.platform\.intuit\.com\/oauth2\/v1\/tokens\/bearer$/,
   /^POST developer\.api\.intuit\.com\/v2\/oauth2\/tokens\/revoke$/,
   /^POST oauth\.accounting\.sage\.com\/(token|revoke)$/,
+  /^POST oauth2\.googleapis\.com\/(token|revoke)$/,
 ];
 const wouldWrite = (method: string, host: string, path: string) =>
-  BOOKS.test(host) && method !== 'GET' && !APPROVALS.some((one) => one.test(`${method} ${host}${path}`));
+  THEIRS.test(host) && method !== 'GET' && !APPROVALS.some((one) => one.test(`${method} ${host}${path}`));
 
 /** The way out for the API and the worker. Everything goes through the guard. */
 export class Outside {
@@ -121,6 +133,56 @@ export class Outside {
 
   /** One HTTPS request. A redirect is an error, because it would lead somewhere that was not agreed. */
   async send(behalf: Behalf, r: Outgoing, most = 10 * 1024 * 1024): Promise<Answer> {
+    const { answer, stop, stopped } = await this.#open(behalf, r, this.#wait);
+    const status = answer.statusCode ?? 0;
+    if (status >= 300 && status < 400) throw stop('redirect-refused');
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of whole(answer, stop, stopped)) {
+      size += chunk.length;
+      if (size > most) throw stop('answer-too-large');
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.concat(chunks);
+    return { status, headers: answer.headers, body: bytes.toString('utf8'), bytes };
+  }
+
+  /**
+   * Fetches the file that somebody gave a link to. Shared files are often behind another address, so this is the one
+   * place where a redirect is followed (SEC-21). Each goes past the guard like the first, and takes nothing along.
+   */
+  async download(behalf: Behalf, link: string, limits: Partial<typeof DOWNLOAD> = {}): Promise<Download> {
+    const { redirects, most, whole: wait } = { ...DOWNLOAD, ...limits };
+    const until = Date.now() + wait;
+    let url = link;
+    for (let i = 0; i <= redirects; i++) {
+      const left = until - Date.now();
+      if (left <= 0) throw new EgressError('timed-out', true);
+      const asked = { method: 'GET', url, headers: { accept: '*/*', 'user-agent': 'ChurnGrid' } };
+      const { answer, stop, stopped } = await this.#open(behalf, asked, this.#wait, left);
+      const { statusCode: status = 0, headers } = answer;
+      if (status >= 300 && status < 400) {
+        stop('redirect-refused');
+        const next = headers.location ?? '';
+        if (!URL.canParse(next, url) || new URL(next, url).protocol !== 'https:') break;
+        url = new URL(next, url).href;
+        continue;
+      }
+      async function* body() {
+        let size = 0;
+        for await (const chunk of whole(answer, stop, stopped)) {
+          size += chunk.length;
+          if (size > most) throw stop('answer-too-large');
+          yield chunk;
+        }
+      }
+      return { status, headers, body: body() };
+    }
+    throw new EgressError('redirect-refused', true);
+  }
+
+  /** As far as the first of the answer. It ends when nothing comes for a while, or after `all` whatever comes. */
+  async #open(behalf: Behalf, r: Outgoing, quiet: number, all = quiet) {
     const url = URL.canParse(r.url) ? new URL(r.url) : undefined;
     if (url?.protocol !== 'https:' || url.username || url.password) throw new EgressError('address-not-valid');
     const host = url.hostname.replace(/^\[|\]$/g, '');
@@ -133,14 +195,18 @@ export class Outside {
     const method = r.method ?? 'POST';
     if (wouldWrite(method, host, url.pathname)) throw new EgressError('would-write');
     const socket = await this.connect(behalf, 'web', host, Number(url.port || 443));
-    return new Promise((done, fail) => {
-      let sent = false;
-      const stop = (problem: EgressProblem) => {
-        fail(new EgressError(problem, sent));
+    return new Promise<Opened>((done, fail) => {
+      let [sent, answered] = [false, false];
+      let over: EgressError | undefined;
+      const stop: Stop = (problem) => {
+        over ??= new EgressError(problem, sent);
+        clearTimeout(timer);
+        fail(over);
         asked.destroy();
         socket.destroy();
+        return over;
       };
-      const timer = setTimeout(() => stop('timed-out'), this.#wait);
+      const timer = setTimeout(() => stop('timed-out'), all);
       const tls = tlsConnect({
         socket,
         // The name is still checked against the certificate, although the guard chose the address
@@ -152,32 +218,42 @@ export class Outside {
       tls.on('secureConnect', () => {
         sent = true;
       });
-      tls.on('error', () => stop('certificate-refused'));
-      const asked = httpsRequest(url, { method, headers: r.headers, createConnection: () => tls });
+      tls.on('error', () => stop(sent ? 'connection-failed' : 'certificate-refused'));
+      if (quiet < all) tls.setTimeout(quiet, () => stop('timed-out'));
+      const asked = httpsRequest(url, {
+        ...{ method, headers: r.headers, createConnection: () => tls },
+        // Otherwise the server is told that somebody came to port 80 for it, and some send people there
+        defaultPort: 443,
+      });
       asked.on('response', (answer) => {
-        const status = answer.statusCode ?? 0;
-        if (status >= 300 && status < 400) return stop('redirect-refused');
-        const chunks: Buffer[] = [];
-        let size = 0;
-        answer.on('data', (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > most) return stop('answer-too-large');
-          chunks.push(chunk);
-        });
-        answer.on('error', () => stop('connection-failed'));
-        answer.on('end', () => {
-          clearTimeout(timer);
-          done({ status, headers: answer.headers, body: Buffer.concat(chunks).toString('utf8') });
-          tls.destroy();
-        });
+        answered = true;
+        done({ answer, stop, stopped: () => over });
       });
       asked.on('error', () => stop('connection-failed'));
-      asked.on('close', () => {
-        clearTimeout(timer);
-        // Some answers end without another word, such as 101 for a change of protocol. After any other this does nothing
-        stop('connection-failed');
-      });
+      // Some answers end without another word, such as 101 for a change of protocol. After any other this does nothing,
+      // because some of it may still wait to be read
+      asked.on('close', () => answered || stop('connection-failed'));
       asked.end(r.body);
     });
+  }
+}
+type Stop = (problem: EgressProblem) => EgressError;
+interface Opened {
+  answer: IncomingMessage;
+  /** Hangs up. Gives back what went wrong first. */
+  stop: Stop;
+  stopped: () => EgressError | undefined;
+}
+
+/** Every piece of an answer. One that breaks off is an error, and whoever stops half way hangs up. */
+async function* whole(answer: IncomingMessage, stop: Stop, stopped: Opened['stopped']): AsyncGenerator<Buffer> {
+  try {
+    yield* answer;
+    // An answer that was let go of ends as if that were all of it
+    if (stopped() || !answer.complete) throw stop('connection-failed');
+  } catch {
+    throw stop('connection-failed');
+  } finally {
+    stop('connection-failed');
   }
 }

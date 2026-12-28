@@ -9,6 +9,7 @@ import {
   type FilePass,
   type FileProfile,
   isBooks,
+  isFetched,
   type JobClaims,
   LookResult,
   MOST_PARTS,
@@ -46,7 +47,7 @@ import { blockedIn } from './blocked.ts';
 import { many } from './catalogue.ts';
 import { changeOf, noted, retyped, type TableChange } from './changes.ts';
 import { type Connection, countTry, leftAlone, passFor, removeConnection } from './connections.ts';
-import { gather, INVOICES } from './invoices.ts';
+import { gather, INVOICES } from './fetched.ts';
 import { dropLater, newInTables } from './later.ts';
 import { type Manifest, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
@@ -91,20 +92,20 @@ export async function askService(
 export const ask = (o: Parts, work: Work, input: object, progress: (percent: number) => void) =>
   askService(o.reader, o.tokens, work, { for: 'reader', kind: 'read' }, input, progress);
 /**
- * The same, about invoices that were fetched a moment ago. It waits here for a place, because a job that begins again
- * would fetch them all again, and could use up every call that the service allows in a day.
+ * The same, about something that was fetched a moment ago. It waits here for a place, because a job that begins again
+ * would fetch it all again, and could use up every call that a service allows in a day.
  */
-const askOfBooks: typeof ask = async (o, work, input, progress) => {
-  // They come first, and this is the second half
-  const half = (percent: number) => progress(50 + percent / 2);
+const askOfFetched: typeof ask = async (o, work, input, progress) => {
   for (const until = Date.now() + WAITING; ; )
     try {
-      return await ask(o, work, input, half);
+      return await ask(o, work, input, progress);
     } catch (error) {
       if (!(error instanceof NotYet) || Date.now() > until) throw error;
       await pause(2000, undefined, { signal: work.signal });
     }
 };
+/** Invoices come a page at a time, and that is the first half. */
+const half = (progress: (percent: number) => void) => (percent: number) => progress(50 + percent / 2);
 /** Less than the hour for which the reader may open their file. */
 const WAITING = 45 * 60 * 1000;
 const text = (value: Json | undefined) => String(value ?? '');
@@ -153,9 +154,13 @@ const connect = (o: Parts): Handler => ({
     const id = text(refs.connection);
     const [row] = await o.db.withTenant(tenant, (tx) => tx.select().from(connections).where(eq(connections.id, id)));
     if (row?.status !== 'testing') throw new CannotDo('This connection is no longer here.');
-    const looked = isBooks(row.kind) ? newest(o, work, row) : signIn(o, work, row);
-    const { found, failed }: ConnectResult = await looked.catch(noConnection);
-    const problem = failed && problemOf(failed, row);
+    const looked = isBooks(row.kind)
+      ? newest(o, work, row)
+      : isFetched(row.kind)
+        ? firstLook(o, work, row)
+        : signIn(o, work, row);
+    const { found, failed, refused }: ConnectResult & LookResult = await looked.catch(noConnection);
+    const problem = refused ? { ...problemOf('broken-off', row), refusal: refused } : failed && problemOf(failed, row);
     if (found) await write(o, tenant, { kind: 'look', of: id, number: 1 }, found);
     return {
       save: async (tx) => {
@@ -193,7 +198,8 @@ async function signIn(o: Parts, work: Work, row: Connection): Promise<ConnectRes
 /** The newest invoices, to show what there is. */
 async function newest(o: Parts, work: Work, row: Connection): Promise<ConnectResult> {
   const { file, of } = await gather(o, work, row, true);
-  const { found } = LookResult.parse(await askOfBooks(o, work, { do: 'look', file, choices: {} }, work.progress));
+  const looked = await askOfFetched(o, work, { do: 'look', file, choices: {} }, half(work.progress));
+  const { found } = LookResult.parse(looked);
   await arrived(o, work, row);
   const [table] = found?.tables ?? [];
   if (!found || !table) throw new Error('Our own file could not be read');
@@ -205,9 +211,18 @@ async function newest(o: Parts, work: Work, row: Connection): Promise<ConnectRes
   }));
   return { found: { ...found, tables: [{ ...table, name: INVOICES, columns, ...about }] } };
 }
-/** The reader has them, and nothing of them stays outside the copy. */
+/** A sheet or a file behind a link is shown like one that somebody uploads. */
+async function firstLook(o: Parts, work: Work, row: Connection): Promise<LookResult> {
+  try {
+    const { file } = await gather(o, work, row);
+    return LookResult.parse(await askOfFetched(o, work, { do: 'look', file, choices: row.choices }, work.progress));
+  } finally {
+    await arrived(o, work, row);
+  }
+}
+/** The reader has it, and nothing of it stays outside the copy. */
 const arrived = (o: Parts, work: Work, row: Connection) =>
-  o.store.remove(work.tenant, { kind: 'invoices', connection: row.id });
+  o.store.remove(work.tenant, { kind: 'fetched', connection: row.id });
 /** When it had failed before anybody asked the reader. */
 const noConnection = (error: unknown): { failed: ConnectProblem } => {
   if (error instanceof CannotConnect) return { failed: error.failed };
@@ -306,16 +321,19 @@ const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean,
   }),
   ask,
 });
-const fromBooks = (o: Parts, work: Work, row: Connection): Ask => {
-  let file: FilePass | undefined;
+/** Out of one file for every table, so that all of them are of the same moment. */
+const fromFetched = (o: Parts, work: Work, row: Connection): Ask => {
+  let fetched: ReturnType<typeof gather> | undefined;
+  const books = isBooks(row.kind);
+  const which = async (table: Table) => {
+    fetched ??= gather(o, work, row);
+    // The invoices are ours, and are one table without a name
+    return { file: (await fetched).file, choices: row.choices, table: books ? null : table.name };
+  };
   return {
-    async copy(_, plan) {
-      ({ file } = await gather(o, work, row));
-      return { do: 'copy', file, choices: {}, table: null, plan };
-    },
-    // Of the same rows
-    compare: async (_, how) => ({ do: 'compare', file, choices: {}, table: null, ...how }),
-    ask: askOfBooks,
+    copy: async (table, plan) => ({ do: 'copy', ...(await which(table)), plan }),
+    compare: async (table, how) => ({ do: 'compare', ...(await which(table)), ...how }),
+    ask: (o, work, input, progress) => askOfFetched(o, work, input, books ? half(progress) : progress),
   };
 };
 /** For the reader, to look into parts of an earlier copy. */
@@ -343,60 +361,64 @@ const copy = (o: Parts, copied: Copied): Handler => ({
     const tables: Record<string, Done> = {};
     const changes: { id: string; number: number; label: string; missing: string[]; retyped: string[] }[] = [];
     const accept = (refs.accept ?? {}) as Record<string, string[]>;
-    for (const [i, table] of from.tables.entries()) {
-      const before = last?.tables[table.id]?.at;
-      const how = upload
-        ? fromFile(o, tenant, upload, refs)
-        : isBooks(connection.kind)
-          ? fromBooks(o, work, connection)
-          : fromDatabase(o, work, connection, last?.shape === from.shape.number, before);
-      const outcome = await work.stage<Outcome>(table.id, async () => {
-        const made = await copyTable(o, work, {
-          snapshot,
-          table,
-          how,
-          columns: from.shape.tables[table.id] ?? [],
-          before,
-          accepted: accept[table.id] ?? [],
-          change: { kind: 'look', of: id, number: i + 1 },
-          progress: (percent) => work.progress((100 * i + percent) / from.tables.length),
-        })
-          .catch(noConnection)
-          .finally(() => connection && isBooks(connection.kind) && arrived(o, work, connection));
-        if (refs.auto && 'failed' in made && PASSING.includes(made.failed)) {
-          // For whoever looks at the source meanwhile, and for the end if it never works
-          const { refusal: problem } = problemOf(made.failed, connection);
-          await o.db.withTenant(tenant, (tx) => tx.update(sources).set({ problem }).where(eq(sources.id, id)));
-          throw new TryAgain(problem.title);
+    const fetched =
+      connection && (isBooks(connection.kind) || isFetched(connection.kind))
+        ? fromFetched(o, work, connection)
+        : undefined;
+    try {
+      for (const [i, table] of from.tables.entries()) {
+        const before = last?.tables[table.id]?.at;
+        const how = upload
+          ? fromFile(o, tenant, upload, refs)
+          : (fetched ?? fromDatabase(o, work, connection, last?.shape === from.shape.number, before));
+        const outcome = await work.stage<Outcome>(table.id, async () => {
+          const made = await copyTable(o, work, {
+            snapshot,
+            table,
+            how,
+            columns: from.shape.tables[table.id] ?? [],
+            before,
+            accepted: accept[table.id] ?? [],
+            change: { kind: 'look', of: id, number: i + 1 },
+            progress: (percent) => work.progress((100 * i + percent) / from.tables.length),
+          }).catch(noConnection);
+          if (refs.auto && 'failed' in made && PASSING.includes(made.failed)) {
+            // For whoever looks at the source meanwhile, and for the end if it never works
+            const { refusal: problem } = problemOf(made.failed, connection);
+            await o.db.withTenant(tenant, (tx) => tx.update(sources).set({ problem }).where(eq(sources.id, id)));
+            throw new TryAgain(problem.title);
+          }
+          return made;
+        });
+        if ('done' in outcome) {
+          tables[table.id] = outcome.done;
+          continue;
         }
-        return made;
-      });
-      if ('done' in outcome) {
-        tables[table.id] = outcome.done;
-        continue;
+        // The others are looked at too, so that everything can be settled in one go
+        if ('missing' in outcome) {
+          changes.push({ id: table.id, number: i + 1, label: table.label, ...outcome });
+          continue;
+        }
+        // One table that cannot be copied means no copy at all. The last good one stays in use (FR-45)
+        await o.store.removeCopy(tenant, snapshot);
+        const failed = 'failed' in outcome ? outcome.failed : undefined;
+        const problem = 'refused' in outcome ? outcome.refused : problemOf(outcome.failed, connection).refusal;
+        return {
+          save: async (tx) => {
+            if (connection) await countTry(tx, tenant, connection, failed);
+            await tx
+              .update(sources)
+              // Asking again every night with a password that is wrong could lock the account
+              .set({ status: 'failed', problem, ...(failed === 'sign-in-refused' ? { dueAt: null } : {}) })
+              .where(eq(sources.id, id));
+            await tell(tx, tenant, { kind: 'source.failed', ref: id });
+            await over(tx, id, 'source.changed');
+            await append(tx, tenant, { type: 'source.failed', text: `Copying failed: ${problem.title}`, ref: id });
+          },
+        };
       }
-      // The others are looked at too, so that everything can be settled in one go
-      if ('missing' in outcome) {
-        changes.push({ id: table.id, number: i + 1, label: table.label, ...outcome });
-        continue;
-      }
-      // One table that cannot be copied means no copy at all. The last good one stays in use (FR-45)
-      await o.store.removeCopy(tenant, snapshot);
-      const failed = 'failed' in outcome ? outcome.failed : undefined;
-      const problem = 'refused' in outcome ? outcome.refused : problemOf(outcome.failed, connection).refusal;
-      return {
-        save: async (tx) => {
-          if (connection) await countTry(tx, tenant, connection, failed);
-          await tx
-            .update(sources)
-            // Asking again every night with a password that is wrong could lock the account
-            .set({ status: 'failed', problem, ...(failed === 'sign-in-refused' ? { dueAt: null } : {}) })
-            .where(eq(sources.id, id));
-          await tell(tx, tenant, { kind: 'source.failed', ref: id });
-          await over(tx, id, 'source.changed');
-          await append(tx, tenant, { type: 'source.failed', text: `Copying failed: ${problem.title}`, ref: id });
-        },
-      };
+    } finally {
+      if (fetched) await arrived(o, work, connection as Connection);
     }
     if (changes.length > 0) {
       await o.store.removeCopy(tenant, snapshot);

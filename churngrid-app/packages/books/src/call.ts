@@ -2,7 +2,7 @@ import { type Answer, type Behalf, EgressError, type Outside } from '@churngrid/
 import { z } from 'zod';
 
 /**
- * Why an accounting system did not do as it was asked. `ended`: the approval was taken back or has run out. `denied`: it
+ * Why a service that somebody approved did not do as it was asked. `ended`: the approval was taken back or has run out. `denied`: it
  * does not let us read this. `app`: it does not accept the app of this installation. `busy`: too many calls. `away`: it
  * cannot be reached. `unclear`: it said something else than its documentation. `changed`: something was removed while we
  * read, so all of it has to be read again. `too-many`: there is more than is read in one go.
@@ -13,7 +13,7 @@ export class BooksError extends Error {
   override readonly name = 'BooksError';
   readonly problem: BooksProblem;
   constructor(problem: BooksProblem) {
-    super(`The accounting system: ${problem}`);
+    super(`The approved service: ${problem}`);
     this.problem = problem;
   }
 }
@@ -36,10 +36,13 @@ const token = z
   .regex(/^[\x21-\x7e]+$/);
 const Given = z.object({
   access_token: token,
-  refresh_token: token,
+  // Google leaves it out when the one from before goes on
+  refresh_token: token.optional(),
   expires_in: z.number().positive(),
 });
-/** Reads one address of the books with a token that works, however long all of it takes. */
+/** What a file is asked for as. Everything else is JSON. */
+export const FILE = z.instanceof(Uint8Array);
+/** Reads one address with a token that works, however long all of it takes. */
 export type Read = <T>(url: string, shape: z.ZodType<T>, headers?: Record<string, string>) => Promise<T>;
 
 /** One answer holds up to a thousand invoices. */
@@ -51,7 +54,7 @@ const TRIES_AWAY = 4;
 const PATIENCE = 90;
 const USUAL = 60;
 
-/** The two things that are ever said to an accounting system. Neither of them can write to the books (FR-139). */
+/** The two things that are ever said to such a service. Neither of them can write there (FR-139, FR-175). */
 export class Line {
   readonly #outside: Pick<Outside, 'send'>;
   readonly behalf: Behalf;
@@ -60,7 +63,7 @@ export class Line {
     this.behalf = behalf;
   }
 
-  /** Asks for tokens, with the app's own name and secret. Sage wants those in the form, and the others in a header. */
+  /** Asks for tokens, with the app's own name and secret. Sage and Google want those in the form. */
   async tokens(url: string, app: App, form: Record<string, string>, where?: 'form'): Promise<Tokens> {
     const answer = await this.#send({
       method: 'POST',
@@ -73,7 +76,8 @@ export class Line {
       body: new URLSearchParams(where ? { client_id: app.id, client_secret: app.secret, ...form } : form).toString(),
     });
     if (answer.status === 200) {
-      const { access_token, refresh_token, expires_in } = understood(answer, Given);
+      const { access_token, refresh_token = form.refresh_token, expires_in } = understood(answer, Given);
+      if (!refresh_token) throw new BooksError('unclear');
       return { access: access_token, refresh: refresh_token, until: Date.now() + expires_in * 1000 };
     }
     // Anything else, such as a wrong secret of the app, is no reason to give up what a customer has approved
@@ -99,7 +103,7 @@ export class Line {
         const answer = await this.#send({
           method: 'GET',
           url,
-          headers: { ...headers, authorization, accept: 'application/json' },
+          headers: { accept: 'application/json', ...headers, authorization },
         }).catch((error) => {
           if (!(error instanceof BooksError)) throw error;
           return error;
@@ -111,8 +115,9 @@ export class Line {
         }
         if (answer instanceof BooksError) throw answer;
         if (answer.status === 200) return understood(answer, shape);
+        const problem = problemOf(answer);
         const wait = Number(answer.headers['retry-after'] ?? USUAL);
-        if (answer.status === 429 && patient && ++waited < TRIES && wait <= PATIENCE) {
+        if (problem.problem === 'busy' && patient && ++waited < TRIES && wait <= PATIENCE) {
           await pause(Math.max(wait, 1) * 1000, signal);
           continue;
         }
@@ -121,7 +126,7 @@ export class Line {
           refused = another = true;
           continue;
         }
-        throw problemOf(answer);
+        throw problem;
       }
     };
   }
@@ -154,14 +159,21 @@ const pause = (ms: number, signal?: AbortSignal) =>
       stop(signal.reason);
     });
   });
-const problemOf = ({ status }: Answer) => {
+const problemOf = ({ status, body }: Answer) => {
+  // Google says no to many things with the same number
+  const reason = status === 403 || status === 404 ? /"reason":\s*"(\w+)"/.exec(body)?.[1] : undefined;
+  if (reason && /rateLimitExceeded$/i.test(reason)) return new BooksError('busy');
+  if (reason === 'exportSizeLimitExceeded') return new BooksError('too-many');
+  if (reason === 'accessNotConfigured') return new BooksError('app');
+  if (reason === 'notFound') return new BooksError('denied');
   if (status === 401 || status === 403) return new BooksError('denied');
   if (status === 429) return new BooksError('busy');
   return new BooksError(status >= 500 ? 'away' : 'unclear');
 };
 function understood<T>(answer: Answer, shape: z.ZodType<T>): T {
   try {
-    const read = shape.safeParse(JSON.parse(answer.body));
+    const file = (shape as z.ZodType) === FILE;
+    const read = shape.safeParse(file ? answer.bytes : JSON.parse(answer.body));
     if (read.success) return read.data;
   } catch {
     // It is no JSON at all

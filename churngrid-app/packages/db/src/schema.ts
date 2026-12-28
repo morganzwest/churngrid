@@ -2,7 +2,7 @@ import {
   ACTION_KINDS,
   ACTION_OUTCOMES,
   ACTION_STATUSES,
-  BOOKS_KINDS,
+  APPROVED_KINDS,
   CONNECTED,
   type ColumnPlan,
   type CompanyAnswer,
@@ -267,13 +267,18 @@ export const connections = churngrid.table('connections', {
   host: text('host').notNull(),
   port: integer('port').notNull(),
   database: text('database').notNull(),
-  /** For files, the ID of a key, or the name of a role that is borrowed. In an accounting system, the company. */
+  /** For files, the ID of a key, or the name of a role that is borrowed. In an accounting system, the company. At
+   * Google, the sheet. */
   username: text('username').notNull(),
   region: text('region'),
   folder: text('folder'),
   authority: text('authority'),
-  /** None for a role. */
+  /** Whose approval it is at Google, which can only end all of a person's at once. */
+  account: text('account'),
+  /** None for a role. For a link it is the link. */
   credential: text('credential'),
+  /** What somebody corrected in the preview of a sheet or a link. */
+  choices: jsonb('choices').$type<FileChoices>().notNull().default({}),
   status: text('status', { enum: ['testing', 'ready', 'refused', 'used'] })
     .notNull()
     .default('testing'),
@@ -284,12 +289,12 @@ export const connections = churngrid.table('connections', {
   /** For an approval in an accounting system, when to look whether it still stands. */
   checkAt: timestamp('check_at', { withTimezone: true }),
 });
-/** Somebody is on the way to an accounting system and back. */
+/** Somebody is on the way to a service to approve ChurnGrid there, and back. */
 export const approvalTrips = churngrid.table('approval_trips', {
   hash: bytes('hash').primaryKey(),
   ...inWorkspace,
   person: text('person').notNull(),
-  kind: text('kind', { enum: BOOKS_KINDS }).notNull(),
+  kind: text('kind', { enum: APPROVED_KINDS }).notNull(),
   createdAt: when('created_at').defaultNow(),
 });
 export const connectionTries = churngrid.table('connection_tries', {

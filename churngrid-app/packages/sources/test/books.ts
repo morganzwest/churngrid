@@ -120,7 +120,7 @@ export function accounting(kind: BooksKind, open: () => Promise<StandIn>): void 
       expect((await trail(their.s, who)).join()).not.toContain(books().name);
       expect(there.written).toEqual([]);
       // The file they came in is gone, and so is everything of it outside the copy
-      const file = their.s.store.readAll(who, { kind: 'invoices', connection: state.id });
+      const file = their.s.store.readAll(who, { kind: 'fetched', connection: state.id });
       await expect(file).rejects.toThrow();
     });
 

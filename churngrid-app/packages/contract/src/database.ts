@@ -19,8 +19,15 @@ export const BOOKS = { xero: 'Xero', quickbooks: 'QuickBooks Online', sage: 'Sag
 export type BooksKind = keyof typeof BOOKS;
 export const BOOKS_KINDS = Object.keys(BOOKS) as [BooksKind, ...BooksKind[]];
 export const isBooks = (kind: string): kind is BooksKind => Object.hasOwn(BOOKS, kind);
+/** Everything that is approved over there in that way. A spreadsheet is no accounting system, and any table fits in it. */
+export const APPROVED = { ...BOOKS, sheets: 'Google Sheets' } as const;
+export type ApprovedKind = keyof typeof APPROVED;
+export const APPROVED_KINDS = Object.keys(APPROVED) as [ApprovedKind, ...ApprovedKind[]];
+export const isApproved = (kind: string): kind is ApprovedKind => Object.hasOwn(APPROVED, kind);
+/** What gives a whole file each time, which is read like one that somebody uploads. */
+export const isFetched = (kind: string): kind is 'sheets' | 'link' => kind === 'sheets' || kind === 'link';
 /** Every kind of source that is copied by itself. */
-export const CONNECTED = [...SIGN_INS, ...BOOKS_KINDS] as const;
+export const CONNECTED = [...SIGN_INS, ...APPROVED_KINDS, 'link'] as const;
 
 /** What one job needs to sign in there, for a few minutes. It is never written down. */
 export const DatabasePass = z
@@ -73,6 +80,8 @@ export const ConnectProblem = z
     'open-to-anyone',
     // This workspace is not connected to HubSpot, or to another account now
     'not-connected',
+    // A page for people where a file was expected, such as one to sign in on. Only the app says this one too
+    'web-page',
     'broken-off',
   ])
   .meta({ id: 'ConnectProblem' });

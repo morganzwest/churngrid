@@ -10,6 +10,7 @@ export interface Asked {
 }
 export interface Said {
   status: number;
+  /** Sent as JSON, unless it is made of bytes. */
   body?: unknown;
   headers?: Record<string, string>;
 }
@@ -37,7 +38,8 @@ export async function startStandIn(
     // The request itself has ended by now, and to end it again would do nothing
     if (!said) return void request.socket.destroy();
     response.writeHead(said.status, { 'content-type': 'application/json', ...said.headers });
-    response.end(said.body === undefined ? '' : JSON.stringify(said.body));
+    const { body: given = '' } = said;
+    response.end(given instanceof Uint8Array || given === '' ? given : JSON.stringify(given));
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   return {

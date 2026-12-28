@@ -408,6 +408,8 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/connections': 'build',
       'POST /workspaces/:workspace/connections': 'build',
       'GET /workspaces/:workspace/connections/one': 'build',
+      'POST /workspaces/:workspace/connections/link': 'build',
+      'POST /workspaces/:workspace/connections/again': 'build',
       'POST /workspaces/:workspace/connections/approve': 'build',
       'POST /workspaces/:workspace/connections/approved': 'build',
       'POST /workspaces/:workspace/connections/drop': 'build',
@@ -900,10 +902,13 @@ describe('secrets', () => {
       authority: '',
     };
     await once(`${inWorkspace}/connections`, { ...at, password: plant('database password') });
+    // Whoever has it can read the file, so it is a secret too
+    await once(`${inWorkspace}/connections/link`, { link: `https://files.harbour.example/${plant('link to a file')}` });
     // And what is refused, which is where words are often repeated
     const refused: [string, object][] = [
       [`${inWorkspace}/connections`, { ...at, port: 22, password: plant('refused database password') }],
       [`${inWorkspace}/connections`, { ...at, wrong: true, password: plant('misplaced database password') }],
+      [`${inWorkspace}/connections/link`, { link: `http://files.harbour.example/${plant('refused link to a file')}` }],
       [`${inWorkspace}/outside/jev`, { key: plant('Jev key'), limit: 20 }],
       [`${inWorkspace}/outside/companies`, { key: plant('Companies House key') }],
       [

@@ -1,5 +1,5 @@
 'use client';
-import { can, type DatabaseKind, PORTS, type SignInKind } from '@churngrid/contract';
+import { can, type DatabaseKind, type FileChoices, PORTS, type SignInKind } from '@churngrid/contract';
 import { Button, Code, Empty, Field, KeyValues, Message, TextArea, TextField } from '@churngrid/ui';
 import { Flow } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -65,19 +65,31 @@ export function useDatabase() {
     },
     [at],
   );
-  const test = async (kind: SignInKind, form: Record<string, string>) => {
+  const begin = async (path: string, given: object) => {
     drop();
     const mine = new AbortController();
     going.current = mine;
-    const { host = '', port = '', database = '', user = '', password = '', authority = '' } = form;
-    const { region, folder } = form;
-    const given = { kind, host, port: Number(port) || 0, database, user, password, authority, region, folder };
-    const { id } = await ask<{ id: string }>(`${at}/connections`, given, me.token);
+    const { id } = await ask<{ id: string }>(`${at}/${path}`, given, me.token);
     // Closed before the answer came. Its password does not stay for the rest of the day
     if (mine.signal.aborted) return void ask(`${at}/connections/drop`, { id }, me.token).catch(() => {});
     await follow(id, mine);
   };
-  /** Goes on with one that somebody approved in an accounting system. */
+  const test = (kind: SignInKind, form: Record<string, string>) => {
+    const { host = '', port = '', database = '', user = '', password = '', authority = '' } = form;
+    const { region, folder } = form;
+    const given = { kind, host, port: Number(port) || 0, database, user, password, authority, region, folder };
+    return begin('connections', given);
+  };
+  const link = (given: string) => begin('connections/link', { link: given });
+  /** Reads a sheet or a link once more, with what somebody corrected in the preview. */
+  const again = async (choices: FileChoices) => {
+    going.current?.abort();
+    const mine = new AbortController();
+    going.current = mine;
+    await ask(`${at}/connections/again`, { id: open.current, choices }, me.token);
+    await follow(open.current, mine);
+  };
+  /** Goes on with one that somebody approved over there. */
   const resume = useCallback(
     async (id: string) => {
       // React may run an effect twice, and this one is not to be dropped
@@ -96,7 +108,7 @@ export function useDatabase() {
     [drop, follow],
   );
   useEffect(() => () => going.current?.abort(), []);
-  return { connection, looking, test, resume, drop };
+  return { connection, looking, test, link, again, resume, drop };
 }
 
 /** Where a database is and how to sign in to it. A password is never shown again, so it is always entered (FR-34). */
@@ -128,7 +140,7 @@ export function DatabaseForm(props: {
     ask<AboutSignIn>(`${at}/connections${source ? `?source=${encodeURIComponent(source)}` : ''}`).then(
       setAbout,
       (e) => {
-        setAbout({ addresses: [], trust: null, hubspot: { app: false, connected: null }, now: null, books: [] });
+        setAbout({ addresses: [], trust: null, hubspot: { app: false, connected: null }, now: null, apps: [] });
         setLost((e as Error).message);
       },
     );

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { Actions } from '@churngrid/actions';
 import { Auth, breachedList } from '@churngrid/auth';
-import { BOOKS_KINDS } from '@churngrid/contract';
+import { APPROVED_KINDS } from '@churngrid/contract';
 import { connect } from '@churngrid/db';
 import { Digests } from '@churngrid/digest';
 import { Inside, isAddress, Outside } from '@churngrid/egress';
@@ -45,7 +45,7 @@ export const guessable = (value: string) =>
   /local-development-only|change-?me|password|example|churngrid|postgres|qwerty|1234567/i.test(value);
 const ownSecret = secret.refine((value) => !guessable(value));
 const Identity = z.object({ arn: secret, accessKeyId: secret, secretAccessKey: secret });
-const Apps = z.partialRecord(z.enum(BOOKS_KINDS), z.strictObject({ id: secret, secret }));
+const Apps = z.partialRecord(z.enum(APPROVED_KINDS), z.strictObject({ id: secret, secret }));
 const json = <T>(shape: z.ZodType<T>) =>
   secret
     .transform((text, ctx) => {
@@ -99,8 +99,8 @@ const Settings = z
     // JSON with `arn`, `accessKeyId` and `secretAccessKey`: who this installation is at Amazon, to borrow the roles that
     // customers give it for their files. It needs no rights of its own but `sts:AssumeRole`
     CHURNGRID_AWS_ACCESS: json(Identity),
-    // JSON such as {"xero":{"id":"…","secret":"…"}}: the app that this installation has made at each accounting system.
-    // Without one, nobody can connect that system
+    // JSON such as {"xero":{"id":"…","secret":"…"}}: the app that this installation has made at each accounting system,
+    // and at Google for "sheets". Without one, nobody can connect that system
     CHURNGRID_BOOKS_APPS: json(Apps),
     // The key that wrapped older data, while it is being replaced. Local keys only
     CHURNGRID_EARLIER_KEY: secret.optional(),

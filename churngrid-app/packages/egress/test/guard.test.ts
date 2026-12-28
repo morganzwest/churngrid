@@ -25,6 +25,9 @@ const lookups: string[] = [];
 const dialled: string[] = [];
 const log: Passed[] = [];
 const servers: { close(): unknown }[] = [];
+/** Larger than what fits between two machines at once, so that some of it always waits to be read. */
+const FILE = Buffer.alloc(3 * 1024 * 1024, 'client,fee\n');
+const heard: object[] = [];
 let guard: string;
 let ca: string;
 let web: Server;
@@ -48,6 +51,31 @@ beforeAll(async () => {
       if (request.url === '/moved') return response.writeHead(302, { location: 'http://169.254.169.254/' }).end();
       if (request.url === '/large') return response.end('x'.repeat(50_000));
       if (request.url === '/never') return;
+      const leads: Record<string, string> = {
+        '/shared': '/shared/again?a=1',
+        '/shared/again?a=1': 'https://hooks.example/file',
+        '/round': '/round',
+        '/plain': 'http://hooks.example/file',
+        '/named': 'https://user:word@hooks.example/file',
+        '/inside': 'https://inside.example/file',
+        '/nowhere': 'https://',
+      };
+      const to = leads[request.url ?? ''];
+      if (to) return response.writeHead(302, { location: to, 'set-cookie': 'a=b' }).end('Moved');
+      if (request.url === '/file') {
+        heard.push(request.headers);
+        response.writeHead(200, { connection: 'close' });
+        return response.end(FILE);
+      }
+      if (request.url === '/half') {
+        response.writeHead(200, { 'content-length': 50_000 }).write('x'.repeat(20_000));
+        return setTimeout(() => response.destroy(), 50);
+      }
+      if (request.url === '/drip') {
+        const more = setInterval(() => response.write('x'), 20);
+        return response.on('close', () => clearInterval(more));
+      }
+      if (request.url === '/quiet') return response.write('x');
       let body = '';
       request.on('data', (d) => {
         body += d;
@@ -101,6 +129,49 @@ const problem = (work: Promise<unknown>) =>
     (e) => (e instanceof EgressError ? e.problem : String(e)),
   );
 const database = (host = 'db.example', port = 5432) => outside().connect(me, 'database', host, port);
+
+describe('a link to a file', () => {
+  const fetched = async (path: string, limits = {}, wait = 3000) => {
+    const { status, body } = await outside({ wait }).download(me, `https://hooks.example${path}`, limits);
+    const chunks: Buffer[] = [];
+    for await (const chunk of body) {
+      // Whoever writes it down is often slower than whoever sends it
+      if (chunks.length % 20 === 0) await new Promise((done) => setTimeout(done, 5));
+      chunks.push(chunk);
+    }
+    return { status, file: Buffer.concat(chunks) };
+  };
+
+  it('is followed to where the file is, and nothing is taken along', async () => {
+    heard.length = 0;
+    const { status, file } = await fetched('/shared');
+    expect(status).toBe(200);
+    expect(file.equals(FILE)).toBe(true);
+    // Each of them went past the guard
+    expect(lookups).toEqual(['hooks.example', 'hooks.example', 'hooks.example']);
+    expect(heard).toEqual([{ host: 'hooks.example', connection: 'close', accept: '*/*', 'user-agent': 'ChurnGrid' }]);
+  });
+
+  it('is not followed into a private network, away from https or for ever', async () => {
+    names['inside.example'] = () => ['10.0.0.5'];
+    expect(await problem(fetched('/inside'))).toBe('address-refused');
+    expect(dialled).toEqual([PUBLIC]);
+    expect(await problem(fetched('/plain'))).toBe('redirect-refused');
+    expect(await problem(fetched('/named'))).toBe('address-not-valid');
+    expect(await problem(fetched('/nowhere'))).toBe('redirect-refused');
+    lookups.length = 0;
+    expect(await problem(fetched('/round'))).toBe('redirect-refused');
+    expect(lookups).toHaveLength(6);
+  });
+
+  it('ends when there is too much of it, when it breaks off, and when nothing comes', async () => {
+    expect(await problem(fetched('/file', { most: 1024 * 1024 }))).toBe('answer-too-large');
+    expect(await problem(fetched('/half'))).toBe('connection-failed');
+    expect(await problem(fetched('/quiet', {}, 200))).toBe('timed-out');
+    // One that sends a little all the time does not hold a job for ever
+    expect(await problem(fetched('/drip', { whole: 300 }, 200))).toBe('timed-out');
+  });
+});
 
 describe('the way out', () => {
   it('carries bytes both ways and writes down how many', async () => {

@@ -82,8 +82,8 @@ export function Screen() {
                 </Button>
               }
             >
-              Connect a database, HubSpot or an accounting system, or upload a spreadsheet or an export. Any table
-              works, and ChurnGrid only ever reads it.
+              Connect a database, HubSpot, a Google sheet or an accounting system, or upload a spreadsheet or an export.
+              Any table works, and ChurnGrid only ever reads it.
             </Empty>
           ) : (
             <Table<SourceRow>

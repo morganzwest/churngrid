@@ -11,7 +11,7 @@ const lender = (answer: () => Partial<Answer>) => {
   const outside = {
     send: async (_: unknown, { body, ...rest }: { url: string; body?: string | Uint8Array }) => {
       sent.push({ ...rest, body: new URLSearchParams(String(body)) });
-      return { status: 200, headers: {}, body: LENT, ...answer() };
+      return { status: 200, headers: {}, body: LENT, bytes: Buffer.alloc(0), ...answer() };
     },
   };
   const credentials = { accessKeyId: 'AKIAMADEUP', secretAccessKey: 'our-own-secret' };

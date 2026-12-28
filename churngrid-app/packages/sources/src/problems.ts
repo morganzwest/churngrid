@@ -1,11 +1,4 @@
-import {
-  BOOKS,
-  type BooksKind,
-  type ConnectProblem,
-  isBooks,
-  type Refusal,
-  type SignInKind,
-} from '@churngrid/contract';
+import { BOOKS, type CONNECTED, type ConnectProblem, isApproved, isBooks, type Refusal } from '@churngrid/contract';
 
 /** Each way a connection can fail, in words for a person, and the part of the form it is about (FR-33). */
 export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
@@ -93,6 +86,11 @@ export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
     field: 'host',
     title: 'HubSpot is not connected',
     text: 'This workspace is no longer connected to the HubSpot account that is read here. An Owner or Admin can connect it again on the HubSpot page. Then try again. If you use another account now, add HubSpot as a new source.',
+  },
+  'web-page': {
+    field: 'link',
+    title: 'This link gives a web page, not a file',
+    text: 'It may lead to a sign-in page. Open it in a private window: it should download the file without asking who you are.',
   },
   'broken-off': {
     field: 'host',
@@ -240,14 +238,78 @@ const books = (name: string): Partial<Record<ConnectProblem, Refusal>> => ({
     text: `They may have changed in ${name} meanwhile. ChurnGrid stopped, so that none is missed. Try again now.`,
   },
 });
+/** For a sheet at Google, where there is no form either. */
+const SHEET: Partial<Record<ConnectProblem, Refusal>> = {
+  'sign-in-refused': {
+    title: 'Google does not let ChurnGrid read this sheet',
+    text: 'The approval was taken back or has run out, or the sheet was deleted or is no longer shared with whoever approved it. Connect it again, and choose the same sheet.',
+  },
+  'no-answer': { title: 'Google did not answer', text: 'Try again in a few minutes.' },
+  'too-many-connections': { title: 'Google asks ChurnGrid to wait', text: 'Try again in a few minutes.' },
+  'may-not-read': {
+    title: 'Google gave an answer that ChurnGrid does not understand',
+    text: 'Tell whoever runs ChurnGrid for you. What they set up at Google may be wrong, or Google has changed something.',
+  },
+  'too-many-files': {
+    title: 'This sheet is too large',
+    text: 'Google gives out sheets of up to 10 MB. Put the tables that ChurnGrid needs in a sheet of their own, or download the sheet and add it as a file.',
+  },
+};
+/** And for a link, where there is nothing to fill in but the link itself. */
+const LINK: Partial<Record<ConnectProblem, Refusal>> = {
+  'name-not-found': { title: 'No server has this name', text: 'Check the link for typing mistakes.' },
+  'address-refused': {
+    title: 'This address is not allowed',
+    text: 'The link leads into a private network. ChurnGrid refuses that, to protect the servers it runs on.',
+  },
+  'no-answer': {
+    title: 'The server did not answer',
+    text: 'Check the link for typing mistakes, and try again in a few minutes.',
+  },
+  'certificate-refused': {
+    title: 'The certificate of the server is not trusted',
+    text: 'It is for another name, it has expired, or nobody ChurnGrid knows has signed it.',
+  },
+  'sign-in-refused': {
+    title: 'The server does not give this file to ChurnGrid',
+    text: 'It may ask who you are, and ChurnGrid has only the link. Use a link that opens for anybody who has it.',
+  },
+  'no-such-database': {
+    title: 'There is no file at this link',
+    text: 'Check it for typing mistakes. It may also have been withdrawn.',
+  },
+  'too-many-connections': { title: 'The server asks ChurnGrid to wait', text: 'Try again in a few minutes.' },
+  busy: { title: 'The server has a problem at the moment', text: 'Try again in a few minutes.' },
+  'sent-elsewhere': {
+    title: 'This link leads on to an address that ChurnGrid does not follow',
+    text: 'It leads on more than five times, or to an address that does not start with https. Use the link of the file itself.',
+  },
+  'too-many-files': {
+    title: 'This file is too large',
+    text: 'ChurnGrid fetches up to 200 MB from a link. Upload the file instead, or put it in a bucket.',
+  },
+  'broken-off': { title: 'The connection broke off', text: 'The server stopped half way. Try again in a few minutes.' },
+};
 /** What to say about a failure, and beside which part of the form. */
 export function problemOf(
   failed: ConnectProblem,
-  c: { kind: SignInKind | BooksKind; username: string } | undefined,
+  c: { kind: (typeof CONNECTED)[number]; username: string } | undefined,
 ): { field: string; refusal: Refusal } {
   if (c && isBooks(c.kind)) return { field: '', refusal: books(BOOKS[c.kind])[failed] ?? CONNECT['broken-off'] };
+  if (c?.kind === 'sheets' || c?.kind === 'link') {
+    const { field: _, ...usual } = CONNECT[failed];
+    const [field, words] = c.kind === 'link' ? ['link', LINK] : ['', SHEET];
+    return { field, refusal: words[failed] ?? usual };
+  }
   const own = c?.kind === 'hubspot' ? HUBSPOT : c?.kind === 's3' ? (isRole(c.username) ? ROLE : FILES) : {};
   const { field, ...refusal } = own[failed] ?? CONNECT[failed];
   return { field, refusal };
 }
+/** Whether a source stays as it is until somebody approves it again, or pastes another link. */
+export const needsSomebody = (kind: string, problem: Refusal | null) =>
+  problem !== null &&
+  (isApproved(kind)
+    ? problem.title === problemOf('sign-in-refused', { kind, username: '' }).refusal.title
+    : kind === 'link' &&
+      [LINK['sign-in-refused'], LINK['no-such-database'], CONNECT['web-page']].some((r) => r?.title === problem.title));
 export const isRole = (user: string) => user.startsWith('arn:');

@@ -47,15 +47,18 @@ nothing leaves this computer.</p>
   );
 }
 
-/** Stands in for the page on which somebody approves an app in their accounting system. */
+/** Stands in for the page on which somebody approves an app in their accounting system, or at Google. */
 export function booksPage(name: string, asked: URLSearchParams) {
+  const [what, of] = asked.has('trigger_onepick')
+    ? ['sheet', 'read one sheet']
+    : ['company', 'read the books of a company'];
   const kept = [...asked].map(([key, value]) => `<input type="hidden" name="${safe(key)}" value="${safe(value)}">`);
   return page(
     `A stand-in for ${name}`,
-    `<p>This is not ${name}. The real one would ask you to sign in and choose a company here. The company is made up, and
+    `<p>This is not ${name}. The real one would ask you to sign in and choose a ${what} here. The ${what} is made up, and
 nothing leaves this computer.</p>
-<section><h2>ChurnGrid asks to read the books of a company</h2><p><code>${safe(asked.get('scope') ?? '')}</code></p>
-<form>${kept.join('')}<label>Company<input name="company" value="Harbour IT Support (made up)" required></label>
+<section><h2>ChurnGrid asks to ${of}</h2><p><code>${safe(asked.get('scope') ?? '')}</code></p>
+<form>${kept.join('')}<label>${what === 'sheet' ? 'Sheet' : 'Company'}<input name="company" value="Harbour ${what === 'sheet' ? 'client list' : 'IT Support'} (made up)" required></label>
 <button>Approve</button></form>
 <p><a href="${safe(`${asked.get('redirect_uri')}?error=access_denied&state=${asked.get('state')}`)}">Do not approve</a></p></section>`,
   );

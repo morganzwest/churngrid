@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
 import { Screen } from './screen.tsx';
 
-export const metadata: Metadata = { title: 'Connecting your accounts' };
+export const metadata: Metadata = { title: 'Connecting' };
 export default Screen;

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { type App, BOOKS_AT, BooksError, Line, type Tokens } from '@churngrid/books';
-import { BOOKS, type BooksKind, Fault, isBooks, newId } from '@churngrid/contract';
+import { APPROVED_AT, type App, BooksError, Line, type Tokens } from '@churngrid/books';
+import { APPROVED, APPROVED_KINDS, type ApprovedKind, Fault, isApproved, isBooks, newId } from '@churngrid/contract';
 import { and, type Db, eq, gt, lt, lte, or, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import type { Outside } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
@@ -31,20 +31,20 @@ export interface ApprovalParts {
   /** Where people open ChurnGrid. */
   address: string;
   /** The app that whoever runs this installation has made at each service. Without one, nobody can connect it. */
-  apps: Partial<Record<BooksKind, App>>;
+  apps: Partial<Record<ApprovedKind, App>>;
   /** Where somebody approves ChurnGrid instead, followed by the kind. Only a stand-in is anywhere else. */
   page?: string;
 }
 
 const hashOf = (secret: string) => createHash('sha256').update(secret).digest();
-const kindOf = ({ kind }: Pick<Connection, 'kind'>): BooksKind => {
-  if (!isBooks(kind)) throw new Error('Not an accounting system');
+const kindOf = ({ kind }: Pick<Connection, 'kind'>): ApprovedKind => {
+  if (!isApproved(kind)) throw new Error('Nobody approves this');
   return kind;
 };
 
 /**
- * The approvals that somebody gave in an accounting system (FR-139). Nobody types a password. What opens the books is
- * sealed, renewed as often as it takes, and forgotten with the source.
+ * The approvals that somebody gave in an accounting system or at Google (FR-139, FR-175). Nobody types a password. What
+ * opens the books or the sheet is sealed, renewed as often as it takes, and forgotten with the source.
  */
 export class Approvals {
   readonly #o: ApprovalParts;
@@ -53,12 +53,12 @@ export class Approvals {
   }
 
   /** What can be connected in this installation. */
-  get kinds(): BooksKind[] {
-    return (Object.keys(BOOKS) as BooksKind[]).filter((kind) => this.#o.apps[kind]);
+  get kinds(): ApprovedKind[] {
+    return APPROVED_KINDS.filter((kind) => this.#o.apps[kind]);
   }
 
   /** The address over there where ChurnGrid is approved. What comes back fits only this person and this workspace. */
-  async begin(tenant: Workspace, kind: BooksKind): Promise<{ address: string }> {
+  async begin(tenant: Workspace, kind: ApprovedKind): Promise<{ address: string }> {
     const app = this.#app(kind);
     const { orgId, workspaceId, actor } = tenant;
     const secret = randomBytes(32).toString('base64url');
@@ -68,7 +68,7 @@ export class Approvals {
       await tx.insert(trips).values({ hash: hashOf(secret), orgId, workspaceId, person: actor.id, kind });
     });
     // A service knows one address to come back to, for everybody. The page there finds the workspace in this
-    const to = new URL(BOOKS_AT[kind].approval(app, this.#back, [orgId, workspaceId, secret].join('.')));
+    const to = new URL(APPROVED_AT[kind].approval(app, this.#back, [orgId, workspaceId, secret].join('.')));
     return { address: this.#o.page ? `${this.#o.page}/${kind}${to.search}` : to.href };
   }
 
@@ -76,7 +76,7 @@ export class Approvals {
   async finish(
     tenant: Workspace,
     form: { code: string; state: string; company?: string | undefined },
-  ): Promise<{ id: string; kind: BooksKind }> {
+  ): Promise<{ id: string; kind: ApprovedKind }> {
     const { orgId, workspaceId, actor } = tenant;
     const [org, workspace, secret = ''] = form.state.split('.');
     const trip = await this.#o.db.withTenant(tenant, async (tx) => {
@@ -89,7 +89,7 @@ export class Approvals {
     if (!trip || org !== orgId || workspace !== workspaceId)
       throw new Fault('link-not-valid', 'This approval has run out or was used already. Connect it again.');
     const { kind } = trip;
-    const service = BOOKS_AT[kind];
+    const service = APPROVED_AT[kind];
     const line = new Line(this.#o.outside, { org: orgId, job: null });
     const { tokens, company } = await service
       .exchange(line, this.#app(kind), form.code, this.#back)
@@ -103,28 +103,25 @@ export class Approvals {
       .catch((error) => {
         throw said(kind, error);
       });
-    if (!company)
-      throw new Fault(
-        'not-allowed',
-        `ChurnGrid was let into more than one company in ${BOOKS[kind]}, or into none, so it cannot tell which one you mean. ${kind === 'sage' ? 'Connect it again, and sign in to Sage as somebody who can open only the company you want.' : 'Connect it again, and choose one company there. The ones you chose now stay under “Connected apps” in Xero until you disconnect them.'}`,
-      );
+    if (!company) throw new Fault('not-allowed', notOne(kind));
     const id = newId('connection');
     await this.#o.db.withTenant(tenant, async (tx) => {
       const credential = await this.#seal(tx, tenant, tokens);
       const jobId = await enqueue(tx, tenant, { kind: 'connect', refs: { connection: id } });
       const { host } = service;
-      const [database, username] = [company.name.slice(0, 128), company.id];
+      const [database, username, account = null] = [company.name.slice(0, 128), company.id, company.account];
       await tx.insert(connections).values({
         ...{ id, orgId, workspaceId, person: actor.id, kind, host, port: 443, database, username, credential, jobId },
+        account,
         checkAt: new Date(Date.now() + DAY),
       });
-      const text = `ChurnGrid approved in ${BOOKS[kind]}, to read sales invoices`;
+      const text = `ChurnGrid approved in ${APPROVED[kind]}, to read ${isBooks(kind) ? 'sales invoices' : 'one sheet'}`;
       await append(tx, tenant, { type: 'source.approved', text, ref: id });
     });
     return { id, kind };
   }
 
-  /** Reads the books that a connection opens, however long that takes. */
+  /** Reads what a connection opens, however long that takes. */
   read(tenant: Workspace, row: Connection, jobId: string | null, signal?: AbortSignal) {
     const line = new Line(this.#o.outside, { org: tenant.orgId, job: jobId });
     let held: Tokens | undefined;
@@ -156,7 +153,7 @@ export class Approvals {
       const kind = kindOf(row);
       const app = this.#o.apps[kind];
       if (!app) throw new BooksError('app');
-      const next = await soon(BOOKS_AT[kind].renew(line, app, now.refresh));
+      const next = await soon(APPROVED_AT[kind].renew(line, app, now.refresh));
       const credential = await this.#seal(tx, tenant, next);
       await tx
         .update(connections)
@@ -196,7 +193,7 @@ export class Approvals {
     );
     if (!row) return;
     const kind = kindOf(row);
-    const stands = await BOOKS_AT[kind].still(this.read(tenant, row, null, signal), row.username).catch((error) => {
+    const stands = await APPROVED_AT[kind].still(this.read(tenant, row, null, signal), row.username).catch((error) => {
       if (!(error instanceof BooksError)) throw error;
       // Not to be reached is no answer, nor is an app that whoever runs this installation has to put right
       return error.problem === 'ended' || error.problem === 'denied' ? false : undefined;
@@ -214,7 +211,7 @@ export class Approvals {
             .where(and(eq(sources.connectionId, id), eq(sources.status, 'ok')))
             .returning({ id: sources.id });
       await tx.update(connections).set(next).where(eq(connections.id, id));
-      const text = `${BOOKS[kind]} no longer lets ChurnGrid in`;
+      const text = `${APPROVED[kind]} no longer lets ChurnGrid in`;
       if (!source) return;
       // Before the entry in the audit trail, which holds up everybody else's
       await tell(tx, tenant, { kind: 'source.failed', ref: source.id });
@@ -226,13 +223,13 @@ export class Approvals {
    * For a connection that is being forgotten in this transaction. What it gives back is done afterwards, and takes the
    * approval back over there too, unless another source lives by it, here or in another organisation.
    */
-  async leaving(tx: Tx, tenant: Workspace, row: Pick<Connection, 'kind' | 'username' | 'credential'>) {
+  async leaving(tx: Tx, tenant: Workspace, row: Pick<Connection, 'kind' | 'username' | 'account' | 'credential'>) {
     const kind = kindOf(row);
     const app = this.#o.apps[kind];
     if (!app || !row.credential) return async () => {};
     let tokens = await this.#tokens(tx, tenant, row);
     const line = new Line(this.#o.outside, { org: tenant.orgId, job: null });
-    const service = BOOKS_AT[kind];
+    const service = APPROVED_AT[kind];
     const access = async (another?: boolean) => {
       if (another || tokens.until < Date.now() + SPARE) tokens = await service.renew(line, app, tokens.refresh);
       return tokens.access;
@@ -240,7 +237,9 @@ export class Approvals {
     return async () => {
       // Asked now, so that of two that are removed at once the second gives it back
       const [used] = await this.#o.db.withoutTenant((tx) =>
-        tx.execute<{ still: boolean }>(sql`select churngrid.approval_used(${kind}, ${row.username}) as still`),
+        tx.execute<{ still: boolean }>(
+          sql`select churngrid.approval_used(${kind}, ${row.account ?? row.username}) as still`,
+        ),
       );
       if (used?.still) return;
       try {
@@ -262,17 +261,27 @@ export class Approvals {
   get #back() {
     return new URL('/books/connected', this.#o.address).href;
   }
-  #app(kind: BooksKind): App {
+  #app(kind: ApprovedKind): App {
     const app = this.#o.apps[kind];
     if (!app)
       throw new Fault(
         'not-allowed',
-        `${BOOKS[kind]} cannot be connected here yet. Ask whoever runs ChurnGrid for you to set it up.`,
+        `${APPROVED[kind]} cannot be connected here yet. Ask whoever runs ChurnGrid for you to set it up.`,
       );
     return app;
   }
 }
 
+/** Somebody approved nothing, or more than one, and nothing says which they mean. */
+function notOne(kind: ApprovedKind): string {
+  if (kind === 'sheets')
+    return 'ChurnGrid needs one Google sheet, and you chose none or several. Connect it again, and choose one there. An Excel file in Drive has to be saved as a Google sheet first.';
+  const again =
+    kind === 'sage'
+      ? 'Connect it again, and sign in to Sage as somebody who can open only the company you want.'
+      : 'Connect it again, and choose one company there. The ones you chose now stay under “Connected apps” in Xero until you disconnect them.';
+  return `ChurnGrid was let into more than one company in ${APPROVED[kind]}, or into none, so it cannot tell which one you mean. ${again}`;
+}
 /** A renewal that takes too long is given up, and the transaction around it with it. */
 const soon = <T>(work: Promise<T>): Promise<T> => {
   let timer: NodeJS.Timeout;
@@ -282,9 +291,9 @@ const soon = <T>(work: Promise<T>): Promise<T> => {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 };
 /** What went wrong while somebody waited, in words for them. */
-function said(kind: BooksKind, error: unknown): unknown {
+function said(kind: ApprovedKind, error: unknown): unknown {
   if (!(error instanceof BooksError)) return error;
-  const name = BOOKS[kind];
+  const name = APPROVED[kind];
   if (error.problem === 'ended')
     return new Fault('link-not-valid', `${name} no longer accepts this approval. Connect it again.`);
   if (error.problem === 'app')

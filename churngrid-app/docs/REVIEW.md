@@ -15,7 +15,7 @@ Nothing has been reviewed from outside yet. The tests in [THREAT_MODEL.md](THREA
 - [ ] A machine of its own with an installation, made-up data and nothing else. `pnpm sample` writes the files of a made-up firm.
 - [ ] Two organisations, each with two workspaces and one account for each of the roles, so that one can be tried against the other
 - [ ] An API key of each kind, a webhook, a directory token, and company sign-on with a test provider
-- [ ] A connection to a test database, a bucket, HubSpot's test account and the demo company of an accounting system
+- [ ] A connection to a test database, a bucket, HubSpot's test account, the demo company of an accounting system and a Google account with a made-up sheet
 - [ ] A name to call at any hour, and somebody who watches the logs and says afterwards what they saw of the test
 - [ ] In writing: what may be tested, from which addresses, on which days, and that load tests and the providers' own systems are out
 

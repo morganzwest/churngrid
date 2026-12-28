@@ -28,16 +28,20 @@ import {
   ACTOR,
   fillTheirs,
   type MadeUpBooks,
+  type MadeUpSheet,
   madeUpBooks,
+  madeUpSheet,
   QUICK,
   ROLES,
   startBucket,
   startCompaniesHouse,
   startDatabase,
   startEngine,
+  startGoogle,
   startGuard,
   startHubSpot,
   startJev,
+  startLinks,
   startObjects,
   startPostgres,
   startQuickBooks,
@@ -67,20 +71,23 @@ const bucket = await startBucket(async (id) => {
 const HOOKS = 'hooks.harbour.example';
 const there = await startHubSpot();
 there.fill(240);
-const [t, objects, reader, engine, guard, theirs, receiver, house, jev, xero, quickbooks, sage] = await Promise.all([
-  startDatabase(),
-  startObjects(),
-  startReader(keys.publicKey, [bucket.certificate, there.ca].join('\n')),
-  startEngine(keys.publicKey),
-  startGuard(keys.publicKey),
-  startPostgres(),
-  startReceiver(HOOKS),
-  startCompaniesHouse(),
-  startJev(),
-  startXero(),
-  startQuickBooks(),
-  startSage(),
-]);
+const [t, objects, reader, engine, guard, theirs, receiver, house, jev, xero, quickbooks, sage, google, links] =
+  await Promise.all([
+    startDatabase(),
+    startObjects(),
+    startReader(keys.publicKey, [bucket.certificate, there.ca].join('\n')),
+    startEngine(keys.publicKey),
+    startGuard(keys.publicKey),
+    startPostgres(),
+    startReceiver(HOOKS),
+    startCompaniesHouse(),
+    startJev(),
+    startXero(),
+    startQuickBooks(),
+    startSage(),
+    startGoogle(),
+    startLinks(),
+  ]);
 /** Accounting systems, with the name that each has over there. */
 const accounts = {
   xero: { name: 'Xero', there: xero },
@@ -89,11 +96,26 @@ const accounts = {
 };
 guard.names[HOOKS] = guard.names[THEIR_HOST] ?? [];
 guard.open(receiver.port, 8443);
-/** Stand-ins for Companies House, HubSpot and accounting systems, where every company is made up, and for Jev. */
+/** Stand-ins for Companies House, HubSpot, accounting systems and Google, where everything is made up, and for Jev. */
 guard.serve(house);
 guard.serve(there);
 guard.serve(jev);
 for (const { there } of Object.values(accounts)) for (const service of there.services) guard.serve(service);
+for (const service of [...google.services, links]) guard.serve(service);
+/** Files that anybody can read who has the link. The first leads on to another address, as a shared file often does. */
+const clients = [
+  'Client ID,Client,Signed on,Monthly fee',
+  'C-1,Fernhill,14/03/2024,90',
+  'C-2,Oakfield,02/11/2024,300',
+  '',
+];
+links.files.set('/clients.csv', { status: 302, headers: { location: '/shared/clients.csv' } });
+links.files.set('/shared/clients.csv', { status: 200, body: Buffer.from(clients.join('\n')) });
+links.files.set('/semicolons.csv', {
+  status: 200,
+  body: Buffer.from(['Exported by hand;;;', ...clients].join('\n').replaceAll(',', ';')),
+});
+links.files.set('/sign-in', { status: 200, body: Buffer.from('<!doctype html><title>Sign in</title>') });
 receiver.answer = async ({ path }) => {
   if (!path.startsWith('/broken')) return 200;
   await new Promise((done) => setTimeout(done, 1500));
@@ -152,10 +174,11 @@ const hubspot = new HubSpot(toHubSpot);
 const outside = new Outside({
   guard: guard.address,
   tokens,
-  ca: [house.ca, jev.ca, xero.ca, quickbooks.ca, sage.ca].join('\n'),
+  ca: [house.ca, jev.ca, xero.ca, quickbooks.ca, sage.ca, google.ca, links.ca].join('\n'),
 });
 const approvals = new Approvals({
-  ...{ db: t.db, vault, outside, address, apps: { xero: xero.app, quickbooks: quickbooks.app, sage: sage.app } },
+  ...{ db: t.db, vault, outside, address },
+  apps: { xero: xero.app, quickbooks: quickbooks.app, sage: sage.app, sheets: google.app },
   page: `http://localhost:${mailPort}/books`,
 });
 const parts = {
@@ -288,6 +311,8 @@ const monthAgo = (workspace = '') =>
   );
 /** The made-up companies in the books, by their names. */
 const companies = new Map<string, MadeUpBooks>();
+/** And the made-up sheets, each in the Google account of somebody else. */
+const lists = new Map<string, { person: string; sheet: MadeUpSheet }>();
 createServer(async (request, response) => {
   const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
   const reads = request.headers.accept?.includes('text/html');
@@ -406,6 +431,21 @@ createServer(async (request, response) => {
     const back = new URLSearchParams({ code, state: searchParams.get('state') ?? '' });
     // QuickBooks says here which company it was
     if (number) back.set('realmId', number);
+    return void response.writeHead(302, { location: `${address}/books/connected?${back}` }).end();
+  }
+  if (pathname === '/books/sheets') {
+    const name = searchParams.get('company') ?? '';
+    if (request.headers['x-churngrid-test']) {
+      google.withdraw(lists.get(name)?.person);
+      await t.asAdmin((sql) => sql`update churngrid.connections set check_at = now() where database = ${name}`);
+      return void response.end();
+    }
+    if (!name) return void show(booksPage('Google', searchParams));
+    const list = lists.get(name) ?? { person: String(randomInt(10 ** 12, 10 ** 13)), sheet: madeUpSheet(40, name) };
+    lists.set(name, list);
+    Object.assign(google, { person: list.person, chosen: [list.sheet] });
+    const { code, company = '' } = google.approve();
+    const back = new URLSearchParams({ code, state: searchParams.get('state') ?? '', picked_file_ids: company });
     return void response.writeHead(302, { location: `${address}/books/connected?${back}` }).end();
   }
   if (pathname === '/jev') return void response.end(JSON.stringify({ key: jev.key, asked: jev.asked }));

@@ -6,12 +6,12 @@ import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 import type { Read } from '../src/call.ts';
 import { type App, type BooksProblem, Line, type Tokens } from '../src/index.ts';
-import type { Books, Invoice } from '../src/service.ts';
+import type { Books, Invoice, Service } from '../src/service.ts';
 
 export const BACK = 'https://churngrid.example/books/connected';
 interface StandIn {
   app: App;
-  books: MadeUpBooks[];
+  books?: MadeUpBooks[];
   asked: string[];
   approve(): { code: string };
   withdraw(): void;
@@ -35,7 +35,7 @@ interface Begun<T extends StandIn> {
   every(company: string, newest?: boolean, by?: Line): Promise<Invoice[]>;
 }
 
-export function begin<T extends StandIn>(service: Books, open: () => Promise<T>): Begun<T> {
+export function begin<T extends StandIn>(service: Service & Partial<Books>, open: () => Promise<T>): Begun<T> {
   let guard: Awaited<ReturnType<typeof startGuard>>;
   // The rest is there before the first test
   const o = {
@@ -50,13 +50,13 @@ export function begin<T extends StandIn>(service: Books, open: () => Promise<T>)
         return o.tokens.access;
       }, signal),
     get books() {
-      const [one] = o.there.books;
+      const [one] = o.there.books ?? [];
       if (!one) throw new Error('No books');
       return one;
     },
     async every(company, newest, by = o.line) {
       const rows: Invoice[] = [];
-      for await (const page of service.invoices(o.read(by), company, newest)) rows.push(...page.rows);
+      for await (const page of service.invoices?.(o.read(by), company, newest) ?? []) rows.push(...page.rows);
       return rows;
     },
   } as Begun<T>;
@@ -72,7 +72,7 @@ export function begin<T extends StandIn>(service: Books, open: () => Promise<T>)
   beforeEach(() => {
     Object.assign(o.there, { fault: undefined, allows: Number.POSITIVE_INFINITY, pause: 1, lasts: 1800 });
     o.there.withdraw();
-    o.there.books = [madeUpBooks()];
+    if (o.there.books) o.there.books = [madeUpBooks()];
     o.there.asked.length = 0;
   });
   return o;

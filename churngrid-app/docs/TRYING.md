@@ -186,6 +186,8 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBooks Online" and "Sage Accounting". A page of ours stands in for the real one, and the company on it is made up. Approve it and you are back in ChurnGrid, with 540 invoices to add. The real ones need an app of their own: [what accounting systems do](ACCOUNTING.md).
 
+"Google Sheets" works in the same way. The stand-in asks for the name of a sheet, and gives a made-up one with two tabs, of clients and tickets. The real one needs an app too: [what Google does](GOOGLE-SHEETS.md). For "CSV from a link", paste `https://files.harbour.example/clients.csv`, which is a server on your computer. `semicolons.csv` there has a line above its headings, which ChurnGrid finds by itself. "Change how the file is read" is there for when it is wrong. `sign-in` gives a web page, and is refused as one. Links to servers on the internet are not reached from here.
+
 ## 13. Invite somebody
 
 1. In Team, invite `Tom Ashdown`, `tom@harbour.example`, as a Viewer. The email appears on the emails page.
