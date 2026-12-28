@@ -1,6 +1,6 @@
 import { newId } from '@churngrid/contract';
 import { and, eq, gt, sql, type Tx } from '@churngrid/db';
-import { challenges, passkeys, users } from '@churngrid/db/people';
+import { challenges, passkeys, sessions, users } from '@churngrid/db/people';
 import {
   type AuthenticationResponseJSON,
   generateAuthenticationOptions,
@@ -85,6 +85,9 @@ export class Passkeys {
     const { id: credentialId, publicKey, counter, transports = [] } = done.registrationInfo.credential;
     const now = this.#core.o.now();
     await this.#core.people(async (tx) => {
+      await this.#held(tx, session.user.id);
+      const [still] = await tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, session.id));
+      if (!still) throw new AuthFault('refused', 'You were signed out. Sign in again.');
       const made = await tx
         .insert(passkeys)
         .values({
@@ -127,16 +130,18 @@ export class Passkeys {
   async signIn(answer: AuthenticationResponseJSON, from: From): Promise<SignedIn> {
     const now = this.#core.o.now();
     await this.#core.addressMay(from, now);
-    const userId = await this.#check(answer, 'sign-in', null);
-    if (!userId) {
+    const known = await this.#check(answer, 'sign-in', null);
+    if (!known) {
       await this.#core.slowDown(from, now);
       throw refused();
     }
+    const { id, userId } = known;
     await this.#core.mayComeIn(userId, from);
     const { lasts } = await this.#core.limits(userId);
     const signedIn = await this.#core.people(async (tx) => {
-      const [user] = await tx.select().from(users).where(eq(users.id, userId));
-      if (!user) throw refused();
+      const user = await this.#held(tx, userId);
+      const [still] = await tx.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.id, id));
+      if (!user || !still) throw refused();
       return this.#core.begin(tx, user, 'full', from, now, { lasts, provedAt: now });
     });
     await this.#core.tell(userId, from, 'signin.ok', 'Signed in with a passkey');
@@ -150,7 +155,7 @@ export class Passkeys {
   }
   async again(session: Session, answer: AuthenticationResponseJSON, from: From): Promise<void> {
     this.#core.own(session);
-    if ((await this.#check(answer, 'again', session.id)) !== session.user.id) {
+    if ((await this.#check(answer, 'again', session.id))?.userId !== session.user.id) {
       await this.#core.tell(session.user.id, from, 'signin.failed', 'A passkey was refused before a risky change');
       throw new AuthFault('refused', 'That passkey was not accepted. Try again, or use a code.');
     }
@@ -162,7 +167,13 @@ export class Passkeys {
     return generateAuthenticationOptions({ rpID: this.#host, challenge, userVerification: 'required' });
   }
 
-  /** Whose passkey it is, when everything about the answer is right. */
+  /** Held until the end. A directory that gives the account to another address meanwhile ends every way into it. */
+  async #held(tx: Tx, userId: string) {
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for('key share');
+    return user;
+  }
+
+  /** The passkey, when everything about the answer is right. */
   async #check(answer: AuthenticationResponseJSON, kind: ChallengeKind, sessionId: string | null) {
     const [known] = await this.#core.people((tx) =>
       tx.select().from(passkeys).where(eq(passkeys.credentialId, answer.id)),
@@ -184,7 +195,7 @@ export class Passkeys {
         .set({ usedAt: this.#core.o.now(), counter: done.authenticationInfo.newCounter })
         .where(eq(passkeys.id, known.id)),
     );
-    return known.userId;
+    return known;
   }
 
   async #challenge(kind: ChallengeKind, sessionId: string | null): Promise<Uint8Array<ArrayBuffer>> {

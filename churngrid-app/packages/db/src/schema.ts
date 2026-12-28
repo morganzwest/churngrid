@@ -44,6 +44,32 @@ export const memberships = churngrid.table('memberships', {
   source: text('source', { enum: ['invited', 'sso', 'scim'] })
     .notNull()
     .default('invited'),
+  byGroup: boolean('by_group').notNull().default(false),
+  externalId: text('external_id'),
+  names: jsonb('names').notNull().default({}),
+  changedAt: when('changed_at').defaultNow(),
+});
+export const scimTokens = churngrid.table('scim_tokens', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id').notNull(),
+  hash: bytes('hash').notNull(),
+  prefix: text('prefix').notNull(),
+  createdAt: when('created_at').defaultNow(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+});
+export const scimGroups = churngrid.table('scim_groups', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id').notNull(),
+  name: text('name').notNull(),
+  externalId: text('external_id'),
+  role: text('role', { enum: ['admin', 'analyst', 'manager', 'viewer'] }),
+  createdAt: when('created_at').defaultNow(),
+  changedAt: when('changed_at').defaultNow(),
+});
+export const scimGroupMembers = churngrid.table('scim_group_members', {
+  orgId: text('org_id').notNull(),
+  groupId: text('group_id').notNull(),
+  userId: text('user_id').notNull(),
 });
 
 export const domains = churngrid.table('domains', {

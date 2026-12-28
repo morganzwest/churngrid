@@ -139,7 +139,7 @@ Click the person at the top right. Change the colours, see where you are signed 
 - **Predictions**, and everything around them: the recipe, risk scores, reasons, reports, actions, versions. The prototype, in the `churngrid` repository, shows how they will look.
 - **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
 - **Your own time zone.** "02:00" is UK time for everybody.
-- **HubSpot**, scores for other systems, company sign-on, and most settings.
+- **HubSpot**, scores for other systems, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
 - **Real emails.** They only appear on the emails page.
 - It keeps nothing after it stops when it is started with `pnpm try`.
 

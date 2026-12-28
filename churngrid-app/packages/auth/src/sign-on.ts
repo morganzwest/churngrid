@@ -1,5 +1,5 @@
 import { createHmac, X509Certificate } from 'node:crypto';
-import { domainToASCII, domainToUnicode } from 'node:url';
+import { domainToASCII } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { type FIRST_ROLES, newId, ROLE_NAMES, SIGN_ON_FAULTS, type SignOnFault } from '@churngrid/contract';
 import { and, asc, eq, inArray, isNotNull, isNull, lt, schema, sql, type Tenant, type Tx } from '@churngrid/db';
@@ -15,18 +15,20 @@ import {
   HOUR,
   lockedFor,
   MINUTE,
+  type Place,
   person,
   type Session,
   type SignedIn,
 } from './core.ts';
+import { settleAll } from './directory.ts';
 import { findIssuer, oidcAddress, readOidc } from './oidc.ts';
-import { NOT_THROUGH, type Place } from './organisations.ts';
+import { NOT_THROUGH } from './organisations.ts';
 import { BadMetadata, readMetadata, readSaml, samlAddress } from './saml.ts';
-import { domainOf, fingerprint, looksLikeEmail, newSecret, normalEmail } from './secrets.ts';
+import { domainOf, fingerprint, isWritten, looksLikeEmail, newSecret, normalEmail } from './secrets.ts';
 import { SignOnRefused, type Vouched } from './sign-on-types.ts';
 import { count } from './tries.ts';
 
-const { domains, invitations, memberships, organisations, signOns, ssoConnections } = schema;
+const { domains, invitations, memberships, scimTokens, organisations, signOns, ssoConnections } = schema;
 type Provider = typeof ssoConnections.$inferSelect;
 type FirstRole = (typeof FIRST_ROLES)[number];
 type Kind = (typeof signOns.$inferSelect)['kind'];
@@ -41,8 +43,6 @@ const FRESH = 5 * MINUTE;
 /** Neither costs an answer about a person, so these only keep one place from asking without end. */
 const ASKING = { most: 300, within: 15 * MINUTE, lockFor: 15 * MINUTE };
 const LOOKING = { most: 40, within: 15 * MINUTE, lockFor: 15 * MINUTE };
-/** Refused answers written to one trail. Anybody can have themselves refused, and a trail is never shortened. */
-const REFUSED = { most: 100, within: HOUR, lockFor: HOUR };
 
 export type ProviderForm =
   | { protocol: 'saml'; name: string; metadata: string }
@@ -109,6 +109,7 @@ export class SignOn {
           required: provider.required,
           keeper: provider.keeper,
         },
+        directory: (await tx.$count(scimTokens)) > 0,
         owners: await owners(tx),
         firstRole: org?.firstRole,
         sessionHours: org?.sessionHours,
@@ -176,13 +177,18 @@ export class SignOn {
     }
     try {
       await this.#in(place, async (tx) => {
+        // As a directory does first
+        await tx.select().from(organisations).for('no key update');
         const done = await tx
           .update(domains)
           .set({ provedAt: this.#core.o.now() })
           .where(and(eq(domains.name, name), eq(domains.record, row.record), isNull(domains.provedAt)))
           .returning();
         // It may have been removed, or proved by a second click, while the DNS was asked
-        if (done[0]) await this.#note(tx, place, `Proved the domain ${name}`);
+        if (!done[0]) return;
+        const settled = await settleAll(tx);
+        await this.#note(tx, place, `Proved the domain ${name}`);
+        for (const note of settled) await append(tx, place.tenant, note);
       });
     } catch (error) {
       // Said only now, to somebody who has shown that the domain is theirs
@@ -505,12 +511,7 @@ export class SignOn {
     } catch (error) {
       if (!(error instanceof SignOnRefused)) throw error;
       const { fault } = error;
-      const { lockedUntil, last } = await this.#core.people((tx) =>
-        count(tx, 'sign-on-refused', orgId, REFUSED, this.#core.o.now()),
-      );
-      const rest = last ? ` That makes ${REFUSED.most} within an hour, and more are not listed for an hour.` : '';
-      const text = `Company sign-on refused. ${SIGN_ON_FAULTS[fault]}${rest}`;
-      if (!lockedUntil) await db.withTenant(tenant, (tx) => append(tx, tenant, { type: 'signin.failed', text }));
+      await this.#core.refused(tenant, 'signin.failed', `Company sign-on refused. ${SIGN_ON_FAULTS[fault]}`);
       return { kind, fault };
     }
   }
@@ -543,11 +544,15 @@ export class SignOn {
     const [org] = await tx.select().from(organisations);
     if (!org) throw refuse('off');
     const [asked] = await tx.select().from(invitations).where(eq(invitations.email, email)).for('update');
-    const known = await asPeople(tx, async () => {
-      const [row] = await tx.select().from(users).where(eq(users.email, email));
-      return row;
-    });
-    const [member] = known ? await tx.select().from(memberships).where(eq(memberships.userId, known.id)) : [];
+    const account = () => tx.select().from(users).where(eq(users.email, email));
+    const [found] = await asPeople(tx, () => account());
+    // Held. A directory that is suspending them would otherwise end their sessions just before this one is made
+    const [member] = found
+      ? await tx.select().from(memberships).where(eq(memberships.userId, found.id)).for('share')
+      : [];
+    // Held too, so that they stay this person until they are in. In the same order as a directory does it
+    const [known] = await asPeople(tx, () => account().for('key share'));
+    if (known?.id !== found?.id) throw refuse('old');
     if (member && member.status !== 'active') throw refuse('suspended');
     const invited = asked && asked.expiresAt > now ? asked : undefined;
     // Those roles are never given by a provider. The link shows that an Owner or an Admin meant this person
@@ -557,7 +562,7 @@ export class SignOn {
       (await asPeople(tx, async () => {
         const name = (said.name || invited?.name || email.split('@')[0] || email).trim().slice(0, 120);
         await tx.insert(users).values({ id: newcomer, email, name }).onConflictDoNothing({ target: users.email });
-        const [made] = await tx.select().from(users).where(eq(users.email, email));
+        const [made] = await tx.select().from(users).where(eq(users.email, email)).for('key share');
         return made;
       }));
     if (!user) throw new Error('The person was not made');
@@ -616,16 +621,6 @@ export class SignOn {
       send: (request: Parameters<typeof outside.send>[1]) => outside.send(p.orgId, request),
     };
   }
-}
-
-/**
- * Whether the provider wrote it as it is kept here. An address with other letters that only look the same may belong to
- * somebody else there. A domain may still be written in its own script.
- */
-function isWritten(email: string, given: string): boolean {
-  const plain = given.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
-  const domain = domainOf(email);
-  return plain === email || plain === `${email.slice(0, -domain.length)}${domainToUnicode(domain)}`;
 }
 
 const providerOf = async (tx: Tx): Promise<Provider | null> => (await tx.select().from(ssoConnections))[0] ?? null;

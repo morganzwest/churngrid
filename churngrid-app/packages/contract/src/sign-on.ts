@@ -24,7 +24,7 @@ export const SIGN_ON_FAULTS = {
     'Your provider sent an email address outside the domains that your organisation has proved. Check which address it sends.',
   company:
     'This account belongs to a company whose main domain is not proved here. Prove the main domain of your Google Workspace too.',
-  suspended: 'Your access is suspended. Ask an Owner or an Admin.',
+  suspended: 'Your access is suspended. Ask whoever looks after your company’s accounts.',
   invited: 'You are invited with a role that sign-on does not give. Open the link in the invitation first.',
   person: 'You signed in as somebody else. Sign in as the person you are here.',
   fresh:

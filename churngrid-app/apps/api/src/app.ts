@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { addressOf, refuse } from './answers.ts';
 import { leave, ROUTES, TRIP } from './organisations.ts';
 import { inside, type Services } from './route.ts';
+import { makeScim, SCIM } from './scim.ts';
 import { makePublic } from './v1.ts';
 
 export interface ApiOptions extends Services {
@@ -120,6 +121,8 @@ export function makeApi(options: ApiOptions) {
     c.header('x-content-type-options', 'nosniff');
     c.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
   });
+  // A directory brings a token and no cookie, so what follows is not about it
+  app.route(SCIM, makeScim({ auth, address: options.address, from, log }));
   const tooLarge = () =>
     new Response(
       JSON.stringify({ ...problem('the-form-has-problems', 'This is too much to send at once.'), status: 413 }),

@@ -97,7 +97,7 @@ export function Inside({ children }: { children: ReactNode }) {
             title: 'Organisation',
             places: [
               { title: 'Team', href: `${at}/team`, icon: Users },
-              { title: 'Sign-on', href: `${at}/sign-on`, icon: Key },
+              { title: 'Sign-on and SCIM', href: `${at}/sign-on`, icon: Key },
             ],
           },
         ]}

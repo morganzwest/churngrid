@@ -26,6 +26,8 @@ export const ID_PREFIX = {
   passkey: 'pky',
   invitation: 'inv',
   apiKey: 'key',
+  directoryToken: 'sct',
+  directoryGroup: 'scg',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

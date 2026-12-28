@@ -15,6 +15,8 @@ export const LASTS = { confirm: 24 * HOUR, reset: 30 * MINUTE, password: 15 * MI
 /** How long a code or a passkey stands for risky changes (FR-18). */
 const PROOF_LASTS = 10 * MINUTE;
 export const FORM = 'Check the marked fields.';
+/** How many refusals of one kind an organisation's audit trail lists, so that nobody outside can fill it. */
+const REFUSED = { most: 100, within: HOUR, lockFor: HOUR };
 
 export interface FieldFault {
   field: string;
@@ -49,6 +51,13 @@ export interface Session {
   /** The organisation whose sign-on made it. It opens that one and nothing else. */
   through: string | null;
   user: { id: string; name: string; email: string };
+}
+/** Somebody in one of their organisations. */
+export interface Place {
+  tenant: Tenant;
+  role: Role;
+  session: Session;
+  from: From;
 }
 /** The secret goes to the browser and is kept nowhere else. */
 export interface SignedIn {
@@ -181,6 +190,11 @@ export class Core {
     now: Date,
     more: { lasts?: number; provedAt?: Date | undefined; through?: string } = {},
   ): Promise<SignedIn> {
+    // Somebody whose address has just been changed by a directory is a different person to whoever has the old password
+    const { id: userId, email } = user;
+    const same = and(eq(users.id, userId), eq(users.email, email));
+    const [still] = await tx.select({ id: users.id }).from(users).where(same).for('key share');
+    if (!still) throw new AuthFault('refused', 'This account has changed. Sign in again.');
     const secret = newSecret();
     const id = newId('session');
     const provedAt = more.provedAt ?? null;
@@ -280,6 +294,18 @@ export class Core {
       trustDays: Math.min(30, ...all.map((o) => o.trustDays)),
       lasts: Math.min(24, ...all.map((o) => o.sessionHours)) * HOUR,
     };
+  }
+
+  /** Writes down what somebody outside tried and was not allowed, up to a limit. */
+  async refused(tenant: Tenant, type: AuditType, what: string, ref?: string): Promise<void> {
+    const { lockedUntil, last } = await this.people((tx) =>
+      count(tx, `refused ${type}`, tenant.orgId, REFUSED, this.o.now()),
+    );
+    if (lockedUntil) return;
+    const rest = last ? ` That makes ${REFUSED.most} within an hour, and more are not listed for an hour.` : '';
+    await this.o.db.withTenant(tenant, (tx) =>
+      append(tx, tenant, { type, text: `${what}${rest}`, ...(ref ? { ref } : {}) }),
+    );
   }
 
   /** Writes to the audit trail of every organisation the person belongs to, or of the one a session came through. */

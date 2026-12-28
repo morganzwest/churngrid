@@ -292,6 +292,10 @@ describe('every route in an organisation', () => {
       'POST /sign-on/test': 'team',
       'POST /sign-on/switch': 'team',
       'POST /sign-in-rules': 'team',
+      'GET /directory': 'team',
+      'POST /directory/tokens': 'team',
+      'POST /directory/tokens/remove': 'team',
+      'POST /directory/groups': 'team',
       'GET /audit': 'audit',
       'GET /audit/people': 'audit',
       'POST /audit/check': 'audit',
@@ -605,7 +609,8 @@ describe('every request', () => {
     expect(answer.headers.get('content-security-policy')).toContain("default-src 'none'");
   });
   it('that fails inside says so without details, and writes down only the kind', async () => {
-    const broken = { signIn: () => Promise.reject(new RangeError('secret words')) } as unknown as Auth;
+    const signIn = () => Promise.reject(new RangeError('secret words'));
+    const broken = { signIn, directory: {} } as unknown as Auth;
     const answer = await makeApi({ auth: broken, ...services(), address: HOME, log: (e) => log.push(e) }).request(
       '/api/auth/sign-in',
       {

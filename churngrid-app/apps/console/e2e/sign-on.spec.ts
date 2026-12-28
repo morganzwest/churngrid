@@ -1,27 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { type SamlFaults, StandInSaml } from '@churngrid/testing/providers';
 import type { BrowserContext } from '@playwright/test';
-import { alert, linkTo, setUp, signedIn, signIn, signUp } from './people.ts';
-import { expect, looksRight, type Page, phone, test } from './test.ts';
+import { alert, linkTo, setUp, signIn, signUp } from './people.ts';
+import { addDomain, goTo, heading, started } from './settings.ts';
+import { expect, looksRight, type Page, test } from './test.ts';
 
 // The last one is from opening the page of a finished test by its address, and not in a window of its own
 test.use({ expected: [/status of (401|403|422)|Scripts may close only the windows/] });
 
-const heading = (page: Page) => page.getByRole('heading', { level: 1 });
-const goTo = async (page: Page, name: string) => {
-  if (phone(page)) await page.getByRole('button', { name: 'Open the menu' }).click();
-  await page.getByRole('link', { name, exact: true }).click();
-  await expect(heading(page)).toHaveText(name);
-};
-const started = async (page: Page) => {
-  const who = await signedIn(page);
-  await page.getByRole('button', { name: 'New workspace' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New workspace' });
-  await dialog.getByLabel('Name').fill('UK clients');
-  await dialog.getByRole('button', { name: 'Create' }).click();
-  await expect(heading(page)).toHaveText('Overview');
-  return who;
-};
 /** A made-up company with a stand-in for its identity provider, which signs in whoever is written on `now`. */
 const company = async (...contexts: BrowserContext[]) => {
   const provider = await StandInSaml.make();
@@ -34,10 +20,6 @@ const company = async (...contexts: BrowserContext[]) => {
   return { provider, now, serve, domain: `firm-${randomUUID().slice(0, 8)}.example` };
 };
 type Company = Awaited<ReturnType<typeof company>>;
-const addDomain = async (page: Page, domain: string) => {
-  await page.getByLabel(/^(Another|Your email) domain$/).fill(domain);
-  await page.getByRole('button', { name: 'Add a domain' }).click();
-};
 const testIt = async (page: Page, { now }: Company, email: string) => {
   now.email = email;
   await page.getByRole('button', { name: 'Test sign-on' }).click();
@@ -45,7 +27,7 @@ const testIt = async (page: Page, { now }: Company, email: string) => {
 };
 /** All four steps, for a test that is about what comes after them. */
 const switchedOn = async (page: Page, firm: Company) => {
-  await goTo(page, 'Sign-on');
+  await goTo(page, 'Sign-on and SCIM');
   await addDomain(page, firm.domain);
   await page.getByRole('button', { name: `Check the DNS for ${firm.domain}` }).click();
   await expect(page.getByText('Proved', { exact: true })).toBeVisible();
@@ -70,7 +52,7 @@ const through = async (page: Page, { now }: Company, email: string) => {
 test('an Owner sets up company sign-on, one step at a time', async ({ page, context }) => {
   const firm = await company(context);
   await started(page);
-  await goTo(page, 'Sign-on');
+  await goTo(page, 'Sign-on and SCIM');
   await expect(page.getByText('Off. Four steps switch it on.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Test sign-on' })).toBeDisabled();
   await looksRight(page);
@@ -167,7 +149,7 @@ test('somebody new comes in through the provider, and sees only that organisatio
   await expect(page.getByText('You are a Viewer here')).toBeVisible();
   await looksRight(page);
   await page.getByRole('link', { name: 'Open UK clients' }).click();
-  await goTo(page, 'Sign-on');
+  await goTo(page, 'Sign-on and SCIM');
   await expect(page.getByText('Your role cannot open this')).toBeVisible();
   await page.goto('/account');
   await expect(page.getByText('Your second step and your passkeys can only be changed')).toBeVisible();
@@ -219,7 +201,7 @@ test('a password stops opening an organisation that requires it', async ({ page,
   await theirs.getByRole('link', { name: 'Open UK clients' }).click();
 
   // An Admin who came this way proves again through the provider before a risky change
-  await goTo(theirs, 'Sign-on');
+  await goTo(theirs, 'Sign-on and SCIM');
   await expect(theirs.getByRole('button', { name: 'Change the details' })).toBeDisabled();
   await theirs.getByRole('button', { name: 'Save the rules' }).click();
   const again = theirs.getByRole('dialog', { name: 'Confirm that it is you' });

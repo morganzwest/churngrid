@@ -1,4 +1,4 @@
-import type { Trip } from '@churngrid/auth';
+import { GROUP_ROLES, type Trip } from '@churngrid/auth';
 import {
   AUDIT_GROUPS,
   type AuditGroup,
@@ -104,6 +104,23 @@ const signOn: Record<string, Route<unknown>> = {
     }),
     async ({ auth }, place, form) => {
       await auth.signOn.setRules(place, form);
+      return done;
+    },
+  ),
+};
+/** The company's directory (FR-25, FR-26). What it asks for itself is in `scim.ts`. */
+const directory: Record<string, Route<unknown>> = {
+  'GET /directory': route('team', nothing, ({ auth }, place) => auth.directory.read(place)),
+  'POST /directory/tokens': route('team', nothing, ({ auth }, place) => auth.directory.addToken(place)),
+  'POST /directory/tokens/remove': route('team', id, async ({ auth }, place, form) => {
+    await auth.directory.removeToken(place, form.id);
+    return done;
+  }),
+  'POST /directory/groups': route(
+    'team',
+    z.strictObject({ id: text, role: z.enum(GROUP_ROLES).nullable() }),
+    async ({ auth }, place, form) => {
+      await auth.directory.setGroupRole(place, form.id, form.role);
       return done;
     },
   ),
@@ -323,6 +340,7 @@ export const ROUTES: Record<string, Route<unknown>> = {
     return { removed: true };
   }),
   ...signOn,
+  ...directory,
   ...trail,
   ...inWorkspace(trail),
   ...inWorkspace(sources),

@@ -31,12 +31,13 @@ import {
 import { Lock, Plus } from '@churngrid/ui/icons';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAgain } from '../../../../lib/again.tsx';
 import { ask, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
+import { useChanges } from '../../../../lib/change.tsx';
 import { throughProvider } from '../../../../lib/company.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { ago, day } from '../../../../lib/time.ts';
+import { Directory } from './directory.tsx';
 
 type Protocol = 'saml' | 'oidc';
 interface Provider {
@@ -57,6 +58,8 @@ interface SignOn {
   site: { entity: string; acs: string; redirect: string; start: string };
   provider: Provider | null;
   owners: { id: string; name: string; ready: boolean }[];
+  /** Whether a directory is connected. */
+  directory: boolean;
   firstRole: Role;
   sessionHours: number;
   trustDays: number;
@@ -69,20 +72,15 @@ const OWNER_ONLY = 'Only an Owner can change these, because the provider decides
 const NOT_THROUGH =
   'You came in through company sign-on. Only somebody who signs in with a password or a passkey can change this.';
 
-/** Something to confirm before it shuts anybody out. */
-interface Question {
-  title: string;
-  about: string;
-  yes: string;
-  work: () => void;
-}
 const NO_PASSWORD = 'Anyone without a password chooses one under Forgotten password.';
 
 export function Screen() {
   const { organisation } = useHere();
   return (
     <>
-      <Head title="Sign-on">How people sign in to {organisation.name}. It applies in all its workspaces.</Head>
+      <Head title="Sign-on and SCIM">
+        How people sign in to {organisation.name}, and who adds them. It applies in all its workspaces.
+      </Head>
       {can(organisation.role, 'team') ? (
         <Settings key={organisation.id} />
       ) : (
@@ -106,13 +104,11 @@ function Settings() {
   const [shown, setShown] = useState<Protocol>();
   const [editing, setEditing] = useState(false);
   const [requiring, setRequiring] = useState(false);
-  const [question, setQuestion] = useState<Question>();
   /** The domain whose text record is being looked for, and what was wrong with one. */
   const [looking, setLooking] = useState('');
   const [missing, setMissing] = useState<{ name: string; why: string }>();
   const [testing, setTesting] = useState<AbortController>();
   const [failed, setFailed] = useState('');
-  const { guard, dialog } = useAgain(me);
   const read = useCallback(
     () =>
       ask<SignOn>(`${at}/sign-on`).then(
@@ -127,24 +123,7 @@ function Settings() {
   useEffect(() => {
     read();
   }, [read]);
-  /** One change: asks for a code when it has to, then says how it went and reads the page again. */
-  const change = async (
-    path: string,
-    body: object,
-    done: string,
-    wrong: (why: string) => void = (why) => say(why, 'bad'),
-  ) => {
-    try {
-      if (!(await guard(() => ask(`${at}${path}`, body, me.token)))) return false;
-      say(done);
-      return true;
-    } catch (e) {
-      wrong((e as Refused).problem.errors?.[0]?.message ?? (e as Refused).message);
-      return false;
-    } finally {
-      await read();
-    }
-  };
+  const { change, guard, confirm, dialogs } = useChanges(at, read);
   if (!state) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
 
   const { domains, provider, owners, site } = state;
@@ -161,20 +140,28 @@ function Settings() {
   };
   const drop = (d: SignOn['domains'][number]) => {
     const work = () => change('/sign-on/domains/remove', { name: d.name }, `${d.name} removed`);
-    if (!d.proved || !provider?.on) return work();
+    if (!d.proved) return work();
+    const about = [
+      ...(provider?.on
+        ? [`Its people can no longer use company sign-on. Everyone who came in that way is signed out. ${NO_PASSWORD}`]
+        : ['ChurnGrid no longer knows that it is yours. Another organisation can prove it.']),
+      ...(state.directory
+        ? [
+            'Your directory no longer reaches its people, so it cannot suspend anyone who leaves. Their roles are changed under Team again.',
+          ]
+        : []),
+    ];
     const last = domains.filter((other) => other.proved).length === 1;
-    setQuestion({
+    confirm({
       title: `Remove ${d.name}?`,
-      about: `Its people can no longer use company sign-on. Everyone who came in that way is signed out. ${NO_PASSWORD}${
-        last ? ' It is the last proved domain, so company sign-on goes off.' : ''
-      }`,
+      about: `${about.join(' ')}${provider?.on && last ? ' It is the last proved domain, so company sign-on goes off.' : ''}`,
       yes: 'Remove',
       work,
     });
   };
   const allow = (on: boolean) => {
     if (!on)
-      return setQuestion({
+      return confirm({
         title: 'Switch company sign-on off?',
         about: `Everyone who came in that way is signed out, and signs in with a password and a second step instead. ${NO_PASSWORD}`,
         yes: 'Switch it off',
@@ -464,6 +451,12 @@ function Settings() {
           </section>
         </div>
       </Card>
+      <Directory
+        at={at}
+        proved={proved}
+        firstRole={state.firstRole}
+        onFirstRole={provider?.on ? undefined : (firstRole) => decide({ firstRole }, 'Saved')}
+      />
       <Rules key={`${state.sessionHours} ${state.trustDays}`} state={state} change={change} />
       <ProviderDialog
         open={editing}
@@ -501,27 +494,7 @@ function Settings() {
           {mine && !keepsOwn && <p>This includes you. You carry on after signing in through {provider?.name}.</p>}
         </div>
       </Dialog>
-      <Dialog
-        open={Boolean(question)}
-        onClose={() => setQuestion(undefined)}
-        title={question?.title ?? ''}
-        about={question?.about}
-        footer={
-          <>
-            <Button onClick={() => setQuestion(undefined)}>Cancel</Button>
-            <Button
-              kind="danger"
-              onClick={() => {
-                question?.work();
-                setQuestion(undefined);
-              }}
-            >
-              {question?.yes}
-            </Button>
-          </>
-        }
-      />
-      {dialog}
+      {dialogs}
     </>
   );
 }

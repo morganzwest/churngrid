@@ -17,8 +17,9 @@ import {
 import { Check, Plus } from '@churngrid/ui/icons';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAgain } from '../../../../lib/again.tsx';
+import type { useAgain } from '../../../../lib/again.tsx';
 import { ask, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
+import { useChanges } from '../../../../lib/change.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { aRole } from '../../../../lib/organisations.tsx';
@@ -35,6 +36,10 @@ interface Member extends Person {
   twoStep: boolean;
   /** Whether they can come in through company sign-on. */
   company: boolean;
+  /** Whether a group of the directory gave the role. */
+  byGroup: boolean;
+  /** Whether the directory added them. */
+  byDirectory: boolean;
   seenAt: string | null;
 }
 interface Invitation extends Person {
@@ -42,12 +47,6 @@ interface Invitation extends Person {
   expired: boolean;
 }
 type Row = ({ is: 'member' } & Member) | ({ is: 'invitation' } & Invitation);
-interface Question {
-  title: string;
-  about: string;
-  yes: string;
-  work: () => void;
-}
 const status = (r: Row): [Tone, string] => {
   if (r.is === 'invitation') return r.expired ? ['warn', 'Invitation expired'] : ['info', 'Invited'];
   return r.status === 'active' ? ['ok', 'Active'] : ['warn', 'Suspended'];
@@ -60,8 +59,6 @@ export function Screen() {
   const [team, setTeam] = useState<{ members: Member[]; invitations: Invitation[] }>();
   const [problem, setProblem] = useState('');
   const [inviting, setInviting] = useState(false);
-  const [question, setQuestion] = useState<Question>();
-  const { guard, dialog } = useAgain(me);
   const at = `/organisations/${organisation.id}`;
   const read = useCallback(
     () => ask<NonNullable<typeof team>>(`${at}/team`).then(setTeam, (e: Refused) => setProblem(e.message)),
@@ -70,19 +67,7 @@ export function Screen() {
   useEffect(() => {
     read();
   }, [read]);
-  /** One change: asks for a code when it has to, then says how it went and reads the team again. */
-  const change = async (path: string, body: object, done: string) => {
-    try {
-      if (!(await guard(() => ask(`${at}${path}`, body, me.token)))) return false;
-      say(done);
-      return true;
-    } catch (e) {
-      say((e as Refused).message, 'bad');
-      return false;
-    } finally {
-      await read();
-    }
-  };
+  const { change, guard, confirm, dialogs } = useChanges(at, read);
 
   const isMe = (r: Row) => r.is === 'member' && r.email === me.email;
   const owners = team?.members.filter((m) => m.role === 'owner' && m.status === 'active').length ?? 0;
@@ -108,7 +93,7 @@ export function Screen() {
     if (done && isMe(r)) await readHere();
   };
   const leave = () =>
-    setQuestion({
+    confirm({
       title: `Leave ${organisation.name}?`,
       about: 'You lose access to its workspaces at once. Only an invitation brings you back.',
       yes: 'Leave',
@@ -123,12 +108,16 @@ export function Screen() {
       },
     });
   const remove = (r: Row) =>
-    setQuestion(
+    confirm(
       r.is === 'member'
         ? {
             title: `Remove ${r.name}?`,
             about: `They are signed out everywhere at once. What they did stays in the audit trail.${
-              r.company ? ' Remove them at your identity provider too, or company sign-on lets them in again.' : ''
+              r.byDirectory || r.byGroup
+                ? ' Remove them in your directory too, or it adds them again.'
+                : r.company
+                  ? ' Remove them at your identity provider too, or it lets them in again.'
+                  : ''
             }`,
             yes: 'Remove',
             work: () => change('/members/remove', { id: r.id }, `${r.name} removed`),
@@ -181,23 +170,39 @@ export function Screen() {
               },
               {
                 title: 'Role',
-                cell: (r) =>
-                  r.is === 'invitation' || fixed(r) ? (
-                    <span title={r.is === 'member' ? fixed(r) : undefined}>{ROLE_NAMES[r.role]}</span>
-                  ) : (
-                    <Dropdown
-                      label={`Role of ${r.name}`}
-                      options={roles}
-                      value={r.role}
-                      onChange={(role) => setRole(r, role as Role)}
-                    />
-                  ),
+                cell: (r) => {
+                  const byGroup = r.is === 'member' && r.byGroup;
+                  // Only an Owner is out of a directory's reach
+                  const open = byGroup ? roles.filter((o) => o.value === r.role || o.value === 'owner') : roles;
+                  return (
+                    <>
+                      {r.is === 'invitation' || fixed(r) || open.length < 2 ? (
+                        <span title={r.is === 'member' ? fixed(r) : undefined}>{ROLE_NAMES[r.role]}</span>
+                      ) : (
+                        <Dropdown
+                          label={`Role of ${r.name}`}
+                          options={open}
+                          value={r.role}
+                          onChange={(role) => setRole(r, role as Role)}
+                        />
+                      )}
+                      {byGroup && <div className="muted small">Set by your directory</div>}
+                    </>
+                  );
+                },
               },
               {
                 title: 'Status',
                 cell: (r) => {
                   const [tone, words] = status(r);
-                  return <Badge tone={tone}>{words}</Badge>;
+                  return (
+                    <>
+                      <Badge tone={tone}>{words}</Badge>
+                      {r.is === 'member' && r.status === 'suspended' && (
+                        <div className="muted small">By your directory</div>
+                      )}
+                    </>
+                  );
                 },
               },
               {
@@ -290,27 +295,7 @@ export function Screen() {
         />
       </Card>
       <Invite open={inviting} roles={roles} guard={guard} onClose={() => setInviting(false)} done={read} />
-      <Dialog
-        open={Boolean(question)}
-        onClose={() => setQuestion(undefined)}
-        title={question?.title ?? ''}
-        about={question?.about}
-        footer={
-          <>
-            <Button onClick={() => setQuestion(undefined)}>Cancel</Button>
-            <Button
-              kind="danger"
-              onClick={() => {
-                question?.work();
-                setQuestion(undefined);
-              }}
-            >
-              {question?.yes}
-            </Button>
-          </>
-        }
-      />
-      {dialog}
+      {dialogs}
     </>
   );
 }

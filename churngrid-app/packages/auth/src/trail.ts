@@ -12,13 +12,13 @@ import {
   read,
   type Wanted,
 } from '@churngrid/ledger';
-import type { Core } from './core.ts';
-import type { Place } from './organisations.ts';
+import type { Core, Place } from './core.ts';
+import { DIRECTORY } from './directory.ts';
 
 const PAGE = 25;
 const LINES_AT_ONCE = 1000;
 const DAY = 24 * 60 * 60_000;
-const { apiKeys, invitations, sources, workspaces } = schema;
+const { apiKeys, invitations, scimGroups, sources, workspaces } = schema;
 type Filter = Omit<Wanted, 'upTo'>;
 
 /** The audit trail as people read it. An entry holds only IDs (FR-112), so the names are looked up each time. */
@@ -122,7 +122,7 @@ export class Trail {
 }
 
 const nameOf = (kind: string, id: string, names: Map<string, string>) =>
-  kind === 'system' ? 'ChurnGrid' : (names.get(id) ?? 'No longer known');
+  kind !== 'system' ? (names.get(id) ?? 'No longer known') : id === DIRECTORY ? 'Directory' : 'ChurnGrid';
 
 /** Only for IDs that were read in this organisation's own trail. */
 async function namesOf(tx: Tx, all: string[]): Promise<Map<string, string>> {
@@ -150,6 +150,10 @@ async function namesOf(tx: Tx, all: string[]): Promise<Map<string, string>> {
       .select({ id: apiKeys.id, name: apiKeys.name })
       .from(apiKeys)
       .where(inArray(apiKeys.id, ids('key')))),
+    ...(await tx
+      .select({ id: scimGroups.id, name: scimGroups.name })
+      .from(scimGroups)
+      .where(inArray(scimGroups.id, ids('scg')))),
   ];
   return new Map(found.map((f) => [f.id, f.name]));
 }

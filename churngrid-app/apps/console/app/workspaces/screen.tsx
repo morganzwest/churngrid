@@ -88,7 +88,7 @@ export function Screen() {
       {organisations?.length === 0 && (
         <Card>
           <Empty icon={Company} title="You do not belong to an organisation">
-            You may have been removed. Ask an Owner to invite you again.
+            You may have been removed or suspended. Ask an Owner, or whoever looks after your company’s accounts.
           </Empty>
         </Card>
       )}

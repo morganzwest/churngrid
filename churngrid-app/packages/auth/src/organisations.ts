@@ -26,29 +26,28 @@ import {
   type From,
   HOUR,
   LASTS,
+  type Place,
   person,
   type Session,
   stillGood,
 } from './core.ts';
+import { ruledByGroups, settle } from './directory.ts';
 import { passwordFault } from './password.ts';
 import { domainOf, looksLikeEmail, normalEmail } from './secrets.ts';
 
 const { domains, invitations, ledgerEntries, memberships, organisations, ssoConnections, workspaces } = schema;
-/** Somebody in one of their organisations. Everything below happens there and nowhere else. */
-export interface Place {
-  tenant: Tenant;
-  role: Role;
-  session: Session;
-  from: From;
-}
+type Member = typeof memberships.$inferSelect;
 /** So that nobody can use ChurnGrid to send a lot of email (SEC-26). */
 const INVITATIONS_A_DAY = 100;
 
 const fields = (faults: FieldFault[]) => new AuthFault('form', FORM, { faults });
 export const NOT_THROUGH =
   'You came in through company sign-on. Only somebody who signs in with a password or a passkey can change this.';
+const BY_GROUP =
+  'Your directory gives this person their role. Change their group there, or the role of the group under Sign-on and SCIM.';
 const LAST_OWNER = 'An organisation needs at least one Owner. Make someone else an Owner first.';
-const KEEPER = 'This Owner keeps other access while company sign-on is required. Choose another under Sign-on first.';
+const KEEPER =
+  'This Owner keeps other access while company sign-on is required. Choose another under Sign-on and SCIM first.';
 
 /** The name of the provider, if an organisation asks everybody of this domain to come through it. */
 async function requiredOf(tx: Tx, domain: string): Promise<string | undefined> {
@@ -146,6 +145,7 @@ export class Organisations {
       const ready = new Set(people.ready.map((r) => r.id));
       const [company] = await tx.select({ on: ssoConnections.isOn }).from(ssoConnections);
       const proved = await tx.select({ name: domains.name }).from(domains).where(isNotNull(domains.provedAt));
+      const ruled = await ruledByGroups(tx, members);
       const mayCome = (email: string) => Boolean(company?.on) && proved.some((d) => d.name === domainOf(email));
       return {
         members: members
@@ -160,6 +160,8 @@ export class Organisations {
                 email,
                 seenAt,
                 role: m.role,
+                byGroup: ruled.has(id),
+                byDirectory: m.source === 'scim',
                 status: m.status,
                 company: mayCome(email),
                 twoStep: ready.has(id),
@@ -257,13 +259,19 @@ export class Organisations {
 
   async setRole(place: Place, userId: string, role: Role): Promise<void> {
     this.#core.recentlyProved(place.session);
-    await this.#change(place, userId, async (tx, was) => {
+    await this.#change(place, userId, async (tx, was, member) => {
       this.#mayHandle(place, was, role);
       if (was === role) return false;
-      await tx.update(memberships).set({ role }).where(eq(memberships.userId, userId));
+      // No directory could let them in again
+      if (role === 'owner' && member.status !== 'active')
+        throw new AuthFault('refused', 'They are suspended. Let them in again before you make them an Owner.');
+      if (role !== 'owner' && (await ruledByGroups(tx, [member])).size) throw new AuthFault('refused', BY_GROUP);
+      await tx.update(memberships).set({ role, byGroup: false }).where(eq(memberships.userId, userId));
       const text = `Changed a role from ${ROLE_NAMES[was]} to ${ROLE_NAMES[role]}`;
       const detail = { before: was, after: role };
       await append(tx, place.tenant, { type: 'member.changed', text, ref: userId, detail });
+      // Out of reach of the directory as an Owner. From now on their groups count again
+      if (was === 'owner') for (const note of await settle(tx, [userId])) await append(tx, place.tenant, note);
       return true;
     });
   }
@@ -345,7 +353,8 @@ export class Organisations {
             .insert(users)
             .values({ id: newcomer, email: row.email, ...account })
             .onConflictDoNothing({ target: users.email });
-        const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.email, row.email));
+        // Held, so that a directory elsewhere cannot give the account another address before they are in the team
+        const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.email, row.email)).for('key share');
         return user?.id;
       });
       if (!userId) throw badLink();
@@ -411,12 +420,18 @@ export class Organisations {
   }
 
   /** Changes one member, and ends all their sessions in the same moment (FR-12). The one who asked stays signed in. */
-  async #change(place: Place, userId: string, work: (tx: Tx, was: Role) => Promise<boolean>): Promise<void> {
+  async #change(
+    place: Place,
+    userId: string,
+    work: (tx: Tx, was: Role, member: Member) => Promise<boolean>,
+  ): Promise<void> {
     try {
       await this.#in(place, async (tx) => {
+        // As a directory does first, so that one of the two sees what the other has done
+        await tx.select().from(organisations).for('no key update');
         const [member] = await tx.select().from(memberships).where(eq(memberships.userId, userId)).for('update');
         if (!member) throw new AuthFault('refused', 'That person is not in the team any more.');
-        if (await work(tx, member.role))
+        if (await work(tx, member.role, member))
           await asPeople(tx, () =>
             tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, place.session.id))),
           );

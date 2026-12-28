@@ -22,7 +22,8 @@ const LOOK_FOR = [
   ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----\s*\\?n?[A-Za-z0-9+/]{40}/],
   ...(own.length ? [['your own name', new RegExp(`\\b(?:${own.map(literal).join('|')})\\b`, 'i')]] : []),
 ];
-const ALLOWED = [/noreply@anthropic\.com/i, /git@github\.com/i, /\/v\d[\w.]*@sha256/i];
+// The last is what a directory calls (SCIM), and not a folder: an ID of ours or its way to search
+const ALLOWED = [/noreply@anthropic\.com/i, /git@github\.com/i, /\/v\d[\w.]*@sha256/i, /^\/Users\/(usr_x|\.search)$/];
 const SKIP = /(^|\/)(pnpm-lock\.yaml|uv\.lock|icons\.js)$|\.(png|woff2?|ico|parquet|cgf)$/;
 
 let found = 0;

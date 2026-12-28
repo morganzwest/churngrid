@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { domainToASCII } from 'node:url';
+import { domainToASCII, domainToUnicode } from 'node:url';
 
 /** 256 random bits, for a session or a link. Only `fingerprint` of it is ever saved (SEC-11). */
 export const newSecret = () => randomBytes(32).toString('base64url');
@@ -15,6 +15,15 @@ export function normalEmail(email: string): string {
   return typed.slice(0, at + 1) + (known || domain);
 }
 export const domainOf = (email: string) => email.slice(email.lastIndexOf('@') + 1);
+/**
+ * Whether a provider or a directory wrote it as it is kept here. An address with other letters that only look the same may belong to
+ * somebody else there. A domain may still be written in its own script.
+ */
+export function isWritten(email: string, given: string): boolean {
+  const plain = given.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const domain = domainOf(email);
+  return plain === email || plain === `${email.slice(0, -domain.length)}${domainToUnicode(domain)}`;
+}
 /** Good enough to catch a slip. The link that is sent is what proves the address. */
 export const looksLikeEmail = (email: string) =>
   email.length <= 254 && /^[^\s@<>"(),:;[\]\\]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.)+[\p{L}\p{N}-]{2,63}$/u.test(email);

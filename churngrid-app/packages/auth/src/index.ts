@@ -31,6 +31,7 @@ import {
   type SignedIn,
   stillGood,
 } from './core.ts';
+import { Directory } from './directory.ts';
 import { Organisations } from './organisations.ts';
 import { Passkeys } from './passkeys.ts';
 import { passwordFault } from './password.ts';
@@ -48,11 +49,14 @@ export {
   type From,
   LASTS,
   type Mail,
+  type Place,
   type Session,
   type SignedIn,
 } from './core.ts';
-export type { Place } from './organisations.ts';
+export type { Caller, FoundGroup, FoundUser, GroupRole, Page, Resources } from './directory.ts';
+export { GROUP_ROLES } from './directory.ts';
 export { TooBusy } from './password.ts';
+export { attributeName, GROUP, ScimFault, USER } from './scim.ts';
 export type { Outcome, Trip } from './sign-on.ts';
 
 const REFUSED = 'The email or password is not right.';
@@ -67,6 +71,7 @@ export class Auth {
   readonly account: Account;
   /** Company sign-on: how an organisation sets it up, and people who come through it. */
   readonly signOn: SignOn;
+  readonly directory: Directory;
   readonly trail: Trail;
   constructor(options: AuthOptions) {
     this.#core = new Core(options);
@@ -75,6 +80,7 @@ export class Auth {
     this.organisations = new Organisations(this.#core);
     this.account = new Account(this.#core);
     this.signOn = new SignOn(this.#core);
+    this.directory = new Directory(this.#core);
     this.trail = new Trail(this.#core, options.anchors);
   }
 
