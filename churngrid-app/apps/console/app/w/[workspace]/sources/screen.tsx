@@ -1,6 +1,6 @@
 'use client';
 import { can, whoCan } from '@churngrid/contract';
-import { Badge, Button, Card, Empty, Head, Message, Table } from '@churngrid/ui';
+import { Badge, Button, Card, Empty, Message, Table } from '@churngrid/ui';
 import { Database, Plus } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -10,11 +10,13 @@ import { AddSource, approvedIn } from '../../../../lib/add-source.tsx';
 import { ask, type Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
+import { Foot, Title, useGuide } from '../../../../lib/setup.tsx';
 import { KINDS, number, type SourceRow, STATUS } from '../../../../lib/sources.ts';
 import { ago } from '../../../../lib/time.ts';
 
 export function Screen() {
-  const { organisation, workspace } = useHere();
+  const { organisation, workspace, goal, to: address } = useHere();
+  const guide = useGuide();
   const at = useAt();
   const router = useRouter();
   const [sources, setSources] = useState<SourceRow[]>();
@@ -22,13 +24,17 @@ export function Screen() {
   const [adding, setAdding] = useState(false);
   const [approved, setApproved] = useState<ReturnType<typeof approvedIn>>();
   useEffect(() => {
-    const back = approvedIn(new URLSearchParams(location.search));
+    const query = new URLSearchParams(location.search);
+    const back = approvedIn(query);
     if (!back) return;
+    // Whoever has come that far in the setup guide goes on there
+    if (!guide && goal.setup && goal.setup !== 'purpose') return router.replace(address(`setup?step=connect&${query}`));
     // It can be used once
-    history.replaceState(null, '', location.pathname);
+    for (const name of ['connection', 'kind']) query.delete(name);
+    history.replaceState(null, '', query.size > 0 ? `?${query}` : location.pathname);
     setApproved(back);
     setAdding(true);
-  }, []);
+  }, [guide, goal.setup, router, address]);
   const read = useCallback(
     () =>
       ask<{ sources: SourceRow[] }>(`${at}/sources`).then(
@@ -58,9 +64,9 @@ export function Screen() {
   const to = (s: SourceRow) => `/w/${workspace.id}/sources/${s.id}`;
   return (
     <>
-      <Head title="Sources" actions={add}>
+      <Title title="Sources" actions={guide && !sources?.length ? undefined : add}>
         Where the data comes from. Each sync keeps a dated copy, so any score can be traced to the rows behind it.
-      </Head>
+      </Title>
       {problem && <Message tone="bad">{problem}</Message>}
       {!sources && !problem && <Moment />}
       {sources && (
@@ -124,7 +130,21 @@ export function Screen() {
           setAdding(false);
           setApproved(undefined);
         }}
+        added={(id) => (guide ? read() : router.push(`/w/${workspace.id}/sources/${id}`))}
       />
+      {sources && (
+        <Foot
+          why={
+            sources.some((s) => s.copy !== null)
+              ? undefined
+              : sources.length > 0
+                ? busy
+                  ? 'The first copy is being made'
+                  : 'The copy failed. Open the source to see why'
+                : 'Add a source first'
+          }
+        />
+      )}
     </>
   );
 }

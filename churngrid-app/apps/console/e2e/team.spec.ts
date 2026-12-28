@@ -1,4 +1,4 @@
-import { alert, linkTo, mailsTo, newEmail, setUp, signedIn, signIn } from './people.ts';
+import { alert, inWorkspace, linkTo, mailsTo, newEmail, setUp, signedIn, signIn } from './people.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
 test.use({ expected: [/status of (401|403|410|422)/] });
@@ -21,10 +21,7 @@ const toTeam = async (page: Page) => {
   await expect(page.getByRole('region', { name: 'People' })).toBeVisible();
 };
 const started = async (page: Page) => {
-  const who = await signedIn(page);
-  await page.getByRole('button', { name: 'New workspace' }).click();
-  await newWorkspace(page, 'UK clients');
-  await expect(title(page)).toHaveText('Overview');
+  const who = await inWorkspace(page);
   await toTeam(page);
   return who;
 };
@@ -50,7 +47,8 @@ test('a workspace is made, named once, and found again', async ({ page }) => {
   await newWorkspace(page, '');
   await expect(page.getByText('Enter a name.')).toBeVisible();
   await newWorkspace(page, 'UK clients', 'Support contracts');
-  await expect(page).toHaveURL(/\/w\/ws_[0-9A-Z]+\/overview/);
+  await expect(page).toHaveURL(/\/w\/ws_[0-9A-Z]+\/setup/);
+  await page.getByRole('link', { name: 'Leave setup' }).click();
   await expect(page.getByText('Support contracts')).toBeVisible();
   await looksRight(page);
 

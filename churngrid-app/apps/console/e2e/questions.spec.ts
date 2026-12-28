@@ -31,11 +31,11 @@ const said = async (page: Page) => {
   return [await page.title(), ...(await page.locator('body').innerText()).split('\n'), ...quiet].filter(Boolean);
 };
 const OTHER = /\b(clients?|customers?|leavers?|churn)\b|\b(may|who|that|have|has) (leave|left|stay(ed)?)\b/i;
-/** Fails on any word of the question about clients that leave. */
-const ownWords = async (page: Page, where: string) => {
+/** Fails on any word of the question about clients that leave, but for what is said on purpose. */
+const ownWords = async (page: Page, where: string, meant = '') => {
   // What the people themselves have called their workspace is theirs, and an address is not read as words
-  const lines = [...new Set(await said(page))].filter((line) =>
-    OTHER.test(line.replace('UK clients', '').replace(/https?:\S+/, '')),
+  const lines = [...new Set(await said(page))].filter(
+    (line) => OTHER.test(line.replace('UK clients', '').replace(/https?:\S+/, '')) && !meant.includes(line),
   );
   expect.soft(lines, where).toEqual([]);
 };
@@ -77,6 +77,13 @@ test('a second question goes from its words to its scores, and no page speaks of
     .getByRole('button', { name: /^Accounts that may pay late/ })
     .click();
   await expect(page.getByLabel('Name of this question')).toHaveValue('Accounts that may pay late');
+  await expect(page).toHaveURL(/\/setup\?.*question=goal_/);
+  // What it can begin from names the other questions
+  const others = await main(page)
+    .getByRole('button', { name: /^(Clients|Deals|Something)/ })
+    .allInnerTexts();
+  await ownWords(page, 'the first step of the setup', others.join('\n'));
+  await page.goto(`${base}/settings`);
   await expect(page).toHaveURL(/\?question=goal_/);
 
   // What is typed stays while another tab is open, and nobody loses it by leaving without a word
@@ -218,7 +225,7 @@ test('a second question goes from its words to its scores, and no page speaks of
   await looksRight(page);
   await page.getByRole('menuitem', { name: 'Clients who may leave' }).click();
   await expect(page.getByText('Now showing “Clients who may leave”')).toBeVisible();
-  await expect(page.getByText('Your data is here')).toBeVisible();
+  await expect(page.getByText('Finish setting up')).toBeVisible();
   await expect(main(page)).not.toContainText(/accounts?\b/i);
   await page.goto(`${base}/versions?question=goal_nobody`);
   await expect(title(page)).toHaveText('Question not found');

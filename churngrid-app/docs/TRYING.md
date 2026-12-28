@@ -49,7 +49,14 @@ The first folder was exported on 27 November 2026, the second on 24 December, an
 
 ## 2. Make a workspace
 
-Press "New workspace", call it `UK clients`, and create it. The Overview says that there is no data yet.
+Press "New workspace", call it `UK clients`, and create it. ChurnGrid opens the setup guide and asks what you want to know.
+
+You can go two ways from here:
+
+- **The quick way.** Follow the seven steps. "Clients who may leave" is chosen already. Add `clients.csv` and the other files from the first folder, and press "Continue" on each step until you reach "Is it worth using?". Put version 1 live and press "Finish". Then go on at step 8, part 2.
+- **The thorough way.** Press "Leave setup" and go on with step 3. It uses the same pages one by one, and says what to look for on each.
+
+**Try to break it:** close the browser in the middle of a step, sign in again and press "Carry on with setup".
 
 ## 3. Bring in the files
 
@@ -142,7 +149,7 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 
 1. Open **Question and bands**. Move the line for high risk: the chart and the sentence above it say how many clients would be in each band. Save it, and the Overview counts anew.
 2. Under "Question", change a word, such as "leave" into "cancel", and save. It appears on every page. Restore the first version from the list below.
-3. Press "New question" under "All questions" and choose "Accounts that may pay late". The menu says "Accounts" now. It has no data map yet, because each question has its own, and the sources are the same.
+3. Press "New question" under "All questions" and choose "Accounts that may pay late". The setup guide opens for it. The menu says "Accounts" now. The sources are the same, and the data map is new, because each question has its own.
 4. Switch between the two with the name of the question, at the top of the menu. Each opens on the page you are on. From one client or one version you go to its list.
 
 **Try to break it:** give a question the name of another one, or change a question in two windows at once.

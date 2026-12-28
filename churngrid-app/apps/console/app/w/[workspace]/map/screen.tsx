@@ -8,7 +8,6 @@ import {
   Dropdown,
   Empty,
   Field,
-  Head,
   Message,
   SearchBox,
   Table,
@@ -26,12 +25,14 @@ import { useLive } from '../../../../lib/live.ts';
 import type { Change, MapPage, MapTable } from '../../../../lib/map.ts';
 import { Joins } from '../../../../lib/map-joins.tsx';
 import { Names } from '../../../../lib/map-names.tsx';
+import { Foot, Title, useGuide } from '../../../../lib/setup.tsx';
 import { many, number, TYPES } from '../../../../lib/sources.ts';
 import { ago } from '../../../../lib/time.ts';
 import { Differences, noteFor, SaveVersion, Versions } from '../../../../lib/versions.tsx';
 
 export function Screen() {
-  const { me, organisation, workspace } = useHere();
+  const { me, organisation, to } = useHere();
+  const guide = useGuide();
   const at = useAt();
   const say = useToast();
   const { page, setPage, problem, busy, read, doing } = useLive<MapPage>(useOf()('map'));
@@ -48,11 +49,24 @@ export function Screen() {
     compare.current = false;
     if (page.version && !page.draft) say(`The suggestion is the same as version ${page.version.number}.`);
   }, [page, say]);
+  const why = can(organisation.role, 'build') ? undefined : whoCan('build');
+  // In the setup guide nobody has to ask for the first suggestion
+  const [failed, setFailed] = useState('');
+  const bare =
+    guide && !why && !failed && page && !page.map && !page.gone && page.tables.length > 0 ? page.goal.id : undefined;
+  useEffect(() => {
+    if (!bare) return;
+    ask(`${at}/map/suggest`, { goal: bare, seen: null }, me.token).then(read, async (e) => {
+      if (!(e instanceof Refused)) throw e;
+      // Somebody else may have asked at the same moment, and then it is there
+      await read();
+      setFailed(e.message);
+    });
+  }, [bare, at, me.token, read]);
 
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { map, version, draft, changed, problems, goal, tables } = page;
   const seen = draft?.at ?? null;
-  const why = can(organisation.role, 'build') ? undefined : whoCan('build');
   const send = (path: string, body: object, done?: string) =>
     doing(path, async () => {
       try {
@@ -80,12 +94,22 @@ export function Screen() {
   const [first] = Object.values(problems);
   const counting = Object.values(page.joins).some((j) => !j.counted) || page.main?.records === null;
   const unsaved = Boolean(map) && (!version || changed.length > 0);
-  const save = () => {
+  /** Whether it can be saved. If it cannot, it says why. */
+  const settled = () => {
     if (first) {
       say(first, 'bad');
       goTo(document.querySelector('main [aria-invalid=true]'));
     } else if (counting) say('The matches are still being counted. Save the map in a moment.', 'bad');
-    else setAsking({ to: 'save', seen });
+    return !first && !counting;
+  };
+  const leaves =
+    page.others > 0
+      ? `${many(page.others, 'decision')} about names ${page.others === 1 ? 'was' : 'were'} made for another ID or column. This version leaves ${page.others === 1 ? 'it' : 'them'} out.`
+      : undefined;
+  const suggested = restored ? `Restored from v${restored}` : noteFor(changed, 'First data map');
+  const save = async (note: string, seen: string | null) => {
+    const { number } = await ask<{ number: number }>(`${at}/map/save`, { goal: goal.id, note, seen }, me.token);
+    say(`Data map v${number} saved`);
   };
   const suggestIt = (label: string) => (
     <Button kind="primary" icon={Recipe} why={why} busy={busy === 'suggest'} onClick={() => suggest()}>
@@ -94,7 +118,7 @@ export function Screen() {
   );
   return (
     <>
-      <Head
+      <Title
         title="Data map"
         actions={
           <>
@@ -110,28 +134,33 @@ export function Screen() {
                 disabled={unsettled}
                 onClick={() => setAsking({ to: 'discard', seen })}
               >
-                Discard changes
+                {guide && !version ? 'Start again' : 'Discard changes'}
               </Button>
             )}
             {map &&
-              (unsaved ? (
-                <Button kind="primary" why={why} disabled={unsettled} onClick={save}>
-                  {version ? 'Save new version' : 'Save data map'}
-                </Button>
-              ) : (
-                !draft && (
-                  <Button icon={Recipe} why={why} busy={busy === 'suggest'} onClick={() => suggest()}>
-                    Suggest again
-                  </Button>
-                )
-              ))}
+              (unsaved
+                ? !guide && (
+                    <Button
+                      kind="primary"
+                      why={why}
+                      disabled={unsettled}
+                      onClick={() => settled() && setAsking({ to: 'save', seen })}
+                    >
+                      {version ? 'Save new version' : 'Save data map'}
+                    </Button>
+                  )
+                : !draft && (
+                    <Button icon={Recipe} why={why} busy={busy === 'suggest'} onClick={() => suggest()}>
+                      Suggest again
+                    </Button>
+                  ))}
           </>
         }
       >
         Tells ChurnGrid what your columns mean.
         {version && ` Version ${version.number}, saved ${ago(version.at)} by ${version.person}.`}
         {why && ' You can look at it here, but not change it.'}
-      </Head>
+      </Title>
       {problem && <Message tone="bad">{problem}</Message>}
       {page.problem && (
         <Message
@@ -146,14 +175,20 @@ export function Screen() {
           {page.problem}
         </Message>
       )}
-      {!map && (
+      {bare && <Moment />}
+      {failed && !map && (
+        <Message tone="bad" title="The columns could not be suggested.">
+          {failed}
+        </Message>
+      )}
+      {!map && !bare && (
         <Card>
           {tables.length === 0 ? (
             <Empty
               icon={LinkIcon}
               title="Nothing to map yet"
               actions={
-                <Link className="btn primary" href={`/w/${workspace.id}/sources`}>
+                <Link className="btn primary" href={to('sources')}>
                   See your sources
                 </Link>
               }
@@ -176,12 +211,13 @@ export function Screen() {
       {map && main && (
         <>
           <Draft page={page} looking={Boolean(why)} />
+          {guide && unsaved && leaves && <Message tone="warn">{leaves}</Message>}
           <Settings page={page} map={map} main={main} why={why} change={change} suggest={suggest} />
           <Joins page={page} why={why} change={change} add={(table) => send('join', { table })} review={setNames} />
           <Uses page={page} map={map} main={main} why={why} change={change} />
         </>
       )}
-      {version && (
+      {version && !guide && (
         <Versions
           path="map"
           goal={goal.id}
@@ -221,22 +257,13 @@ export function Screen() {
         open={asking?.to === 'save'}
         title={`Save data map v${(version?.number ?? 0) + 1}`}
         first={!version}
-        warning={
-          page.others > 0
-            ? `${many(page.others, 'decision')} about names ${page.others === 1 ? 'was' : 'were'} made for another ID or column. This version leaves ${page.others === 1 ? 'it' : 'them'} out.`
-            : undefined
-        }
-        suggested={restored ? `Restored from v${restored}` : noteFor(changed, 'First data map')}
+        warning={leaves}
+        suggested={suggested}
         onClose={() => setAsking(undefined)}
         save={async (note) => {
-          const { number } = await ask<{ number: number }>(
-            `${at}/map/save`,
-            { goal: goal.id, note, seen: asking?.seen ?? null },
-            me.token,
-          );
+          await save(note, asking?.seen ?? null);
           setAsking(undefined);
           setRestored(undefined);
-          say(`Data map v${number} saved`);
           await read();
         }}
       />
@@ -265,6 +292,27 @@ export function Screen() {
           </>
         }
       />
+      <Foot
+        why={map ? undefined : bare ? 'Reading the columns' : 'There is no data map yet'}
+        wait={
+          !map
+            ? undefined
+            : unsettled
+              ? 'Saving your change'
+              : unsaved && !first && counting
+                ? 'Counting the matches'
+                : undefined
+        }
+        save={async () => {
+          if (!unsaved || why) return;
+          if (!settled()) return false;
+          await save(suggested, seen);
+          setRestored(undefined);
+          return true;
+        }}
+        read={read}
+        lost={problem !== ''}
+      />
     </>
   );
 }
@@ -281,13 +329,16 @@ function after(map: DataMap, { set, table, column, kind, use, on }: Change): Dat
 }
 
 function Draft({ page: { version, draft, changed }, looking }: { page: MapPage; looking: boolean }) {
+  const guide = useGuide();
   const [open, setOpen] = useState(false);
   if (!version)
     return (
       <Message tone="info">
         {looking
           ? 'This is a suggestion. Nothing uses it until somebody has checked and saved it.'
-          : 'This is a suggestion. Check it, change what is wrong, and save it. Nothing uses it until you do.'}
+          : guide
+            ? 'This is a suggestion. Check it and change what is wrong. It is saved when you continue.'
+            : 'This is a suggestion. Check it, change what is wrong, and save it. Nothing uses it until you do.'}
       </Message>
     );
   if (changed.length === 0) return null;
@@ -302,8 +353,8 @@ function Draft({ page: { version, draft, changed }, looking }: { page: MapPage; 
         }
       >
         {draft
-          ? `These changes are a draft by ${draft.person}. Nothing uses them until they are saved.`
-          : 'The tables have changed since this version was saved. Check the map, and save it again.'}
+          ? `These changes are a draft by ${draft.person}. ${guide ? 'They are saved when you continue.' : 'Nothing uses them until they are saved.'}`
+          : `The tables have changed since this version was saved. Check the map${guide ? '. It is saved when you continue.' : ', and save it again.'}`}
       </Message>
       {open && (
         <Card flush>

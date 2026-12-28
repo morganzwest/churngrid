@@ -1,15 +1,11 @@
 import { choose } from './firm.ts';
-import { signedIn } from './people.ts';
+import { inWorkspace } from './people.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
 test.use({ expected: [/status of (401|403|409|422)/] });
 
 const started = async (page: Page) => {
-  await signedIn(page);
-  await page.getByRole('button', { name: 'New workspace' }).click();
-  await page.getByRole('dialog').getByLabel('Name').fill('UK clients');
-  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
+  await inWorkspace(page);
   if (phone(page)) await page.getByRole('button', { name: 'Open the menu' }).click();
   await page.getByRole('link', { name: 'Developers' }).click();
 };

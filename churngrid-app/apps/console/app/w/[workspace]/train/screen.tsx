@@ -1,18 +1,6 @@
 'use client';
 import { can, type LeaveOut, type Method, whoCan } from '@churngrid/contract';
-import {
-  Badge,
-  Button,
-  Card,
-  Checkbox,
-  Empty,
-  Field,
-  Head,
-  Message,
-  Progress,
-  TextField,
-  useToast,
-} from '@churngrid/ui';
+import { Badge, Button, Card, Checkbox, Empty, Field, Message, Progress, TextField, useToast } from '@churngrid/ui';
 import { Busy, Chip, CircleAlert, CircleCheck, TriangleAlert } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -24,13 +12,17 @@ import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { type CheckLine, METHODS, type TrainPage, VersionTable } from '../../../../lib/models.tsx';
 import { isAsking, LookupStatus, type Lookups, lookupNews, type Service } from '../../../../lib/outside.tsx';
+import { Foot, Title, useGuide } from '../../../../lib/setup.tsx';
 import type { Training } from '../../../../lib/told.ts';
 
 export function Screen() {
-  const { me, organisation, to, watch } = useHere();
+  const { me, organisation, to, watch, read: readHere } = useHere();
+  const guide = useGuide();
   const at = useAt();
   const say = useToast();
-  const { page, problem, busy, read, doing } = useLive<TrainPage>(useOf()('train'));
+  const { page: found, problem, busy, read, doing } = useLive<TrainPage>(useOf()('train'));
+  const [failed, setFailed] = useState('');
+  const page = found && failed && !found.fresh ? { ...found, problem: found.problem ?? failed } : found;
   /** Seen at work during this visit, so that its end is news. */
   const [seen, setSeen] = useState<string>();
   const { goal, training } = page ?? {};
@@ -47,13 +39,26 @@ export function Screen() {
     if (!due || !goal) return;
     ask(`${at}/train/check`, { goal: goal.id }, me.token).then(read, (e) => {
       if (!(e instanceof Refused)) throw e;
+      setFailed(e.message);
+    });
+  }, [due, goal, at, me.token, read]);
+
+  // Whoever waits for it in the setup guide sees at once how good it is
+  const done = guide?.step === 'train' && training?.status === 'done' && seen === training.id;
+  const looking = can(organisation.role, 'build') ? undefined : whoCan('build');
+  const next = useRef<() => Promise<void>>(undefined);
+  // Somebody who only looks sees how far the others have come
+  next.current = looking ? readHere : guide?.next;
+  useEffect(() => {
+    if (!done) return;
+    next.current?.().catch((e) => {
+      if (!(e instanceof Refused)) throw e;
       say(e.message, 'bad');
     });
-  }, [due, goal, at, me.token, read, say]);
+  }, [done, say]);
 
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { map, recipe, fitting, checks, fresh } = page;
-  const looking = can(organisation.role, 'build') ? undefined : whoCan('build');
   const send = (path: string, body: object, done?: (said: { setting: string; number: number }) => string) =>
     doing(path, async () => {
       try {
@@ -67,10 +72,10 @@ export function Screen() {
   if (!map || !recipe)
     return (
       <>
-        <Head title="Train">
+        <Title title="Train">
           A version learns from your own history which {page.goal.question.nouns} are likely to{' '}
           {page.goal.question.will}.
-        </Head>
+        </Title>
         <Card>
           {map ? (
             <Empty
@@ -98,21 +103,46 @@ export function Screen() {
             </Empty>
           )}
         </Card>
+        <Foot why={map ? 'There are no steps yet' : 'There is no data map yet'} />
       </>
     );
   const stopped = checks?.some((c) => c.level === 'stop') ?? false;
   const ready = fresh && !stopped;
+  const blocked = ready
+    ? undefined
+    : fresh
+      ? 'Settle what stops training first'
+      : fitting && !fitting.working
+        ? 'The recipe does not fit the data map yet'
+        : waits
+          ? `${waits} is still being asked`
+          : page.problem
+            ? 'The data could not be checked'
+            : 'The data is being checked';
+  const [newest] = page.versions;
   return (
     <>
-      <Head title="Train">
+      <Title title="Train">
         {page.goal.question.name}. Uses data map v{map} and recipe v{recipe}.
         {looking && ' You can look at it here, but not train.'}
-      </Head>
+      </Title>
       {problem && <Message tone="bad">{problem}</Message>}
       <LookupStatus of="companies" state={page.companies} />
       <LookupStatus of="jev" state={page.jev} />
       {page.drafts && (
-        <Message tone="info">
+        <Message
+          tone="info"
+          actions={
+            <>
+              <Link className="btn sm" href={to('map')}>
+                Data map
+              </Link>
+              <Link className="btn sm" href={to('recipe')}>
+                Recipe
+              </Link>
+            </>
+          }
+        >
           There are unsaved changes in the data map or the recipe. Training uses the saved versions.
         </Message>
       )}
@@ -134,26 +164,50 @@ export function Screen() {
       )}
       <News of="companies" state={page.companies} />
       <News of="jev" state={page.jev} />
-      {training && !working && <Ended {...{ training, seen: seen === training.id }} />}
-      <div className="cols">
-        <Ready
-          page={page}
-          stopped={stopped}
-          why={looking}
-          stuck={Boolean(fitting && !fitting.working)}
-          waits={waits}
-          busy={busy}
-          again={() => send('check-again', { goal: page.goal.id })}
-          leaveOut={(what) =>
-            send(
-              'leave-out',
-              { goal: page.goal.id, what },
-              (said) => `Left out. ${said.setting === 'map' ? 'Data map' : 'Recipe'} v${said.number} saved`,
-            )
+      {training && !working && !(guide && training.status === 'done') && (
+        <Ended {...{ training, seen: seen === training.id }} />
+      )}
+      {guide?.step === 'train' && blocked && !working && (
+        <Message
+          tone={stopped ? 'warn' : 'info'}
+          actions={
+            <Link className="btn sm" href={to('train')}>
+              See what was found
+            </Link>
           }
-          sources={to('sources')}
-        />
-        {working ? (
+        >
+          {blocked}. Nothing can be trained before that.
+        </Message>
+      )}
+      {guide?.step === 'train' && newest && !working && (
+        <Message tone="ok" title={`Version ${newest.number} is ready.`}>
+          {looking ? 'Continue to see how good it is.' : 'Continue to see how good it is, or train another.'}
+        </Message>
+      )}
+      <div className={guide ? 'stack' : 'cols'}>
+        {guide?.step !== 'train' && (
+          <Ready
+            page={page}
+            stopped={stopped}
+            why={looking}
+            stuck={Boolean(fitting && !fitting.working)}
+            waits={waits}
+            busy={busy}
+            again={() => {
+              setFailed('');
+              send('check-again', { goal: page.goal.id });
+            }}
+            leaveOut={(what) =>
+              send(
+                'leave-out',
+                { goal: page.goal.id, what },
+                (said) => `Left out. ${said.setting === 'map' ? 'Data map' : 'Recipe'} v${said.number} saved`,
+              )
+            }
+            sources={to('sources')}
+          />
+        )}
+        {guide?.step === 'check' ? null : working ? (
           <Card
             title="Training a version"
             about={working.mine && 'You can go to other pages here. You are told when it is done.'}
@@ -177,20 +231,8 @@ export function Screen() {
           </Card>
         ) : (
           <Train
-            why={
-              looking ??
-              (ready
-                ? undefined
-                : fresh
-                  ? 'Settle what stops training first'
-                  : fitting && !fitting.working
-                    ? 'The recipe does not fit the data map yet'
-                    : waits
-                      ? `${waits} is still being asked`
-                      : page.problem
-                        ? 'The data could not be checked'
-                        : 'The data is being checked')
-            }
+            why={looking ?? blocked}
+            again={Boolean(guide && newest)}
             start={async (form) => {
               try {
                 await ask(`${at}/train`, { goal: page.goal.id, ...form }, me.token);
@@ -204,7 +246,7 @@ export function Screen() {
           />
         )}
       </div>
-      {page.versions.length > 0 && (
+      {newest && !guide && (
         <Card
           title="Newest versions"
           flush
@@ -217,6 +259,17 @@ export function Screen() {
           <VersionTable versions={page.versions} goal={page.goal} />
         </Card>
       )}
+      <Foot
+        why={
+          guide?.step === 'check'
+            ? blocked
+            : working
+              ? 'A version is being trained'
+              : newest
+                ? undefined
+                : 'Train a version first'
+        }
+      />
     </>
   );
 }
@@ -288,7 +341,7 @@ function Ready(props: {
 }) {
   const { page, stopped, why, stuck, waits, busy } = props;
   const { checks, fresh, problem } = page;
-  const title = 'Is the data good enough?';
+  const title = useGuide() ? 'What was checked' : 'Is the data good enough?';
   if (problem)
     return (
       <Card title={title}>
@@ -316,7 +369,7 @@ function Ready(props: {
           ) : waits ? (
             <Empty icon={Turning} title={`Waiting for ${waits}`}>
               The data is checked after that. You can leave this page meanwhile. To train without these facts, switch
-              the step off in the recipe and save it.
+              the step off in the recipe.
             </Empty>
           ) : (
             <Empty icon={Turning} title="Checking every record">
@@ -392,6 +445,8 @@ const ABOUT: Record<Method, string> = {
 };
 function Train(props: {
   why: string | undefined;
+  /** There is one already, and going on comes first. */
+  again: boolean;
   start: (form: { methods: Method[]; note: string }) => Promise<void>;
 }) {
   const ref = useRef<HTMLFormElement>(null);
@@ -435,7 +490,7 @@ function Train(props: {
           <TextField name="note" maxLength={400} placeholder="Added support tickets" />
         </Field>
         <div className="row">
-          <Button kind="primary" type="submit" why={props.why} busy={busy}>
+          <Button {...(!props.again && { kind: 'primary' as const })} type="submit" why={props.why} busy={busy}>
             Train
           </Button>
           <span className="muted small">{props.why ?? 'This can take some minutes.'}</span>

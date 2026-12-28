@@ -210,6 +210,9 @@ h1:focus,
 .row.top {
   align-items: flex-start;
 }
+.row.end {
+  justify-content: flex-end;
+}
 .row.apart {
   justify-content: space-between;
 }
@@ -1756,24 +1759,20 @@ details.more > * + * {
   position: sticky;
   top: 56px;
 }
-.wiz ol button {
+.wiz ol .to {
   display: flex;
   gap: 8px;
   align-items: center;
-  background: none;
-  border: 0;
   border-radius: var(--rs);
   padding: 4px 8px;
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
+  color: var(--ink);
   font-weight: 500;
+  text-decoration: none;
 }
-.wiz ol button:disabled {
+.wiz ol span.to {
   color: var(--muted);
-  cursor: default;
 }
-.wiz ol button:not(:disabled):hover {
+.wiz ol a.to:hover {
   background: var(--hover);
 }
 .wiz ol [aria-current="step"] {
@@ -1785,6 +1784,13 @@ details.more > * + * {
 }
 .wiz ol .done .ic {
   color: var(--ok);
+}
+/* So that a field is not behind the foot when it has the focus */
+.main:has(.wizfoot) {
+  scroll-padding: 60px 0 120px;
+}
+.wizfoot .box {
+  flex-basis: 100%;
 }
 .wizfoot {
   display: flex;
@@ -2618,7 +2624,7 @@ th button {
   }
   .seg button,
   .tabs button,
-  .wiz ol button {
+  .wiz ol .to {
     min-height: 40px;
   }
   .side nav a {

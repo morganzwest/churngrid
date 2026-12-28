@@ -63,3 +63,13 @@ export const signedIn = async (page: Page) => {
   await expect(page).toHaveURL('/workspaces');
   return { email, key, codes };
 };
+/** The same, in a new workspace, at the first step of its setup. */
+export const inWorkspace = async (page: Page) => {
+  const who = await signedIn(page);
+  await page.getByRole('button', { name: 'New workspace' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New workspace' });
+  await dialog.getByLabel('Name').fill('UK clients');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to know?');
+  return who;
+};

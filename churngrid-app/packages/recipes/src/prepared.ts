@@ -222,4 +222,4 @@ async function copiesFor(tx: Tx, map: DataMap, since?: string) {
     };
   });
 }
-export const CHANGED = 'The tables have changed since the data map was saved. Check the data map and save it again.';
+export const CHANGED = 'The tables have changed since the data map was saved. Check the data map again.';

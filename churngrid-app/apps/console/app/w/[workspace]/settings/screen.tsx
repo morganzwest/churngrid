@@ -68,9 +68,9 @@ function Words({ page, again, why }: Of) {
     setUnsaved(false);
     setForm((f) => ({ ...f, round: f.round + 1 }));
   };
-  const saved = async (changed: boolean, now: Question) => {
+  const saved = async (number: number, now: Question) => {
     await afresh();
-    if (!changed) return say('Nothing has changed');
+    if (number === form.page.number) return say('Nothing has changed');
     const later = goal.live && goal.live.horizon !== now.horizon;
     say(later ? 'Saved. Train a new version for the new number of days.' : 'Question saved');
   };

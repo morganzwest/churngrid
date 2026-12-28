@@ -17,7 +17,6 @@ import {
   useToast,
 } from '@churngrid/ui';
 import { Box, Database, FileUp, Flow, Receipt } from '@churngrid/ui/icons';
-import { useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { DatabaseForm, useDatabase } from './add-database.tsx';
 import { FileSteps, useAt, useFile } from './add-file.tsx';
@@ -59,6 +58,7 @@ export function AddSource(props: {
   onClose: () => void;
   /** Somebody is back from an accounting system, and goes on with this one. */
   approved?: ReturnType<typeof approvedIn>;
+  added: (source: string) => void;
 }) {
   const { open, onClose, approved } = props;
   const [kind, setKind] = useState<keyof typeof KINDS>();
@@ -86,6 +86,10 @@ export function AddSource(props: {
       setKind(undefined);
       setAfter('');
     }
+  };
+  const done = (source: string) => {
+    close(true);
+    props.added(source);
   };
   const upload = file.upload?.status === 'ready' && file.upload.found ? file.upload : undefined;
   const connection = database.connection?.status === 'ready' ? database.connection : undefined;
@@ -127,7 +131,7 @@ export function AddSource(props: {
           found={upload.found}
           name={upload.name}
           from={{ upload: upload.id }}
-          done={() => close(true)}
+          done={done}
         >
           <ReadAgain found={upload.found} choices={upload.choices} again={file.again} />
         </Choose>
@@ -148,7 +152,7 @@ export function AddSource(props: {
           found={connection.found}
           name={connection.name}
           from={{ connection: connection.id }}
-          done={() => close(true)}
+          done={done}
         />
       )}
     </Dialog>
@@ -198,13 +202,12 @@ function Choose(props: {
   /** Of the file or the database. It is what the source is called, unless somebody changes it. */
   name: string;
   from: { upload: string } | { connection: string };
-  done: () => void;
+  done: (source: string) => void;
   children?: ReactNode;
 }) {
-  const { me, workspace } = useHere();
+  const { me } = useHere();
   const at = useAt();
   const say = useToast();
-  const router = useRouter();
   const { found, from } = props;
   const [tables, setTables] = useState(() => suggested(found));
   const form = useRef<HTMLFormElement>(null);
@@ -235,9 +238,8 @@ function Choose(props: {
             },
             me.token,
           );
-          props.done();
           say(`${name.trim()} added, ${many(on, 'table')}`);
-          router.push(`/w/${workspace.id}/sources/${id}`);
+          props.done(id);
         });
       }}
     >

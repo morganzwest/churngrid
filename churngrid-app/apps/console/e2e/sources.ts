@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { signedIn } from './people.ts';
+import { inWorkspace } from './people.ts';
 import { expect, type Page } from './test.ts';
 
 export const title = (page: Page) => page.getByRole('heading', { level: 1 });
@@ -7,12 +7,8 @@ export const slow = { timeout: 45_000 };
 export const dialog = (page: Page) => page.getByRole('dialog');
 /** Signed in, in a new workspace, on its empty page of sources. */
 export const started = async (page: Page) => {
-  await signedIn(page);
-  await page.getByRole('button', { name: 'New workspace' }).click();
-  await dialog(page).getByLabel('Name').fill('UK clients');
-  await dialog(page).getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByText('No data yet')).toBeVisible();
-  await page.getByRole('link', { name: 'Add a source' }).click();
+  await inWorkspace(page);
+  await page.goto(page.url().replace(/\/setup.*$/, '/sources'));
   await expect(title(page)).toHaveText('Sources');
 };
 

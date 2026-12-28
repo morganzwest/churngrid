@@ -1,13 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { signedIn } from './people.ts';
+import { inWorkspace, signedIn } from './people.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
 const opened = async (page: Page) => {
-  await signedIn(page);
-  await page.getByRole('button', { name: 'New workspace' }).click();
-  await page.getByLabel('Name').fill('UK clients');
-  await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByText('No data yet')).toBeVisible();
+  await inWorkspace(page);
   if (phone(page)) await page.getByRole('button', { name: 'Open the menu' }).click();
   await page.getByRole('link', { name: 'Audit trail' }).click();
   // A workspace has a first question from the start

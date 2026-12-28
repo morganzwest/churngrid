@@ -1,6 +1,6 @@
 'use client';
 import { can, whoCan } from '@churngrid/contract';
-import { Button, Card, Dialog, Empty, Head, Message, Toggle, useToast } from '@churngrid/ui';
+import { Button, Card, Dialog, Empty, Message, Toggle, useToast } from '@churngrid/ui';
 import { Recipe } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { Fragment, useState } from 'react';
@@ -15,12 +15,14 @@ import { isAsking, LookupStatus, lookupNews, type Service } from '../../../../li
 import { useQuestion } from '../../../../lib/question.tsx';
 import type { RecipeChange, RecipePage, RecipeStep } from '../../../../lib/recipe.ts';
 import { FactsLook, StepLook } from '../../../../lib/recipe-look.tsx';
+import { Foot, Title, useGuide } from '../../../../lib/setup.tsx';
 import { many } from '../../../../lib/sources.ts';
 import { ago } from '../../../../lib/time.ts';
 import { Differences, noteFor, SaveVersion, Versions } from '../../../../lib/versions.tsx';
 
 export function Screen() {
   const { me, organisation, workspace, to } = useHere();
+  const guide = useGuide();
   const at = useAt();
   const say = useToast();
   const { page, setPage, problem, busy, read, doing } = useLive<RecipePage>(useOf()('recipe'));
@@ -73,7 +75,7 @@ export function Screen() {
     if (service === 'companies')
       return consider({
         title: 'Send company numbers to Companies House?',
-        about: `Every number in the column “${step.column}” is looked up in the UK register of companies: those of all your ${goal.question.nouns}, old ones included, and of those that come later. This begins now, before you save the recipe. Only the numbers are sent, never names or amounts. Thousands of companies take hours, and training with this step waits for them.`,
+        about: `Every number in the column “${step.column}” is looked up in the UK register of companies: those of all your ${goal.question.nouns}, old ones included, and of those that come later. This begins now, before the recipe is saved. Only the numbers are sent, never names or amounts. Thousands of companies take hours, and training with this step waits for them.`,
         yes: 'Switch on',
         work: turn,
       });
@@ -83,7 +85,7 @@ export function Screen() {
     if (jev === 'off' || step.without || asked.length === 0) return turn();
     consider({
       title: 'Send notes to Jev?',
-      about: `Every note that Jev has not answered ${asked.map((s) => `“${s.title}”`).join(' or ')} about is sent to it, and new ones as they come. This begins now, before you save the recipe. Each counts towards the monthly limit. Names, emails and phone numbers are masked as far as ChurnGrid recognises them. A name can still slip through.`,
+      about: `Every note that Jev has not answered ${asked.map((s) => `“${s.title}”`).join(' or ')} about is sent to it, and new ones as they come. This begins now, before the recipe is saved. Each counts towards the monthly limit. Names, emails and phone numbers are masked as far as ChurnGrid recognises them. A name can still slip through.`,
       yes: 'Switch on',
       work: turn,
     });
@@ -106,10 +108,15 @@ export function Screen() {
       : []),
     ...(asks && isAsking(jev) ? ['Notes are already being sent to Jev.'] : []),
   ];
+  const suggested = noteFor(changed, 'Changed steps');
+  const save = async (note: string, seen: string | null) => {
+    const { number } = await ask<{ number: number }>(`${at}/recipe/save`, { goal: goal.id, note, seen }, me.token);
+    say(`Recipe v${number} saved`);
+  };
   const shown = look && steps.find((s) => s.id === look.step);
   return (
     <>
-      <Head
+      <Title
         title="Recipe"
         actions={
           steps.length > 0 && (
@@ -132,14 +139,16 @@ export function Screen() {
                   >
                     Discard changes
                   </Button>
-                  <Button
-                    kind="primary"
-                    why={why}
-                    disabled={busy === 'change'}
-                    onClick={() => setAsking({ to: 'save', seen })}
-                  >
-                    Save new version
-                  </Button>
+                  {!guide && (
+                    <Button
+                      kind="primary"
+                      why={why}
+                      disabled={busy === 'change'}
+                      onClick={() => setAsking({ to: 'save', seen })}
+                    >
+                      Save new version
+                    </Button>
+                  )}
                 </>
               )}
             </>
@@ -150,7 +159,7 @@ export function Screen() {
         {version &&
           ` Version ${version.number}, for data map v${version.map}, saved ${ago(version.at)} by ${version.person}.`}
         {looking && ' You can look at it here, but not change it.'}
-      </Head>
+      </Title>
       {problem && <Message tone="bad">{problem}</Message>}
       {page.problem && (
         <Message
@@ -244,7 +253,7 @@ export function Screen() {
           )
         );
       })}
-      {version && (
+      {version && !guide && (
         <Versions
           path="recipe"
           goal={goal.id}
@@ -311,16 +320,11 @@ export function Screen() {
         title={`Save recipe v${(version?.number ?? 0) + 1}`}
         first={false}
         warning={undefined}
-        suggested={noteFor(changed, 'Changed steps')}
+        suggested={suggested}
         onClose={() => setAsking(undefined)}
         save={async (note) => {
-          const { number } = await ask<{ number: number }>(
-            `${at}/recipe/save`,
-            { goal: goal.id, note, seen: asking?.seen ?? null },
-            me.token,
-          );
+          await save(note, asking?.seen ?? null);
           setAsking(undefined);
-          say(`Recipe v${number} saved`);
           await read();
         }}
       />
@@ -344,6 +348,25 @@ export function Screen() {
           </>
         }
       />
+      <Foot
+        why={
+          page.map === null
+            ? 'There is no data map yet'
+            : behind
+              ? working
+                ? 'The steps are not ready yet'
+                : 'The steps do not fit the data map yet'
+              : undefined
+        }
+        wait={busy === 'change' || busy === 'discard' ? 'Saving your change' : undefined}
+        save={async () => {
+          if (!draft || looking) return;
+          await save(suggested, seen);
+          return true;
+        }}
+        read={read}
+        lost={problem !== ''}
+      />
     </>
   );
 }
@@ -362,7 +385,7 @@ const GROUPS: { group: RecipeStep['group']; title: string; about: string }[] = [
 
 const NO_TEXT = 'None of the joined tables with dates has notes or messages to read.';
 const STILL =
-  'If the saved recipe asks this, new notes are still sent until you save it without the question. If the live version uses it, they are sent for as long as that version is live.';
+  'If the saved recipe asks this, new notes are still sent until it is saved without the question. If the live version uses it, they are sent for as long as that version is live.';
 
 /** What is done with every table anyway. */
 const ALWAYS = ['dates', 'blanks'];
@@ -427,6 +450,7 @@ function Draft({
   /** What is done before it is saved. */
   sends: string;
 }) {
+  const guide = useGuide();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -441,7 +465,9 @@ function Draft({
         These changes are a draft by {draft?.person}.{' '}
         {sends
           ? `No version is trained with them until they are saved. ${sends}`
-          : 'Nothing uses them until they are saved.'}
+          : guide
+            ? 'They are saved when you continue.'
+            : 'Nothing uses them until they are saved.'}
       </Message>
       {open && (
         <Card flush>

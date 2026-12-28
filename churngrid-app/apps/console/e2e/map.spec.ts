@@ -16,8 +16,7 @@ test('a data map is suggested, checked, saved as versions and restored', async (
   await addFirm(page, base);
   const source = new URL(page.url()).pathname;
 
-  await page.goto(`${base}/overview`);
-  await page.getByRole('link', { name: 'Open the data map' }).click();
+  await page.goto(`${base}/map`);
   await expect(title(page)).toHaveText('Data map');
   await expect(page.getByText('Say what your columns mean')).toBeVisible();
   await looksRight(page);

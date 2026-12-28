@@ -42,7 +42,7 @@ import { ago, moment, momentHere } from '../../../../../lib/time.ts';
 import { Status } from '../screen.tsx';
 
 export function Screen() {
-  const { me, organisation, workspace } = useHere();
+  const { me, organisation, workspace, goal, to } = useHere();
   const { source: id } = useParams<{ source: string }>();
   const at = useAt();
   const router = useRouter();
@@ -83,7 +83,17 @@ export function Screen() {
     return () => clearInterval(again);
   }, [syncing, waiting, read]);
   const list = `/w/${workspace.id}/sources`;
-  const above = <Link href={list}>Sources</Link>;
+  const above = (
+    <>
+      {goal.setup && goal.setup !== 'purpose' && (
+        <>
+          <Link href={to('setup?step=connect')}>Back to setup</Link>
+          {' / '}
+        </>
+      )}
+      <Link href={list}>Sources</Link>
+    </>
+  );
   if (problem?.problem.status === 404)
     return (
       <>

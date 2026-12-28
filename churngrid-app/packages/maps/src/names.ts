@@ -267,7 +267,8 @@ export async function linksIn(tx: Tx, goalId: string, map: DataMap, version: num
       links: await tx
         .select({ name: nameLinks.name, record: nameLinks.record })
         .from(nameLinks)
-        .where(and(eq(nameLinks.goalId, goalId), eq(nameLinks.about, aboutOf(map, join)), ofVersion(version))),
+        .where(and(eq(nameLinks.goalId, goalId), eq(nameLinks.about, aboutOf(map, join)), ofVersion(version)))
+        .orderBy(nameLinks.name),
     });
   return all;
 }

@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makeWorkbook } from '@churngrid/testing/workbook';
+import { makeWorkbook, type Sheet } from '@churngrid/testing/workbook';
 
 /** Made-up files, written to a folder of their own because a browser remembers when a file was last changed. */
 const folder = mkdtempSync(join(tmpdir(), 'churngrid-files-'));
@@ -43,5 +43,5 @@ export const large = (name: string) =>
   write(name, `client_id,note\n${Array.from({ length: 180_000 }, (_, i) => `C-${i},${'x'.repeat(90)}\n`).join('')}`);
 
 /** A small workbook with a sheet for each table. */
-export const workbook = (name: string, sheets: Record<string, (string | number)[][]>) =>
+export const workbook = (name: string, sheets: Record<string, Sheet['rows']>) =>
   write(name, makeWorkbook(Object.entries(sheets).map(([title, rows]) => ({ name: title, rows }))));

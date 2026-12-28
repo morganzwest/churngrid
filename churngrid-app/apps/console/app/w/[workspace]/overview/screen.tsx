@@ -1,5 +1,5 @@
 'use client';
-import { chanceOf, percent, pounds } from '@churngrid/contract';
+import { can, chanceOf, percent, pounds, SETUP, whoCan } from '@churngrid/contract';
 import { Badge, Card, Empty, Figures, Head, LineChart, Message, Segmented, Squares, Table } from '@churngrid/ui';
 import { Branch, Calendar, CircleCheck, Database, Tasks, TriangleAlert } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -29,6 +29,7 @@ import {
   short,
   useClientLink,
 } from '../../../../lib/scores.tsx';
+import { STEPS } from '../../../../lib/setup.tsx';
 import { many, number, type SourceRow } from '../../../../lib/sources.ts';
 import { ago, day } from '../../../../lib/time.ts';
 
@@ -429,7 +430,8 @@ function Renewals({ page: { renewals, undated, goal } }: { page: OverviewPage })
 
 /** What can be done next, until there is a version to score with. */
 function NextStep({ newer }: { newer: number | null }) {
-  const { to, goal } = useHere();
+  const { to, goal, organisation } = useHere();
+  const may = can(organisation.role, 'build');
   const at = useAt();
   const map = useOf()('map');
   const [found, setFound] = useState<{ sources: SourceRow[]; copied: boolean; mapped: boolean }>();
@@ -441,40 +443,49 @@ function NextStep({ newer }: { newer: number | null }) {
       (e: Refused) => setProblem(e.message),
     );
   }, [at, map]);
-  const next = newer
+  // Whoever went another way than the guide is further than it knows
+  const guided = goal.setup === 'purpose' && (newer || found?.mapped) ? null : goal.setup;
+  const next = guided
     ? {
-        title: `Version ${newer} is ready to check`,
-        text: 'Look at how well it did in its test. Once you put it live, everyone is scored and this page shows who to contact first.',
-        to: `versions/${newer}`,
-        go: `Check version ${newer}`,
+        title: 'Finish setting up',
+        text: `This question is at step ${SETUP.indexOf(guided) + 1} of ${SETUP.length}, ${STEPS[guided].title}. ${may ? 'You can stop and come back at any time.' : whoCan('build')}`,
+        to: 'setup',
+        go: may ? 'Carry on with setup' : 'See the setup',
       }
-    : found?.mapped
+    : newer
       ? {
-          title: 'Your columns are mapped',
-          text: 'ChurnGrid can now check whether there is enough to learn from, and train a version. Once you put one live, everyone is scored and this page shows who to contact first.',
-          to: 'train',
-          go: 'Go to training',
+          title: `Version ${newer} is ready to check`,
+          text: 'Look at how well it did in its test. Once you put it live, everyone is scored and this page shows who to contact first.',
+          to: `versions/${newer}`,
+          go: `Check version ${newer}`,
         }
-      : found?.sources.length && !found.copied
+      : found?.mapped
         ? {
-            title: 'Nothing has been copied yet',
-            text: 'Once the first copy of your source has been made, you can say what each column means.',
-            to: 'sources',
-            go: 'See your sources',
+            title: 'Your columns are mapped',
+            text: 'ChurnGrid can now check whether there is enough to learn from, and train a version. Once you put one live, everyone is scored and this page shows who to contact first.',
+            to: 'train',
+            go: 'Go to training',
           }
-        : found?.sources.length
+        : found?.sources.length && !found.copied
           ? {
-              title: 'Your data is here',
-              text: 'The next step is to say what each column means, in the data map.',
-              to: 'map',
-              go: 'Open the data map',
-            }
-          : {
-              title: 'No data yet',
-              text: `Start with a database, a spreadsheet or an export that has one row for each ${goal.question.noun}.`,
+              title: 'Nothing has been copied yet',
+              text: 'Once the first copy of your source has been made, you can say what each column means.',
               to: 'sources',
-              go: 'Add a source',
-            };
+              go: 'See your sources',
+            }
+          : found?.sources.length
+            ? {
+                title: 'Your data is here',
+                text: 'The next step is to say what each column means, in the data map.',
+                to: 'map',
+                go: 'Open the data map',
+              }
+            : {
+                title: 'No data yet',
+                text: `Start with a database, a spreadsheet or an export that has one row for each ${goal.question.noun}.`,
+                to: 'sources',
+                go: 'Add a source',
+              };
   if (problem) return <Message tone="bad">{problem}</Message>;
   if (!found) return <Moment />;
   return (

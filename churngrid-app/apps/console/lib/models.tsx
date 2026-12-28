@@ -75,6 +75,7 @@ export interface VersionPage extends VersionRow {
   facts: { label: string; from: string; kind: Fact['kind']; since: string | null }[];
   settings: { question: number; map: number; recipe: number; steps: number };
   copies: { table: string; copies: number; first: string; last: string }[];
+  behind: boolean;
   high: number;
   live: (Pick<VersionRow, 'number' | 'tenth'> & { split: TrainResult['split'] }) | null;
   changes: Change[];

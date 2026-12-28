@@ -231,7 +231,7 @@ export function Names({
             </span>
           ) : (
             <span className="grow muted small">
-              {why ? 'You can look at the names, but not decide.' : 'Kept in the draft data map until you save it.'}
+              {why ? 'You can look at the names, but not decide.' : 'Kept in the draft data map until that is saved.'}
             </span>
           )}
           <Button kind="primary" onClick={onClose}>

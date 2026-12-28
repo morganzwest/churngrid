@@ -233,7 +233,7 @@ export function AskJev(props: {
             <p className="small">
               Once you add it, {many(tried.notes, 'note')} {tried.notes === 1 ? 'is' : 'are'} sent, and new ones as they
               come. That costs {tried.pounds < 0.01 ? 'less than a penny' : `about £${tried.pounds.toFixed(2)}`} at
-              TypeSafe’s listed price. This begins before you save the recipe, and training waits until Jev has read
+              TypeSafe’s listed price. This begins before the recipe is saved, and training waits until Jev has read
               them.
             </p>
             <p className="small">Look for names that are left in these notes before you add the question.</p>

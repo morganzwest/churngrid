@@ -72,7 +72,7 @@ export function NewWorkspace(props: { me: Me; organisation: Organisation | undef
             const to = `/organisations/${organisation?.id}/workspaces`;
             const { id } = await ask<{ id: string }>(to, valuesOf(form.current), me.token);
             props.onClose();
-            router.push(`/w/${id}/overview`);
+            router.push(`/w/${id}/setup`);
           });
         }}
       >

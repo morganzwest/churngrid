@@ -13,10 +13,21 @@ import {
 import { and, type Db, desc, eq, gt, schema, sql, type Tx } from '@churngrid/db';
 import type { Lookups } from '@churngrid/enrich';
 import { append } from '@churngrid/ledger';
-import { tableNames } from '@churngrid/maps';
+import { linksIn, tableNames } from '@churngrid/maps';
 import { cancel } from '@churngrid/queue';
 import { queueUpdate, titleOf, updating } from '@churngrid/recipes';
-import { type Goal, goal, goals, holdDraft, keepDraft, live, readDraft, save, version } from '@churngrid/settings';
+import {
+  type Goal,
+  goal,
+  goals,
+  holdDraft,
+  keepDraft,
+  live,
+  readDraft,
+  type Saved,
+  save,
+  version,
+} from '@churngrid/settings';
 import type { Parts, Workspace } from '@churngrid/sources';
 import { type Change, changesOf, secondApproval } from './live.ts';
 import { asking, hold, lastNumber, type State, stateOf } from './state.ts';
@@ -83,6 +94,8 @@ export interface VersionPage extends VersionRow {
   facts: { label: string; from: string; kind: Fact['kind']; since: string | null }[];
   settings: { question: number; map: number; recipe: number; steps: number };
   copies: { table: string; copies: number; first: string; last: string }[];
+  /** The question, the data map or the recipe is another by now. */
+  behind: boolean;
   /** Where high risk begins, in today's bands. */
   high: number;
   /** The version that is live now, for whoever is about to replace it. */
@@ -347,6 +360,8 @@ export class Models {
       const recipe = await version(tx, question.id, 'recipe', recipeNumber);
       const bands = await live(tx, question.id, 'bands');
       if (!asked || !recipe || !bands) throw new Error('A version of the settings is gone');
+      const learned = await version(tx, question.id, 'map', mapNumber);
+      const now = { map: await live(tx, question.id, 'map'), recipe: await live(tx, question.id, 'recipe') };
       const names = await tableNames(tx);
       const [best] = result.methods;
       if (!best) throw new Error('A version without a result');
@@ -378,6 +393,10 @@ export class Models {
           first: copies[0]?.taken ?? '',
           last: copies.at(-1)?.taken ?? '',
         })),
+        behind:
+          asked.body.horizon !== question.question.horizon ||
+          now.recipe?.fingerprint !== recipe.fingerprint ||
+          !(await sameMap(tx, question.id, learned, now.map)),
         high: bands.body.high,
         live: await liveOf(tx, question.id),
         changes: await changesOf(tx, question.id, form.number),
@@ -393,6 +412,14 @@ export class Models {
   #look<T>(tenant: Workspace, work: (tx: Tx) => Promise<T>): Promise<T> {
     return this.#o.db.withTenant(tenant, work, { oneMoment: true });
   }
+}
+
+/** One that was restored is the same as before, once the names that are matched with it are too. */
+async function sameMap(tx: Tx, goalId: string, a: Saved<'map'> | null, b: Saved<'map'> | null): Promise<boolean> {
+  if (a?.number === b?.number) return true;
+  if (!a || !b || a.fingerprint !== b.fingerprint) return false;
+  const [some, others] = await Promise.all([a, b].map((m) => linksIn(tx, goalId, m.body.map, m.number)));
+  return JSON.stringify(some) === JSON.stringify(others);
 }
 
 const headOf = (

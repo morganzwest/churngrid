@@ -5,6 +5,7 @@ import { type RefObject, useEffect, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, type useForm } from './ask.ts';
 import { useHere } from './here.tsx';
+import { useGuide } from './setup.tsx';
 
 export interface QuestionPage {
   id: string;
@@ -43,8 +44,9 @@ export function QuestionForm(props: {
   locked: boolean;
   fault: Omit<ReturnType<typeof useForm>, 'busy' | 'clear'>;
   onUnsaved: (unsaved: boolean) => void;
-  onSaved: (changed: boolean, question: Question) => Promise<void> | void;
+  onSaved: (number: number, question: Question) => Promise<void> | void;
 }) {
+  const guide = useGuide();
   const { from, locked, fault, number, goal } = props;
   const { me } = useHere();
   const at = useAt();
@@ -78,7 +80,7 @@ export function QuestionForm(props: {
             { goal, seen: number, question },
             me.token,
           );
-          await props.onSaved(saved.number !== number, question as Question);
+          await props.onSaved(saved.number, question as Question);
         });
       }}
     >
@@ -86,7 +88,11 @@ export function QuestionForm(props: {
       <div className="fields">
         <Field
           label="Name of this question"
-          hint="Other systems may ask for it by this name. If you change it, change it there too."
+          hint={
+            guide
+              ? 'You will see this name in lists and emails.'
+              : 'Other systems may ask for it by this name. If you change it, change it there too.'
+          }
           error={fault.faults.name}
         >
           <TextField {...field('name', 80)} />
@@ -130,7 +136,7 @@ export const PURPOSE_CHOICES = (Object.keys(PURPOSES) as Purpose[]).map((value) 
 
 /** Adds a question and opens it. */
 export function NewQuestion({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { me, goals, read, openGoal } = useHere();
+  const { me, goals, openGoal } = useHere();
   const at = useAt();
   const say = useToast();
   const [busy, setBusy] = useState(false);
@@ -143,10 +149,11 @@ export function NewQuestion({ open, onClose }: { open: boolean; onClose: () => v
     setProblem('');
     try {
       const { id } = await ask<{ id: string }>(`${at}/questions`, { purpose }, me.token);
-      await read();
       onClose();
-      openGoal(id, 'settings');
-      say('Question added. Check its words, then open the data map.');
+      // Its address comes first, and the list is read again for it. The other way round, the page of now would write the
+      // question that was open into its own address, and that ends the way to the next one
+      openGoal(id, 'setup');
+      say('Question added');
     } catch (e) {
       setProblem((e as Error).message);
     }

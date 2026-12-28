@@ -13,6 +13,7 @@ import {
   Dashboard,
   Database,
   File,
+  Flag,
   Flow,
   Growth,
   History,
@@ -51,6 +52,7 @@ const OF_A_QUESTION = [
   'clients',
   'reports',
   'score',
+  'setup',
   'map',
   'recipe',
   'health',
@@ -196,6 +198,16 @@ function Within(props: Around & { read: () => Promise<void>; fault: string; chil
           {
             title: 'Work',
             places: [
+              // Whoever trained a version without the guide has nothing to finish there
+              ...(goal.setup === null || (goal.setup === 'purpose' && goal.versions > 0)
+                ? []
+                : [
+                    {
+                      title: can(organisation.role, 'build') ? 'Finish setup' : 'Setup',
+                      href: to('setup'),
+                      icon: Flag,
+                    },
+                  ]),
               { title: 'Overview', href: to('overview'), icon: Dashboard },
               { title: capital(nouns), href: to('clients'), icon: Company },
               { title: 'Actions', href: to('actions'), icon: Tasks },

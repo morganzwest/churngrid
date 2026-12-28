@@ -101,7 +101,7 @@ export function Screen() {
   );
 }
 
-const bestOf = ({ result }: VersionPage) => result.methods[0] as Tested;
+export const bestOf = ({ result }: VersionPage) => result.methods[0] as Tested;
 const inHundred = (share: number) => `${Math.round(share * 100)} in 100`;
 function ruleOf({ facts, result: { rule } }: VersionPage) {
   if (!rule) return null;
@@ -113,7 +113,7 @@ function ruleOf({ facts, result: { rule } }: VersionPage) {
 }
 
 /** What somebody has to know before they look at a single number. */
-function Warnings({ page }: { page: VersionPage }) {
+export function Warnings({ page }: { page: VersionPage }) {
   const { question } = page.goal;
   const { result, quality, dataset } = page;
   const best = bestOf(page);
@@ -166,7 +166,7 @@ function Warnings({ page }: { page: VersionPage }) {
 }
 
 /** With dates, a record is in the test once for each reference date. */
-const monthly = (best: Tested) => best.rows > best.records;
+export const monthly = (best: Tested) => best.rows > best.records;
 
 /** The share found at even steps, because the curve itself has a point for each place where the score changes. */
 const STEPS = Array.from({ length: 21 }, (_, i) => i / 20);
@@ -179,7 +179,7 @@ function foundAt(curve: readonly { rows: number; found: number }[], { rows, yes 
     return yes ? Math.min(1, found / yes) : 0;
   });
 }
-const tested = ({ result: { split }, goal }: VersionPage) =>
+export const tested = ({ result: { split }, goal }: VersionPage) =>
   split.from && split.to
     ? split.from.slice(0, 7) === split.to.slice(0, 7)
       ? month(split.from)
@@ -407,18 +407,18 @@ function Capacity({ page }: { page: VersionPage }) {
 }
 
 const SHOWN = 12;
-function Drives({ page }: { page: VersionPage }) {
+export function Drives({ page, shown = SHOWN }: { page: VersionPage; shown?: number }) {
   const { drives } = page.result;
   const write = (v: number) => v.toFixed(1);
   const items = drives.map((d) => ({ name: d.label, value: d.points }));
   if (items.length === 0) return <p>No fact moves a score.</p>;
   return (
     <>
-      <Bars items={items.slice(0, SHOWN)} write={write} />
-      {items.length > SHOWN && (
+      <Bars items={items.slice(0, shown)} write={write} />
+      {items.length > shown && (
         <details className="more">
-          <summary>Show the other {number(items.length - SHOWN)}</summary>
-          <Bars items={items.slice(SHOWN)} write={(v) => v.toFixed(2)} />
+          <summary>Show the other {number(items.length - shown)}</summary>
+          <Bars items={items.slice(shown)} write={(v) => v.toFixed(2)} />
         </details>
       )}
     </>
