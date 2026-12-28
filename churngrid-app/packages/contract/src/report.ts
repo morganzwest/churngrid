@@ -180,6 +180,7 @@ export function reportWords(data: ReportData): ReportWords {
   const paid = before.money !== null && after.money !== null;
   const ahead = forecast ? `in ${forecast.months.length - 1} month${forecast.months.length === 2 ? '' : 's'}` : '';
   const large = forecast?.large;
+  const called = ({ id, name }: { id: string; name: string | null }) => name ?? id;
   const end = forecast?.months.at(-1);
 
   const moved = earlier ? run.high - earlier.high : 0;
@@ -190,11 +191,11 @@ export function reportWords(data: ReportData): ReportWords {
     run.value === null
       ? ''
       : ` All ${nouns} together carried ${short(run.value)} of value at risk${run.unvalued > 0 ? `, without the ${number(run.unvalued)} whose amount is not known` : ''}.`;
-  const lost = left.money ? `, who ${left.records === 1 ? '' : 'together '}paid ${pounds(left.money)} a month` : '';
+  const lost = left.money ? `, which ${left.records === 1 ? '' : 'together '}paid ${pounds(left.money)} a month` : '';
   const marked = warned.marked > 0 ? 'had been marked' : 'had not been marked';
   const known =
     left.records === 1
-      ? ` They ${warned.scored === 0 ? 'had not been scored before' : `${marked} as medium or high risk`}.`
+      ? ` It ${warned.scored === 0 ? 'had not been scored before' : `${marked} as medium or high risk`}.`
       : warned.scored === 0
         ? ' None of them had been scored before.'
         : warned.scored === 1
@@ -203,16 +204,16 @@ export function reportWords(data: ReportData): ReportWords {
 
   const kept = (share: number | null) => Math.round(Math.max(0, (contact?.contacts ?? 0) * (share ?? 0)));
   const ofContact = {
-    more_staying: `Contact is linked to about ${many(kept(contact?.difference ?? null))} who ${stay}${contact?.money ? `, worth roughly ${short(Math.max(0, contact.contacts * (contact.difference ?? 0)) * contact.money * 12)} a year` : ''}. The true number should be between ${number(kept(contact?.low ?? null))} and ${number(kept(contact?.high ?? null))}, 19 times in 20.`,
-    more_leaving: `${capital(nouns)} who were contacted ${gone} more often than similar ones. Look at who was chosen before you conclude anything from it.`,
+    more_staying: `Contact is linked to about ${many(kept(contact?.difference ?? null))} that ${stay}${contact?.money ? `, worth roughly ${short(Math.max(0, contact.contacts * (contact.difference ?? 0)) * contact.money * 12)} a year` : ''}. The true number should be between ${number(kept(contact?.low ?? null))} and ${number(kept(contact?.high ?? null))}, 19 times in 20.`,
+    more_leaving: `${capital(nouns)} that were contacted ${gone} more often than similar ones. Look at which were chosen before you conclude anything from it.`,
     no_clear_difference: '',
     too_early: '',
     unconfirmed: '',
   };
-  const shares = `${inHundred(contact?.contacted ?? null)} in 100 of the ${nouns} who were contacted ${gone}, against ${inHundred(contact?.similar ?? null)} in 100 of similar ones whom nobody had contacted.`;
+  const shares = `${inHundred(contact?.contacted ?? null)} in 100 of the ${nouns} that were contacted ${gone}, against ${inHundred(contact?.similar ?? null)} in 100 of similar ones that nobody had contacted.`;
   const answers = {
-    more_staying: `${shares} That was so two months in a row. People choose whom to contact, so this is a link and not proof.`,
-    more_leaving: `${shares} That was so two months in a row. This can happen when people call the ones they already know are going, so it is a link and not proof.`,
+    more_staying: `${shares} That was so two months in a row. People choose which ones to contact, so this is a link and not proof.`,
+    more_leaving: `${shares} That was so two months in a row. This can happen when people call the ones they already worry about, so it is a link and not proof.`,
     no_clear_difference: `${shares} That is close enough to be luck.`,
     too_early: `It is too early to say. Not enough contacts have been followed for the whole time.`,
     unconfirmed: 'There is no answer yet. A report gives one only when two months in a row say the same.',
@@ -220,7 +221,7 @@ export function reportWords(data: ReportData): ReportWords {
   const expected = forecast &&
     end && [
       large
-        ? `${large.name ?? large.id} brings in ${percent(large.money / forecast.total)} of the monthly revenue of ${near(forecast.total)}. ${capital(ahead)} that is likely to be about ${near(large.others.expected + large.money)} if they stay, and ${near(large.others.expected)} if they leave.`
+        ? `${called(large)} brings in ${percent(large.money / forecast.total)} of the monthly revenue of ${near(forecast.total)}. ${capital(ahead)} that is likely to be about ${near(large.others.expected + large.money)}, or ${near(large.others.expected)} without ${called(large)}.`
         : `Monthly revenue from the ${nouns} of ${dayName(forecast.day)} is expected to ${near(end.expected) === near(forecast.total) ? `stay at about ${near(forecast.total)}` : `go from ${near(forecast.total)} to ${near(end.expected)}`} ${ahead}, if nothing is done differently.`,
     ];
 
@@ -276,7 +277,7 @@ export function reportWords(data: ReportData): ReportWords {
             ],
           ]
         : []),
-      [`${capital(nouns)} who ${gone}`, '', '', left.records > 0 ? `−${number(left.records)}` : '0'],
+      [`${capital(nouns)} that ${gone}`, '', '', left.records > 0 ? `−${number(left.records)}` : '0'],
       ...(paid
         ? ([
             [
@@ -288,7 +289,7 @@ export function reportWords(data: ReportData): ReportWords {
             ...(joined
               ? [[`Paid by new ${nouns}`, '', '', joined.money ? `+${pounds(joined.money)}` : pounds(0)]]
               : []),
-            [`Paid by ${nouns} who ${gone}`, '', '', left.money ? `−${pounds(left.money)}` : pounds(0)],
+            [`Paid by ${nouns} that ${gone}`, '', '', left.money ? `−${pounds(left.money)}` : pounds(0)],
           ] as [string, string, string, string][])
         : []),
     ],
@@ -301,12 +302,12 @@ export function reportWords(data: ReportData): ReportWords {
         ? left.records === 0 && !data.changed
           ? `No ${nouns} ${gone} in the month.`
           : `No ${nouns} are listed here.`
-        : `The chance is from the last score before that day.${left.records > data.left.length ? ` ${left.money === null ? 'Not everybody is listed.' : 'These are the ones who paid the most.'} ${number(left.records - data.left.length)} more ${gone}.` : ''}`,
+        : `The chance is from the last score before that day.${left.records > data.left.length ? ` ${left.money === null ? 'Not all are listed.' : 'These are the ones that paid the most.'} ${number(left.records - data.left.length)} more ${gone}.` : ''}`,
     forecast: forecast && {
       title: `What the ${nouns} of ${dayName(forecast.day)} are likely to pay`,
       about: `Monthly revenue if nothing is done differently, by version ${forecast.version}. New ${nouns} and other prices are not in it.`,
       range: large
-        ? `${large.name ?? large.id} either stays or leaves, so there are two figures here and not one. The chance that they ${will} ${ahead} is ${sure(large.chance).toLowerCase()}.${large.second ? ` ${large.second.name ?? large.second.id} brings in much of the rest, so even these figures can be far out.` : ''}`
+        ? `So much depends on ${called(large)} that there are two figures here and not one. The chance that ${called(large)} will ${will} ${ahead} is ${sure(large.chance).toLowerCase()}.${large.second ? ` ${called(large.second)} brings in much of the rest, so even these figures can be far out.` : ''}`
         : 'The shaded part is the likely range, which should hold 8 times in 10.',
       rows: forecast.months.map(({ expected, low, high }, i) => [
         i === 0 ? dayName(forecast.day) : `After ${i * 30} days`,
@@ -315,8 +316,8 @@ export function reportWords(data: ReportData): ReportWords {
       ]),
       either: large
         ? [
-            { name: 'If they stay', more: large.money },
-            { name: 'If they leave', more: 0 },
+            { name: 'If it does not happen', more: large.money },
+            { name: 'If it happens', more: 0 },
           ].map(({ name, more }) => ({
             name: `${name}, ${ahead}`,
             value: near(large.others.expected + more),

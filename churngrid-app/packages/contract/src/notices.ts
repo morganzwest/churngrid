@@ -211,6 +211,9 @@ export const NOTICES = {
 export type NoticeKind = keyof typeof NOTICES;
 /** What a list of notices works with. Each kind by itself has narrower words. */
 export const noticeOf = (kind: NoticeKind): Notice => NOTICES[kind];
+/** The address of a page, with the question that it is about. Some pages have a tab in theirs. */
+export const pageAbout = (page: string, goal: string | null) =>
+  goal ? `${page}${page.includes('?') ? '&' : '?'}question=${goal}` : page;
 
 /** What this role may be told about, for the choices that somebody has. */
 export const groupsFor = (may: (needs: Permission) => boolean): NoticeGroup[] =>

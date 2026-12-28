@@ -1,4 +1,4 @@
-import { can, type NoticeKind, noticeOf } from '@churngrid/contract';
+import { can, type NoticeKind, noticeOf, pageAbout } from '@churngrid/contract';
 import { and, type Db, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
 import { aboutOf } from './about.ts';
 import type { Workspace } from './tell.ts';
@@ -108,7 +108,7 @@ async function claim(tx: Tx, userId: string): Promise<Claimed[]> {
   const names = await aboutOf(tx, wanted);
   return wanted.map(({ id, kind, ref, goalId }) => {
     const page = noticeOf(kind).page(ref, names.get(ref) ?? '');
-    return { id, kind, page: goalId ? `${page}?question=${goalId}` : page };
+    return { id, kind, page: pageAbout(page, goalId) };
   });
 }
 

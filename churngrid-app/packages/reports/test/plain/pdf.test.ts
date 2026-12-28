@@ -50,7 +50,7 @@ it('stays two pages long with full lists, long words and letters that the font l
   expect([two.pages, two.loose]).toEqual([2, []]);
   // Nothing but names is cut, and there is no chart
   expect(new Set(two.alts)).toEqual(new Set([long]));
-  expect(two.text).toContain('If they leave, in 3 months');
+  expect(two.text).toContain('If it happens, in 3 months');
   // The ID stands for a name that cannot be printed
   expect(text).toContain('C-0');
   expect(text).toContain('Żółw Papier');

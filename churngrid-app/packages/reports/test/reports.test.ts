@@ -29,8 +29,10 @@ beforeAll(async () => {
 afterAll(() => a?.stop());
 const inside = <T>(work: Parameters<typeof a.s.t.db.withTenant<T>>[1]) => a.s.t.db.withTenant(made.who, work);
 async function ended() {
-  await expect.poll(async () => (await reports.page(made.who)).working, { timeout: 120_000, interval: 200 }).toBeNull();
-  return reports.page(made.who);
+  await expect
+    .poll(async () => (await reports.page(made.who, made.goal)).working, { timeout: 120_000, interval: 200 })
+    .toBeNull();
+  return reports.page(made.who, made.goal);
 }
 async function make() {
   await reports.make(made.who, { goal: made.goal, month });
@@ -42,9 +44,9 @@ async function make() {
 it('has no month before one was scored near its end', async () => {
   made = await a.live();
   await expect
-    .poll(async () => (await watching.monitor(made.who)).working, { timeout: 240_000, interval: 300 })
+    .poll(async () => (await watching.monitor(made.who, made.goal)).working, { timeout: 240_000, interval: 300 })
     .toBe(false);
-  expect(await reports.page(made.who)).toMatchObject({
+  expect(await reports.page(made.who, made.goal)).toMatchObject({
     ...{ working: null, problem: null, live: 1, dated: true, next: null, reports: [] },
     ...{ months: [], settings: { auto: false, names: true } },
   });
@@ -73,7 +75,7 @@ it('has the figures of the pages that they come from, and counts who came and we
       ...{ run_id: id, record_id: gone[0]?.id ?? '', chance: 0.97, at },
     })})).* from churngrid.scores s where run_id = ${run?.id ?? ''} and rank = 1`;
   });
-  expect((await reports.page(who)).months[0]).toBe(month);
+  expect((await reports.page(who, made.goal)).months[0]).toBe(month);
   const { data, ...report } = await make();
   expect(report).toMatchObject({ number: 1, month, version: 1, person: who.actor.id, changed: null });
 
@@ -103,7 +105,7 @@ it('has the figures of the pages that they come from, and counts who came and we
   expect(data.top).toEqual(
     rows.slice(0, 10).map(({ id, name, owner, money, chance, value }) => ({ id, name, owner, money, chance, value })),
   );
-  const forecast = (await watching.forecast(who)).look.said;
+  const forecast = (await watching.forecast(who, made.goal)).look.said;
   expect(data.forecast).toEqual({
     ...{ day: forecast?.day, version: 1, total: forecast?.result.total, large: null },
     months: forecast?.result.months.map(({ expected, low, high }) => ({ expected, low, high })),
@@ -143,7 +145,7 @@ it('tells whoever was chosen, and shows no names when they are off', async () =>
   expect(await fault(reports.tell(who, { goal, person: 'usr_nobody', told: true }))).toBeDefined();
   await reports.set(who, { goal, names: false });
   const { data, id } = await make();
-  expect((await reports.page(who)).people).toEqual([expect.objectContaining({ id: lee, told: true })]);
+  expect((await reports.page(who, made.goal)).people).toEqual([expect.objectContaining({ id: lee, told: true })]);
   expect([...data.top, ...data.left].every((r) => r.name === null)).toBe(true);
   expect((await readPdf(await reports.download(who, id))).text).not.toMatch(/Client \d+ Ltd/);
   const told = await inside((tx) => tx.select().from(notifications).where(eq(notifications.kind, 'report.ready')));
@@ -180,7 +182,7 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
   const next = monthsFrom(month, 1);
   const analyst = await makeMember(a.s.t, who.orgId, 'analyst');
   await reports.set(who, { goal, auto: true });
-  const { settings, next: day, reports: before } = await reports.page(who);
+  const { settings, next: day, reports: before } = await reports.page(who, made.goal);
   expect(settings).toEqual({ auto: true, names: false });
   expect(day).toEqual({ month: next, day: `${monthsFrom(month, 2)}-02`, waits: false });
   await makeDue(a.s.t.db);
@@ -195,7 +197,7 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
   // The newest copy is from before the end of the month after it, so that one waits, but only until the 10th
   const later = monthsFrom(month, 2);
   await makeDue(a.s.t.db, new Date(`${later}-03T12:00:00Z`));
-  expect((await reports.page(who)).working).toBeNull();
+  expect((await reports.page(who, made.goal)).working).toBeNull();
   await makeDue(a.s.t.db, new Date(`${later}-10T12:00:00Z`));
   expect((await ended()).problem).toMatchObject({ month: next });
   // Nobody was scored near the end of a month that is two years ahead
@@ -211,7 +213,7 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
 
 it('can be stopped, and leaves nothing of an earlier try behind', async () => {
   const { who, goal } = made;
-  const { reports: before } = await reports.page(who);
+  const { reports: before } = await reports.page(who, made.goal);
   // One that waits for its next try, and has written its files in the first
   const id = await inside(async (tx) => {
     const job = await ask(tx, who, goal, month);
@@ -224,13 +226,17 @@ it('can be stopped, and leaves nothing of an earlier try behind', async () => {
   });
   const file = { kind: 'report', report: id, file: 'report.json' } as const;
   await a.s.parts.store.write(who, file, Buffer.from('{}'));
-  expect((await reports.page(who)).working).toMatchObject({ month, stopping: false });
+  expect((await reports.page(who, made.goal)).working).toMatchObject({ month, stopping: false });
   // The clock waits for its turn as well
   await inside((tx) => tx.update(reportSettings).set({ done: monthsFrom(month, -1) }));
   await makeDue(a.s.t.db, new Date(`${monthsFrom(month, 1)}-03T12:00:00Z`));
   expect(await inside((tx) => tx.$count(jobs, eq(jobs.status, 'waiting')))).toBe(1);
   await reports.stop(who, { goal });
-  expect(await reports.page(who)).toMatchObject({ working: null, problem: null, reports: { length: before.length } });
+  expect(await reports.page(who, made.goal)).toMatchObject({
+    working: null,
+    problem: null,
+    reports: { length: before.length },
+  });
   await expect(a.s.parts.store.readAll(who, file)).rejects.toThrow();
   expect(await fault(reports.stop(who, { goal }))).toBeDefined();
 
@@ -243,7 +249,7 @@ it('can be stopped, and leaves nothing of an earlier try behind', async () => {
 });
 
 it('is not shown once somebody has changed it, and never to another workspace', async () => {
-  const [newest] = (await reports.page(made.who)).reports;
+  const [newest] = (await reports.page(made.who, made.goal)).reports;
   const id = newest?.id ?? '';
   const other = await somebody(a.s.t.db);
   await expect(reports.report(other, id)).rejects.toThrow('There is no such report here');

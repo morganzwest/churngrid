@@ -1,5 +1,12 @@
 'use client';
-import { MAIL_GROUPS, type MailGroup, NOTICES, type NoticeGroup, type NoticeKind } from '@churngrid/contract';
+import {
+  MAIL_GROUPS,
+  type MailGroup,
+  NOTICES,
+  type NoticeGroup,
+  type NoticeKind,
+  pageAbout,
+} from '@churngrid/contract';
 import { Card, Menu, Message, Toggle, useToast } from '@churngrid/ui';
 import {
   Bell as BellIcon,
@@ -62,7 +69,7 @@ export function Bell(props: {
   const { me, api, at, goal, open } = props;
   const query = useSearchParams().toString();
   const here = usePathname() + (query && `?${query}`);
-  const toOf = useCallback((n: Note) => `${at}/${n.page}${n.goal ? `?question=${n.goal}` : ''}`, [at]);
+  const toOf = useCallback((n: Note) => `${at}/${pageAbout(n.page, n.goal)}`, [at]);
   const isHere = useCallback(
     // With only one question the address does not name it
     (n: Note) => toOf(n) === here || (n.goal === goal && `${at}/${n.page}` === here),

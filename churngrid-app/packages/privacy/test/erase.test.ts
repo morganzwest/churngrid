@@ -1,4 +1,5 @@
 import { Actions } from '@churngrid/actions';
+import { newId } from '@churngrid/contract';
 import { schema } from '@churngrid/db';
 import { check } from '@churngrid/ledger';
 import { Records } from '@churngrid/maps';
@@ -63,8 +64,8 @@ async function reported() {
     a.s.t.asAdmin((admin) => admin`update churngrid.runs set day = ${day} where id = ${page.run?.id ?? ''}`);
   await on(last);
   await reports.make(who, { goal, month: last.slice(0, 7) });
-  await expect.poll(async () => (await reports.page(who)).working, { timeout: 60_000 }).toBeNull();
-  report = await reports.report(who, (await reports.page(who)).reports[0]?.id ?? '');
+  await expect.poll(async () => (await reports.page(who, made.goal)).working, { timeout: 60_000 }).toBeNull();
+  report = await reports.report(who, (await reports.page(who, made.goal)).reports[0]?.id ?? '');
   await on(run?.day ?? '');
 }
 let file: string;
@@ -72,9 +73,9 @@ let file: string;
 const lookedAhead = async () => {
   const watching = new Watching(a.s.parts);
   await expect
-    .poll(async () => (await watching.forecast(made.who)).working, { timeout: 60_000, interval: 200 })
+    .poll(async () => (await watching.forecast(made.who, made.goal)).working, { timeout: 60_000, interval: 200 })
     .toBe(false);
-  return (await watching.forecast(made.who)).look.said?.result;
+  return (await watching.forecast(made.who, made.goal)).look.said?.result;
 };
 
 it('starts with clients that are scored', async () => {
@@ -107,10 +108,24 @@ it('finds everything about a client, before anybody confirms', async () => {
     await admin`update churngrid.model_versions set note = ${said}`;
     await admin`update churngrid.setting_versions set note = ${said}`;
     await admin`update churngrid.workspaces set about = ${said}`;
+    // As a comparison of two versions leaves it (FR-99)
+    const moved = JSON.stringify({ moved: [{ id: gone.id, first: 0.1, second: 0.4 }] });
+    await admin`insert into churngrid.jobs (id, org_id, workspace_id, kind, actor, status, result, finished_at)
+                select ${newId('job')}, org_id, id, 'compare', '{}', 'done', ${moved}::text::jsonb, now()
+                  from churngrid.workspaces where id = ${who.workspaceId}`;
   });
   await reported();
   const found = await places(a.s, who, gone.words);
-  const tables = ['actions', 'batches', 'ledger_entries', 'promotions', 'record_changes', 'scores', 'single_scores'];
+  const tables = [
+    'actions',
+    'batches',
+    'jobs',
+    'ledger_entries',
+    'promotions',
+    'record_changes',
+    'scores',
+    'single_scores',
+  ];
   for (const table of [...tables, 'model_versions', 'setting_versions', 'watches', 'workspaces'])
     expect(found).toContain(table);
   for (const folder of ['snapshots/', 'datasets/', 'runs/', 'batches/', report.id])

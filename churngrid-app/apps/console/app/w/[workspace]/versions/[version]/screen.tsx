@@ -133,7 +133,7 @@ export function Warnings({ page }: { page: VersionPage }) {
               : `${page.stage === 'live' ? 'To be replaced by' : 'Can go live until'} ${day(page.replaceBy)}.`
           }
         >
-          It learned from a {question.noun} that was erased.{' '}
+          It learned from a record that was erased.{' '}
           {page.stage === 'live'
             ? 'Train a new version, and put that one live instead.'
             : 'It is better to train a new version.'}

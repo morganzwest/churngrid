@@ -8,7 +8,7 @@ it('says the month in a few sentences', () => {
   expect(title).toBe('November 2026 report');
   expect(summary).toEqual([
     '12 clients were at high risk on 28 November 2026, 2 more than on 31 October 2026. All clients together carried £84.3k of value at risk.',
-    '4 clients left in November, who together paid £2,500 a month. 2 of the 3 with an earlier score had been marked as medium or high risk.',
+    '4 clients left in November, which together paid £2,500 a month. 2 of the 3 with an earlier score had been marked as medium or high risk.',
     'Monthly revenue from the clients of 1 December 2026 is expected to go from £95.2k to £92k in 3 months, if nothing is done differently.',
   ]);
   expect(figures.map((f) => f.value)).toEqual(['12', '£84.3k', '4', '£95.2k']);
@@ -37,7 +37,7 @@ it('leaves out what nobody knows', () => {
   expect(figures.map((f) => f.value)).toEqual(['1', 'Not known', '0', 'Not known']);
   expect(month).toEqual([
     ['Clients', '5', '5', 'No change'],
-    ['Clients who left', '', '', '0'],
+    ['Clients that left', '', '', '0'],
   ]);
   expect(forecast).toBeNull();
   expect(notes[1]?.text).toContain('The first answer comes 90 days after the first scores.');
@@ -46,12 +46,12 @@ it('leaves out what nobody knows', () => {
 it('gives two forecasts when one client brings in much of the money', () => {
   const { summary, forecast: said } = reportWords(november(withLarge(null)));
   expect(summary.at(-1)).toBe(
-    'C-60 brings in 42% of the monthly revenue of £95.2k. In 3 months that is likely to be about £93k if they stay, and £53k if they leave.',
+    'C-60 brings in 42% of the monthly revenue of £95.2k. In 3 months that is likely to be about £93k, or £53k without C-60.',
   );
   expect(said?.range).toContain('two figures here and not one');
   expect(said?.either).toEqual([
-    { name: 'If they stay, in 3 months', value: '£93k', note: 'Likely £91k to £94.5k' },
-    { name: 'If they leave, in 3 months', value: '£53k', note: 'Likely £51k to £54.5k' },
+    { name: 'If it does not happen, in 3 months', value: '£93k', note: 'Likely £91k to £94.5k' },
+    { name: 'If it happens, in 3 months', value: '£53k', note: 'Likely £51k to £54.5k' },
   ]);
 });
 
@@ -65,7 +65,7 @@ it('mentions contact only once two months in a row say the same', () => {
     return `${summary.join(' ')} ${notes[0]?.text}`;
   };
   expect(said('more_staying')).toContain(
-    'linked to about 9 clients who stayed, worth roughly £97.2k a year. The true number should be between 3 and 15, 19 times in 20.',
+    'linked to about 9 clients that stayed, worth roughly £97.2k a year. The true number should be between 3 and 15, 19 times in 20.',
   );
   expect(said('more_leaving')).toContain('left more often than similar ones');
   expect(said('unconfirmed')).toContain('two months in a row');
@@ -122,11 +122,9 @@ it('says it rightly for one, for nobody, and for what nobody knows', () => {
     { scored: 1, marked: 0 },
   ];
   expect(one({ warned: none })).toBe(
-    '1 client left in November, who paid £600 a month. They had not been scored before.',
+    '1 client left in November, which paid £600 a month. It had not been scored before.',
   );
-  expect(one({ warned: scored }, 0)).toBe(
-    '1 client left in November. They had not been marked as medium or high risk.',
-  );
+  expect(one({ warned: scored }, 0)).toBe('1 client left in November. It had not been marked as medium or high risk.');
   const nobody = { flow: { ...november().flow, left: { records: 0, money: 0 } }, left: [] };
   expect(reportWords(november(nobody)).summary[1]).toBe('No clients left in November.');
   // There was one, and nobody may know any more who it was

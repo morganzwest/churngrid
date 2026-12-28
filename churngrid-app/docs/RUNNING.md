@@ -427,12 +427,11 @@ Signs are copies, training or scores that stay "Waiting". If the page says that 
    - how a score came about: the client's page has its reasons, the version and the data that it used
    - who saw or changed what: the audit trail, downloaded for that time, with "Check the chain" to show that it is whole
    - how a version was made and tested: its report
-4. **Keep what might be needed.** ChurnGrid does not do this by itself. Ask the Owners to erase nothing that the request is about, and to download the audit trail and the scores now. Backups expire after 35 days, so copy their folder if they matter.
+4. **Keep what might be needed.** ChurnGrid does not do this by itself, and every night it deletes what is older than the times on the page Privacy. Ask the Owners to set those as long as they go, to erase nothing that the request is about, and to download the audit trail and the scores now. Backups expire after 35 days, so copy their folder if they matter.
 5. **Write down what was given**, to whom and when.
 
 ## Not there yet
 
-- **Removing what is old, and exporting or erasing one client.** ChurnGrid does not do either by itself yet. Watch the disk, and take a client out of the source.
 - **A database or storage of a cloud provider** in place of the ones here.
 - **Traces and measures** for a monitoring system (OpenTelemetry). There are only the logs above.
 - **Images that are ready to download.** For now each machine builds its own.

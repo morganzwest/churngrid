@@ -30,6 +30,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused, save } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
+import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { ago } from '../../../../lib/time.ts';
@@ -63,10 +64,10 @@ const FEW = 8;
 
 /** The monthly report (FR-160). */
 export function Monthly() {
-  const { workspace, organisation, me } = useHere();
+  const { to, organisation, me } = useHere();
   const at = useAt();
   const say = useToast();
-  const { page, problem, busy, doing } = useLive<ReportsPage>(`${at}/reports`);
+  const { page, problem, busy, doing } = useLive<ReportsPage>(useOf()('reports'));
   const [chosen, setChosen] = useState('');
   const [turned, setTurned] = useState(0);
   const download = useDownload();
@@ -81,7 +82,7 @@ export function Monthly() {
   }, [page, say]);
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { goal, settings, months, reports } = page;
-  const { noun, nouns, past } = goal.question;
+  const { nouns, past } = goal.question;
   const why = can(organisation.role, 'config') ? undefined : whoCan('config');
   const send = (path: string, form: object, words?: string) =>
     doing(path, async () => {
@@ -95,22 +96,22 @@ export function Monthly() {
     });
   const set = (change: Partial<ReportSettings>) => send('settings', change, 'Saved');
   const month = months.includes(chosen) ? chosen : months[0];
-  const to = (path: string, words: string) => (
-    <Link className="btn primary" href={`/w/${workspace.id}/${path}`}>
+  const link = (path: string, words: string) => (
+    <Link className="btn primary" href={to(path)}>
       {words}
     </Link>
   );
   const missing = !page.dated
     ? {
         title: 'This question has no monthly report',
-        words: `A report counts who ${past} each month, so it needs the day on which each ${noun} ${past}. The live version learned from a column that only says yes or no. Choose a date column in the data map, train again, and put the new version live.`,
-        go: to('map', 'Open the data map'),
+        words: `A report counts how many ${nouns} ${past} each month, so it needs the day on which it happened. The live version learned from a column that only says yes or no. Choose a date column in the data map, train again, and put the new version live.`,
+        go: link('map', 'Open the data map'),
       }
     : page.live === null
       ? {
           title: 'No version is live',
-          words: `Once one is, each month can be summed up on two pages: who ${past}, who is at risk, and what to expect.`,
-          go: to('versions', 'See the versions'),
+          words: `Once one is, each month can be summed up on two pages: how many ${nouns} ${past}, which are at risk, and what to expect.`,
+          go: link('versions', 'See the versions'),
         }
       : null;
   return (
@@ -225,7 +226,7 @@ export function Monthly() {
                 title: 'Report',
                 cell: (r) => (
                   <>
-                    <Link href={`/w/${workspace.id}/reports/${r.id}`}>{monthName(r.month)}</Link>
+                    <Link href={to(`reports/${r.id}`)}>{monthName(r.month)}</Link>
                     <div className="muted small">{reportName(r.number)}</div>
                   </>
                 ),

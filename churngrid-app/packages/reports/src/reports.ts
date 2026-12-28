@@ -55,7 +55,7 @@ export class Reports {
     this.#o = o;
   }
 
-  async page(tenant: Workspace, goalId?: string): Promise<ReportsPage> {
+  async page(tenant: Workspace, goalId: string): Promise<ReportsPage> {
     const people = await this.#o.people(tenant);
     return this.#o.db.withTenant(
       tenant,

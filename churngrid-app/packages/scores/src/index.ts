@@ -1,6 +1,6 @@
 export { allWork } from './all.ts';
 export { Batches, type BatchPage, type BatchRow, forget as forgetBatch, tidyBatches } from './batches.ts';
-export { type Compared, Comparing } from './compare.ts';
+export { COMPARE, type Compared, Comparing } from './compare.ts';
 export { lastScore } from './last.ts';
 export { Lists } from './lists.ts';
 export { forOthers } from './others.ts';
@@ -24,6 +24,7 @@ export {
   afterLive,
   afterRows,
   CHANGED,
+  KIND as SCORE,
   lastJob,
   liveVersion,
   SYSTEM,

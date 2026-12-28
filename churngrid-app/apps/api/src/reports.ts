@@ -7,7 +7,7 @@ const id = z.strictObject({ id: text });
 
 /** The monthly report (FR-160, FR-161). */
 export const reports: Record<string, Route<unknown>> = {
-  'GET /reports': route('read', z.strictObject({ goal: text.optional() }), async ({ reports, auth }, place, form) => {
+  'GET /reports': route('read', z.strictObject({ goal: text }), async ({ reports, auth }, place, form) => {
     const page = await reports.page(inside(place), form.goal);
     const named = await known(
       auth,

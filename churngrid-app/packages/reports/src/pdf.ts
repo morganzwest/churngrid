@@ -273,7 +273,7 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
     data.run.value !== null,
     data.top,
   );
-  heading(`${capital(question.nouns)} who ${question.past}`);
+  heading(`${capital(question.nouns)} that ${question.past}`);
   paragraph(words.left, { size: 9, color: GREY }, { after: data.left.length === 0 ? 14 : 8 });
   if (data.left.length > 0)
     listed<ReportData['left'][number]>(

@@ -1,7 +1,8 @@
 import type { DataMap, Recipe } from '@churngrid/contract';
-import { and, eq, inArray, isNotNull, isNull, ne, or, schema, sql, type Tx } from '@churngrid/db';
+import { and, eq, inArray, isNotNull, isNull, ne, notInArray, or, schema, sql, type Tx } from '@churngrid/db';
 import { companyNumber } from '@churngrid/enrich';
 import { namesFingerprint } from '@churngrid/maps';
+import { COMPARE } from '@churngrid/scores';
 import { fingerprintOf } from '@churngrid/settings';
 import { sentAbout, type Traced } from './find.ts';
 import { without, withoutSpellings } from './words.ts';
@@ -74,11 +75,7 @@ export async function eraseKept(tx: Tx, record: Pick<Traced, 'ids' | 'words' | '
       );
   }
   // Of every question, because it can be joined to the records of another one
-  const recipes = await tx
-    .selectDistinct({ goal: settingVersions.goalId })
-    .from(settingVersions)
-    .where(eq(settingVersions.kind, 'recipe'));
-  for (const { goal } of recipes)
+  for (const { goal } of await tx.selectDistinct({ goal: settingVersions.goalId }).from(settingVersions))
     await cleanSettings(tx, goal, 'recipe', (body) => withoutSpellings(body as Recipe, words, identifying));
   const clean = (text: string) => without(text, words).slice(0, LONGEST);
   for (const row of await tx.select().from(settingVersions)) {
@@ -183,6 +180,8 @@ export async function eraseRest(tx: Tx, request: string, record: Traced): Promis
   await tx.delete(dataChecks).where(inArray(dataChecks.goalId, goals));
   // The run that follows looks again
   await tx.delete(watches).where(inArray(watches.goalId, goals));
+  // The last comparison of two versions lists who would move the furthest
+  await tx.delete(jobs).where(and(eq(jobs.kind, COMPARE), notInArray(jobs.status, ['waiting', 'running'])));
   await eraseActions(tx, ids);
   for (const { id, note } of await tx
     .select({ id: actions.id, note: actions.note })

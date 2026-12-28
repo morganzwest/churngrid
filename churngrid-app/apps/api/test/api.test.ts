@@ -15,9 +15,9 @@ import { Notifications } from '@churngrid/notifications';
 import { Privacy } from '@churngrid/privacy';
 import { Worker } from '@churngrid/queue';
 import { Recipes } from '@churngrid/recipes';
+import { Reports } from '@churngrid/reports';
 import { Batches, Comparing, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
-import { Reports } from '@churngrid/reports';
 import { Approvals, Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { ACTOR, QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -597,7 +597,7 @@ describe('every route in an organisation', () => {
     const questions = await json(await call('GET /workspaces/:workspace/questions', org, headers, {}, workspace));
     // They belong to one question, and say so in the address
     const ofOne =
-      /\/(overview|clients|map|recipe|versions|records|train|health|health\/list|digest|runs|score|score\/find|score\/files|actions|forecast|impact|monitor|history|history\/lineage)$/;
+      /\/(overview|clients|map|recipe|versions|records|train|health|health\/list|digest|reports|runs|score|score\/find|score\/files|actions|forecast|impact|monitor|history|history\/lineage)$/;
     for (const role of ROLES) {
       await t.asAdmin(
         (admin) => admin`update churngrid.memberships m set role = ${role} from churngrid.users u

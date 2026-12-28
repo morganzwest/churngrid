@@ -53,10 +53,10 @@ export const TABLES: Record<string, Place> = {
     plain: 'org_id chain seq at type actor goal text detail_hash detail_removed prev hash',
     held: { ref: 'keep', detail: 'keep' },
   },
-  // `refs` has the note of a training that waits
+  // `refs` has the note of a training that waits, and `result` who would move furthest with another version (FR-99)
   jobs: {
-    plain: `id ${OURS} kind request_key actor status stage progress stages result problem tries most_tries cancel_asked run_after lease lease_until created_at started_at finished_at doing`,
-    held: { refs: 'words' },
+    plain: `id ${OURS} kind request_key actor status stage progress stages problem tries most_tries cancel_asked run_after lease lease_until created_at started_at finished_at doing`,
+    held: { refs: 'words', result: 'delete' },
   },
 
   ledger_starts: { plain: 'chain org_id seq hash key_version signature' },
@@ -87,8 +87,9 @@ export const TABLES: Record<string, Place> = {
     held: { record_id: 'delete', given: 'delete' },
   },
 
-  // Questions, and what people decided about them
-  goals: { plain: `id ${OURS} created_at` },
+  // Questions, and what people decided about them. What a question is called is like the name of a workspace or a source:
+  // it is about many records, and the audit trail repeats it
+  goals: { plain: `id ${OURS} setup created_at` },
   setting_versions: {
     plain: `${OURS} goal_id kind number map_number person created_at`,
     held: { body: 'clean', note: 'words', fingerprint: 'count' },
@@ -122,7 +123,7 @@ export const TABLES: Record<string, Place> = {
 
   // Scores
   runs: {
-    plain: `id ${OURS} goal_id version_id at why person day copied horizon high medium starting_point facts windows rows tables before`,
+    plain: `id ${OURS} goal_id version_id at why person day copied horizon high medium starting_point facts windows rows copies tables before`,
     held: {
       records: 'count',
       high_records: 'count',
@@ -163,7 +164,7 @@ export const TABLES: Record<string, Place> = {
   },
 
   // Telling people and other systems
-  notifications: { plain: `id ${OURS} user_id kind ref person created_at read_at over_at mail_at mail_tries` },
+  notifications: { plain: `id ${OURS} user_id kind ref goal_id person created_at read_at over_at mail_at mail_tries` },
   digests: { plain: `${OURS} goal_id day time many band skip names next_at` },
   digest_people: { plain: `${OURS} goal_id manager user_id off` },
   digest_sends: {

@@ -12,7 +12,7 @@ import { type Band, bandOf } from './words.ts';
 import { notStopped } from './work.ts';
 
 const { datasets, jobs, modelVersions, runs, scores } = schema;
-const KIND = 'compare';
+export const COMPARE = 'compare';
 /** Those that moved the furthest. */
 const SHOWN = 10;
 const RANK: Record<Band, number> = { low: 0, medium: 1, high: 2 };
@@ -70,7 +70,7 @@ export class Comparing {
       const [last] = await tx
         .select()
         .from(jobs)
-        .where(eq(jobs.kind, KIND))
+        .where(eq(jobs.kind, COMPARE))
         .orderBy(desc(jobs.createdAt), desc(jobs.id))
         .limit(1);
       const working = last?.status === 'waiting' || last?.status === 'running';
@@ -106,11 +106,11 @@ export class Comparing {
       const [open] = await tx
         .select({ id: jobs.id })
         .from(jobs)
-        .where(and(eq(jobs.kind, KIND), OPEN));
+        .where(and(eq(jobs.kind, COMPARE), OPEN));
       if (open)
         throw new Fault('not-allowed', 'Two versions are being compared already. Wait until that has finished.');
-      await tx.delete(jobs).where(eq(jobs.kind, KIND));
-      await enqueue(tx, tenant, { kind: KIND, refs: { ...form, goal: id, runs: [newId('run'), newId('run')] } });
+      await tx.delete(jobs).where(eq(jobs.kind, COMPARE));
+      await enqueue(tx, tenant, { kind: COMPARE, refs: { ...form, goal: id, runs: [newId('run'), newId('run')] } });
     });
   }
   /** Leaves nothing behind. */
@@ -127,7 +127,7 @@ export class Comparing {
       const open = await tx
         .select()
         .from(jobs)
-        .where(and(eq(jobs.kind, KIND), OPEN))
+        .where(and(eq(jobs.kind, COMPARE), OPEN))
         .for('update');
       const its = open.find((job) => isOf(job, form));
       if (!its || !(await cancel(tx, its.id))) throw new Fault('not-allowed', 'Nothing is being compared now.');
@@ -175,7 +175,7 @@ async function named<T extends { id: string }>(tx: Tx, goalId: string, moved: T[
 export const comparing = (o: WithEngine): Record<string, Handler> => {
   const copies = new Copies(o.store);
   return {
-    [KIND]: {
+    [COMPARE]: {
       async run(work) {
         const { tenant } = work;
         const refs = Refs.parse(work.refs);

@@ -132,13 +132,13 @@ async function closeOld(o: WithKeeper, tenant: Workspace, now: Date): Promise<vo
 /** Whoever can put a version live hears of it every day (FR-154). */
 async function remind(tx: Tx, tenant: Workspace, now: Date): Promise<void> {
   const late = await tx
-    .select({ id: modelVersions.id })
+    .select({ id: modelVersions.id, goal: modelVersions.goalId })
     .from(modelVersions)
     .where(and(eq(modelVersions.stage, 'live'), lte(modelVersions.replaceBy, now)));
-  for (const { id } of late) {
+  for (const { id, goal } of late) {
     // Nobody is told twice of the same, so the one of yesterday is over
     await over(tx, id, 'model.overdue');
-    await tell(tx, tenant, { kind: 'model.overdue', ref: id });
+    await tell(tx, tenant, { kind: 'model.overdue', ref: id, goal });
   }
 }
 

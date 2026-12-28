@@ -95,7 +95,7 @@ export const make = (o: WithEngine): Handler => ({
       const { question } = await goal(tx, goalId);
       if (!now.dated)
         throw new CannotDo(
-          `A report counts who ${question.past} in the month, and the live version only learned a yes or a no. Choose a date column in the data map, train again, and put the new version live.`,
+          `A report counts how many ${question.nouns} ${question.past} in the month, and the live version only learned a yes or a no. Choose a date column in the data map, train again, and put the new version live.`,
         );
       const all = await runsOf(tx, goalId);
       const run = runFor(all, month);
@@ -130,7 +130,7 @@ export const make = (o: WithEngine): Handler => ({
       };
     });
     const { now, question, run, names } = found;
-    work.progress(10, 'Counting who came and who left');
+    work.progress(10, 'Comparing the start and the end of the month');
     const { who, ...flow } = MonthResult.parse(
       await askService(
         o.engine,
@@ -138,7 +138,7 @@ export const make = (o: WithEngine): Handler => ({
         work,
         { for: 'engine', kind: 'watch' },
         { do: 'month', prepared: await dataOf(o, tenant, goalId, now), first, last },
-        (percent) => work.progress(10 + percent * 0.7, 'Counting who came and who left'),
+        (percent) => work.progress(10 + percent * 0.7, 'Comparing the start and the end of the month'),
       ),
     );
     work.progress(85, 'Writing the report');
@@ -218,18 +218,18 @@ export const make = (o: WithEngine): Handler => ({
         });
         const told = await tx.select().from(reportPeople).where(eq(reportPeople.goalId, goalId));
         for (const { userId } of told)
-          await tell(tx, tenant, { kind: 'report.ready', ref: id, to: userId, person: actor.id });
+          await tell(tx, tenant, { kind: 'report.ready', ref: id, goal: goalId, to: userId, person: actor.id });
       },
     };
   },
   async stopped(tx, tenant, how, _problem, refs) {
-    const { report: id } = Refs.parse(refs);
+    const { report: id, goal } = Refs.parse(refs);
     // Another worker has finished it since
     if ((await tx.$count(reports, eq(reports.id, id))) > 0) return;
     await clear(o, tenant, id);
     // Nobody waits in front of the page for one that the clock began
     if (how === 'failed' && tenant.actor.kind === 'system')
-      await tell(tx, tenant, { kind: 'report.failed', ref: Refs.parse(refs).goal });
+      await tell(tx, tenant, { kind: 'report.failed', ref: goal, goal });
   },
 });
 

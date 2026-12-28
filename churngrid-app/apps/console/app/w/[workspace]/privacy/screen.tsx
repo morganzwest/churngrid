@@ -71,7 +71,7 @@ function Page() {
 }
 
 /** A version that learned from somebody who was erased, and still scores (FR-154). */
-function Replace({ page: { versions } }: { page: PrivacyPage }) {
+function Replace({ page: { versions, questions } }: { page: PrivacyPage }) {
   const { workspace } = useHere();
   return versions
     .filter((v) => v.stage === 'live')
@@ -81,9 +81,9 @@ function Replace({ page: { versions } }: { page: PrivacyPage }) {
         <Message
           key={`${v.goal} ${v.number}`}
           tone={late ? 'bad' : 'warn'}
-          title={`Version ${v.number} ${late ? 'should have been replaced' : 'has to be replaced'} by ${day(v.by)}.`}
+          title={`Version ${v.number}${questions.length > 1 ? ` of “${v.question}”` : ''} ${late ? 'should have been replaced' : 'has to be replaced'} by ${day(v.by)}.`}
           actions={
-            <Link className="btn sm" href={`/w/${workspace.id}/train`}>
+            <Link className="btn sm" href={`/w/${workspace.id}/train?question=${v.goal}`}>
               Train a new version
             </Link>
           }

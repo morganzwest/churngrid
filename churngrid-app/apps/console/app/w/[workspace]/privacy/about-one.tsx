@@ -1,3 +1,4 @@
+import { aOf } from '@churngrid/contract';
 import { Button, Card, Dropdown, Field, Message, Suggest } from '@churngrid/ui';
 import { Download, Trash } from '@churngrid/ui/icons';
 import { useSearchParams } from 'next/navigation';
@@ -11,16 +12,16 @@ type Kind = RequestPage['kind'];
 /** For when somebody asks what is held about them, or asks to be forgotten (FR-152, FR-153). */
 export function AboutOne(props: { page: PrivacyPage; guard: Guard; onConfirmed: () => Promise<void> }) {
   const { questions } = props.page;
-  const { me } = useHere();
+  const { me, goal: opened } = useHere();
   const at = useAt();
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
   // The page of a client leads here with its ID
   const [who, setWho] = useState(useSearchParams().get('record') ?? '');
-  const [goal, setGoal] = useState(questions[0]?.id ?? '');
+  const [goal, setGoal] = useState(opened.id);
   const [kind, setKind] = useState<Kind>('export');
   const [open, setOpen] = useState<{ id: string; kind: Kind }>();
-  const options = useSuggestions(who);
+  const options = useSuggestions(goal, who);
   const { noun } = questions.find((q) => q.id === goal) ?? { noun: 'record' };
 
   const look = (kind: Kind) => {
@@ -34,7 +35,7 @@ export function AboutOne(props: { page: PrivacyPage; guard: Guard; onConfirmed: 
   };
   return (
     <Card
-      title={`Export or erase a ${noun}`}
+      title={`Export or erase ${aOf(noun)}`}
       about="When somebody asks what you hold about them, or asks to be forgotten."
     >
       <form ref={form} className="stack" noValidate onSubmit={(e) => e.preventDefault()}>
@@ -50,7 +51,7 @@ export function AboutOne(props: { page: PrivacyPage; guard: Guard; onConfirmed: 
         )}
         <Field
           label="ID or name"
-          hint={`The list has those who are active now. For a ${noun} who has left, type the ID or the whole name exactly as your data has it.`}
+          hint={`The list has those that are scored now. For any other, type the ID or the whole name exactly as your data has it.`}
           error={faults.record}
         >
           <Suggest
@@ -86,8 +87,8 @@ export function AboutOne(props: { page: PrivacyPage; guard: Guard; onConfirmed: 
   );
 }
 
-/** Active clients whose name or ID is like it. Whoever has left has to be typed in full. */
-function useSuggestions(search: string) {
+/** Active records whose name or ID is like it. Any other has to be typed in full. */
+function useSuggestions(goal: string, search: string) {
   const at = useAt();
   const [found, setFound] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -95,7 +96,7 @@ function useSuggestions(search: string) {
     let here = true;
     const soon = setTimeout(async () => {
       const answer = await ask<{ found: typeof found }>(
-        `${at}/score/find?search=${encodeURIComponent(search.trim())}`,
+        `${at}/score/find?${new URLSearchParams({ goal, search: search.trim() })}`,
       ).catch(() => ({ found: [] }));
       if (here) setFound(answer.found);
     }, 150);
@@ -103,6 +104,6 @@ function useSuggestions(search: string) {
       here = false;
       clearTimeout(soon);
     };
-  }, [at, search]);
+  }, [at, goal, search]);
   return found;
 }

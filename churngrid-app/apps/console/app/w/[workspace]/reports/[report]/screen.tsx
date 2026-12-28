@@ -18,12 +18,12 @@ type Top = ReportData['top'][number];
 /** One monthly report, in the same words and figures as its PDF (FR-160, FR-161). */
 export function Screen() {
   const { report } = useParams<{ report: string }>();
-  const { workspace } = useHere();
+  const { to } = useHere();
   const { page, problem } = useLive<ReportRow & { data: ReportData }>(
     `${useAt()}/reports/one?id=${encodeURIComponent(report)}`,
   );
   const download = useDownload();
-  const all = `/w/${workspace.id}/reports?tab=monthly`;
+  const all = to('reports?tab=monthly');
   const above = <Link href={all}>Reports</Link>;
   if (!page)
     return problem ? (
@@ -121,14 +121,14 @@ export function Screen() {
             ]}
           />
         </Card>
-        <Card title={`${capital(nouns)} who ${past}`} about={data.left.length === 0 ? undefined : words.left} flush>
+        <Card title={`${capital(nouns)} that ${past}`} about={data.left.length === 0 ? undefined : words.left} flush>
           {data.left.length === 0 ? (
-            <Empty icon={CircleCheck} title="Nobody">
+            <Empty icon={CircleCheck} title="None">
               {words.left}
             </Empty>
           ) : (
             <Table
-              label={`${capital(nouns)} who ${past}`}
+              label={`${capital(nouns)} that ${past}`}
               dense
               rows={data.left}
               rowKey={(r) => r.id}

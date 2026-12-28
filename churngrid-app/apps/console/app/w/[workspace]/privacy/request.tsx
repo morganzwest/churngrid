@@ -18,6 +18,7 @@ export interface RequestPage {
   working: boolean;
   /** Such as ERA-001, once somebody has confirmed it. */
   name: string | null;
+  goal: string;
   noun: string;
   record: string | null;
   found: Found | null;
@@ -131,7 +132,7 @@ export function Request(props: {
             <p className="hint">This can take a few minutes when there are many copies.</p>
           </div>
         )}
-        {found && (erasing ? <WhatGoes {...{ found, noun }} /> : <WhatIsHeld found={found} />)}
+        {page && found && (erasing ? <WhatGoes {...{ found, noun, goal: page.goal }} /> : <WhatIsHeld found={found} />)}
         {found && erasing && (
           <form
             id="erase-one"
@@ -178,9 +179,13 @@ function WhatIsHeld({ found }: { found: Found }) {
   );
 }
 
-function WhatGoes({ found, noun }: { found: Found; noun: string }) {
+function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: string }) {
   const { workspace } = useHere();
-  const learned = all.format(found.versions.map((v) => `version ${v.number}${v.stage === 'live' ? ' (live)' : ''}`));
+  const learned = all.format(
+    found.versions.map(
+      (v) => `version ${v.number}${v.goal === goal ? '' : ` of “${v.question}”`}${v.stage === 'live' ? ' (live)' : ''}`,
+    ),
+  );
   const [first, ...more] = found.similar;
   const rest = some([
     [found.scores, 'score'],
@@ -193,8 +198,8 @@ function WhatGoes({ found, noun }: { found: Found; noun: string }) {
         <Message tone="warn" title="Some rows may stay behind.">
           “{first.name}” in {first.table} ({many(first.rows, 'row')}) may be this {noun}, but nobody has approved that
           match{more.length > 0 && `, and ${many(more.length, 'more name waits', 'more names wait')} too`}. If it is,
-          close this, approve and save the name in the <Link href={`/w/${workspace.id}/map`}>data map</Link>, and start
-          again.
+          close this, approve and save the name in the{' '}
+          <Link href={`/w/${workspace.id}/map?question=${goal}`}>data map</Link>, and start again.
         </Message>
       )}
       <div>

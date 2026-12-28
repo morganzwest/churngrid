@@ -1,10 +1,10 @@
 import { erasureName } from '@churngrid/contract';
-import { and, eq, inArray, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
+import { and, eq, gt, inArray, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { over, tell } from '@churngrid/notifications';
 import { CannotDo, type Handler, job, type Work } from '@churngrid/queue';
 import { eraseFromReports } from '@churngrid/reports';
-import { afterRows, forgetBatch } from '@churngrid/scores';
+import { afterRows, COMPARE, forgetBatch, SCORE } from '@churngrid/scores';
 import { goal } from '@churngrid/settings';
 import { block, forgetLooks, type Workspace } from '@churngrid/sources';
 import type { Item } from '@churngrid/storage';
@@ -238,7 +238,7 @@ export const erase = (o: WithKeeper): Handler => ({
             .where(
               and(eq(modelVersions.goalId, goal), eq(modelVersions.number, number), eq(modelVersions.stage, 'live')),
             );
-          if (live) await tell(tx, tenant, { kind: 'model.replace', ref: live.id });
+          if (live) await tell(tx, tenant, { kind: 'model.replace', ref: live.id, goal });
         }
         await append(tx, tenant, {
           type: 'privacy.erased',
@@ -268,7 +268,8 @@ export const erase = (o: WithKeeper): Handler => ({
 
 /**
  * Whoever held one of these has died, and may not save anything any more should they come back. A copy that stopped
- * between two tables has rows in files that no list of copies has yet, so it begins again, without the record.
+ * between two tables has rows in files that no list of copies has yet, so it begins again, without the record. Scores of
+ * somebody who died are in no list either, and whoever tries again writes them anew.
  */
 async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> {
   const begun = await o.db.withTenant(tenant, async (tx) => {
@@ -281,6 +282,16 @@ async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> {
       .from(jobs)
       .where(and(eq(jobs.kind, 'copy'), eq(jobs.status, 'waiting'), sql`${jobs.stages} ? 'start'`));
   });
+  const scored = await o.db.withTenant(tenant, (tx) =>
+    tx
+      .select({ refs: jobs.refs })
+      .from(jobs)
+      .where(and(inArray(jobs.kind, [SCORE, COMPARE]), eq(jobs.status, 'waiting'), gt(jobs.tries, 0))),
+  );
+  for (const { refs } of scored) {
+    const { run, runs = [] } = refs as { run?: string; runs?: string[] };
+    for (const its of run ? [run] : runs) await o.store.removeRun(tenant, its);
+  }
   for (const { id, snapshot } of begun) {
     if (snapshot) await o.store.removeCopy(tenant, snapshot);
     await o.db.withTenant(tenant, (tx) => tx.update(jobs).set({ stages: {} }).where(eq(jobs.id, id)));
