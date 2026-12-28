@@ -4,7 +4,7 @@ const DAY = 864e5, VERSION = 11;
 const ROLES = ['Owner', 'Admin', 'Analyst', 'Account manager', 'Viewer'];
 /* The same matrix as BUILD_PLAN section 5.2 */
 const PERMS = {
-  read: ['Read clients, scores, versions and history', 'Owner,Admin,Analyst,Account manager,Viewer'],
+  read: ['Read records, scores, versions and history', 'Owner,Admin,Analyst,Account manager,Viewer'],
   act: ['Score one record and work on actions', 'Owner,Admin,Analyst,Account manager'],
   build: ['Sources, data map, recipe and training', 'Owner,Admin,Analyst'],
   promote: ['Put a version live, roll back, score everyone', 'Owner,Admin,Analyst'],
@@ -12,7 +12,7 @@ const PERMS = {
   keys: ['API keys, webhooks and connections', 'Owner,Admin'],
   team: ['Team, roles, company sign-on and SCIM', 'Owner,Admin'],
   audit: ['Read and export the audit trail', 'Owner,Admin,Analyst'],
-  privacy: ['Export and erase a person or client', 'Owner,Admin'],
+  privacy: ['Export and erase a person or a record', 'Owner,Admin'],
   workspace: ['Create workspaces', 'Owner,Admin'],
   destroy: ['Delete a workspace', 'Owner']
 };
@@ -167,7 +167,7 @@ const SEEDS = {
     const now = E.today(), T = d => Date.now() - d * DAY, first = w.gid, t = MOCK.deals(77), g = newGoal('Deals that may be lost'); w.goals.push(g); w.gid = g.id;
     const s = addSource(w, { type: 'hubspot', name: 'HubSpot', detail: 'Harbour demo account (account 20260041)', schedule: 'Every hour' }, [{ name: 'deals', cols: t.cols, rows: t.rows }], T(50), 'Alex Marlow'); s.log.push({ at: T(0.04), text: 'Synced', ok: true }); s.lastSync = T(0.04);
     w.conn.hubspot = { on: true, account: 'Harbour demo account', portal: '20260041', at: T(50), by: 'Alex Marlow', write: true, log: [], maps: [{ type: 'companies', goal: first, match: 'client_id' }, { type: 'deals', goal: g.id, match: 'hs_object_id' }] }; audit('hubspot.connected', 'HubSpot connected', { at: T(50), by: 'Alex Marlow', wide: true }, w);
-    firstVersions(w, { noun: 'deal', nouns: 'deals', will: 'be lost', past: 'lost', stay: 'won', horizon: 60, valueMonths: 1, question: 'Which open deals are likely to be lost?' }, { at: T(48), by: 'Jon Feld' }); w.versions.bands[0].data = { high: 0.6, medium: 0.4 };
+    firstVersions(w, { noun: 'deal', nouns: 'deals', will: 'be lost', past: 'were lost', stay: 'were won', horizon: 60, valueMonths: 1, question: 'Which open deals are likely to be lost?' }, { at: T(48), by: 'Jon Feld' }); w.versions.bands[0].data = { high: 0.6, medium: 0.4 };
     saveVersion('map', E.suggestMap(w.tables.filter(x => x.key === 'deals')), 'HubSpot deals, one row per deal', { at: T(48), by: 'Jon Feld' }, w); saveVersion('recipe', { steps: E.suggestRecipe(w.tables, cur('map', w).data) }, 'Suggested steps', { at: T(48), by: 'Jon Feld', mapV: 1 }, w);
     say('Rebuilding the deals model'); const set = buildSet(w, now), tr = await E.train(set, { algos: ['boost'], horizon: 60, seed: 9, refit: false }), m = recordModel(w, tr, set, { at: T(40), by: 'Jon Feld', note: 'First deals model' }); goLive(w, m, 'First live version', { at: T(39), by: 'Alex Marlow' }); scoreAll(w, m, now - 7, { at: T(7) }); scoreAll(w, m, now, { at: T(0.05) }); w.gid = first;
   },

@@ -1,6 +1,8 @@
 /* Overview, clients, one client, score one record, actions */
 'use strict';
 need('act', 'newaction', 'saveaction', 'removeaction', 'movestatus', 'finishaction', 'saveoutcome', 'bulkaction', 'savebulk', 'scoreexisting', 'scorenew', 'editaction', 'rescore'); need('promote', 'scoreall');
+/* the ready-made questions about notes speak of a client */
+const ofNoun = s => s.replace('Client', cap(noun())).replace('client', noun());
 const noun = () => goal().noun, nouns = () => goal().nouns, idOf = c => `data-do="go" data-arg="client:${esc(c.id)}"`;
 const tipOf = c => `${c.name}|${F.pct(c.s.p)} chance to ${goal().will}${c.s.risk !== null ? `, ${F.gbp(c.s.risk)} at risk` : ''}|${topReasons(c.s, 3).split('; ').join('|')}`;
 const noModel = what => { const w = W(), c = w.models.length; return empty('chart', c ? 'No version is live yet' : 'No model yet', c ? `Check version ${last(w.models).v} and put it live. ${what}` : `Train a model first. ${what}`, c ? btn('Check the version', 'go', { arg: 'version:' + last(w.models).v, kind: 'primary' }) : btn('Go to training', 'go', { arg: 'train', kind: 'primary' })); };

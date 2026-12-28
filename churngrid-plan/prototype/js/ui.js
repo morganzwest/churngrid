@@ -6,6 +6,8 @@ const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 32 32" fill="curren
 const LOGO = `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor">${[[3, 8], [9, 8], [3, 14], [9, 14], [15, 14], [3, 2], [9, 2]].map(([x, y]) => `<rect x="${x}" y="${y + 1}" width="5" height="5" rx="1.2"/>`).join('')}</g><rect x="17" y="2" width="5" height="5" rx="1.2" fill="#ff7a59"/></svg>`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plural = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many || one + 's'}`;
+/* "an account", "a client" */
+const an = s => `${/^(?!(eu|one|once|un[ai]|us[ei]|ut[ei]))[aeiou]|^(hour|honest|heir)/i.test(s) ? 'an' : 'a'} ${s}`;
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const F = {
   n: v => v === null || v === undefined || Number.isNaN(v) ? '–' : Math.round(v).toLocaleString('en-GB'),

@@ -340,7 +340,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 
 | Permission | What it allows | Owner | Admin | Analyst | Account manager | Viewer |
 |---|---|:--:|:--:|:--:|:--:|:--:|
-| `read` | Read clients, scores, versions and history | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `read` | Read records, scores, versions and history | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `act` | Score one record and work on actions | ✓ | ✓ | ✓ | ✓ | – |
 | `build` | Sources, data map, recipe, training, scoring a file and making a report | ✓ | ✓ | ✓ | – | – |
 | `promote` | Put a version live, roll back, score everyone | ✓ | ✓ | ✓ | – | – |
@@ -348,7 +348,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 | `keys` | API keys, webhooks and connections | ✓ | ✓ | – | – | – |
 | `team` | Team, roles, company sign-on and SCIM | ✓ | ✓ | – | – | – |
 | `audit` | Read and export the audit trail | ✓ | ✓ | ✓ | – | – |
-| `privacy` | Export and erase a person or client | ✓ | ✓ | – | – | – |
+| `privacy` | Export and erase a person or a record | ✓ | ✓ | – | – | – |
 | `workspace` | Create workspaces | ✓ | ✓ | – | – | – |
 | `destroy` | Delete a workspace or a question | ✓ | – | – | – | – |
 
@@ -382,8 +382,8 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 ### 5.5 Workspaces and questions
 
 - **FR-28** A workspace has a name unique in its organisation and keeps its own sources, questions, keys, webhooks, connections, retention and audit trail. Nothing is shared between workspaces.
-- **FR-29** A question holds: a name; the outcome in words (will, did, did not, such as "leave", "left", "stayed"); what one and several records are called; how far ahead it looks (30, 60, 90 or 180 days); and how many months a client is worth when no contract length is mapped. These words appear on every screen. Changing how far ahead it looks needs a new version to be trained, and the console says so.
-- **FR-30** Risk bands belong to the question. They start at high 25% and medium 10%. After the first training in the setup guide, if the usual rate is 12% or more, they are moved to fit it. The settings page shows how many records fall in each band as the lines move.
+- **FR-29** A workspace holds up to 20 questions about the same sources. Each question has a data map, a recipe, versions, runs and scores of its own. A question holds: a name, which no other question in the workspace has; the outcome in words (will, did, did not, such as "leave", "left", "stayed"); what one and several records are called; how far ahead it looks (30, 60, 90 or 180 days); and how many months a client is worth when no contract length is mapped. These words appear on every screen, and no word of another question does. The address of a page names the question, so a link shows the same one to everybody. Changing how far ahead it looks needs a new version to be trained, and the console says so for as long as the live version looks a different number of days ahead.
+- **FR-30** Risk bands belong to the question. They start at high 25% and medium 10%. After the first training in the setup guide, if the usual rate is 12% or more, they are moved to fit it, unless somebody has already moved them. The settings page shows how many records fall in each band as the lines move.
 - **FR-31** The setup guide uses the same components as the separate pages, saves after every step, can be left and resumed, and can start again for another question.
 
 ---
@@ -454,7 +454,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 
 The map holds: the main table with one row for each record; the ID; the name; who looks after it; the start date; the contract length; the money; the outcome; what to do with every other column; and the joins.
 
-- **FR-49** ChurnGrid suggests the whole map from names, types and values. A person confirms it. Nothing is saved until they do.
+- **FR-49** ChurnGrid suggests the whole map from names, types and values. A column named after what the question asks, such as one with "late" for paying late, comes first as what happened. A person confirms it. Nothing is saved until they do.
 - **FR-50** The outcome is one of two kinds. **A date** is best: the day the client left, blank if they have not. **Yes or no**, with the date it was recorded if there is one. With no date, testing falls back to a random split and says that this is weaker (FR-69). Only "yes" means that it has happened. A record with "no" or a blank is still active, so it is scored in every run.
 - **FR-51** Every column has one use:
 
