@@ -684,7 +684,7 @@ A version is in one of four stages.
 | `live` | Live. One for each question at most | Was live |
 | `retired` | Was live | Waiting, or Live again (rolling back) |
 
-- **FR-103** Putting a version live needs a written reason of at least 8 characters. The dialog shows what it replaces, how both did, and any low-confidence or different-months warning.
+- **FR-103** Putting a version live needs a written reason of at least 8 characters. The reason is kept with the version. The audit entry says that there is one, because a person may name a client in it (FR-112). The dialog shows what it replaces, how both did, and any low-confidence or different-months warning.
 - **FR-104** With second approval on, it waits. A different person who has `promote` approves or refuses with a note. The person who asked can withdraw it.
 - **FR-105** The switch is a single database change, so every new score uses either the old version or the new one, never a mix. By default everyone is scored again straight away.
 - **FR-106** Rolling back is the same action on a version that "Was live": reason, audit entry, and approval if switched on. It takes effect at once because the old bundle, map and recipe are all kept.
@@ -698,7 +698,7 @@ A version is in one of four stages.
 - **FR-111** Reading matters too: opening a client's record, exporting data and copying the audit trail are recorded. So is every refused attempt.
 - **FR-112** An entry never holds personal details beyond the actor and a record's ID. When the entries reach the end of their retention, whole oldest blocks are removed and a signed marker with the last fingerprint keeps the rest checkable.
 
-Entry types: `signin.ok`, `signin.failed`, `password.changed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `digest.*`, `report.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `audit.copied`, `audit.checked`, `access.denied`.
+Entry types: `signin.ok`, `signin.failed`, `password.changed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.failed`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `digest.*`, `report.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `audit.copied`, `audit.checked`, `access.denied`.
 
 ---
 
@@ -860,6 +860,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `record_changes` | Records sent through the API since the last copy |
 | `datasets` | Address, fingerprint, rows, outcomes, and the versions used |
 | `model_versions` | Number, method, stage, results, bundle address and fingerprint, dataset, engine version |
+| `data_checks` | What was last found when the data was checked for a question |
 | `promotions` | Each request, approval, refusal, go-live and rollback, with reasons |
 | `runs`, `scores` | Scoring runs, and one row for each record with chance, band, value and reasons. Split by month |
 | `single_scores` | Scores asked for one at a time, with route and time taken. Split by month |
@@ -878,7 +879,7 @@ Rules in the database, not only in code:
 
 - One live version for each question: a unique partial index on `model_versions (goal_id) where stage = 'live'`.
 - `setting_versions`, `snapshots`, `datasets` and `ledger_entries` refuse updates and deletes from the application's role. Erasure and retention use a separate role with its own audit entry.
-- `promotions.approved_by <> promotions.requested_by`, as a check constraint.
+- `promotions.decided_by <> promotions.requested_by`, as a check constraint.
 - Names never sit inside a map version's body. It holds a fingerprint of its set of `name_links`, so a name can be erased and the version's own fingerprint stays true.
 
 ### Object storage
@@ -1513,7 +1514,7 @@ export async function goLive(tenant: Tenant, versionId: string, reason: string) 
     if (workspace.secondApproval && version.stage !== "waiting") {
       await setStage(tx, versionId, "waiting");
       await addPromotion(tx, { versionId, requestedBy: tenant.actor.id, reason });
-      return ledger(tx, "model.requested", `Approval asked for version ${version.number}: ${reason}`);
+      return ledger(tx, "model.requested", `Approval asked for version ${version.number}`);
     }
     if (version.stage === "waiting" && version.requestedBy === tenant.actor.id) {
       throw new Problem(403, "A different person has to approve it");
@@ -1521,7 +1522,7 @@ export async function goLive(tenant: Tenant, versionId: string, reason: string) 
     await retireLive(tx, version.goalId);
     await setStage(tx, versionId, "live");
     await enqueue(tx, "score-everyone", { goalId: version.goalId, versionId });
-    return ledger(tx, "model.live", `Version ${version.number} is live: ${reason}`);
+    return ledger(tx, "model.live", `Version ${version.number} is live`);
   });
 }
 ```
