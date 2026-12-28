@@ -149,14 +149,8 @@ const train = (o: WithEngine): Handler => ({
         },
         (percent, doing) => work.progress(30 + percent * 0.7, doing),
       );
-    // Somebody else may have taken the place in between, and the rows that are made should not go to waste
-    const patiently = (left = PATIENCE): Promise<unknown> =>
-      learn().catch(async (error) => {
-        if (!(error instanceof NotYet) || left === 0) throw error;
-        await pause(2000, undefined, { signal: work.signal });
-        return patiently(left - 1);
-      });
-    const result = TrainResult.parse(await patiently());
+    // The rows that are made should not go to waste
+    const result = TrainResult.parse(await patiently(work.signal, learn));
     return {
       save: async (tx) => {
         await hold(tx, refs.goal);
@@ -241,6 +235,15 @@ const ask = (
   input: object,
   progress: (percent: number, doing?: string) => void,
 ) => askService(o.engine, o.tokens, work, { for: 'engine', kind }, input, progress);
+
+/** Somebody else may have taken the place in the engine between two parts of a job. */
+export async function patiently<T>(signal: AbortSignal, work: () => Promise<T>, left = PATIENCE): Promise<T> {
+  return work().catch(async (error) => {
+    if (!(error instanceof NotYet) || left === 0) throw error;
+    await pause(2000, undefined, { signal });
+    return patiently(signal, work, left - 1);
+  });
+}
 
 /** Everything the worker can do. */
 export const allWork = (o: WithEngine, next?: Copied): Record<string, Handler> => ({

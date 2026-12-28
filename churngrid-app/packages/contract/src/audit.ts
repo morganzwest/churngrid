@@ -49,6 +49,7 @@ export const AUDIT_TYPES = [
   'model.withdrawn',
   'model.live',
   'model.checked',
+  'model.compared',
   'policy.saved',
   'scores.run',
   'scores.file',

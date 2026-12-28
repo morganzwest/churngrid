@@ -106,7 +106,7 @@ export function Screen() {
 const startedBy = (r: RunRow) => (r.why === 'By hand' ? r.person : r.why);
 
 function OneRun({ run, noun, onClose }: { run: RunRow | undefined; noun: string; onClose: () => void }) {
-  const { me } = useHere();
+  const { me, to } = useHere();
   const at = useAt();
   const say = useToast();
   const [first, setFirst] = useState<ScoreRow[]>();
@@ -155,6 +155,11 @@ function OneRun({ run, noun, onClose }: { run: RunRow | undefined; noun: string;
       about={run && `Started by: ${startedBy(run)}`}
       footer={
         <>
+          {run && (
+            <Link className="btn" href={to(`history?run=${run.id}`)}>
+              Where they came from
+            </Link>
+          )}
           <Button icon={Download} busy={busy} onClick={download}>
             Download as CSV
           </Button>

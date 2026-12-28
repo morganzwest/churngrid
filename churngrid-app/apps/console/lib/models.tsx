@@ -73,9 +73,9 @@ export interface VersionPage extends VersionRow {
   result: Omit<TrainResult, 'facts'>;
   dataset: Omit<Dataset, 'facts'>;
   facts: { label: string; from: string; kind: Fact['kind']; since: string | null }[];
-  settings: { question: number; map: number; recipe: number; steps: number };
-  copies: { table: string; copies: number; first: string; last: string }[];
+  settings: { question: number; map: number; recipe: number };
   behind: boolean;
+  sameRecipe: boolean;
   high: number;
   live: (Pick<VersionRow, 'number' | 'tenth'> & { split: TrainResult['split'] }) | null;
   changes: Change[];
@@ -94,7 +94,7 @@ export const QUALITY: Record<Quality, { name: string; tone: Tone }> = {
   useful: { name: 'Useful', tone: 'info' },
   good: { name: 'Good', tone: 'ok' },
 };
-const STAGES: Record<Stage, { name: string; tone?: Tone; icon: Icon }> = {
+export const STAGES: Record<Stage, { name: string; tone?: Tone; icon: Icon }> = {
   candidate: { name: 'Not live', tone: 'info', icon: CircleDot },
   waiting: { name: 'Waiting for approval', tone: 'warn', icon: Clock },
   live: { name: 'Live', tone: 'ok', icon: CircleCheck },

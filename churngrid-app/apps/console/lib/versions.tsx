@@ -13,6 +13,7 @@ import {
   TextField,
 } from '@churngrid/ui';
 import { CircleCheck, Undo } from '@churngrid/ui/icons';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, type Refused, useForm, valuesOf } from './ask.ts';
@@ -59,7 +60,11 @@ export function Versions(props: {
   const { path, kind, goal, latest } = props;
   const [versions, setVersions] = useState<Version[]>();
   const [problem, setProblem] = useState('');
-  const [open, setOpen] = useState<number>();
+  // A link from the history opens one of them
+  const asked = useSearchParams();
+  const [open, setOpen] = useState(
+    asked.has('version') && (!kind || asked.get('kind') === kind) ? Number(asked.get('version')) : undefined,
+  );
   const [all, setAll] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: there is one more after each save
   useEffect(() => {

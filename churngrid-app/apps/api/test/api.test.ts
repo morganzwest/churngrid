@@ -10,11 +10,11 @@ import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps, Records } from '@churngrid/maps';
-import { GoingLive, Models } from '@churngrid/models';
+import { GoingLive, History, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
 import { Recipes } from '@churngrid/recipes';
-import { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
+import { Batches, Comparing, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
@@ -69,6 +69,8 @@ const services = () => {
     evaluations: new Evaluations(toHubSpot, hubspot, async () => ({ problem: 'Nothing is scored here.' })),
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
+    history: new History(parts.db),
+    comparing: new Comparing(parts),
     scores: new Scores(parts, copies),
     lists: new Lists(parts),
     records: new Records(parts, async () => {}),
@@ -447,6 +449,11 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/train': 'build',
       'POST /workspaces/:workspace/train/cancel': 'build',
       'GET /workspaces/:workspace/training': 'read',
+      'GET /workspaces/:workspace/versions/compare': 'read',
+      'POST /workspaces/:workspace/versions/compare': 'build',
+      'POST /workspaces/:workspace/versions/compare/stop': 'build',
+      'GET /workspaces/:workspace/history': 'read',
+      'GET /workspaces/:workspace/history/lineage': 'read',
       'GET /workspaces/:workspace/versions': 'read',
       'GET /workspaces/:workspace/versions/one': 'read',
       'POST /workspaces/:workspace/versions/live': 'promote',
@@ -566,7 +573,7 @@ describe('every route in an organisation', () => {
     const questions = await json(await call('GET /workspaces/:workspace/questions', org, headers, {}, workspace));
     // They belong to one question, and say so in the address
     const ofOne =
-      /\/(overview|clients|map|recipe|versions|records|train|health|health\/list|digest|runs|score|score\/find|score\/files|actions|forecast|impact|monitor)$/;
+      /\/(overview|clients|map|recipe|versions|records|train|health|health\/list|digest|runs|score|score\/find|score\/files|actions|forecast|impact|monitor|history|history\/lineage)$/;
     for (const role of ROLES) {
       await t.asAdmin(
         (admin) => admin`update churngrid.memberships m set role = ${role} from churngrid.users u
@@ -578,7 +585,8 @@ describe('every route in an organisation', () => {
           route.startsWith('GET') && ofOne.test(route) ? `${route}?goal=${questions.questions[0].id}` : route;
         const { status } = await call(asked, org, headers, { wrong: true }, workspace);
         // Those that read one thing are asked without saying which
-        const read = route.startsWith('GET') && !/\/(one|rows|preview|timeline|questions\/versions)$/.test(route);
+        const read =
+          route.startsWith('GET') && !/\/(one|rows|preview|timeline|compare|questions\/versions)$/.test(route);
         // Nobody is on a list of data health before there is a data map, nor scored before a version is live
         const early = route.endsWith('/health/list') ? 404 : route.endsWith('/score/find') ? 409 : undefined;
         const good = early ?? (read ? 200 : 422);

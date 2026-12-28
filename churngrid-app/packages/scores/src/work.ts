@@ -1,29 +1,20 @@
-import {
-  type Bands,
-  type Fact,
-  Fault,
-  idOf,
-  newId,
-  ScoreManyResult,
-  TrainResult,
-  type Value,
-} from '@churngrid/contract';
+import { type Bands, type Fact, Fault, idOf, newId, type Value } from '@churngrid/contract';
 import { and, type Db, desc, eq, inArray, isNotNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { hold } from '@churngrid/models';
 import { over, tell } from '@churngrid/notifications';
-import { CannotDo, cancel, enqueue, type Handler, NotYet, type Refs as QueueRefs } from '@churngrid/queue';
-import { askOutside, dayOf, gathered, type WithEngine } from '@churngrid/recipes';
-import { type Goal, goal, live, version } from '@churngrid/settings';
-import { askService, Copies, type Workspace } from '@churngrid/sources';
+import { cancel, enqueue, type Handler, NotYet, type Refs as QueueRefs } from '@churngrid/queue';
+import { askOutside, dayOf, type WithEngine } from '@churngrid/recipes';
+import { type Goal, goal, live } from '@churngrid/settings';
+import { Copies, type Workspace } from '@churngrid/sources';
 import { emit } from '@churngrid/webhooks';
 import { z } from 'zod';
+import { newestFor, scoreWith } from './with.ts';
 import { bandOf, cut, reasonsIn, shortReasons, valueAtRisk } from './words.ts';
 
 const { datasets, jobs, modelVersions, runs, scores, WHY } = schema;
 type Run = typeof runs.$inferSelect;
 export const KIND = 'score';
-const HOUR = 3600;
 /** Rows go into the database this many at a time. */
 const BATCH = 2_000;
 
@@ -93,15 +84,6 @@ export async function liveVersion(tx: Tx, goalId: string) {
     .where(and(eq(modelVersions.goalId, goalId), eq(modelVersions.stage, 'live')));
   return found;
 }
-/** The settings that a version learned with. They never change. */
-export async function settingsOf(tx: Tx, goalId: string, d: typeof datasets.$inferSelect) {
-  const question = await version(tx, goalId, 'question', d.questionNumber);
-  const map = await version(tx, goalId, 'map', d.mapNumber);
-  const recipe = await version(tx, goalId, 'recipe', d.recipeNumber);
-  if (!question || !map || !recipe) throw new Error('A version of the settings is gone');
-  return { horizon: question.body.horizon, map, recipe: recipe.body };
-}
-
 /** After a new copy: every question whose live version looks at one of these tables. */
 export async function copied(tx: Tx, tenant: Workspace, tables: string[]): Promise<void> {
   const found = await tx
@@ -143,20 +125,6 @@ export async function scoreDue(db: Db, now = new Date()): Promise<void> {
 
 /** `address` is where this installation is, for whoever is told about a run. */
 export type WithAddress = WithEngine & { address: string };
-/** The files of a version, for the engine. */
-export async function bundleOf(
-  o: Pick<WithEngine, 'store'>,
-  tenant: Workspace,
-  model: typeof modelVersions.$inferSelect,
-) {
-  const pass = (file: 'manifest' | 'model') => o.store.pass(tenant, { kind: 'model', version: model.id, file }, HOUR);
-  return {
-    manifest: await pass('manifest'),
-    model: await pass('model'),
-    fingerprint: TrainResult.shape.fingerprint.parse((model.result as TrainResult).fingerprint),
-  };
-}
-
 /** Called in the transaction that saves a run. */
 export type AfterRun = (tx: Tx, tenant: Workspace, goalId: string) => Promise<void>;
 
@@ -170,43 +138,19 @@ export const score = (o: WithAddress, ran: AfterRun): Handler => {
       await o.store.removeRun(tenant, refs.run);
       const found = await o.db.withTenant(tenant, async (tx) => {
         if (!(await itsTurn(tx, work.id, refs.goal))) return;
-        const now = await liveVersion(tx, refs.goal);
-        return now && { ...now, settings: await settingsOf(tx, refs.goal, now.dataset) };
+        return liveVersion(tx, refs.goal);
       });
       if (!found) return {};
-      const { version: model, settings } = found;
-      const { map, recipe, horizon } = settings;
+      const { version: model } = found;
       work.progress(0, 'Reading the newest copies');
-      const { data, copies: read } = await gathered(o, tenant, {
+      const { data, map, read } = await newestFor(o, tenant, {
         goal: refs.goal,
-        map: map.body.map,
-        mapNumber: map.number,
-        recipe,
-        later: true,
-      }).catch((error) => {
-        throw error instanceof CannotDo ? new CannotDo(CHANGED) : error;
+        dataset: found.dataset,
+        gone: CHANGED,
       });
-      const result = ScoreManyResult.parse(
-        await askService(
-          o.engine,
-          o.tokens,
-          work,
-          { for: 'engine', kind: 'score' },
-          {
-            do: 'score',
-            bundle: await bundleOf(o, tenant, model),
-            // The question may have been changed since, and this version still answers the one it learned
-            prepared: { ...data, horizon },
-            results: await o.store.passToWrite(tenant, { kind: 'run', run: refs.run }, HOUR),
-            rows: await Promise.all(
-              data.tables.map(async ({ table }) => ({
-                table,
-                file: await o.store.passToWrite(tenant, { kind: 'run', run: refs.run, table }, HOUR),
-              })),
-            ),
-          },
-          (percent, doing) => work.progress(percent * 0.8, doing),
-        ),
+      const { horizon } = data;
+      const result = await scoreWith(o, work, { version: model, run: refs.run, data, rows: true }, (percent, doing) =>
+        work.progress(percent * 0.8, doing),
       );
       work.progress(80, 'Putting them in order');
       const asked = await o.db.withTenant(tenant, async (tx) => ({

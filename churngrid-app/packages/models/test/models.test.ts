@@ -77,7 +77,7 @@ it('checks the data, leaves out what gives the answer away, trains a version and
     person: who.actor.id,
     horizon: 90,
     settings: { question: 1, map: 2, recipe: 2 },
-    copies: [{ table: 'Clients', copies: 1 }],
+    behind: false,
     high: 0.25,
   });
   expect(['weak', 'useful', 'good']).toContain(version.quality);

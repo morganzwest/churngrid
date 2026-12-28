@@ -1660,6 +1660,10 @@ details.more > * + * {
 .flow > li[aria-current] > * {
   border-color: var(--ink);
 }
+.flow > li > a > strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .flow > li > a:hover {
   border-color: var(--field);
   background: var(--bg);

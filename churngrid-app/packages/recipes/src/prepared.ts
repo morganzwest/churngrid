@@ -142,7 +142,7 @@ export async function gathered(
   o: Pick<Parts, 'db' | 'store'>,
   tenant: Workspace,
   form: Form,
-): Promise<{ data: Prepared; copies: { table: string; copies: Copy[] }[] }> {
+): Promise<{ data: Prepared; copies: { table: string; copies: Copy[]; sent?: number }[] }> {
   const { map, recipe } = form;
   const { horizon, tables, names, later } = await o.db.withTenant(tenant, async (tx) => ({
     horizon: (await goal(tx, form.goal)).question.horizon,
@@ -183,7 +183,14 @@ export async function gathered(
       })),
     ),
   };
-  return { data, copies: tables.map(({ table, copies }) => ({ table, copies })) };
+  return {
+    data,
+    copies: tables.map(({ table, copies }) => ({
+      table,
+      copies,
+      ...(later && table === map.main ? { sent: later.rows.length } : {}),
+    })),
+  };
 }
 
 async function copiesFor(tx: Tx, map: DataMap, since?: string) {

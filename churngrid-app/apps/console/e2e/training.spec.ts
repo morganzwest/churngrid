@@ -1,6 +1,6 @@
 import { clients, HEAD } from '../../../packages/models/test/clients.ts';
 import { workbook } from './files.ts';
-import { main, save } from './firm.ts';
+import { choose, main, save } from './firm.ts';
 import { dialog, slow, started, title } from './sources.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
@@ -110,6 +110,47 @@ test('data is checked, a version is trained, told about on another page and look
   await expect(page.getByText('Live now')).toBeVisible();
   await page.getByRole('switch', { name: 'A second person has to approve each version' }).click();
   await expect(page.getByRole('switch', { name: 'A second person has to approve each version' })).toBeChecked();
+  await looksRight(page);
+  // From today's scores back to the copies, and each step opens what was used
+  await page.goto(`${base}/history`);
+  const behind = main(page).getByRole('region', { name: 'Behind the newest scores' });
+  await expect(behind.getByText('Without the handover pack')).toBeVisible(trained);
+  await looksRight(page);
+  await behind
+    .getByRole('button', { name: /of Clients$/ })
+    .first()
+    .click();
+  await expect(dialog(page).getByText('v1', { exact: true })).toBeVisible();
+  await looksRight(page);
+  await page.keyboard.press('Escape');
+  await expect(main(page).getByRole('link', { name: /^Risk bands v\d/ })).toBeVisible();
+  await choose(page, 'Show', 'Recipe');
+  await expect(page).toHaveURL(/show=recipe/);
+  await expect(main(page).getByText('In use')).toHaveCount(1);
+  await behind.getByRole('link', { name: /Recipe/ }).click();
+  await expect(dialog(page).getByText('This is the version in use.')).toBeVisible();
+  await looksRight(page);
+
+  // Two versions side by side, and what would change today
+  await page.goto(`${base}/versions/compare`);
+  await expect(page.getByText('Two versions are needed')).toBeVisible();
+  await looksRight(page);
+  await page.goto(`${base}/train`);
+  await page.getByLabel('What is new in this version').fill('The same again');
+  await expect(train).toBeEnabled(slow);
+  await train.click();
+  await expect(page.getByText('Version 2 is ready to check')).toBeVisible(trained);
+  await page.goto(`${base}/versions`);
+  await main(page).getByRole('link', { name: 'Compare', exact: true }).click();
+  await expect(page.getByText('What would change with version 2 in place of version 1.')).toBeVisible();
+  await expect(main(page).getByText(/^Nothing. Both learned with the same question/)).toBeVisible();
+  await expect(main(page).getByRole('button', { name: 'Put version 2 live' })).toBeEnabled();
+  await looksRight(page);
+  await main(page).getByRole('button', { name: 'Swap the two' }).click();
+  await expect(page.getByText('What would change with version 1 in place of version 2.')).toBeVisible();
+  await main(page).getByRole('button', { name: 'Swap the two' }).click();
+  await main(page).getByRole('button', { name: 'Score with both' }).click();
+  await expect(main(page).getByText(/would move to another risk band/)).toBeVisible(trained);
   await looksRight(page);
   await page.goto(`${base}/versions/9`);
   await expect(page.getByText('There is no such version here.')).toBeVisible();

@@ -13,10 +13,10 @@ import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps, Records } from '@churngrid/maps';
-import { GoingLive, Models } from '@churngrid/models';
+import { GoingLive, History, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
-import { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
+import { Batches, Comparing, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
@@ -74,6 +74,8 @@ beforeAll(async () => {
     evaluations: new Evaluations(toHubSpot, hubspot, async () => ({ problem: 'Nothing is scored here.' })),
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
+    history: new History(parts.db),
+    comparing: new Comparing(parts),
     scores: new Scores(parts, copies),
     lists: new Lists(parts),
     records: new Records(parts, async () => {}),

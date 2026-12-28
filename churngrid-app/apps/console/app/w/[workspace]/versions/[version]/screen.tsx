@@ -7,7 +7,6 @@ import {
   Empty,
   Field,
   Figures,
-  Flow,
   Head,
   KeyValues,
   LineChart,
@@ -24,6 +23,7 @@ import { Moment } from '../../../../../lib/frame.tsx';
 import { useOf } from '../../../../../lib/goals.tsx';
 import { LiveButtons, Request } from '../../../../../lib/going-live.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
+import { LineageOf } from '../../../../../lib/lineage.tsx';
 import { useLive } from '../../../../../lib/live.ts';
 import { METHODS, QUALITY, StageBadge, type VersionPage } from '../../../../../lib/models.tsx';
 import { capital } from '../../../../../lib/scores.tsx';
@@ -102,7 +102,7 @@ export function Screen() {
 }
 
 export const bestOf = ({ result }: VersionPage) => result.methods[0] as Tested;
-const inHundred = (share: number) => `${Math.round(share * 100)} in 100`;
+export const inHundred = (share: number) => `${Math.round(share * 100)} in 100`;
 function ruleOf({ facts, result: { rule } }: VersionPage) {
   if (!rule) return null;
   const first = rule.highest_first;
@@ -169,8 +169,8 @@ export function Warnings({ page }: { page: VersionPage }) {
 export const monthly = (best: Tested) => best.rows > best.records;
 
 /** The share found at even steps, because the curve itself has a point for each place where the score changes. */
-const STEPS = Array.from({ length: 21 }, (_, i) => i / 20);
-function foundAt(curve: readonly { rows: number; found: number }[], { rows, yes }: Tested): number[] {
+export const STEPS = Array.from({ length: 21 }, (_, i) => i / 20);
+export function foundAt(curve: readonly { rows: number; found: number }[], { rows, yes }: Tested): number[] {
   return STEPS.map((share) => {
     const at = share * rows;
     const after = curve.findIndex((p) => p.rows >= at);
@@ -427,37 +427,12 @@ export function Drives({ page, shown = SHOWN }: { page: VersionPage; shown?: num
 
 const KINDS = { number: 'Number', yes_no: 'Yes or no', category: 'Category' } as const;
 function From({ page }: { page: VersionPage }) {
-  const { to } = useHere();
-  const { settings, dataset, copies, facts, goal } = page;
+  const { settings, dataset, facts, goal } = page;
   return (
     <div className="stack">
       <Card title="From your data to this version">
         <div className="stack">
-          <Flow
-            link={Link}
-            steps={[
-              {
-                name: 'Source copies',
-                what: many(copies.length, 'table'),
-                note: copies.map((c) => c.table).join(', '),
-                href: to('sources'),
-              },
-              {
-                name: 'Data map',
-                what: `Version ${settings.map}`,
-                note: 'What the columns mean',
-                href: to('map'),
-              },
-              {
-                name: 'Recipe',
-                what: `Version ${settings.recipe}`,
-                note: `${many(settings.steps, 'step')} on`,
-                href: to('recipe'),
-              },
-              { name: 'Dataset', what: `${number(dataset.rows)} rows`, note: many(facts.length, 'fact') },
-              { name: 'Model', what: `Version ${page.number}`, note: METHODS[page.method] },
-            ]}
-          />
+          <LineageOf version={page.number} />
           <KeyValues
             items={[
               [
@@ -469,20 +444,8 @@ function From({ page }: { page: VersionPage }) {
                 `${number(dataset.records)} ${goal.question.nouns}, of which ${number(dataset.outcomes)} ${goal.question.past}`,
               ],
               ['Reference dates', `${day(dataset.from)} to ${day(dataset.to)}`],
-              ...copies.map(
-                (c) =>
-                  [
-                    `Copies of ${c.table}`,
-                    c.copies === 1
-                      ? `The one from ${day(c.last)}`
-                      : `${number(c.copies)}, from ${day(c.first)} to ${day(c.last)}`,
-                  ] as const,
-              ),
             ]}
           />
-          <p className="hint">
-            The data map and the recipe open as they are today. Their older versions are listed at the bottom.
-          </p>
         </div>
       </Card>
       <Card

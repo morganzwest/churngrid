@@ -23,11 +23,17 @@ import { number } from './sources.ts';
 import { ago, moment } from './time.ts';
 
 type Asking = 'live' | 'approve' | 'refuse';
-const sameTest = (a: VersionPage['result']['split'], b: VersionPage['result']['split']) =>
+export const sameTest = (a: VersionPage['result']['split'], b: VersionPage['result']['split']) =>
   a.from === b.from && a.to === b.to && a.test === b.test;
 
 /** What can be done with a version now: put it live, go back to it, or answer a request (FR-103 to FR-106). */
-export function LiveButtons({ page, read }: { page: VersionPage; read: () => Promise<unknown> }) {
+export function LiveButtons(props: {
+  page: VersionPage;
+  read: () => Promise<unknown>;
+  /** Says which version, where there is more than one on the page. */
+  named?: boolean;
+}) {
+  const { page, read, named } = props;
   const { me, organisation } = useHere();
   const at = useAt();
   const say = useToast();
@@ -74,7 +80,9 @@ export function LiveButtons({ page, read }: { page: VersionPage; read: () => Pro
           why={why ?? (quality === 'guessing' ? 'It is no better than guessing' : undefined)}
           onClick={() => setAsking('live')}
         >
-          {stage === 'retired' ? 'Go back to this' : 'Put live'}
+          {stage === 'retired'
+            ? `Go back to ${named ? `version ${page.number}` : 'this'}`
+            : `Put ${named ? `version ${page.number} ` : ''}live`}
         </Button>
       )}
       {asking && <Decide key={asking} {...{ page, asking, close, read }} />}

@@ -31,9 +31,10 @@ export function useLive<T extends object>(path: string) {
     read();
   }, [read]);
   const working = Boolean(page && 'working' in page && page.working);
-  // Companies House can take hours, so that is asked about less often
+  // Companies House can take hours, so that is asked about less often. So is work that this page only waits for
   const outside = Boolean(page && 'companies' in page && (page.companies as { asking?: boolean } | null)?.asking);
-  const every = working ? 1500 : outside ? 5000 : 0;
+  const others = Boolean(page && 'others' in page && page.others === true);
+  const every = working ? 1500 : outside || others ? 5000 : 0;
   useEffect(() => {
     if (!every) return;
     const again = setInterval(read, every);

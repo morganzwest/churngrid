@@ -134,7 +134,14 @@ function Client() {
           {
             name: 'Scored by',
             value: `Version ${by.version}`,
-            note: `On ${day(by.day)}, from data copied on ${day(by.copied)}`,
+            note: (
+              <>
+                On {day(by.day)}, from data copied on {day(by.copied)}.{' '}
+                <Link href={to(`history?${new URLSearchParams({ run: by.id, record: client.id })}`)}>
+                  Where it came from
+                </Link>
+              </>
+            ),
           },
         ]}
       />

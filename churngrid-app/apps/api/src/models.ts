@@ -71,6 +71,55 @@ export const models: Record<string, Route<unknown>> = {
     const named = await known(auth, place, [version.person]);
     return { ...named(version), changes: await changesFor(auth, place, version.changes) };
   }),
+  'GET /versions/compare': route(
+    'read',
+    z.strictObject({ ...goal, first: number.number, second: number.number }),
+    ({ comparing }, place, form) => comparing.page(inside(place), form),
+  ),
+  'POST /versions/compare': route(
+    'build',
+    z.strictObject({ ...goal, first: number.number, second: number.number }),
+    ({ comparing }, place, form) => done(comparing.start(inside(place), form)),
+  ),
+  'POST /versions/compare/stop': route(
+    'build',
+    z.strictObject({ ...goal, first: number.number, second: number.number }),
+    ({ comparing }, place, form) => done(comparing.stop(inside(place), form)),
+  ),
+  'GET /history': route('read', z.strictObject(goal), async ({ auth, history }, place, form) => {
+    const { saved } = await history.all(inside(place), form.goal);
+    const named = await known(
+      auth,
+      place,
+      saved.map((s) => s.person),
+    );
+    return { saved: saved.map(named) };
+  }),
+  'GET /history/lineage': route(
+    'read',
+    z.strictObject({ ...goal, run: text.optional(), number: number.number.optional() }),
+    async ({ auth, history }, place, form) => {
+      const { lineage, working } = await history.lineage(inside(place), form);
+      if (!lineage) return { lineage, working };
+      const { run, version, recipe, map, question } = lineage;
+      const named = await known(
+        auth,
+        place,
+        [run, version, recipe, map, question].map((s) => s?.person),
+      );
+      return {
+        working,
+        lineage: {
+          ...lineage,
+          run: run && named(run),
+          version: named(version),
+          recipe: named(recipe),
+          map: named(map),
+          question: named(question),
+        },
+      };
+    },
+  ),
   'POST /versions/live': route(
     'promote',
     z.strictObject({ ...goal, ...number, ...seen, approval: z.boolean(), reason: z.string().max(2000) }),

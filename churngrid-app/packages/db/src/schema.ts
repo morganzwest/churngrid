@@ -620,7 +620,7 @@ export const runs = churngrid.table('runs', {
   results: jsonb('results').$type<{ fingerprint: string; size: number }>().notNull(),
   rows: jsonb('rows').$type<RowsKept[]>(),
   /** Of each table, the copies that were looked at. */
-  copies: jsonb('copies').$type<{ table: string; copies: { taken: string; at: string }[] }[]>(),
+  copies: jsonb('copies').$type<{ table: string; copies: { taken: string; at: string }[]; sent?: number }[]>(),
   tables: jsonb('tables').$type<TableShape[]>().notNull(),
   before: text('before'),
 });

@@ -30,8 +30,9 @@ import { NoSuchFile } from '@churngrid/storage';
 import { emit } from '@churngrid/webhooks';
 import { Hourly } from './hourly.ts';
 import { Meanwhile, madeBefore, type Retry, remember } from './retries.ts';
+import { settingsOf } from './with.ts';
 import { type Band, bandOf, cut, type Reason, reason, reasonsIn, valueAtRisk } from './words.ts';
-import { lastJob, liveVersion, settingsOf } from './work.ts';
+import { lastJob, liveVersion } from './work.ts';
 
 const { datasets, modelVersions, runs, scores, singleScores } = schema;
 /** What the engine takes for one record. Whoever has more rows is still scored with everybody. */

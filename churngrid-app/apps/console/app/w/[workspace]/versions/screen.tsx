@@ -21,7 +21,21 @@ export function Screen() {
   );
   return (
     <>
-      <Head title="Versions" actions={versions.length > 0 && train('Train a new version')}>
+      <Head
+        title="Versions"
+        actions={
+          versions.length > 0 && (
+            <>
+              {versions.length > 1 && (
+                <Link className="btn" href={to('versions/compare')}>
+                  Compare
+                </Link>
+              )}
+              {train('Train a new version')}
+            </>
+          )
+        }
+      >
         Every model trained for this question. A version never changes once it is made, and an old one can go live
         again.
       </Head>

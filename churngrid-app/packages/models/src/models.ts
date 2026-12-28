@@ -92,10 +92,11 @@ export interface VersionPage extends VersionRow {
   result: Omit<TrainResult, 'facts'>;
   dataset: Omit<Dataset, 'facts'>;
   facts: { label: string; from: string; kind: Fact['kind']; since: string | null }[];
-  settings: { question: number; map: number; recipe: number; steps: number };
-  copies: { table: string; copies: number; first: string; last: string }[];
+  settings: { question: number; map: number; recipe: number };
   /** The question, the data map or the recipe is another by now. */
   behind: boolean;
+  /** Its recipe is the one in use, whatever else is not. */
+  sameRecipe: boolean;
   /** Where high risk begins, in today's bands. */
   high: number;
   /** The version that is live now, for whoever is about to replace it. */
@@ -365,6 +366,7 @@ export class Models {
       const names = await tableNames(tx);
       const [best] = result.methods;
       if (!best) throw new Error('A version without a result');
+      const sameRecipe = now.recipe?.fingerprint === recipe.fingerprint;
       return {
         ...headOf(row.version),
         method: result.method,
@@ -381,22 +383,12 @@ export class Models {
           kind: f.kind,
           since: f.known_from,
         })),
-        settings: {
-          question: questionNumber,
-          map: mapNumber,
-          recipe: recipeNumber,
-          steps: recipe.body.steps.filter((s) => s.on).length,
-        },
-        copies: row.dataset.copies.map(({ table, copies }) => ({
-          table: names.get(table) ?? 'A table that is gone',
-          copies: copies.length,
-          first: copies[0]?.taken ?? '',
-          last: copies.at(-1)?.taken ?? '',
-        })),
+        settings: { question: questionNumber, map: mapNumber, recipe: recipeNumber },
         behind:
           asked.body.horizon !== question.question.horizon ||
-          now.recipe?.fingerprint !== recipe.fingerprint ||
+          !sameRecipe ||
           !(await sameMap(tx, question.id, learned, now.map)),
+        sameRecipe,
         high: bands.body.high,
         live: await liveOf(tx, question.id),
         changes: await changesOf(tx, question.id, form.number),

@@ -13,11 +13,11 @@ import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps, Records } from '@churngrid/maps';
-import { GoingLive, Models } from '@churngrid/models';
+import { GoingLive, History, Models } from '@churngrid/models';
 import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, Batches, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
+import { afterLive, Batches, Comparing, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
@@ -238,6 +238,8 @@ const services = {
   evaluations,
   models: new Models(parts),
   goingLive: new GoingLive(parts, afterLive),
+  history: new History(parts.db),
+  comparing: new Comparing(parts),
   scores: new Scores(parts, copies),
   lists: new Lists(parts),
   records: new Records(parts, askOutside),

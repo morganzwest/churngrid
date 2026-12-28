@@ -3,6 +3,7 @@ import { can, type Question, whoCan } from '@churngrid/contract';
 import { Badge, Button, Card, ColumnChart, Field, Head, Message, Slider, Tabs, useToast } from '@churngrid/ui';
 import { Plus, Save } from '@churngrid/ui/icons';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, keepFocus, useForm } from '../../../../lib/ask.ts';
@@ -25,6 +26,9 @@ export function Screen() {
     if (first.current) readHere();
     first.current = false;
   }, [readHere]);
+  // A link from the history opens a version of one or the other
+  const kind = useSearchParams().get('kind');
+  const [tab, setTab] = useState(kind === 'bands' ? 'bands' : 'question');
   const why = can(organisation.role, 'config') ? undefined : whoCan('config');
   const again = () => Promise.all([read(), readHere()]);
   return (
@@ -39,6 +43,8 @@ export function Screen() {
         <Tabs
           label="Question and bands"
           keep
+          value={tab}
+          onChange={setTab}
           tabs={[
             { id: 'question', title: 'Question', content: <Words {...{ page, again, why }} /> },
             { id: 'bands', title: 'Risk bands', content: <Lines {...{ page, again, why }} /> },

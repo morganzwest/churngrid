@@ -1,16 +1,21 @@
 import { newId } from '@churngrid/contract';
 import { and, eq, schema, sql } from '@churngrid/db';
 import type { Outside } from '@churngrid/egress';
-import { save } from '@churngrid/settings';
+import { History, type TableRead } from '@churngrid/models';
+import { fingerprintOf, save, version } from '@churngrid/settings';
+import { Copies, placeOf, readManifest } from '@churngrid/sources';
 import { makeMember } from '@churngrid/testing';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { fault, somebody, type Workspace } from '../../sources/test/start.ts';
-import { allWork, Lists, lastScore, scoreDue } from '../src/index.ts';
+import { csv } from '../../maps/test/start.ts';
+import { fault, looked, send, settled, somebody, type Workspace } from '../../sources/test/start.ts';
+import { allWork, Comparing, Lists, lastScore, scoreDue } from '../src/index.ts';
+import { bandOf } from '../src/words.ts';
 import { scoreAll } from '../src/work.ts';
+import { CALLS, COUNT, calls } from './calls.ts';
 import { ADDRESS, startScores } from './start.ts';
 
-const { jobs, ledgerEntries, notifications, runs, scores, webhookCalls } = schema;
+const { datasets, jobs, ledgerEntries, modelVersions, notifications, runs, scores, snapshots, webhookCalls } = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let made: Awaited<ReturnType<typeof a.live>>;
 beforeAll(async () => {
@@ -338,6 +343,24 @@ it('tells people when it does not finish, until it has', async () => {
   expect(await told()).toEqual([{ over: expect.any(Date) }]);
 });
 
+it('does not use the files of a version that somebody has changed, and says so', async () => {
+  const { who, goal } = made;
+  const { store } = a.s.parts;
+  const given = store.pass.bind(store);
+  const swapped = vi
+    .spyOn(store, 'pass')
+    .mockImplementation((tenant, place, seconds) =>
+      given(tenant, place.kind === 'model' ? { ...place, file: 'manifest' } : place, seconds),
+    );
+  await a.scores.scoreEveryone(who, { goal });
+  const { scoring } = await a.scored(who);
+  swapped.mockRestore();
+  // It is not the data map that somebody has to look at
+  expect(scoring.problem).toMatch(/^The files of this version are not the ones that were made/);
+  await a.scores.scoreEveryone(who, { goal });
+  expect((await a.scored(who)).scoring.problem).toBeNull();
+});
+
 it('stops when somebody asks, and tries a failed day again a few times only', async () => {
   const { who, goal } = made;
   const before = (await a.scores.overview(who)).run;
@@ -405,11 +428,204 @@ it('scores again when another version goes live, and does not compare the two', 
   // While everyone is being scored with the one before it
   await a.scores.scoreEveryone(who, { goal });
   await a.putLive(who, goal, 2, 1);
+  expect((await new History(a.s.t.db).lineage(who, { goal })).working).toBe(true);
   const page = await a.scored(who);
   expect(page).toMatchObject({ live: 2, before: null, run: { version: 2 } });
   expect(page.first.every((r) => r.change === null)).toBe(true);
   const client = await a.scores.client(who, { record: page.first[0]?.id ?? '' });
   expect(client).toMatchObject({ changed: null, other: { version: 1 } });
+});
+
+it('leads from every score, in five steps back, to the exact copies of the data', async () => {
+  const { who, goal } = made;
+  const history = new History(a.s.t.db);
+  const every = await inside(who, (tx) => tx.select({ run: scores.runId, record: scores.recordId }).from(scores));
+  const walked = new Set(every.map((s) => s.run));
+  expect(every.length).toBeGreaterThan(200);
+  expect(walked.size).toBeGreaterThan(1);
+  const copies = new Copies(a.s.parts.store);
+  for (const run of walked) {
+    const { lineage } = await history.lineage(who, { goal, run });
+    if (!lineage?.run) throw new Error('No way back');
+    expect(lineage.run).toMatchObject({ id: run, records: every.filter((s) => s.run === run).length });
+    // Each step is what is kept under that number, and its fingerprint is of what it holds
+    const kept = await inside(who, async (tx) => {
+      const [row] = await tx
+        .select({ version: modelVersions, dataset: datasets })
+        .from(runs)
+        .innerJoin(modelVersions, eq(modelVersions.id, runs.versionId))
+        .innerJoin(datasets, eq(datasets.id, modelVersions.datasetId))
+        .where(eq(runs.id, run));
+      if (!row) throw new Error('No version');
+      const recipe = await version(tx, goal, 'recipe', row.dataset.recipeNumber);
+      const map = await version(tx, goal, 'map', row.dataset.mapNumber);
+      return { ...row, recipe, map, copies: await tx.select().from(snapshots) };
+    });
+    expect(lineage.version.number).toBe(kept.version.number);
+    expect(lineage.dataset.fingerprint).toBe((kept.dataset.result as { fingerprint: string }).fingerprint);
+    for (const step of ['recipe', 'map'] as const)
+      expect(lineage[step].fingerprint).toBe(fingerprintOf(step, kept[step]?.body).toString('hex'));
+    // And the rows of each copy are still there, as many as it says
+    const read = [...lineage.copies, ...(lineage.run.copies ?? [])];
+    expect(read.length).toBeGreaterThan(1);
+    for (const { source, copies: some } of read) {
+      expect(some.length).toBeGreaterThan(0);
+      for (const { number, fingerprint, rows } of some) {
+        const copy = kept.copies.find((c) => c.sourceId === source.id && c.number === number);
+        const [table = ''] = Object.entries(copy?.tables ?? {}).find(([, t]) => t.fingerprint === fingerprint) ?? [];
+        const place = placeOf(await readManifest(a.s.parts.store, who, table, copy?.id ?? ''));
+        let found = 0;
+        for await (const _ of copies.each(who, place, [])) found += 1;
+        expect(found).toBe(rows);
+      }
+    }
+  }
+  const now = await history.lineage(who, { goal });
+  expect(now.lineage?.version.number).toBe(2);
+  expect((await history.lineage(who, { goal, number: 1 })).lineage).toMatchObject({
+    run: null,
+    version: { number: 1 },
+  });
+  // A newer copy is behind the scores that read it, and never behind older ones or what a version learned from
+  const { source } = made.calls;
+  const upload = await send(a.s, who, 'Calls.csv', csv(CALLS, calls().slice(200)));
+  await looked(a.s, who, upload);
+  await a.s.sources.replace(who, { id: source, upload });
+  await settled(a.s, who, source);
+  await a.scored(who);
+  const { lineage: newer } = await history.lineage(who, { goal });
+  const callsIn = (read: TableRead[] | null | undefined) =>
+    read?.find((t) => t.source.id === source)?.copies.map((c) => [c.number, c.rows]);
+  expect(callsIn(now.lineage?.run?.copies)).toEqual([[1, COUNT * 4]]);
+  expect(callsIn(newer?.run?.copies)).toEqual([[2, COUNT * 4 - 200]]);
+  expect(newer?.copies).toEqual(now.lineage?.copies);
+  expect(await history.lineage(who, { goal, run: now.lineage?.run?.id })).toEqual(now);
+  // What it was stays known when the source is gone, and a run from before this was written down says so
+  const gone = (at: string | null) =>
+    a.s.t.asAdmin((admin) => admin`update churngrid.sources set removed_at = ${at} where id = ${source}`);
+  await gone(new Date().toISOString());
+  const { lineage: removed } = await history.lineage(who, { goal });
+  expect(removed?.run?.copies?.find((t) => t.source.id === source)?.state).toBe('removed');
+  expect(callsIn(removed?.run?.copies)).toEqual(callsIn(newer?.run?.copies));
+  await gone(null);
+  await a.s.t.asAdmin((admin) => admin`update churngrid.runs set copies = null where id = ${newer?.run?.id ?? ''}`);
+  expect((await history.lineage(who, { goal })).lineage).toMatchObject({
+    run: { copies: null },
+    version: { number: 2 },
+  });
+  const { saved } = await history.all(who, goal);
+  expect(saved.filter((s) => s.kind === 'model').map((s) => s.number)).toEqual([2, 1]);
+  expect(new Set(saved.map((s) => s.kind))).toEqual(new Set(['model', 'recipe', 'map', 'policy', 'bands', 'question']));
+  // Nobody else finds any of it
+  const [run] = walked;
+  const other = await a.newcomer();
+  expect(await fault(history.lineage(other.who, { goal, run }))).toBe('There is no such question.');
+  expect(await fault(history.lineage(other.who, { goal: other.goal, run }))).toBe('There is no such scoring run here.');
+  expect(await fault(history.all(other.who, goal))).toBe('There is no such question.');
+});
+
+it('says what would change today with another version, and leaves the scores as they are', async () => {
+  const { who, goal } = made;
+  const comparing = new Comparing(a.s.parts);
+  // The third looks at the clients alone, so it cannot say the same
+  await a.cooked(who);
+  const calls = (await a.recipes.page(who)).steps.find((s) => s.title === 'Join Calls');
+  if (!calls) throw new Error('No join');
+  await a.recipes.change(who, { goal, change: { step: calls.id, on: false } });
+  await a.recipes.save(who, { goal, note: 'Without calls', seen: (await a.cooked(who)).draft?.at ?? null });
+  await a.trained(who, goal);
+  const [pair, back] = [
+    { goal, first: 2, second: 3 },
+    { goal, first: 3, second: 2 },
+  ];
+  const nothing = { working: false, stopping: false, cancelled: false, others: false, progress: 0, problem: null };
+  expect(await comparing.page(who, pair)).toEqual({ ...nothing, result: null });
+  const kept = () => inside(who, (tx) => tx.select({ id: runs.id }).from(runs));
+  const before = await kept();
+  await comparing.start(who, pair);
+  expect(await fault(comparing.start(who, back))).toMatch(/^Two versions are being compared/);
+  expect(await comparing.page(who, back)).toEqual({
+    ...nothing,
+    others: true,
+    result: null,
+  });
+  await expect.poll(async () => (await comparing.page(who, pair)).working, { timeout: 120_000 }).toBe(false);
+  /** The files of the last one are gone from the store. */
+  const tidied = async () => {
+    const asked = await inside(who, (tx) => tx.select().from(jobs).where(eq(jobs.kind, 'compare')));
+    expect(asked).toHaveLength(1);
+    const [job] = asked as unknown as { refs: { runs: string[] } }[];
+    const made = job?.refs.runs ?? [];
+    expect(made).toHaveLength(2);
+    for (const id of made)
+      await expect(
+        (async () => {
+          for await (const _ of new Copies(a.s.parts.store).allOfRun(who, id, ['record_id']));
+        })(),
+      ).rejects.toThrow();
+  };
+  const { result, problem } = await comparing.page(who, pair);
+  expect(problem).toBeNull();
+  const { run } = await a.scores.overview(who);
+  if (!result) throw new Error('Nothing was compared');
+  expect(result).toMatchObject({ records: run?.records, onlyFirst: 0, onlySecond: 0 });
+  expect(result.up + result.down).toBeGreaterThan(0);
+  expect(result.moved).toHaveLength(Math.min(10, result.up + result.down));
+  // What the first one says of each is what it said when it scored everyone
+  const bands = await inside(who, (tx) => version(tx, goal, 'bands'));
+  if (!bands) throw new Error('No bands');
+  for (const m of result.moved) {
+    expect(m.name).toMatch(/^Client/);
+    const [scored] = await inside(who, (tx) =>
+      tx
+        .select({ chance: scores.chance })
+        .from(scores)
+        .where(and(eq(scores.runId, run?.id ?? ''), eq(scores.recordId, m.id))),
+    );
+    expect(scored?.chance).toBeCloseTo(m.first, 6);
+    expect(bandOf(m.second, bands.body)).not.toBe(bandOf(m.first, bands.body));
+  }
+  expect(await kept()).toEqual(before);
+  expect(await entries(who, 'model.compared')).toEqual([{ text: 'Comparison of versions 2 and 3 started', ref: null }]);
+  await tidied();
+  // One that is cancelled leaves nothing, and takes the answer of the one before with it
+  await comparing.start(who, back);
+  await expect
+    .poll(
+      async () =>
+        (await inside(who, (tx) => tx.select({ is: jobs.status }).from(jobs).where(eq(jobs.kind, 'compare'))))[0]?.is,
+      { timeout: 60_000, interval: 20 },
+    )
+    .toBe('running');
+  await comparing.stop(who, back);
+  await expect.poll(async () => (await comparing.page(who, back)).working, { timeout: 60_000 }).toBe(false);
+  expect(await comparing.page(who, back)).toMatchObject({ cancelled: true, result: null });
+  expect((await entries(who, 'model.compared')).at(-1)?.text).toBe('Comparison of versions 3 and 2 cancelled');
+  await tidied();
+  expect(await comparing.page(who, pair)).toMatchObject({ result: null });
+  expect(await fault(comparing.stop(who, pair))).toBe('Nothing is being compared now.');
+  expect(await fault(comparing.start(who, { goal, first: 1, second: 1 }))).toBe('Choose two different versions.');
+  expect(await fault(comparing.start(who, { goal, first: 1, second: 9 }))).toBe('There is no such version here.');
+  const other = await a.newcomer();
+  expect(await fault(comparing.start(other.who, pair))).toBe('There is no such question.');
+  expect(await fault(comparing.page(other.who, pair))).toBe('There is no such question.');
+
+  // A version says when the question has changed since it learned
+  const { behind, goal: now } = await a.models.version(who, { goal, number: 3 });
+  expect(behind).toBe(false);
+  expect(await a.models.version(who, { goal, number: 2 })).toMatchObject({ behind: true, sameRecipe: false });
+  await inside(who, (tx) =>
+    save(tx, who, goal, 'question', { body: { ...now.question, horizon: 60 }, note: '60 days' }),
+  );
+  expect(await a.models.version(who, { goal, number: 3 })).toMatchObject({ behind: true, sameRecipe: true });
+  // And not once it is as it was, whatever number that has
+  await inside(who, async (tx) => {
+    const map = await version(tx, goal, 'map');
+    if (!map) throw new Error('No map');
+    await save(tx, who, goal, 'question', { body: now.question, note: 'Restored from v1' });
+    await save(tx, who, goal, 'map', { body: map.body, note: 'Restored from v1' });
+  });
+  expect((await a.models.version(who, { goal, number: 3 })).behind).toBe(false);
 });
 
 it('lists clients by the day they renew while there is no version', async () => {

@@ -119,7 +119,7 @@ test('a second question goes from its words to its scores, and no page speaks of
     'health',
     'train',
     'versions',
-    ...['runs', 'actions', 'impact', 'forecast', 'monitor'],
+    ...['versions/compare', 'history', 'runs', 'actions', 'impact', 'forecast', 'monitor'],
   ]) {
     await page.goto(`${base}/${empty}`);
     await everyTab(page, `${empty}, before there is anything`);
@@ -172,7 +172,7 @@ test('a second question goes from its words to its scores, and no page speaks of
       'train',
       'versions',
       'versions/1',
-      ...['runs', 'actions', 'impact', 'forecast', 'monitor'],
+      ...['versions/compare', 'history', 'runs', 'actions', 'impact', 'forecast', 'monitor'],
     ],
     ...['settings', 'sources', 'connections', 'hubspot', 'developers', 'team', 'sign-on'],
   ];

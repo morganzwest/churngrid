@@ -1,7 +1,9 @@
 import { chanceOf } from '@churngrid/contract';
 import { Card, Empty, KeyValues, Message } from '@churngrid/ui';
 import { Meter } from '@churngrid/ui/icons';
+import Link from 'next/link';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useHere } from '../../../../lib/inside.tsx';
 import { AllOrTop, BandBadge, type OneScore, Pushes, type ScoreOnePage, short } from '../../../../lib/scores.tsx';
 import { day } from '../../../../lib/time.ts';
 
@@ -14,6 +16,7 @@ export function Answer(props: {
   entered?: boolean;
 }) {
   const { answer, page } = props;
+  const { to } = useHere();
   const { noun, will } = page.goal.question;
   const chance = useRef<HTMLDivElement>(null);
   const seen = useRef(answer?.id);
@@ -28,7 +31,12 @@ export function Answer(props: {
       title={answer ? (props.title ?? answer.name ?? answer.record ?? `New ${noun}`) : 'Answer'}
       about={
         answer &&
-        (props.about ?? `Version ${answer.version} answered in ${answer.took_ms.toLocaleString('en-GB')} ms, ${from}.`)
+        (props.about ?? (
+          <>
+            <Link href={to(`versions/${answer.version}`)}>Version {answer.version}</Link> answered in{' '}
+            {answer.took_ms.toLocaleString('en-GB')} ms, {from}.
+          </>
+        ))
       }
     >
       <div className="stack">

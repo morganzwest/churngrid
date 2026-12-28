@@ -12,7 +12,7 @@ import { and, asc, type Db, desc, eq, gt, inArray, isNotNull, schema, sql, type 
 import { append } from '@churngrid/ledger';
 import { dayOf } from '@churngrid/recipes';
 import { lastJob as lastScoring } from '@churngrid/scores';
-import { type Goal, goal, live, save } from '@churngrid/settings';
+import { type Goal, goal, live, rulesNote, save } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { checkedRules, type RulesForm, seldomCopied, type Worth, worthTraining } from './rules.ts';
 import { ageOf, type LookKind, lastJob, lookAgain, ready } from './work.ts';
@@ -215,8 +215,7 @@ export class Watching {
     const rules = checkedRules(form);
     return this.#db.withTenant(tenant, async (tx) => {
       const { id } = await goal(tx, goalId);
-      const note = `Change score ${rules.drift_at}, every ${rules.every_days} days, ${rules.auto ? 'trained by itself' : 'trained by hand'}`;
-      return { number: await save(tx, tenant, id, 'policy', { body: rules, note }) };
+      return { number: await save(tx, tenant, id, 'policy', { body: rules, note: rulesNote(rules) }) };
     });
   }
 

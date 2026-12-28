@@ -1,5 +1,6 @@
 export { allWork } from './all.ts';
 export { Batches, type BatchPage, type BatchRow, tidyBatches } from './batches.ts';
+export { type Compared, Comparing } from './compare.ts';
 export { lastScore } from './last.ts';
 export { Lists } from './lists.ts';
 export { forOthers } from './others.ts';
@@ -16,16 +17,15 @@ export {
 } from './scores.ts';
 export { type OneScore, type ScoreOnePage, type Sent, SingleScores } from './single.ts';
 export type { Timeline, TimelineEvent } from './timeline.ts';
+export { bundleOf, settingsOf } from './with.ts';
 export { type Band, bandOf, cell, type Reason, reason } from './words.ts';
 export {
   type AfterRun,
   afterLive,
-  bundleOf,
   CHANGED,
   lastJob,
   liveVersion,
   SYSTEM,
   scoreDue,
-  settingsOf,
   type WithAddress,
 } from './work.ts';

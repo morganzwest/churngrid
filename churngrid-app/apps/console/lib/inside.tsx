@@ -7,6 +7,7 @@ import {
   Branch,
   Check,
   Chip,
+  Clock,
   Code,
   Company,
   Compass,
@@ -53,6 +54,7 @@ const OF_A_QUESTION = [
   'reports',
   'score',
   'setup',
+  'history',
   'map',
   'recipe',
   'health',
@@ -235,7 +237,13 @@ function Within(props: Around & { read: () => Promise<void>; fault: string; chil
               { title: 'Monitoring', href: to('monitor'), icon: Activity },
             ],
           },
-          { title: 'Record', places: [{ title: 'Audit trail', href: to('audit'), icon: Ledger }] },
+          {
+            title: 'Record',
+            places: [
+              { title: 'History', href: to('history'), icon: Clock },
+              { title: 'Audit trail', href: to('audit'), icon: Ledger },
+            ],
+          },
           {
             title: 'Manage',
             places: [

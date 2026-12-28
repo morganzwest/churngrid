@@ -16,6 +16,10 @@ export const FIRST = {
   policy: { auto: true, drift_at: 0.25, every_days: 90 },
 } satisfies { [K in 'question' | 'bands' | 'policy']: Setting<K> };
 
+/** History lists retraining rules by their note alone, so it says all of them. */
+export const rulesNote = (rules: Setting<'policy'>) =>
+  `Change score ${rules.drift_at}, every ${rules.every_days} days, ${rules.auto ? 'trained by itself' : 'trained by hand'}`;
+
 /** For a new workspace, in the transaction that makes it. The setup guide begins with it. */
 export const firstQuestion = (tx: Tx, tenant: Required<Tenant>): Promise<string> =>
   addQuestion(tx, tenant, FIRST.question);
@@ -25,7 +29,7 @@ export async function addQuestion(tx: Tx, tenant: Required<Tenant>, question: Se
   await tx.insert(table).values({ id, orgId, workspaceId, setup: 0 });
   await write(tx, tenant, id, 'question', { body: question, note: 'First version' });
   await write(tx, tenant, id, 'bands', { body: FIRST.bands, note: 'Starting bands' });
-  await write(tx, tenant, id, 'policy', { body: FIRST.policy, note: 'Starting rules' });
+  await write(tx, tenant, id, 'policy', { body: FIRST.policy, note: rulesNote(FIRST.policy) });
   await append(tx, tenant, { type: 'goal.created', text: `Question added: ${question.name}`, goal: id, ref: id });
   return id;
 }
