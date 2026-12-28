@@ -869,7 +869,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `actions` | Follow-ups and what happened |
 | `digests`, `digest_people`, `digest_sends` | Weekly digest settings, which person gets which manager's list, and what was sent to whom. No contents |
 | `reports` | Monthly reports: month, address, fingerprint, version, who made it, and when a record was erased from it |
-| `api_keys`, `webhooks`, `webhook_calls` | Outside access. Keys as hashes, secrets sealed |
+| `api_keys`, `webhooks`, `webhook_calls` | Outside access. Keys as hashes, secrets and addresses sealed |
 | `hubspot_connections`, `hubspot_maps`, `hubspot_calls` | HubSpot account, record type to question, and log |
 | `accounting_connections` | Xero, QuickBooks and Sage: company, sealed tokens, when each ends |
 | `outside_services`, `jev_answers`, `company_answers` | Jev and Companies House: sealed key, limit, spend and kept answers |
@@ -1010,6 +1010,7 @@ A webhook has one address and any of these events. A workspace can have 20.
 
 - **FR-128** Sent by HTTPS with `ChurnGrid-Event`, `ChurnGrid-Timestamp` and `ChurnGrid-Signature`, which is HMAC-SHA256 of `timestamp.body` with the webhook's own secret. Receivers should refuse anything over 5 minutes old. The Guide has checking code in Python and JavaScript.
 - **FR-129** Tried again with growing waits for 24 hours. The webhook is paused, and someone is told, if nothing at all arrived there meanwhile: one call that fails alone may be the fault of the receiver's code. What waits while it is paused is not sent later. Addresses pass the outbound guard every time, not only when saved. Redirects are not followed.
+- **FR-129a** The address is sealed like the secret (SEC-10), because what follows its host is often a secret too. People who may look after webhooks see it in the console, and the audit trail names only its host.
 
 ### 13.4 HubSpot
 
