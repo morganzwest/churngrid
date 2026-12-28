@@ -1243,7 +1243,7 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 - **FR-152** **Export.** Everything held about one record: rows and related rows of every copy, scores with their reasons, single scores, actions, what other systems sent, links by name, which monthly reports name it and which versions learned from it, as one JSON file. The page first says how much there is. The file goes when the page is closed, and otherwise in the coming night.
 - **FR-153** **Erasure.** Only an Owner or an Admin can ask, after proving again who they are (FR-18). ChurnGrid finds the record by its ID or its exact name, looks through everything and says what will be erased, what stays, and what is left for the person to do in other systems. Then someone types the ID to confirm, and ChurnGrid:
   1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased". Copies taken before the names were approved are included;
-  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, actions with their notes, what monitoring found last, its links by name in every map version, kept Jev answers and lookups, the last comparison of two versions, kept answers to HubSpot, and what other systems sent about it since the last copy. Files and batches of the last week that it was in go whole. Its name is taken out of merged spellings in every recipe version and out of notes that people wrote;
+  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, actions with their notes, what monitoring found last, its links by name in every map version, kept Jev answers and lookups, the last comparison of two versions, kept answers to HubSpot, and what other systems sent about it since the last copy. Files and batches of the last week that it was in go whole, and so do files that somebody is adding at that moment and connections that are not saved yet. Its name is taken out of merged spellings in every recipe version and out of notes that people wrote;
   3. adds a keyed hash of its ID to a blocked list, so that neither the next sync nor another system brings it back. This is done before anything goes;
   4. lists the versions that learned from it;
   5. records the request with a reference and counts, and no name.
@@ -1253,6 +1253,8 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
   Before anyone confirms, ChurnGrid lists rows under a similar name that nobody has approved, because those stay unless they are matched first.
 
   The order matters: the blocked list first, then what versions learned from, scores, runs and other files, then the copies, each table after those that were found by way of it, with its links by name. So a try that begins again still finds everything that is left. A copy that was half made begins again.
+
+  An ID counts exactly as it is written, so 00123 is not the record 123. The page says so before anyone confirms.
 
   When a name belongs to several records, the page lists their IDs, and somebody has to choose one.
 
