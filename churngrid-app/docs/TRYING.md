@@ -20,7 +20,7 @@ After one or two minutes it says "Ready". These are the three pages you need:
 | --------------------------------- | ------------------------------------------------------------------------------------ |
 | <http://localhost:53000>          | ChurnGrid                                                                            |
 | <http://localhost:53002>          | The emails it would have sent. Nothing leaves your computer. Reload to see a new one |
-| <http://localhost:53002/customer> | The firm's own database, with its sign-in and two buttons that change it             |
+| <http://localhost:53002/customer> | The firm's own database, with its sign-in and buttons that let time pass             |
 
 Leave the terminal open. **When it stops, everything you did is gone**, and you begin again at step 1. Use made-up details only.
 
@@ -143,7 +143,8 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 9. Open a client and press "Create an action". Or tick a few in **Clients** and create one for each. In **Actions**, start one and finish it: it asks for the day of the contact and how it turned out. The client's **Timeline** then has it beside their tickets, invoices and scores, under a chart of the last 12 months.
 10. Open **Revenue forecast**. It adds up what everybody pays and how likely each is to stay. Compare the largest under "move it most" with **Clients**. "How close would it have been?" asks the same version about months that are over.
 11. Open **Monitoring** and press "Check now". It says which facts have moved away from what the live version learned from. A move counts once that version is 30 days old, and then a new one is worth training. It never goes live by itself.
-12. Open **Did it work?**. Nothing can be compared for about 104 days after a contact, so it says how many are still being followed. It also asks for a copy at least once a week, because files are added by hand.
+12. In **Reports**, open the tab "Monthly report". A report is about a month that is over, and you have only been here today. Press "Score everyone now" once more, then "Date the first scores back" on the page of the [firm's own database](http://localhost:53002/customer). Now make the report, read it, and download the PDF. Compare its figures with the pages they come from.
+13. Open **Did it work?**. Nothing can be compared for about 104 days after a contact, so it says how many are still being followed. It also asks for a copy at least once a week, because files are added by hand.
 
 **Try to break it:** give "Score a file" a column that begins with `=` in every row, press "Score everyone now" twice, open an action in two windows and change it in both, or open a client and then look for it in the audit trail. Opening one is written down, because the page shows everything about them.
 
@@ -218,7 +219,7 @@ For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBo
 1. Open the page of a client and press "Export or erase". Privacy opens with its ID filled in.
 2. Press "See everything held". It says how many rows, scores and actions there are, and "Download" gives you all of it in one file.
 3. Press "Erase". Read what will be erased, what stays and what is still for you to do. Type the ID and confirm. Under "Requests to erase" there is now an `ERA-001`, first with the ID and then, once it is done, without. The bell says when that is.
-4. Look for the client everywhere: Clients, Scoring runs, Actions, Find. Press "Sync now" or bring in the same file again, and it stays away. The copy says that a record was erased.
+4. Look for the client everywhere: Clients, Scoring runs, Actions, Find. Press "Sync now" or bring in the same file again, and it stays away. The copy says that a record was erased. So does a monthly report that named the client, which has a new fingerprint.
 5. The version that learned from it now says by when it has to be replaced.
 
 **Try to break it:** type a name instead of an ID, type another ID to confirm, keep scoring runs for a shorter time than before, or score the erased client in **Score one client**.
@@ -233,7 +234,6 @@ Click the person at the top right. Change the colours, see where you are signed 
 
 ## What is not there yet
 
-- **The monthly report.** **Reports** shows the weekly digest.
 - **Your own time zone.** "02:00" is UK time for everybody.
 - **Most settings.** Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
 - **Real emails.** They only appear on the emails page.

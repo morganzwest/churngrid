@@ -275,6 +275,17 @@ serve({
   serverOptions: { keepAliveTimeout: 130_000 },
 });
 
+/** As if everybody had first been scored at the end of last month, wherever they were scored again since. */
+const monthAgo = (workspace = '') =>
+  t.asAdmin(
+    (
+      sql,
+    ) => sql`update churngrid.runs set day = to_char(date_trunc('month', now() at time zone 'Europe/London') - interval '1 day', 'YYYY-MM-DD')
+      where id in (select distinct on (goal_id) id from churngrid.runs one
+        where ${workspace} in ('', workspace_id)
+          and exists (select from churngrid.runs later where later.goal_id = one.goal_id and later.at > one.at)
+        order by goal_id, at)`,
+  );
 /** The made-up companies in the books, by their names. */
 const companies = new Map<string, MadeUpBooks>();
 createServer(async (request, response) => {
@@ -307,6 +318,10 @@ createServer(async (request, response) => {
           const tenant = { orgId, workspaceId, actor: ACTOR };
           await t.db.withTenant(tenant, (tx) => tell(tx, tenant, { kind: 'hook.paused', ref: id }));
         }
+    return void response.end();
+  }
+  if (pathname === '/month-ago' && request.headers['x-churngrid-test']) {
+    await monthAgo(searchParams.get('workspace') ?? '');
     return void response.end();
   }
   if (pathname === '/hubspot/workflow') {
@@ -361,6 +376,10 @@ createServer(async (request, response) => {
       if (request.headers['sec-fetch-site'] === 'same-origin' && change === 'do=rename') {
         await firm.rename();
         said = 'The column has another name now.';
+      }
+      if (request.headers['sec-fetch-site'] === 'same-origin' && change === 'do=month') {
+        await monthAgo();
+        said = 'Your first scores are from the end of last month now.';
       }
       return void show(customerPage(customer, { on: firm.today(), renamed: await firm.renamed(), said }));
     }

@@ -87,6 +87,8 @@ export function customerPage(
 ${now.said ? `<p><b>${safe(now.said)}</b></p>` : ''}
 <section>${field('Host', who.host)}${field('Port', String(who.port))}${field('Database', who.database)}${field('User', who.user)}${field('Password', who.password)}${field('Certificate', who.certificate)}</section>
 <section><h2>It is ${day} there</h2><p>Change something, then press “Sync now” in ChurnGrid.</p>
-${button('Let a week pass', 'week')}${button(now.renamed ? 'Give the column its name back' : 'Rename a column, monthly_fee', 'rename')}</section>`,
+${button('Let a week pass', 'week')}${button(now.renamed ? 'Give the column its name back' : 'Rename a column, monthly_fee', 'rename')}</section>
+<section><h2>A month in ChurnGrid</h2><p>A monthly report needs a month that is over. Once everyone has been scored twice, this dates the first scores to the end of last month.</p>
+${button('Date the first scores back', 'month')}</section>`,
   );
 }

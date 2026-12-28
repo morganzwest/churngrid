@@ -3,7 +3,7 @@ import { main } from './firm.ts';
 import { dialog, slow, title } from './sources.ts';
 import { expect, looksRight, type Page, phone } from './test.ts';
 
-/** Somebody asks what is held about them, and then to be forgotten. Everyone has been scored. */
+/** Somebody asks what is held about them, and then to be forgotten. Everyone has been scored, and there is a report. */
 export async function privacy(page: Page, base: string) {
   await page.goto(`${base}/clients`);
   const first = main(page)
@@ -55,6 +55,7 @@ export async function privacy(page: Page, base: string) {
   await expect(who).toHaveValue(id);
   await main(page).getByRole('button', { name: 'Erase' }).click();
   await expect(dialog(page).getByText(/What was learned from it, by version 1 \(live\)/)).toBeVisible(slow);
+  await expect(dialog(page).getByText(/^Its lines in 1 monthly report: REP-001/)).toBeVisible();
   await looksRight(page);
   await dialog(page).getByLabel(`Type ${id} to confirm`).fill('C-nobody');
   await dialog(page).getByRole('button', { name: 'Erase' }).click();
@@ -71,6 +72,13 @@ export async function privacy(page: Page, base: string) {
   await page.goto(`${base}/clients/one?id=${encodeURIComponent(id)}`);
   await expect(main(page).getByRole('alert')).toBeVisible();
   await expect(main(page).getByText(name)).toHaveCount(0);
+  await page.goto(`${base}/reports?tab=monthly`);
+  await expect(main(page).getByText('A record was erased from it')).toBeVisible();
+  await looksRight(page);
+  await main(page).getByRole('row').filter({ hasText: 'REP-001' }).getByRole('link').click();
+  await expect(main(page).getByText(/because a record in it was erased/)).toBeVisible();
+  await expect(main(page).getByText(name)).toHaveCount(0);
+  await looksRight(page);
   await page.goto(`${base}/versions`);
   await expect(main(page).getByText(/^Replace by /)).toBeVisible();
   await looksRight(page);
