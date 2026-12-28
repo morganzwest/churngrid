@@ -47,7 +47,7 @@ function layer() {
   const html = `<div class="scrim" data-k="${d.id}"><div class="dialog ${x.wide ? 'wide' : ''} ${x.cls || ''}" role="dialog" aria-modal="true" aria-labelledby="dt" tabindex="-1">${x.bare ? x.body : `<header><div><h2 id="dt">${x.title}</h2>${x.desc ? `<p>${x.desc}</p>` : ''}</div>${btn('', 'close', { icon: 'circle-x', label: 'Close', kind: 'plain', sm: 1 })}</header><div class="body">${x.body}</div><footer>${d.ask ? `<span class="grow">Leave without saving?</span>${btn('Keep editing', 'keepediting')}${btn('Leave', 'closesure', { kind: 'danger' })}` : x.foot}</footer>`}</div></div>`; if (el.firstChild) morph(el, html); else el.innerHTML = html; syncDD();
 }
 A.close = () => closeDialog(); A.closesure = () => closeDialog(true); A.keepediting = () => { U.dialog.ask = false; render(); };
-D.confirm = d => ({ title: esc(d.title), body: `<p>${esc(d.text)}</p>`, foot: btn('Cancel', 'close') + (d.go ? btn('Open the data map', 'go', { arg: d.go, kind: 'primary' }) : '') + (d.act ? btn(d.yes, d.act, { arg: d.arg, kind: /Allow|Start/.test(d.yes) ? 'primary' : 'danger' }) : '') });
+D.confirm = d => ({ title: esc(d.title), body: `<p>${esc(d.text)}</p>`, foot: btn('Cancel', 'close') + (d.go ? btn('Open the data map', 'go', { arg: d.go, kind: 'primary' }) : '') + (d.act ? btn(d.yes, d.act, { arg: d.arg, kind: /Allow|Start|Switch on/.test(d.yes) ? 'primary' : 'danger' }) : '') });
 
 /* ---------- shared actions ---------- */
 A.go = to => go(to); A.copy = t => copyText(t); A.nav = () => document.body.classList.toggle('nav-open');
