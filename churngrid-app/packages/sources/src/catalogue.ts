@@ -2,6 +2,7 @@ import { type ColumnPlan, type ColumnType, Fault, newId, type Refusal } from '@c
 import { and, asc, desc, eq, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { cancel, hurry, job } from '@churngrid/queue';
+import { mapsOf, usedOf } from '@churngrid/settings';
 import { NoSuchFile } from '@churngrid/storage';
 import { busy, claim, copy, copyNow, EVERY, type Every, nextDue } from './begin.ts';
 import { type Decision, include, inWords, readChange, settle, type TableChange } from './changes.ts';
@@ -56,6 +57,8 @@ export interface SourceTable {
   added: { name: string; type: ColumnType; personal: boolean }[];
   skipped: number;
   shortened: number;
+  /** Which questions use it in their data map, and which columns they cannot do without (6.4). */
+  usedBy: { question: string; columns: string[] }[];
 }
 export interface SourcePage extends Omit<SourceRow, 'tables'> {
   every: Every;
@@ -114,7 +117,8 @@ export class Sources {
         .where(eq(snapshots.sourceId, id))
         .orderBy(desc(snapshots.number))
         .limit(COPIES_SHOWN);
-      return { source, base: await row(tx, source, copies[0]), tables, shapes, copies };
+      const uses = await usesIn(tx, tables);
+      return { source, base: await row(tx, source, copies[0]), tables, shapes, copies, uses };
     });
     const { every, dueAt, changed } = found.source;
     const last = found.copies[0];
@@ -125,7 +129,7 @@ export class Sources {
         const kept = last?.tables[t.id];
         const manifest = kept && (await readManifest(this.#o.store, tenant, t.id, kept.at));
         const some = manifest ? await this.#copies.some(tenant, placeOf(manifest), 50) : [];
-        return table(t, shape?.tables[t.id] ?? [], manifest, some);
+        return { ...table(t, shape?.tables[t.id] ?? [], manifest, some), usedBy: found.uses.get(t.id) ?? [] };
       }),
     );
     return {
@@ -458,6 +462,12 @@ export class Sources {
   async remove(tenant: Workspace, id: string): Promise<void> {
     await this.#in(tenant, async (tx) => {
       const source = await here(tx, id);
+      const [use] = [...(await usesIn(tx, await tables_(tx, id))).values()].flat();
+      if (use)
+        throw new Fault(
+          'not-allowed',
+          `The data map of “${use.question}” uses this source. Change the map first, and then remove the source.`,
+        );
       await tx.update(sources).set({ removedAt: sql`now()`, connectionId: null }).where(eq(sources.id, id));
       if (source.jobId) await cancel(tx, source.jobId);
       // What was waiting to be settled quotes rows, and so does its file
@@ -491,6 +501,17 @@ export class Sources {
   #in<T>(tenant: Workspace, work: (tx: Tx) => Promise<T>): Promise<T> {
     return this.#o.db.withTenant(tenant, work);
   }
+}
+
+/** Only maps that are saved count. A draft is not used for anything yet. */
+async function usesIn(tx: Tx, tables: Table[]): Promise<Map<string, SourceTable['usedBy']>> {
+  const maps = await mapsOf(tx);
+  const uses = (table: string) =>
+    maps.flatMap(({ goal, saved }) => {
+      const columns = saved && usedOf(saved, table);
+      return columns ? [{ question: goal.question.name, columns }] : [];
+    });
+  return new Map(tables.map((t) => [t.id, uses(t.id)]));
 }
 
 async function shapeOf(tx: Tx, id: string) {
@@ -566,7 +587,7 @@ function table(
   columns: ColumnPlan[],
   manifest: Manifest | undefined,
   some: Row[],
-): SourceTable {
+): Omit<SourceTable, 'usedBy'> {
   return {
     id: t.id,
     label: t.label,

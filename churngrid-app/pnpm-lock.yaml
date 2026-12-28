@@ -220,6 +220,9 @@ importers:
       '@churngrid/mail':
         specifier: workspace:*
         version: link:../../packages/mail
+      '@churngrid/maps':
+        specifier: workspace:*
+        version: link:../../packages/maps
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -437,6 +440,34 @@ importers:
         specifier: ^3.14.0
         version: 3.23.1
 
+  packages/maps:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+      '@churngrid/queue':
+        specifier: workspace:*
+        version: link:../queue
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
+      '@churngrid/sources':
+        specifier: workspace:*
+        version: link:../sources
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
+
   packages/queue:
     dependencies:
       '@churngrid/contract':
@@ -483,6 +514,9 @@ importers:
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../queue
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
       '@churngrid/storage':
         specifier: workspace:*
         version: link:../storage

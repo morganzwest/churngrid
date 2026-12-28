@@ -5,6 +5,7 @@ export default defineConfig({
   testDir: 'e2e',
   // For a computer that has other things to do. How fast pages are is measured elsewhere
   timeout: 60_000,
+  expect: { timeout: 15_000 },
   fullyParallel: true,
   workers: process.env.CI ? 2 : 6,
   reporter: 'line',

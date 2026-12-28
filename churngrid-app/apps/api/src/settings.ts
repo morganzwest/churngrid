@@ -4,6 +4,7 @@ import { connect } from '@churngrid/db';
 import { Inside, isAddress, Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
+import { Maps } from '@churngrid/maps';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
@@ -126,6 +127,7 @@ export function makeParts(s: Settings) {
     return answer.body;
   });
   const store = new Store({ s3, bucket: s.CHURNGRID_S3_FILES, vault, db });
+  const copies = new Copies(store);
   return {
     db,
     auth: new Auth({
@@ -148,7 +150,8 @@ export function makeParts(s: Settings) {
     keys: new Keys(db),
     connections: new Connections({ db, store, vault }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),
-    sources: new Sources({ db, store, vault }, new Copies(store)),
+    sources: new Sources({ db, store, vault }, copies),
+    maps: new Maps({ db, store }, copies),
     anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),
     reader: new Inside(s.CHURNGRID_READER),

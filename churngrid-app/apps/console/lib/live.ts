@@ -1,0 +1,52 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ask, Refused } from './ask.ts';
+
+/** A page that is read again while work goes on, and after each change that somebody makes on it. */
+export function useLive<T extends { working: unknown }>(path: string) {
+  const [page, setPage] = useState<T>();
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState('');
+  const turns = useRef({ asked: 0, shown: 0, sending: 0 });
+  const read = useCallback(async () => {
+    const turn = ++turns.current.asked;
+    // An answer may be slower than the next question. Only one that is older than what is shown is dropped
+    const show = (say: () => void) => {
+      if (turn < turns.current.shown) return;
+      turns.current.shown = turn;
+      say();
+    };
+    try {
+      const found = await ask<T>(path);
+      show(() => {
+        setPage(found);
+        setProblem('');
+      });
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      show(() => setProblem(e.message));
+    }
+  }, [path]);
+  useEffect(() => {
+    read();
+  }, [read]);
+  const working = Boolean(page?.working);
+  useEffect(() => {
+    if (!working) return;
+    const again = setInterval(read, 1500);
+    return () => clearInterval(again);
+  }, [working, read]);
+
+  /** Does it and reads the page again. Busy until the last of several is there. */
+  const doing = async (what: string, work?: () => Promise<void>) => {
+    turns.current.sending += 1;
+    setBusy(what);
+    try {
+      await work?.();
+      await read();
+    } finally {
+      turns.current.sending -= 1;
+      if (turns.current.sending === 0) setBusy('');
+    }
+  };
+  return { page, setPage, problem, busy, read, doing };
+}

@@ -1,0 +1,284 @@
+{
+  "Harbour IT Support": {
+    "tables": [
+      {
+        "label": "clients",
+        "rows": 428,
+        "columns": [
+          ["client_id", "id", 0, 420],
+          ["client_name", "text", 0, 420],
+          ["sector", "category", 0, 21],
+          ["employees", "number", 32, 117],
+          ["start_date", "date", 0, 389],
+          ["contract_months", "number", 8, 3],
+          ["renewal_date", "date", 0, 347],
+          ["monthly_fee", "number", 0, 303],
+          ["account_manager", "category", 8, 5],
+          ["company_number", "id", 0, 420],
+          ["status", "category", 0, 2],
+          ["left_on", "date", 267, 143],
+          ["cancellation_reason", "category", 267, 5]
+        ]
+      },
+      {
+        "label": "invoices",
+        "rows": 9866,
+        "columns": [
+          ["invoice_id", "id", 0, 9866],
+          ["client_id", "id", 0, 420],
+          ["issued_on", "date", 0, 97],
+          ["due_on", "date", 0, 97],
+          ["paid_on", "date", 24, 547],
+          ["amount", "number", 0, 303]
+        ]
+      },
+      {
+        "label": "tickets",
+        "rows": 12790,
+        "columns": [
+          ["ticket_id", "id", 0, 12790],
+          ["client_id", "id", 0, 418],
+          ["opened_on", "date", 0, 928],
+          ["priority", "category", 0, 3],
+          ["hours", "number", 0, 77],
+          ["satisfaction", "number", 3867, 5],
+          ["note", "long_text", 0, 14]
+        ]
+      }
+    ],
+    "map": {
+      "main": "clients",
+      "id": "client_id",
+      "name": "client_name",
+      "owner": "account_manager",
+      "start": "start_date",
+      "term": "contract_months",
+      "money": "monthly_fee",
+      "outcome": { "kind": "date", "column": "left_on", "at": null },
+      "use": {
+        "client_id": "show",
+        "client_name": "show",
+        "sector": "use",
+        "employees": "use",
+        "start_date": "role",
+        "contract_months": "role",
+        "renewal_date": "overwritten",
+        "monthly_fee": "use",
+        "account_manager": "show",
+        "company_number": "show",
+        "status": "after",
+        "left_on": "role",
+        "cancellation_reason": "after"
+      },
+      "joins": [
+        {
+          "table": "invoices",
+          "by": "id",
+          "column": "client_id",
+          "main": "client_id",
+          "date": "issued_on",
+          "single": false,
+          "on": true
+        },
+        {
+          "table": "tickets",
+          "by": "id",
+          "column": "client_id",
+          "main": "client_id",
+          "date": "opened_on",
+          "single": false,
+          "on": true
+        }
+      ]
+    }
+  },
+  "Tidewell Payroll": {
+    "tables": [
+      {
+        "label": "quarterly_reviews",
+        "rows": 1180,
+        "columns": [
+          ["review_id", "id", 0, 1180],
+          ["account_name", "text", 0, 118],
+          ["review_date", "date", 0, 10],
+          ["sector", "category", 0, 7],
+          ["employees", "number", 0, 67],
+          ["average_days_to_pay", "number", 0, 268],
+          ["open_invoices", "number", 0, 8],
+          ["disputed_invoices", "number", 0, 3],
+          ["invoice_total", "number", 0, 712],
+          ["payment_method", "category", 0, 3],
+          ["account_manager", "category", 0, 5],
+          ["paid_late", "yes_no", 118, 2]
+        ]
+      }
+    ],
+    "map": {
+      "main": "quarterly_reviews",
+      "id": "review_id",
+      "name": "account_name",
+      "owner": "account_manager",
+      "start": null,
+      "term": null,
+      "money": "invoice_total",
+      "outcome": { "kind": "yes_no", "column": "paid_late", "at": "review_date" },
+      "use": {
+        "review_id": "show",
+        "account_name": "show",
+        "review_date": "role",
+        "sector": "use",
+        "employees": "use",
+        "average_days_to_pay": "use",
+        "open_invoices": "use",
+        "disputed_invoices": "use",
+        "invoice_total": "use",
+        "payment_method": "use",
+        "account_manager": "show",
+        "paid_late": "role"
+      },
+      "joins": []
+    }
+  },
+  "Brightmoor Cleaning": {
+    "tables": [
+      {
+        "label": "companies",
+        "rows": 46,
+        "columns": [
+          ["company_id", "id", 0, 46],
+          ["name", "text", 0, 46],
+          ["industry", "category", 0, 11],
+          ["numberofemployees", "number", 3, 36],
+          ["contract_start", "date", 0, 46],
+          ["contract_term_months", "number", 0, 3],
+          ["next_renewal", "date", 0, 44],
+          ["monthly_revenue", "number", 0, 44],
+          ["company_owner", "category", 0, 5],
+          ["registration_number", "id", 0, 46],
+          ["lifecycle_stage", "category", 0, 2],
+          ["churn_date", "date", 23, 23],
+          ["churn_reason", "category", 23, 5]
+        ]
+      }
+    ],
+    "map": {
+      "main": "companies",
+      "id": "company_id",
+      "name": "name",
+      "owner": "company_owner",
+      "start": "contract_start",
+      "term": "contract_term_months",
+      "money": "monthly_revenue",
+      "outcome": { "kind": "date", "column": "churn_date", "at": null },
+      "use": {
+        "company_id": "show",
+        "name": "show",
+        "industry": "use",
+        "numberofemployees": "use",
+        "contract_start": "role",
+        "contract_term_months": "role",
+        "next_renewal": "overwritten",
+        "monthly_revenue": "use",
+        "company_owner": "show",
+        "registration_number": "show",
+        "lifecycle_stage": "after",
+        "churn_date": "role",
+        "churn_reason": "after"
+      },
+      "joins": []
+    }
+  },
+  "Calder Legal Retainers": {
+    "tables": [
+      {
+        "label": "clients",
+        "rows": 303,
+        "columns": [
+          ["client_id", "id", 0, 300],
+          ["client_name", "text", 0, 300],
+          ["sector", "category", 0, 19],
+          ["employees", "number", 22, 94],
+          ["start_date", "date", 0, 287],
+          ["contract_months", "number", 4, 3],
+          ["renewal_date", "date", 0, 266],
+          ["monthly_fee", "number", 0, 225],
+          ["account_manager", "category", 3, 5],
+          ["company_number", "id", 0, 300],
+          ["status", "category", 0, 2],
+          ["left_on", "date", 172, 118],
+          ["cancellation_reason", "category", 172, 5]
+        ]
+      },
+      {
+        "label": "invoices",
+        "rows": 6867,
+        "columns": [
+          ["invoice_id", "id", 0, 6867],
+          ["client_id", "id", 0, 300],
+          ["issued_on", "date", 0, 85],
+          ["due_on", "date", 0, 85],
+          ["paid_on", "date", 8, 540],
+          ["amount", "number", 0, 225]
+        ]
+      },
+      {
+        "label": "tickets",
+        "rows": 8796,
+        "columns": [
+          ["ticket_id", "id", 0, 8796],
+          ["client_id", "id", 0, 298],
+          ["opened_on", "date", 0, 925],
+          ["priority", "category", 0, 3],
+          ["hours", "number", 0, 77],
+          ["satisfaction", "number", 2602, 5],
+          ["note", "long_text", 0, 14]
+        ]
+      }
+    ],
+    "map": {
+      "main": "clients",
+      "id": "client_id",
+      "name": "client_name",
+      "owner": "account_manager",
+      "start": "start_date",
+      "term": "contract_months",
+      "money": "monthly_fee",
+      "outcome": { "kind": "date", "column": "left_on", "at": null },
+      "use": {
+        "client_id": "show",
+        "client_name": "show",
+        "sector": "use",
+        "employees": "use",
+        "start_date": "role",
+        "contract_months": "role",
+        "renewal_date": "overwritten",
+        "monthly_fee": "use",
+        "account_manager": "show",
+        "company_number": "show",
+        "status": "after",
+        "left_on": "role",
+        "cancellation_reason": "after"
+      },
+      "joins": [
+        {
+          "table": "invoices",
+          "by": "id",
+          "column": "client_id",
+          "main": "client_id",
+          "date": "issued_on",
+          "single": false,
+          "on": true
+        },
+        {
+          "table": "tickets",
+          "by": "id",
+          "column": "client_id",
+          "main": "client_id",
+          "date": "opened_on",
+          "single": false,
+          "on": true
+        }
+      ]
+    }
+  }
+}

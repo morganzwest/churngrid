@@ -1,8 +1,8 @@
 // Runs the checks side by side and prints only what failed. `--fast` leaves out the ones that need Docker or the network.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { globSync, mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { delimiter, resolve } from 'node:path';
+import { delimiter, dirname, resolve } from 'node:path';
 import { turn } from './turn.mjs';
 
 const fast = process.argv.includes('--fast');
@@ -48,7 +48,17 @@ const withDocker = fast
       'Reader, shut in on Linux': ['node', 'scripts/reader-test.mjs'],
       'Storage and key tests': ['vitest', 'run', 'packages/storage', 'packages/keys'],
       'Sources tests': ['vitest', 'run', 'packages/sources'],
+      'Settings and data map tests': ['vitest', 'run', 'packages/settings', 'packages/maps'],
     };
+// A package whose tests nobody runs looks just like one whose tests pass
+const named = Object.values({ ...checks, ...withDocker }).flat();
+const left = globSync('{apps,packages}/*/test')
+  .map((folder) => dirname(folder).replaceAll('\\', '/'))
+  .filter((folder) => !named.includes(folder));
+if (!fast && left.length > 0) {
+  console.error(`No check runs the tests of ${left.join(', ')}. Add them to scripts/check.mjs.`);
+  process.exit(1);
+}
 if (!fast) checks['Known faults in packages'] = ['pnpm', 'audit', '--audit-level', 'moderate'];
 
 const env = { ...process.env, NO_COLOR: '1' };

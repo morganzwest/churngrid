@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
 import { Inside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
+import { copied, Maps, matching } from '@churngrid/maps';
 import { Worker } from '@churngrid/queue';
 import { Connections, Copies, handlers, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
@@ -76,19 +77,21 @@ const parts = {
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
-  handlers: handlers(parts),
+  handlers: { ...handlers(parts, copied), ...matching(parts) },
   schedules: { 'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) } },
   pollMs: 100,
   againMs: 500,
   atOnce: 8,
   log: say,
 }).start();
+const copies = new Copies(store);
 const services = {
   auth,
   keys: new Keys(t.db),
   connections: new Connections(parts, ['203.0.113.10', '203.0.113.11']),
   uploads: new Uploads(parts),
-  sources: new Sources(parts, new Copies(store)),
+  sources: new Sources(parts, copies),
+  maps: new Maps(parts, copies),
 };
 serve({
   fetch: makeApi({ ...services, address, log: say }).fetch,

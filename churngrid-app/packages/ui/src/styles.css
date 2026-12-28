@@ -215,6 +215,12 @@ h1:focus,
 .grow {
   flex: 1;
 }
+/* A choice with its buttons, which go beneath it on a phone */
+@media (max-width: 820px) {
+  .row.match > .grow {
+    flex-basis: 100%;
+  }
+}
 .stack {
   display: grid;
   gap: 12px;

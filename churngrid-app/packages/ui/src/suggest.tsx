@@ -28,7 +28,8 @@ export function Suggest(props: {
   const input = useRef<HTMLInputElement>(null);
   const query = everything ? '' : value;
   const shown = matching(options, query);
-  const visible = open && (shown.length > 0 || options.length === 0 || everything);
+  // Nothing to suggest is only said to whoever asks. It would cover what comes next on a small screen
+  const visible = open && (shown.length > 0 || everything);
   const close = useCallback(() => setOpen(false), []);
   const show = (all: boolean, first = -1) => {
     setEverything(all);

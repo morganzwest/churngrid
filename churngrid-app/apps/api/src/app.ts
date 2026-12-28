@@ -8,7 +8,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { addressOf, refuse } from './answers.ts';
-import { inside, leave, ROUTES, type Services, TRIP } from './organisations.ts';
+import { leave, ROUTES, TRIP } from './organisations.ts';
+import { inside, type Services } from './route.ts';
 import { makePublic } from './v1.ts';
 
 export interface ApiOptions extends Services {

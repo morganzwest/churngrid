@@ -1,6 +1,6 @@
 # Trying ChurnGrid
 
-This goes through everything that works today: accounts, workspaces, a team, bringing in data, API keys and the audit trail. It takes about 40 minutes. **ChurnGrid does not predict anything yet.** That comes next, with the same firm and the same data.
+This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, API keys and the audit trail. It takes about an hour. **ChurnGrid does not predict anything yet.** That comes next, with the same firm and the same data.
 
 You play Marta Ellis, who runs Harbour IT Support, a made-up firm that looks after computers for about 460 small companies in the south of England.
 
@@ -73,19 +73,33 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 1. Open `Clients`, press "Replace the file" and choose `clients.csv` from the second folder. There is a copy `v2` with 622 rows, and `v1` stays as it was.
 2. Do the same for `Satisfaction survey`. Nobody was asked in December, so nothing changed: there is no new copy, and the audit trail says "Synced. Nothing had changed".
 
-## 5. Files with something wrong
+## 5. Say what the columns mean
+
+1. Open **Data map** and press "Suggest a data map". The page fills at once, and a few seconds later the other tables have joined. Check that:
+   - One row for each client is in `clients`, the ID is **Client ID**, and what happened is the **Leaving Date**: 622 different clients, of whom 166 left.
+   - **Leaving Reason** and **Status** are left out, because they are only filled in once somebody has gone.
+   - Support tickets and contracts are matched on **Client ID**. Invoices know clients by another number, so they are matched on **Accounts Ref**. The page says how many rows find their client.
+   - The survey has no ID at all, so its names wait for you.
+   - The price list says nothing about any client, so it stays "Not joined".
+
+2. Press "Review matches" on the survey. 845 of its 910 names are the same apart from capitals or a word such as Ltd, and can be approved together after a warning. The rest were typed with a slip. Press "Approve those together", approve some of the rest, press "Not a match" on one, and undo one under "Approved". Under "Not matched" are the one you refused and nine that ChurnGrid would not guess. Type the client's name to link one.
+3. Press "Save data map". It is version 1. Then change something, such as the use of **How They Found Us**. That is a draft: it says whose it is and what it changes, and nothing uses it until it is saved. Save it, and open "First data map" at the bottom to compare the two or to go back.
+
+**Try to break it:** match the invoices on **Invoice No** (it cannot be saved, and says why), choose another ID after you have approved names (they come back when you choose the first one again, and saving the other one says how many it leaves out), or remove a source that the map uses.
+
+## 6. Files with something wrong
 
 Use the third folder. ChurnGrid should say what is wrong in words you would send to a colleague.
 
-| File                            | Where                           | What you should see                                                                                                                                                                     |
-| ------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `clients, a column renamed.csv` | "Replace the file" on `Clients` | "Changed shape". It says which column has gone, which new one holds the same, and in how many rows. The last good copy stays in use. Press "It is the same column", and copying goes on |
-| `clients, cut off.csv`          | "Add a source"                  | A quotation mark is never closed, and the line it starts on                                                                                                                             |
-| `clients, with a password.xlsx` | "Add a source"                  | It is an older file or has a password, and what to do about it                                                                                                                          |
+| File                            | Where                           | What you should see                                                                                                                                                                                                                                      |
+| ------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clients, a column renamed.csv` | "Replace the file" on `Clients` | "Changed shape". It says which column has gone, which new one holds the same, and in how many rows. It also says that the data map uses it. The last good copy stays in use. Press "It is the same column", and copying goes on. The map needs no change |
+| `clients, cut off.csv`          | "Add a source"                  | A quotation mark is never closed, and the line it starts on                                                                                                                                                                                              |
+| `clients, with a password.xlsx` | "Add a source"                  | It is an older file or has a password, and what to do about it                                                                                                                                                                                           |
 
 Then try files of your own making: a photo renamed to `.csv`, an empty file, a workbook with ten sheets. Closing the page in the middle of a large upload should also be harmless: choose the same file again and it carries on.
 
-## 6. Connect a database
+## 7. Connect a database
 
 1. Open the firm's database page. In ChurnGrid, "Add a source", then "PostgreSQL". Copy the host, port, database, user and password across, and press "Test and list tables".
 2. It refuses, because nobody it knows has signed the certificate. Copy the certificate into the field that has opened, and test again.
@@ -98,31 +112,31 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 **Try to break it:** a wrong password (five in a row and ChurnGrid stops trying for 15 minutes, so that it cannot lock the account), or `127.0.0.1` or `localhost` as the host.
 
-## 7. Invite somebody
+## 8. Invite somebody
 
 1. In Team, invite `Tom Ashdown`, `tom@harbour.example`, as a Viewer. The email appears on the emails page.
 2. Open its link in a **private window**, or you will still be Marta. Choose a password and add a second entry to your authenticator app.
-3. Tom can look at things and change nothing. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once.
+3. Tom can look at things and change nothing, the data map included. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once.
 4. Try to leave as Marta. An organisation always keeps one Owner.
 
-## 8. Give another system a key
+## 9. Give another system a key
 
 1. In Developers, create a key called `CRM nightly job` that can score a record. Copy the command it shows into a terminal (Git Bash on Windows). The answer says what the key can do.
 2. Point at the key and press "Replace". Both keys work now, and the old one says when it ends. Revoke the old one, and the command from step 1 is refused at once.
 
 **Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address. The command is refused, and the answer names the address it came from.
 
-## 9. Read the audit trail
+## 10. Read the audit trail
 
 Everything above is in it. Search, use the Filter button, and open an entry. "Check the chain" works out every fingerprint again, and "Download" gives you the same entries as a file. The second tab has sign-ins and team changes.
 
-## 10. Your account and the look of it
+## 11. Your account and the look of it
 
 Click the person at the top right. Change the colours, see where you are signed in, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
 
 ## What is not there yet
 
-- **Predictions**, and everything around them: the data map, risk scores, reasons, reports, actions, versions. The prototype, in the `churngrid` repository, shows how they will look.
+- **Predictions**, and everything around them: the recipe, risk scores, reasons, reports, actions, versions. The prototype, in the `churngrid` repository, shows how they will look.
 - **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
 - **Your own time zone.** "02:00" is UK time for everybody.
 - **HubSpot**, scores for other systems, company sign-on, and most settings.

@@ -11,6 +11,7 @@
     "@churngrid/keys": "workspace:*",
     "@churngrid/ledger": "workspace:*",
     "@churngrid/mail": "workspace:*",
+    "@churngrid/maps": "workspace:*",
     "@churngrid/queue": "workspace:*",
     "@churngrid/sources": "workspace:*",
     "@churngrid/storage": "workspace:*",

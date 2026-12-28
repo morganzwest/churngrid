@@ -31,6 +31,8 @@ LONGEST_ID = 200
 # Out of a hundred
 CLOSE, POSSIBLE, WORTH_SHOWING = 90, 78, 60
 MOST_RECORDS = 5
+# The same as in the contract. Nothing is suggested for more
+MOST_NAMES = 200_000
 # Pairs whose names are kept as yes and no. A byte for each record and pair, so there must not be too many
 COMMON = 400
 # So that what two names have in common fits into a byte
@@ -212,8 +214,8 @@ class Main:
             column = max(shares, key=lambda c: shares[c])
         rows, counts = _count(parts, column)
         counts = Counter({name: n for name, n in counts.items() if len(name) <= LONGEST_NAME})
-        if guesses:
-            send(guesses, _pieces(names.guesses(counts)))
+        if guesses and 0 < len(counts) <= MOST_NAMES:
+            send(guesses, (json.dumps(g, ensure_ascii=False).encode() + b"\n" for g in names.guesses(counts)))
         return {
             "column": column,
             "main": self._name,
@@ -241,14 +243,6 @@ def _some(parts: Sequence[FilePass], columns: Sequence[str]) -> dict[str, Counte
         if rows >= SOME:
             break
     return found
-
-
-def _pieces(guesses: Iterable[dict[str, Any]]) -> Iterator[bytes]:
-    before = b"["
-    for guess in guesses:
-        yield before + json.dumps(guess, ensure_ascii=False).encode()
-        before = b","
-    yield b"[]" if before == b"[" else b"]"
 
 
 class Names:

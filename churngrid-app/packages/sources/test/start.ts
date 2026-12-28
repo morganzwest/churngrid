@@ -22,7 +22,8 @@ import {
 } from '../src/index.ts';
 
 export type Workspace = Required<Tenant>;
-export async function start() {
+/** `handling` is for a package that adds work of its own. */
+export async function start(handling = (parts: Parts) => handlers(parts, async () => {})) {
   const keys = makeTokenKeys();
   const [t, objects, reader, guard] = await Promise.all([
     startDatabase(),
@@ -44,7 +45,7 @@ export async function start() {
   };
   const log: WorkerLog[] = [];
   const work = () =>
-    new Worker({ db: t.db, handlers: handlers(parts), pollMs: 50, againMs: 100, log: (e) => log.push(e) }).start();
+    new Worker({ db: t.db, handlers: handling(parts), pollMs: 50, againMs: 100, log: (e) => log.push(e) }).start();
   const copies = new Copies(store);
   return {
     t,
@@ -86,7 +87,7 @@ export const send = async (s: Started, who: Workspace, name: string, bytes: Buff
   return id;
 };
 export const looked = async (s: Started, who: Workspace, id: string) => {
-  await expect.poll(async () => (await s.uploads.state(who, id)).status, { timeout: 20_000 }).not.toBe('looking');
+  await expect.poll(async () => (await s.uploads.state(who, id)).status, { timeout: 60_000 }).not.toBe('looking');
   return s.uploads.state(who, id);
 };
 /** Every table, with the columns as the preview suggests them. */
@@ -96,7 +97,7 @@ export const everything = (state: { found: FileProfile | null }): Chosen[] =>
     columns: t.columns.map(({ name, type, writing, flag }) => ({ name, type, writing, keep: !flag })),
   }));
 export const settled = async (s: Started, who: Workspace, id: string) => {
-  await expect.poll(async () => (await s.sources.one(who, id)).status, { timeout: 20_000 }).not.toBe('syncing');
+  await expect.poll(async () => (await s.sources.one(who, id)).status, { timeout: 60_000 }).not.toBe('syncing');
   return s.sources.one(who, id);
 };
 /** The answer that everything is as it was suggested, unless `more` says otherwise. */

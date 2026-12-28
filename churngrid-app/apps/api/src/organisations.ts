@@ -1,4 +1,4 @@
-import type { Auth, Place, Trip } from '@churngrid/auth';
+import type { Trip } from '@churngrid/auth';
 import {
   AUDIT_GROUPS,
   type AuditGroup,
@@ -8,37 +8,14 @@ import {
   KEY_DAYS,
   KEY_PERMISSIONS,
   type KeyPermission,
-  type Permission,
   ROLES,
   Writing,
 } from '@churngrid/contract';
-import type { Keys } from '@churngrid/keys';
-import type { Connections, Sources, Uploads } from '@churngrid/sources';
 import { z } from 'zod';
+import { maps } from './maps.ts';
+import { inside, nothing, type Route, route, text } from './route.ts';
 
-/** What the routes are made of. */
-export interface Services {
-  auth: Auth;
-  connections: Connections;
-  keys: Keys;
-  sources: Sources;
-  uploads: Uploads;
-}
-
-const text = z.string().max(400);
-const nothing = z.strictObject({});
 const id = z.strictObject({ id: text });
-
-interface Route<T> {
-  /** From the matrix in the plan (5.2). Checked before anything is read (SEC-16). */
-  needs: Permission;
-  form: z.ZodType<T>;
-  /** Whatever it gives is sent as JSON, except a response of its own. */
-  run: (services: Services, place: Place, form: T) => Promise<object>;
-}
-const route = <T>(needs: Permission, form: z.ZodType<T>, run: Route<T>['run']) =>
-  // Each form is checked by its own route, so the list as a whole does not need to know its type
-  ({ needs, form, run }) as unknown as Route<unknown>;
 
 const filter = {
   group: z.enum(Object.keys(AUDIT_GROUPS) as [AuditGroup]).optional(),
@@ -130,12 +107,6 @@ const signOn: Record<string, Route<unknown>> = {
       return done;
     },
   ),
-};
-/** Whose workspace it is. The route has opened one, so there is one. */
-export const inside = ({ tenant }: Place) => {
-  const { workspaceId } = tenant;
-  if (workspaceId === undefined) throw new Error('This belongs to a workspace');
-  return { ...tenant, workspaceId };
 };
 const source = z.strictObject({ id: text });
 const columns = z
@@ -356,4 +327,5 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(trail),
   ...inWorkspace(sources),
   ...inWorkspace(keys),
+  ...inWorkspace(maps),
 };

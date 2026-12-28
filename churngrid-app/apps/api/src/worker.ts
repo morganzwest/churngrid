@@ -1,5 +1,6 @@
 /** Runs what waits in the queue, and what the installation does by the clock. */
 import { anchorAll } from '@churngrid/ledger';
+import { copied, matching } from '@churngrid/maps';
 import { Worker } from '@churngrid/queue';
 import { handlers, syncDue, tidy } from '@churngrid/sources';
 import { makeParts, readSettings } from './settings.ts';
@@ -9,7 +10,7 @@ const { db, vault, anchors, auth, mailer } = parts;
 const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
 const worker = new Worker({
   db,
-  handlers: handlers(parts),
+  handlers: { ...handlers(parts, copied), ...matching(parts) },
   schedules: {
     'anchor-audit': {
       everySeconds: 3600,

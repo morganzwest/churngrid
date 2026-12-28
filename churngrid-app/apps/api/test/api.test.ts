@@ -3,6 +3,7 @@ import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
 import { Keys } from '@churngrid/keys';
+import { Maps } from '@churngrid/maps';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -31,11 +32,13 @@ class Counted extends Uploads {
 /** Nothing here gets as far as a file. */
 const services = () => {
   const parts = { db: t.db, store: {} as Store, vault: new Vault(new LocalKey(randomBytes(32))) };
+  const copies = new Copies(parts.store);
   return {
     connections: new Connections(parts),
     keys: new Keys(t.db),
     uploads: new Counted(parts),
-    sources: new Sources(parts, new Copies(parts.store)),
+    sources: new Sources(parts, copies),
+    maps: new Maps(parts, copies),
   };
 };
 let n = 0;
@@ -310,6 +313,21 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/sources/settle': 'build',
       'POST /workspaces/:workspace/sources/include': 'build',
       'POST /workspaces/:workspace/sources/reconnect': 'build',
+      'GET /workspaces/:workspace/map': 'read',
+      'POST /workspaces/:workspace/map/suggest': 'build',
+      'POST /workspaces/:workspace/map/change': 'build',
+      'POST /workspaces/:workspace/map/join': 'build',
+      'POST /workspaces/:workspace/map/count': 'build',
+      'POST /workspaces/:workspace/map/discard': 'build',
+      'POST /workspaces/:workspace/map/save': 'build',
+      'GET /workspaces/:workspace/map/versions': 'read',
+      'GET /workspaces/:workspace/map/versions/one': 'read',
+      'POST /workspaces/:workspace/map/restore': 'build',
+      'GET /workspaces/:workspace/map/names/one': 'read',
+      'GET /workspaces/:workspace/map/records': 'read',
+      'POST /workspaces/:workspace/map/names': 'build',
+      'POST /workspaces/:workspace/map/names/undo': 'build',
+      'POST /workspaces/:workspace/map/names/same': 'build',
       'GET /workspaces/:workspace/sources': 'read',
       'GET /workspaces/:workspace/sources/one': 'read',
       'POST /workspaces/:workspace/sources': 'build',

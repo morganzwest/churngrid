@@ -13,7 +13,7 @@ import {
   TableCopyResult,
   type TablePlan,
 } from '@churngrid/contract';
-import { and, asc, desc, eq, isNull, lte, ne, schema, sql, type Tx } from '@churngrid/db';
+import { and, asc, desc, eq, inArray, isNull, lte, ne, or, schema, sql, type Tx } from '@churngrid/db';
 import { Busy } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 import { CannotDo, type Handler, type Json, NotYet, TryAgain, type Work } from '@churngrid/queue';
@@ -27,13 +27,13 @@ import type { Parts, Workspace } from './parts.ts';
 import { CONNECT } from './problems.ts';
 import { removeUpload } from './uploads.ts';
 
-const { connections, jobs, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
+const { connections, jobs, matchCounts, nameLinks, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
 const HOUR = 3600;
 /** Longer than any job may take, because the parts are written at its end. */
 const PASS = 2 * HOUR;
 
 /** Asks the reader for one thing. A place that is taken is waited for. */
-async function ask(o: Parts, work: Work, input: object, progress: (percent: number) => void): Promise<unknown> {
+export async function ask(o: Parts, work: Work, input: object, progress: (percent: number) => void): Promise<unknown> {
   const { id, tenant, signal } = work;
   const token = o.tokens.job(
     { for: 'reader', job: id, org: tenant.orgId, workspace: tenant.workspaceId, kind: 'read' },
@@ -217,8 +217,9 @@ const passes = (o: Parts, tenant: Workspace, { table, parts }: Manifest, from: n
       .map(({ snapshot }, i) => o.store.pass(tenant, { kind: 'snapshot', snapshot, table, part: from + i }, PASS)),
   );
 
+type Copied = (tx: Tx, tenant: Workspace, tables: string[]) => Promise<void>;
 /** Copies every table of a source, out of an upload or a database (FR-44). */
-const copy = (o: Parts): Handler => ({
+const copy = (o: Parts, copied: Copied): Handler => ({
   async run(work) {
     const { tenant, refs } = work;
     const id = text(refs.source);
@@ -359,6 +360,12 @@ const copy = (o: Parts): Handler => ({
           ref: id,
           detail: { copy: number, rows },
         });
+        const other = Object.entries(tables).filter(([t, d]) => last?.tables[t]?.fingerprint !== d.fingerprint);
+        await copied(
+          tx,
+          tenant,
+          other.map(([t]) => t),
+        );
       },
     };
   },
@@ -581,7 +588,12 @@ async function clearUnfinished(o: Parts, tenant: Workspace, source: string, exce
   for (const snapshot of begun) await o.store.removeCopy(tenant, snapshot);
 }
 
-export const handlers = (o: Parts): Record<string, Handler> => ({ look: look(o), connect: connect(o), copy: copy(o) });
+/** `copied` is told in the same transaction which tables have other rows now. */
+export const handlers = (o: Parts, copied: Copied): Record<string, Handler> => ({
+  look: look(o),
+  connect: connect(o),
+  copy: copy(o, copied),
+});
 
 /** Deletes uploads and sign-ins nobody uses after a day, and the copies of a source 30 days after it was removed (FR-48). */
 export async function tidy(o: Pick<Parts, 'db' | 'store' | 'vault'>, signal: AbortSignal): Promise<void> {
@@ -621,6 +633,10 @@ export async function tidy(o: Pick<Parts, 'db' | 'store' | 'vault'>, signal: Abo
       );
       for (const { id: snapshot } of copies) await o.store.removeCopy(tenant, snapshot);
       await o.db.withTenant(tenant, async (tx) => {
+        // What was worked out from its rows goes too. Which columns it had stays, for the versions that used them
+        const its = tx.select({ id: sourceTables.id }).from(sourceTables).where(eq(sourceTables.sourceId, id));
+        for (const about of [matchCounts, nameLinks])
+          await tx.delete(about).where(or(inArray(about.mainId, its), inArray(about.tableId, its)));
         await tx.update(sources).set({ clearedAt: sql`now()` }).where(eq(sources.id, id));
         await append(tx, tenant, {
           type: 'source.removed',

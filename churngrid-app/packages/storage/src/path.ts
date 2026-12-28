@@ -15,7 +15,9 @@ export type Item =
   | { kind: 'report'; report: string; file: 'report.json' | 'report.pdf' }
   | { kind: 'upload'; upload: string }
   /** What was found in an upload or a database, with another after each correction, or in a table that changed. */
-  | { kind: 'look'; of: string; number: number };
+  | { kind: 'look'; of: string; number: number }
+  /** Which records the names in a table might be. Only there while they are carried from the reader to the database. */
+  | { kind: 'names'; job: string; number: number };
 
 export const PARTS = 256;
 const MODEL_FILES = ['manifest', 'model', 'within-30', 'within-60', 'within-90', 'within-180'];
@@ -62,5 +64,9 @@ export function pathOf(tenant: Tenant, item: Item): string {
       if (!Number.isInteger(item.number) || item.number < 1 || item.number > 1000)
         throw new Error('There is no such look');
       return `${folder}looks/${looked(item.of)}/${item.number}.json`;
+    case 'names':
+      if (!Number.isInteger(item.number) || item.number < 0 || item.number > 50)
+        throw new Error('There are no such names');
+      return `${folder}names/${id('job', item.job)}/${item.number}.json`;
   }
 }

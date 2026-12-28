@@ -10,7 +10,8 @@ const opened = async (page: Page) => {
   await expect(page.getByText('No data yet')).toBeVisible();
   if (phone(page)) await page.getByRole('button', { name: 'Open the menu' }).click();
   await page.getByRole('link', { name: 'Audit trail' }).click();
-  await expect(page.getByText('Nothing has happened here yet')).toBeVisible();
+  // A workspace has a first question from the start
+  await expect(page.getByText('Question added: Clients who may leave')).toBeVisible();
 };
 const pick = async (page: Page, label: string, option: string) => {
   await page.getByRole('combobox', { name: label, exact: true }).first().click();
@@ -76,9 +77,9 @@ test('a long trail turns its pages', async ({ page }) => {
   const check = page.getByRole('button', { name: 'Check the chain' });
   const table = page.getByRole('region', { name: 'Entries' });
   const rows = table.locator('tbody tr');
-  for (let i = 1; i <= 27; i++) {
+  for (let i = 2; i <= 27; i++) {
     // Each says how many entries there were, so no two are the same
-    const last = i > 1 ? await rows.first().innerText() : '';
+    const last = await rows.first().innerText();
     await check.click();
     await expect(rows).toHaveCount(Math.min(i, 25));
     await expect.poll(() => rows.first().innerText()).not.toBe(last);

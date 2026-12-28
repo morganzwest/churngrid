@@ -67,6 +67,11 @@ export class Copies {
     return [];
   }
 
+  /** Two or three columns of every row, such as each ID with its name. A part at a time, so that no table is too large. */
+  async *each(tenant: Required<Tenant>, place: Place, columns: string[]): AsyncGenerator<Row> {
+    for (const part of place.parts.keys()) yield* await this.#read(tenant, place, part, Infinity, columns);
+  }
+
   async #read(
     tenant: Required<Tenant>,
     place: Place,

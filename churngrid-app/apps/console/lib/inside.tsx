@@ -10,6 +10,7 @@ import {
   Database,
   Key,
   Ledger,
+  Link as LinkIcon,
   LogOut,
   Plus,
   User,
@@ -83,7 +84,13 @@ export function Inside({ children }: { children: ReactNode }) {
         current={path}
         groups={[
           { title: 'Work', places: [{ title: 'Overview', href: `${at}/overview`, icon: Dashboard }] },
-          { title: 'Data', places: [{ title: 'Sources', href: `${at}/sources`, icon: Database }] },
+          {
+            title: 'Data',
+            places: [
+              { title: 'Sources', href: `${at}/sources`, icon: Database },
+              { title: 'Data map', href: `${at}/map`, icon: LinkIcon },
+            ],
+          },
           { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: Ledger }] },
           { title: 'Manage', places: [{ title: 'Developers', href: `${at}/developers`, icon: Code }] },
           {

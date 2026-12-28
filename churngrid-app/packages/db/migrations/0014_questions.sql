@@ -1,6 +1,9 @@
 -- Questions and their settings, as versions that nothing changes (FR-29, FR-30, FR-53, FR-100), and which rows of
 -- other tables belong to which record (FR-52, FR-114 to FR-118).
 
+-- What points at a table can then never point at somebody else's
+alter table churngrid.source_tables add unique (org_id, workspace_id, id);
+
 create table churngrid.goals (
   id           text primary key check (id ~ '^goal_[0-9A-HJKMNP-TV-Z]{26}$'),
   org_id       text not null,
@@ -42,13 +45,16 @@ create table churngrid.setting_drafts (
 );
 
 -- What a person decided about one exact spelling (FR-116). It belongs to the map versions from `since` up to `until`.
--- While `since` is null it is in the draft only, and `dropped` says that the draft leaves it out
+-- While `since` is null it is in the draft only, and `dropped` says that the draft leaves it out. `about` is the
+-- fingerprint of the main table, its ID, the joined table and its column of names: with others a decision says nothing
 create table churngrid.name_links (
   id           bigint generated always as identity primary key,
   org_id       text not null,
   workspace_id text not null,
   goal_id      text not null,
-  table_id     text not null references churngrid.source_tables (id) on delete cascade,
+  main_id      text not null,
+  table_id     text not null,
+  about        bytea not null check (octet_length(about) = 32),
   name         text not null check (length(name) between 1 and 300),
   -- Null when it is none of them
   record       text check (length(record) between 1 and 200),
@@ -58,9 +64,11 @@ create table churngrid.name_links (
   until        integer,
   dropped      boolean not null default false,
   check (until > since),
-  foreign key (org_id, workspace_id, goal_id) references churngrid.goals (org_id, workspace_id, id) on delete cascade
+  foreign key (org_id, workspace_id, goal_id) references churngrid.goals (org_id, workspace_id, id) on delete cascade,
+  foreign key (org_id, workspace_id, main_id) references churngrid.source_tables (org_id, workspace_id, id) on delete cascade,
+  foreign key (org_id, workspace_id, table_id) references churngrid.source_tables (org_id, workspace_id, id) on delete cascade
 );
-create unique index name_links_now on churngrid.name_links (org_id, workspace_id, goal_id, table_id, name)
+create unique index name_links_now on churngrid.name_links (org_id, workspace_id, goal_id, about, name)
   where until is null and not dropped;
 create index name_links_record on churngrid.name_links (goal_id, record);
 
@@ -71,10 +79,14 @@ create table churngrid.match_counts (
   workspace_id text not null,
   what         bytea not null check (octet_length(what) = 32),
   copies       bytea not null check (octet_length(copies) = 32),
-  table_id     text not null references churngrid.source_tables (id) on delete cascade,
+  main_id      text not null,
+  -- The same for what was counted in the main table alone
+  table_id     text not null,
   result       jsonb not null check (length(result::text) <= 4000),
   counted_at   timestamptz not null default now(),
   primary key (org_id, workspace_id, what),
+  foreign key (org_id, workspace_id, main_id) references churngrid.source_tables (org_id, workspace_id, id) on delete cascade,
+  foreign key (org_id, workspace_id, table_id) references churngrid.source_tables (org_id, workspace_id, id) on delete cascade,
   foreign key (org_id, workspace_id) references churngrid.workspaces (org_id, id) on delete cascade
 );
 -- Each different name in it, with the records it might be. Suggestions only: `name_links` holds what was decided
@@ -102,6 +114,13 @@ begin
       with check (org_id = churngrid.org_id() and workspace_id = churngrid.workspace_id())', t);
   end loop;
 end $$;
+-- A decision that was saved with a version stays, until a table it is about has been removed
+create policy keep on churngrid.name_links as restrictive for delete to churngrid_app using (
+  since is null or exists (
+    select 1 from churngrid.source_tables t join churngrid.sources s on s.id = t.source_id
+     where t.id in (main_id, table_id) and s.removed_at is not null
+  )
+);
 -- A version is never changed or deleted, whatever the application does (plan, section 12)
 grant select, insert on churngrid.goals, churngrid.setting_versions to churngrid_app;
 grant select, insert, delete, update (body, person, changed_at) on churngrid.setting_drafts to churngrid_app;

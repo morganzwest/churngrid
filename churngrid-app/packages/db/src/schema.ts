@@ -344,7 +344,10 @@ export const nameLinks = churngrid.table('name_links', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   ...inWorkspace,
   goalId: text('goal_id').notNull(),
+  mainId: text('main_id').notNull(),
   tableId: text('table_id').notNull(),
+  /** Of the main table, its ID, the joined table and its column of names. */
+  about: bytes('about').notNull(),
   name: text('name').notNull(),
   record: text('record'),
   person: text('person').notNull(),
@@ -359,6 +362,7 @@ export const matchCounts = churngrid.table('match_counts', {
   ...inWorkspace,
   what: bytes('what').notNull(),
   copies: bytes('copies').notNull(),
+  mainId: text('main_id').notNull(),
   tableId: text('table_id').notNull(),
   result: jsonb('result').notNull(),
   countedAt: when('counted_at').defaultNow(),

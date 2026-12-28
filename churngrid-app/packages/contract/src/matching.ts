@@ -31,7 +31,7 @@ export const MatchTable = z
     // Columns that could hold one of those keys, and columns that could hold the name. The best one is counted
     ids: z.array(Column).max(200),
     names: z.array(Column).max(200),
-    // Where to write every different name with the records it might be
+    // Where to write every different name with the records it might be, a line of JSON for each
     guesses: FilePass.nullable(),
   })
   .meta({ id: 'MatchTable' });
@@ -62,6 +62,8 @@ export const IdMatch = z
   })
   .meta({ id: 'IdMatch' });
 export type IdMatch = z.infer<typeof IdMatch>;
+/** With more different names than this nobody could look through them, so none are suggested. The reader knows it too. */
+export const MOST_NAMES = 200_000;
 export const NameMatch = z
   .strictObject({
     ...matched,

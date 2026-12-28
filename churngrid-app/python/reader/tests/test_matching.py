@@ -119,7 +119,7 @@ def test_names_fall_into_the_same_groups_as_in_the_prototype(storage, clients) -
         "single": False,
         "names": 318,
     }
-    guesses = json.loads(b"".join(decrypt([storage[0]["/guesses"]], KEY)))
+    guesses = [json.loads(line) for line in b"".join(decrypt([storage[0]["/guesses"]], KEY)).splitlines()]
     assert {g["name"]: (g["rows"], g["close"]) for g in guesses} == {n: (r, c) for n, r, c, _ in GOLDEN["names"]}
     for guess in guesses:
         expected = next(ids for name, _, _, ids in GOLDEN["names"] if name == guess["name"])
@@ -186,7 +186,7 @@ def test_the_index_finds_what_comparing_everything_would() -> None:
                 assert found["records"][0]["alike"] == best
 
 
-def test_a_hundred_thousand_names_in_under_a_minute() -> None:
+def test_ten_thousand_names_in_six_seconds() -> None:
     chance = random.Random(3)
     letters = "aaabcdeeefghiiiklmnooopqrsttuuvwy"
     words = ["".join(chance.choices(letters, k=chance.randint(4, 9))).title() for _ in range(9000)]
@@ -204,7 +204,7 @@ def test_a_hundred_thousand_names_in_under_a_minute() -> None:
     wanted = dict(list(wanted.items())[:10_000])
     assert len(wanted) == 10_000
     names = Names(known)
-    # A tenth of the names in a tenth of the time, counted in time of the processor so that other work does not matter
+    # At this pace a hundred thousand take a minute. Counted in time of the processor so that other work does not matter
     began = time.process_time()
     found = names.guesses(wanted)
     taken = time.process_time() - began
@@ -220,8 +220,8 @@ def test_nothing_to_match_is_no_match(storage) -> None:  # noqa: F811
     assert (found["id"]["rows"], found["id"]["found"]) == (1, 0)
 
 
-def test_the_guesses_are_a_list_even_when_there_are_none(storage) -> None:  # noqa: F811
+def test_no_names_are_no_file_of_guesses(storage) -> None:  # noqa: F811
     about = {"parts": kept(storage, "main", [{"id": "1"}], {"id": "id"}, "id"), "id": "id", "keys": ["id"]}
     parts = kept(storage, "other", [{"name": "", "x": "1"}], {"name": "text", "x": "text"}, None)
     assert match(storage, {**about, "name": "id"}, parts=parts, names=["name"])["name"]["names"] == 0
-    assert json.loads(b"".join(decrypt([storage[0]["/guesses"]], KEY))) == []
+    assert "/guesses" not in storage[0]

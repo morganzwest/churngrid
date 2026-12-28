@@ -34,6 +34,8 @@ export interface SourceTable {
   added: { name: string; type: ColumnType; personal: boolean }[];
   skipped: number;
   shortened: number;
+  /** The questions whose saved data map uses this table, and what of it. */
+  usedBy: { question: string; columns: string[] }[];
 }
 interface NewColumn {
   name: string;
@@ -119,6 +121,14 @@ export const STATUS = {
   changed: { tone: 'warn', icon: TriangleAlert, words: 'Changed shape' },
 } as const;
 
+/** The questions whose data map uses a source, or one column of a table. */
+export const questionsOf = (tables: SourceTable[], column?: string) => [
+  ...new Set(
+    tables.flatMap((t) =>
+      t.usedBy.flatMap((u) => (column === undefined || u.columns.includes(column) ? [`“${u.question}”`] : [])),
+    ),
+  ),
+];
 export const number = (n: number) => n.toLocaleString('en-GB');
 export const many = (n: number, word: string) => `${number(n)} ${word}${n === 1 ? '' : 's'}`;
 /** A share for people. Never "0%" for something that is there, or "100%" for something that is not quite all. */

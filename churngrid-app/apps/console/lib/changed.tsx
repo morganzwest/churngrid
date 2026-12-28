@@ -5,7 +5,7 @@ import { type ReactNode, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, goTo, useForm } from './ask.ts';
 import { useHere } from './inside.tsx';
-import { many, type SourcePage, type SourceTable, TYPES } from './sources.ts';
+import { many, questionsOf, type SourcePage, type SourceTable, TYPES } from './sources.ts';
 
 type Change = NonNullable<SourcePage['change']>;
 type TableChange = Change['tables'][number];
@@ -49,6 +49,14 @@ const useWhy = () => {
   return can(organisation.role, 'build') ? undefined : whoCan('build');
 };
 const inUse = ({ copy }: SourcePage) => (copy === null ? '' : ` Until then, copy v${copy} stays in use.`);
+/** Said before a column that a saved data map uses goes (6.4). */
+const mapped = (source: SourcePage, table: string, column: string) => {
+  const some = questionsOf(
+    source.tables.filter((t) => t.id === table),
+    column,
+  );
+  return some.length > 0 ? ` The data map of ${some.join(' and ')} uses “${column}”.` : '';
+};
 const such = (examples: string[]) => {
   const some = examples.slice(0, 3).map((e) => `“${e.slice(0, 30)}”`);
   return some.length > 0 ? `such as ${some.join(', ')}` : '';
@@ -91,8 +99,8 @@ function OneRename(props: Part) {
           </span>
         }
       >
-        It looks like a rename: {share}% of {many(table.compared, 'row')} hold the same. Copying has stopped until you
-        decide.{inUse(props.source)}
+        It looks like a rename: {share}% of {many(table.compared, 'row')} hold the same.
+        {mapped(props.source, table.id, from)} Copying has stopped until you decide.{inUse(props.source)}
       </Message>
     </>
   );
@@ -184,7 +192,7 @@ function Several(props: Part) {
                   `“${name}” has gone`,
                   match
                     ? `“${match.name}” holds the same in ${match.share}% of ${many(t.compared, 'row')}.`
-                    : `It was read as: ${TYPES[type]}. ${t.compared > 0 ? 'No new column holds the same.' : 'There was nothing to compare the new columns with.'}`,
+                    : `It was read as: ${TYPES[type]}. ${t.compared > 0 ? 'No new column holds the same.' : 'There was nothing to compare the new columns with.'}${mapped(source, t.id, name)}`,
                   [
                     ...t.added
                       .filter((a) => free(t).includes(a) || of(t)[name] === called(a.name))

@@ -30,6 +30,7 @@ import {
   KINDS,
   many,
   number,
+  questionsOf,
   type SourcePage,
   type SourceTable,
   share,
@@ -117,6 +118,7 @@ export function Screen() {
     }
     setBusy(false);
   };
+  const maps = questionsOf(source.tables).join(' and ');
   const wait = why ?? (syncing ? 'Wait until this copy has finished.' : undefined);
   return (
     <>
@@ -248,12 +250,31 @@ export function Screen() {
         footer={
           <>
             <Button onClick={() => setOpen(undefined)}>Cancel</Button>
-            <Button kind="danger" busy={busy} onClick={remove}>
+            <Button
+              kind="danger"
+              busy={busy}
+              why={maps ? 'A data map uses this source. Change the map first.' : undefined}
+              onClick={remove}
+            >
               Remove
             </Button>
           </>
         }
-      />
+      >
+        {maps && (
+          <Message
+            tone="warn"
+            title="A data map uses this source."
+            actions={
+              <Link className="btn sm" href={`/w/${workspace.id}/map`}>
+                Open the data map
+              </Link>
+            }
+          >
+            The map of {maps} takes columns from it. Change the map and save it, and then remove the source.
+          </Message>
+        )}
+      </Dialog>
     </>
   );
 }
