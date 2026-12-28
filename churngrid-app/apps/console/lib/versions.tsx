@@ -49,6 +49,8 @@ export function Versions(props: {
   why: string | undefined;
   /** A draft is open, and would be lost. */
   draft: boolean;
+  /** What else restoring this one does. */
+  warning?: (version: VersionPage) => string | undefined;
   restore: (number: number) => Promise<void>;
 }) {
   const at = useAt();
@@ -135,7 +137,11 @@ function One(props: Parameters<typeof Versions>[0] & { number: number; versions:
             <span className="grow muted small">This is the version in use.</span>
           ) : (
             <>
-              <span className="grow muted small">{draft && 'Restoring it discards the draft that is open.'}</span>
+              <span className="grow muted small">
+                {[draft && 'Restoring it discards the draft that is open.', version && props.warning?.(version)]
+                  .filter(Boolean)
+                  .join(' ')}
+              </span>
               <Button
                 icon={Undo}
                 why={why}

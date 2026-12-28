@@ -65,8 +65,20 @@ export function judge(
     // On the day itself nobody knew yet that they would arrive
     if (filed > due) late.push({ from: next(due), until: filed });
   }
-  if (gap) return { ...base, from: today, until: today, late: accounts.overdue ? [{ from: today, until: null }] : [] };
-  if (closed) return { ...base, from, until: closed, late: late.slice(-MOST) };
+  if (gap) {
+    from = today;
+    late.length = 0;
+  }
+  if (closed) {
+    // Whoever is struck off never files the last ones. They were as late as those of a company that is still there, and
+    // nothing here may say in advance which of the two has closed
+    const end = known && months(known, 12);
+    const due =
+      accounts.due ??
+      (end ? dueDay(company, end, null, notice(history, end)) : created && months(created, 12 + allowed(company)));
+    if (due && due < closed) late.push({ from: next(due), until: closed });
+    return { ...base, from, until: closed, late: late.slice(-MOST) };
+  }
   const { due, overdue } = accounts;
   if (overdue) late.push({ from: due && due < today ? next(due) : today, until: null });
   // It is asked again on the day after they are due
@@ -88,12 +100,13 @@ const notice = (history: Filing[], madeUpTo: string) =>
     .sort()
     .at(-1);
 
-function dueDay({ type }: Company, madeUpTo: string, created: string | null, noticed: string | undefined): string {
-  const allowed = type === 'plc' ? 6 : 9;
-  const days = [months(madeUpTo, allowed)];
+/** In months after the end of a period. */
+const allowed = ({ type }: Company) => (type === 'plc' ? 6 : 9);
+function dueDay(company: Company, madeUpTo: string, created: string | null, noticed: string | undefined): string {
+  const days = [months(madeUpTo, allowed(company))];
   if (created && madeUpTo > months(created, 12))
     // A first period of more than a year: counted from a year after the company began, and never less than three months
-    days.splice(0, 1, months(created, 12 + allowed), months(madeUpTo, 3));
+    days.splice(0, 1, months(created, 12 + allowed(company)), months(madeUpTo, 3));
   // Whoever makes a period shorter has three months from the day they said so
   if (noticed) days.push(months(noticed, 3));
   return days.sort().at(-1) ?? madeUpTo;

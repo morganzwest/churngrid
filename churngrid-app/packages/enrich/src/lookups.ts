@@ -1,8 +1,9 @@
+import { randomInt } from 'node:crypto';
 import type { Actor, CompanyAnswer } from '@churngrid/contract';
-import { and, type Db, eq, gt, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { and, type Db, eq, gt, inArray, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import type { Outside } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
-import { enqueue, hurry, type Work } from '@churngrid/queue';
+import { enqueue, type Handler, hurry, type Work } from '@churngrid/queue';
 import type { Vault } from '@churngrid/vault';
 import { CompaniesHouse, NoAnswer } from './companies-house.ts';
 import { judge, next } from './judge.ts';
@@ -19,6 +20,8 @@ export interface EnrichParts {
 export const LOOKUPS = 'companies';
 /** Companies House allows 600 questions in five minutes. Some are left for whoever else uses the same key. */
 const [MOST_ASKED, WINDOW] = [500, 300];
+/** How many seconds one job asks before it lets others have their turn. */
+const MOST_TIME = 60;
 /** When nobody is there, one question goes out every quarter of an hour. */
 const AWAY = 900;
 /** Kept for 30 days (FR-57), and asked again a little before. */
@@ -35,8 +38,10 @@ export async function service(tx: Tx, held = false) {
   const [row] = await (held ? found.for('no key update') : found);
   return row;
 }
-const change = (tx: Tx, set: Partial<typeof outsideServices.$inferInsert>) =>
-  tx.update(outsideServices).set(set).where(eq(outsideServices.kind, 'companies'));
+const change = (
+  tx: Tx,
+  set: Partial<Omit<typeof outsideServices.$inferInsert, 'answeredAt'>> & { answeredAt?: ReturnType<typeof sql> },
+) => tx.update(outsideServices).set(set).where(eq(outsideServices.kind, 'companies'));
 
 const waitingJob = and(eq(jobs.kind, LOOKUPS), eq(jobs.status, 'waiting'));
 /** Asks about every company that has no answer yet. One that waits already does it too. */
@@ -99,23 +104,51 @@ export async function lookupState(tx: Tx): Promise<LookupState | null> {
  * Asks about the companies in `read` that have no answer yet, as many as may be asked at once. What is left waits for the
  * next time. Nothing but numbers leaves, one at a time.
  */
-export async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Iterable<string>>) {
+export const lookups = (o: EnrichParts, read: (tenant: Workspace) => Promise<Iterable<string>>): Handler => ({
+  run: (work) => lookUp(o, work, () => read(work.tenant)),
+  // Whatever broke, somebody still waits for the answers
+  async stopped(tx, tenant, how) {
+    if (how === 'failed' && (await service(tx))) await later(tx, tenant, new Date(Date.now() + AWAY * 1000));
+  },
+});
+
+async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Iterable<string>>) {
   const { tenant } = work;
   const { orgId, workspaceId } = tenant;
   const now = await o.db.withTenant(tenant, (tx) => service(tx));
   if (!now || now.problem === 'refused') return {};
-  if (now.restUntil && now.restUntil > new Date())
-    return { save: (tx: Tx) => later(tx, tenant, now.restUntil ?? new Date()) };
   const numbers = numbersIn(await read());
   const due = await o.db.withTenant(tenant, async (tx) => {
-    const fresh = await tx
-      .select({ number: companyAnswers.number })
-      .from(companyAnswers)
-      .where(and(current, gt(companyAnswers.againAt, sql`now()`)));
-    for (const { number } of fresh) numbers.delete(number);
-    await change(tx, { leftOver: numbers.size, ...(numbers.size === 0 ? { problem: null } : {}) });
-    return [...numbers.keys()];
+    const row = await service(tx, true);
+    if (row?.key !== now.key) return [];
+    // Kept by a job that stopped before it could say so
+    const newest = sql`(select max(${companyAnswers.askedAt}) from ${companyAnswers})`;
+    await tx
+      .update(outsideServices)
+      .set({ answeredAt: newest })
+      .where(
+        and(
+          eq(outsideServices.kind, 'companies'),
+          sql`${newest} > coalesce(${outsideServices.answeredAt}, '-infinity')`,
+        ),
+      );
+    const known = await tx
+      .select({ number: companyAnswers.number, fresh: sql<boolean>`${current} and ${companyAnswers.againAt} > now()` })
+      .from(companyAnswers);
+    // Nobody looks at these any more
+    const gone = known.filter((k) => !k.fresh && !numbers.has(k.number)).map((k) => k.number);
+    if (gone.length > 0) await tx.delete(companyAnswers).where(inArray(companyAnswers.number, gone.slice(0, 10_000)));
+    for (const { number, fresh } of known) if (fresh) numbers.delete(number);
+    if (numbers.size === 0) {
+      await change(tx, { leftOver: 0, problem: null });
+      return [];
+    }
+    // Not yet. Another job may have begun too, and two at once would ask everything twice
+    if (row.restUntil && row.restUntil > new Date()) return row.restUntil;
+    await change(tx, { leftOver: numbers.size, restUntil: inSeconds(WINDOW) });
+    return shuffled([...numbers.keys()]);
   });
+  if (due instanceof Date) return { save: (tx: Tx) => later(tx, tenant, due) };
   if (due.length === 0) return {};
 
   const started = Date.now();
@@ -124,12 +157,15 @@ export async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Ite
   let why: NoAnswer['why'] | undefined;
   let skipped = 0;
   let answers: (typeof companyAnswers.$inferInsert)[] = [];
+  /** Only while it is switched on with the same key. */
+  const still = async (tx: Tx, held = false) => {
+    if ((await service(tx, held))?.key !== now.key) throw new Off();
+  };
   const keep = async () => {
     const kept = answers;
     answers = [];
     await o.db.withTenant(tenant, async (tx) => {
-      // Switched off meanwhile: what came back is not wanted any more
-      if (!(await service(tx, true))) throw new Off();
+      await still(tx, true);
       if (kept.length > 0) {
         any = true;
         await tx
@@ -143,39 +179,50 @@ export async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Ite
       await change(tx, { leftOver: left, problem: null });
     });
   };
+  const say = (number: string, answer: Omit<CompanyAnswer, 'number'>, again: string) => {
+    answers.push({ orgId, workspaceId, number, answer, againAt: new Date(again) });
+    left -= 1;
+  };
+  let house: CompaniesHouse | undefined;
   try {
     const key = await o.db.withTenant(tenant, async (tx) => {
-      const row = await service(tx);
-      if (!row) throw new Off();
-      return o.vault.open(tx, tenant, 'connection.key', row.key);
+      await still(tx);
+      return o.vault.open(tx, tenant, 'connection.key', now.key);
     });
-    const house = new CompaniesHouse(o.outside, { org: orgId, job: work.id, key });
+    house = new CompaniesHouse(o.outside, { org: orgId, job: work.id, key });
+    const today = new Date().toISOString().slice(0, 10);
     let inARow = 0;
+    /** Not understood. One is about that company, and several in a row are about the service. */
+    let unclear: string[] = [];
+    const settle = () => {
+      for (const number of unclear) say(number, UNKNOWN, next(today));
+      unclear = [];
+    };
     for (const number of due) {
       work.signal.throwIfAborted();
       // One company takes two questions
-      if (house.asked + 2 > MOST_ASKED) break;
-      const today = new Date().toISOString().slice(0, 10);
-      const found = await house.company(number).catch((error) => {
-        if (!(error instanceof NoAnswer)) throw error;
-        if (error.why === 'unclear') return null;
-        if (error.why !== 'away' || ++inARow === FAILED) throw error;
-        return undefined;
-      });
-      if (found === undefined) {
-        skipped += 1;
+      if (house.asked + 2 > MOST_ASKED || Date.now() - started > MOST_TIME * 1000) break;
+      await o.db.withTenant(tenant, (tx) => still(tx));
+      let found: Awaited<ReturnType<CompaniesHouse['company']>>;
+      try {
+        found = await house.company(number);
+      } catch (error) {
+        if (!(error instanceof NoAnswer) || error.why === 'refused' || error.why === 'busy') throw error;
+        if (++inARow === FAILED) throw new NoAnswer('away');
+        if (error.why === 'unclear') unclear.push(number);
+        else skipped += 1;
         continue;
       }
       inARow = 0;
+      settle();
       const answer = found ? judge(found.company, found.history, found.whole, today) : UNKNOWN;
       // The day after something is due there it can be late
       const { until } = answer;
       const usual = next(today, DAYS);
-      const again = until && until > today && until < usual ? next(until) : usual;
-      answers.push({ orgId, workspaceId, number, answer, againAt: new Date(again) });
-      left -= 1;
-      if (answers.length === AT_A_TIME) await keep();
+      say(number, answer, until && until >= today && until < usual ? next(until) : usual);
+      if (answers.length >= AT_A_TIME) await keep();
     }
+    settle();
     await keep();
   } catch (error) {
     if (error instanceof Off) return {};
@@ -187,18 +234,19 @@ export async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Ite
   }
   // Only those that failed by themselves are left: no hurry
   if (!why && skipped > 0 && left === skipped) why = 'away';
-  const wait = why === 'away' ? AWAY : WINDOW;
-  const restUntil = new Date((why ? Date.now() : started) + wait * 1000);
+  // As long as so many questions may take, so that no window ever holds more than are allowed
+  const pause = started + ((house?.asked ?? 0) / MOST_ASKED) * WINDOW * 1000;
+  const restUntil = why === 'away' ? inSeconds(AWAY) : why === 'busy' ? inSeconds(WINDOW) : new Date(pause);
   return {
     save: async (tx: Tx) => {
       const row = await service(tx, true);
       // Somebody has switched it off, or given another key, while this was under way
-      if (!row || row.key !== now.key) return;
+      if (row?.key !== now.key) return;
       const problem = why === 'refused' || why === 'away' ? why : null;
       await change(tx, {
         problem,
-        restUntil: left > 0 && why !== 'refused' ? restUntil : null,
-        ...(any ? { answeredAt: new Date() } : {}),
+        restUntil: why === 'refused' ? null : restUntil,
+        ...(any ? { answeredAt: sql`now()` } : {}),
       });
       if (problem === 'refused')
         await append(
@@ -207,9 +255,21 @@ export async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Ite
           { type: 'connection.changed', text: 'Companies House refused the key', ref: 'companies' },
         );
       else if (left > 0) await later(tx, tenant, restUntil);
+      // One that came meanwhile waits for the whole window. It may have nothing left to do, and rests if it has
+      else await tx.update(jobs).set({ runAfter: new Date() }).where(waitingJob);
     },
   };
 }
+const inSeconds = (seconds: number) => new Date(Date.now() + seconds * 1000);
+/** If the first ones can never be answered, the others still get their turn. */
+function shuffled<T>(all: T[]): T[] {
+  for (let i = all.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [all[i], all[j]] = [all[j] as T, all[i] as T];
+  }
+  return all;
+}
+/** Switched off, or given another key, while it was asking. What came back is not wanted any more. */
 class Off extends Error {}
 const ITSELF = { kind: 'system', id: 'system', route: 'Schedule', address: null } as const satisfies Actor;
 const UNKNOWN: Omit<CompanyAnswer, 'number'> = { created: null, closed: null, from: null, until: null, late: [] };

@@ -5,11 +5,13 @@ Written on 28 December 2026 from the public documentation of Companies House. **
 ## What ChurnGrid does
 
 - Nothing is asked until an Owner or Admin connects Companies House under Connections with a key of the organisation's own, and a recipe has "Company age and overdue accounts" switched on. The key is tried first and then kept sealed.
-- Only company numbers are sent, one at a time, through the outbound guard, to one address. A value that does not look like a company number is never sent.
+- Only company numbers are sent, one at a time, through the outbound guard, to one address. A value that does not look like a company number is never sent, and neither are dates, sort codes or telephone numbers.
 - The worker asks, and not the reader as section 13.5 of the plan has it. A company number is not a customer's file, and the worker already sends webhooks through the guard.
+- One job asks for a minute at most, and rests so that no five minutes hold more than 500 questions. Two jobs never ask at once.
 - An answer is kept for 30 days at most and asked again after 27, or on the day after the next accounts are due. Disconnecting deletes the key and every answer at once.
 - Facts are dated. For every past day ChurnGrid works out from the filing history whether accounts were overdue then (`packages/enrich/src/judge.ts`). Days that the history cannot speak for are unknown.
-- Company numbers come from every copy that facts are worked out from. A client that has left may only be in an older copy, and "unknown" for those alone would tell the model who left.
+- Company numbers come from every copy that facts are worked out from. A client that has left may only be in an older copy, and "unknown" for those alone would tell the model who left. On a past day a record has the number that it had then, because a firm may blank it when a client leaves.
+- A dataset keeps the facts it was trained on. Once the answers are 30 days old they are gone, so such a dataset cannot be worked out again from its copies, map and recipe alone (FR-63).
 
 ## What the documentation says
 
@@ -35,7 +37,8 @@ When accounts are due is not in the filing history. ChurnGrid works it out by se
 2. Compare ten companies with their pages on the public site: one that was late once, one that is late now, one that changed its year end, one in its first year, one that is dissolved, a public one, an LLP, one in Scotland (`SC`), one in Northern Ireland (`NI`) and a charity.
 3. Is `items_per_page=100` accepted for the filing history, and does `total_count` count only lines of the category that was asked for?
 4. Do lines of kind `change-account-reference-date` hold the new day in `description_values.new_date`?
-5. Ask 700 questions in five minutes. When does 429 come, and for how long?
+5. Does the profile of a company that was struck off still have `next_accounts`? ChurnGrid takes the accounts that were never filed as late until the company closed, and works the day out if it is not there.
+6. Ask 700 questions in five minutes. When does 429 come, and for how long?
 
 [auth]: https://developer-specs.company-information.service.gov.uk/guides/authorisation
 [history]: https://developer-specs.company-information.service.gov.uk/companies-house-public-data-api/reference/filing-history/list

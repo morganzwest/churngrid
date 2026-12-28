@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused } from '../../../../lib/ask.ts';
-import { lookupNews } from '../../../../lib/companies.ts';
+import { LookupStatus, lookupNews } from '../../../../lib/companies.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
@@ -62,14 +62,14 @@ export function Screen() {
     if (companies === 'off') return setMissing(true);
     consider({
       title: 'Send company numbers to Companies House?',
-      about:
-        'ChurnGrid looks up each company number in the UK register of companies, from now on and also for clients that come later. Only the number is sent, never names or amounts.',
+      about: `Every number in the column “${step.column}” is looked up in the UK register of companies: those of all your ${goal.question.nouns}, also of those that have left, and of those that come later. This begins now, before you save the recipe. Only the numbers are sent, never names or amounts. Thousands of companies take hours, and training with this step waits for them.`,
       yes: 'Switch on',
       work: async () => {
         await change({ step: step.id, on });
       },
     });
   };
+  const outside = steps.find((s) => s.kind === 'companies');
   const shown = look && steps.find((s) => s.id === look.step);
   return (
     <>
@@ -158,7 +158,10 @@ export function Screen() {
           </Empty>
         </Card>
       )}
-      {version && draft && <Draft {...{ version, draft, changed }} />}
+      {version && draft && (
+        <Draft {...{ version, draft, changed }} sends={Boolean(outside?.on) && companies !== 'off'} />
+      )}
+      <LookupStatus state={outside?.on ? companies : undefined} />
       {GROUPS.map(({ group, title, about }) => {
         const its = steps.filter((s) => s.group === group);
         return (
@@ -187,6 +190,11 @@ export function Screen() {
           latest={version.number}
           why={why}
           draft={Boolean(draft)}
+          warning={(old) =>
+            companies !== 'off' && old.lines.some((l) => l.setting === outside?.title && l.value === 'On')
+              ? 'Restoring it sends company numbers to Companies House.'
+              : undefined
+          }
           restore={async (old) => {
             const { number } = await ask<{ number: number }>(
               `${at}/recipe/restore`,
@@ -203,7 +211,7 @@ export function Screen() {
         open={missing}
         onClose={() => setMissing(false)}
         title="Connect Companies House first"
-        about={`ChurnGrid asks with a key of your own. ${can(organisation.role, 'keys') ? 'Add it under Connections, then switch this step on.' : `${whoCan('keys')} Ask one of them to add it under Connections.`}`}
+        about={`ChurnGrid asks with a key that belongs to your organisation. ${can(organisation.role, 'keys') ? 'Add it under Connections, then switch this step on.' : 'Owners and Admins can add it under Connections. Ask one of them.'}`}
         footer={
           <>
             <Button onClick={() => setMissing(false)}>Close</Button>
@@ -307,11 +315,7 @@ function Step({
           {step.without && step.on && `Not used, because “${step.without}” is off. `}
           {step.why}
         </p>
-        {news && (
-          <p className="wrap" role="status">
-            {news}
-          </p>
-        )}
+        {news && <p className="wrap">{news}</p>}
       </div>
       <Button small why={closed} onClick={show}>
         Show<span className="sr"> {step.title}</span>
@@ -320,7 +324,15 @@ function Step({
   );
 }
 
-function Draft({ version, draft, changed }: Pick<RecipePage, 'version' | 'draft' | 'changed'>) {
+function Draft({
+  version,
+  draft,
+  changed,
+  sends,
+}: Pick<RecipePage, 'version' | 'draft' | 'changed'> & {
+  /** The one step that does something before it is saved. */
+  sends: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -332,7 +344,10 @@ function Draft({ version, draft, changed }: Pick<RecipePage, 'version' | 'draft'
           </Button>
         }
       >
-        These changes are a draft by {draft?.person}. Nothing uses them until they are saved.
+        These changes are a draft by {draft?.person}.{' '}
+        {sends
+          ? 'No version is trained with them until they are saved. Company numbers are already being sent to Companies House.'
+          : 'Nothing uses them until they are saved.'}
       </Message>
       {open && (
         <Card flush>

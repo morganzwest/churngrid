@@ -34,7 +34,8 @@ export async function startStandIn(
       headers: request.headers as Record<string, string>,
       body,
     });
-    if (!said) return void request.destroy();
+    // The request itself has ended by now, and to end it again would do nothing
+    if (!said) return void request.socket.destroy();
     response.writeHead(said.status, { 'content-type': 'application/json', ...said.headers });
     response.end(said.body === undefined ? '' : JSON.stringify(said.body));
   });

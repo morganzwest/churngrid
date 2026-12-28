@@ -1,6 +1,7 @@
 import { type FactsPreview, Fault, type Recipe, type Shown, type Step } from '@churngrid/contract';
 import type { Db, Tx } from '@churngrid/db';
 import { type Lookups, lookupState } from '@churngrid/enrich';
+import { append } from '@churngrid/ledger';
 import { type Difference, differences, type Line, tableNames } from '@churngrid/maps';
 import {
   dropDraft,
@@ -17,6 +18,7 @@ import {
 } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { apply, type Change, MOST, merge, undecided } from './merge.ts';
+import { asksAbout } from './prepared.ts';
 import { type State, stateOf } from './state.ts';
 import { absent, inWords, titleOf } from './words.ts';
 import { FACTS, lastDescribed, lookAt, queueUpdate, updating } from './work.ts';
@@ -48,6 +50,8 @@ export interface RecipePage {
     why: string;
     /** The step that joins its table, when that is off. Nothing comes of this one then. */
     without: string | null;
+    /** The column whose values are sent to Companies House. */
+    column: string | null;
   }[];
   /** The names of the tables, by their ID. */
   tables: Record<string, string>;
@@ -105,6 +109,7 @@ export class Recipes {
             title: said?.title ?? titleOf(step, names),
             why: said?.why ?? '',
             without: without ? titleOf(without, names) : null,
+            column: step.kind === 'companies' ? step.column : null,
           };
         }),
         tables: Object.fromEntries(names),
@@ -157,6 +162,7 @@ export class Recipes {
         await keepDraft(tx, tenant, state.goal, 'recipe', recipe);
       // A draft that says the same as the version in use is no draft
       else await dropDraft(tx, state.goal, 'recipe');
+      await sending(tx, tenant, state, recipe);
       await queueUpdate(tx, tenant, state.goal);
     });
   }
@@ -164,6 +170,7 @@ export class Recipes {
   async discard(tenant: Workspace, form: { goal: string } & Seen): Promise<void> {
     await this.#edit(tenant, form, async (tx, state) => {
       await dropDraft(tx, state.goal, 'recipe');
+      await sending(tx, tenant, state, state.version.body);
       await queueUpdate(tx, tenant, state.goal);
     });
   }
@@ -249,6 +256,13 @@ type Editable = State & {
   recipe: Recipe;
 };
 
+/** Numbers begin to leave with a draft already, so its trail cannot wait for a version. */
+async function sending(tx: Tx, tenant: Workspace, { goal, recipe }: Editable, next: Recipe): Promise<void> {
+  const [before, after] = [recipe, next].map((r) => asksAbout(r) !== undefined);
+  if (before === after) return;
+  const text = `Company facts switched ${after ? 'on' : 'off'} in the draft recipe`;
+  await append(tx, tenant, { type: 'connection.changed', text, goal, ref: 'companies' });
+}
 /** A step can be there in one of the two only. */
 const compared = (before: Line[], after: Line[]): Difference[] =>
   differences(before, after).map(({ setting, before, after }) => ({

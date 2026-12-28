@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { useAgain } from '../../../../lib/again.tsx';
 import { ask, useForm, valuesOf } from '../../../../lib/ask.ts';
-import { type Lookups, lookupNews } from '../../../../lib/companies.ts';
+import { LookupStatus, type Lookups, lookupNews } from '../../../../lib/companies.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
@@ -33,7 +33,7 @@ export function Screen() {
     consider({
       title: 'Disconnect Companies House?',
       about:
-        'The key and every answer are deleted at once. In a recipe that asks for company age and overdue accounts, those facts count as unknown from now on. Versions you have trained keep what they learned.',
+        'The key and every answer are deleted at once. In a recipe that asks for company age and overdue accounts, those facts count as unknown from now on. Versions you have trained, and the datasets they learned from, stay as they are.',
       yes: 'Disconnect',
       danger: true,
       work: async () => {
@@ -70,6 +70,7 @@ export function Screen() {
         }
       >
         <div className="stack sm">
+          <LookupStatus state={companies} />
           {companies ? (
             <>
               {news && <Message tone={news.tone}>{news.text}</Message>}
@@ -81,7 +82,7 @@ export function Screen() {
                 )}{' '}
                 {companies.known > 0
                   ? `Answers about ${number(companies.known)} ${companies.known === 1 ? 'company' : 'companies'} are kept.`
-                  : 'Nothing has been asked yet. Switch on “Company age and overdue accounts” in the recipe.'}
+                  : 'No answers yet. ChurnGrid asks once “Company age and overdue accounts” is on in the recipe. That step is there when your main table has a column of company numbers.'}
               </p>
               <p className="muted small">
                 Key added by {companies.person} on {day(companies.at)}. It is encrypted and never shown again.
@@ -93,8 +94,8 @@ export function Screen() {
             </p>
           )}
           <p className="muted small">
-            Only company numbers are sent, never names or amounts, and only for a recipe that asks. Each answer is kept
-            for 30 days at most.
+            Only company numbers are sent, never names or amounts, and only once a recipe asks for these facts. Each
+            answer is kept for 30 days at most.
           </p>
         </div>
       </Card>
@@ -130,7 +131,7 @@ function KeyDialog(props: {
       open={props.open}
       onClose={busy ? undefined : props.onClose}
       title={props.replacing ? 'Replace the key' : 'Connect Companies House'}
-      about="ChurnGrid asks with a key of your own. It is free."
+      about="ChurnGrid asks with your organisation’s own key. The key is free."
       footer={
         <>
           <Button disabled={busy} onClick={props.onClose}>
@@ -153,9 +154,10 @@ function KeyDialog(props: {
         }}
       >
         {message && <Message tone="bad">{message}</Message>}
+        <p>If a recipe already asks for these facts, company numbers are sent as soon as the key is accepted.</p>
         <ol>
           <li>
-            Sign in at{' '}
+            Sign in, or register, at{' '}
             <a href="https://developer.company-information.service.gov.uk" target="_blank" rel="noreferrer">
               Companies House for developers
             </a>

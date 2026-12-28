@@ -154,6 +154,22 @@ describe('what the register cannot say', () => {
     const closed = judge(company({ closed: '2026-05-01' }), years(2015, 2025), true, TODAY);
     expect([at(closed, '2026-05-01'), at(closed, '2026-05-02')]).toEqual([false, null]);
   });
+  it('knows accounts that were never filed as late until the company closed, as for one that is still there', () => {
+    const last = { last: '2023-12-31', due: null, overdue: false };
+    const gone = judge(company({ closed: '2026-06-01', accounts: last }), years(2015, 2023), true, TODAY);
+    const here = judge(
+      company({ accounts: { ...last, due: '2025-09-30', overdue: true } }),
+      years(2015, 2023),
+      true,
+      TODAY,
+    );
+    for (const day of ['2024-05-01', '2025-09-30', '2025-10-01', '2026-06-01'])
+      expect([day, at(gone, day)]).toEqual([day, at(here, day)]);
+    expect(at(gone, '2026-06-02')).toBeNull();
+    // Never filed any, and closed after they were due
+    const none = company({ closed: '2018-01-01', accounts: { last: null, due: null, overdue: false } });
+    expect(judge(none, [], true, TODAY).late).toEqual([{ from: '2017-03-11', until: '2018-01-01' }]);
+  });
   it('is not late for a company that is too young to have filed any', () => {
     const young = { created: '2026-02-01', accounts: { last: null, due: '2027-11-01', overdue: false } };
     expect(judge(company(young), [], true, TODAY)).toMatchObject({ from: '2026-02-01', until: '2027-11-01', late: [] });

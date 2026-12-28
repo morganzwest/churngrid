@@ -1,6 +1,6 @@
 import type { DataMap, FilePass, NameLinks, Prepared, Recipe } from '@churngrid/contract';
 import { asc, inArray, schema, type Tx } from '@churngrid/db';
-import { companyFacts } from '@churngrid/enrich';
+import { companyFacts, companyNumber } from '@churngrid/enrich';
 import { linksIn, newest, tableNames } from '@churngrid/maps';
 import { CannotDo } from '@churngrid/queue';
 import { goal, usedOf } from '@churngrid/settings';
@@ -10,6 +10,7 @@ const { snapshots } = schema;
 const HOUR = 3600;
 /** As in the contract. */
 const MOST_COPIES = 36;
+const MOST_COMPANIES = 100_000;
 
 /** Times are UK time until a workspace has a setting for it (FR-45). */
 export const dayOf = (at: Date) => at.toLocaleDateString('sv-SE', { timeZone: 'Europe/London' });
@@ -42,13 +43,14 @@ function nextDate(day: string): number {
 /** Tables that a map takes rows from, the main one first. */
 export const tablesOf = (map: DataMap) => [map.main, ...map.joins.filter((j) => j.on).map((j) => j.table)];
 
-/** The column with the company numbers, while a recipe asks Companies House about them (FR-140). */
+/** The column with the company numbers, while a recipe asks Companies House about them (FR-57). */
 export const asksAbout = (recipe: Recipe | null | undefined): string | undefined =>
   recipe?.steps.flatMap((s) => (s.kind === 'companies' && s.on ? [s.column] : []))[0];
 
 /**
  * Every company number that a recipe looks at, as the table writes it. From each copy that facts are worked out from:
- * clients that have left may only be in the older ones, and "unknown" for all of those would give away who left.
+ * clients that have left may only be in the older ones, and "unknown" for all of those would give away who left. A column
+ * can hold anything, so only what can be a number is kept in memory.
  */
 export async function numbersIn(
   o: Pick<Parts, 'db' | 'store'>,
@@ -61,9 +63,11 @@ export async function numbersIn(
   // A column can be younger than the first copies
   const places = (await Promise.all(manifests)).filter((m) => m.columns.some((c) => c.name === column)).map(placeOf);
   const found = new Set<string>();
-  for await (const row of new Copies(o.store).each(tenant, places, [column])) {
-    const value = row[column];
-    if (value !== null && value !== undefined) found.add(String(value));
+  for await (const row of new Copies(o.store, 0).each(tenant, places, [column])) {
+    const value = String(row[column] ?? '');
+    if (value.length > 40 || !companyNumber(value)) continue;
+    found.add(value);
+    if (found.size === MOST_COMPANIES) break;
   }
   return found;
 }

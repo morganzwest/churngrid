@@ -587,6 +587,9 @@ importers:
       '@churngrid/enrich':
         specifier: workspace:*
         version: link:../enrich
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
       '@churngrid/maps':
         specifier: workspace:*
         version: link:../maps

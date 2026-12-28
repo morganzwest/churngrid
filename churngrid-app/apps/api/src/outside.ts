@@ -13,7 +13,7 @@ const mayTry = ({ tenant }: Place) => {
       wait,
     });
 };
-/** Services outside ChurnGrid that a workspace can switch on, each with its own key (FR-139, FR-140). */
+/** Services outside ChurnGrid that a workspace can switch on, each with its own key (FR-57). */
 export const outside: Record<string, Route<unknown>> = {
   'GET /outside': route('read', nothing, async ({ auth, enrich }, place) => {
     const { companies } = await enrich.page(inside(place));

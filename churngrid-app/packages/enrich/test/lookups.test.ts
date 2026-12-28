@@ -3,7 +3,7 @@ import type { Fault } from '@churngrid/contract';
 import { eq, schema, sql, type Tenant } from '@churngrid/db';
 import { Outside } from '@churngrid/egress';
 import { read } from '@churngrid/ledger';
-import { Worker } from '@churngrid/queue';
+import { enqueue, Worker } from '@churngrid/queue';
 import {
   COMPANIES_HOUSE_HOST,
   makeTenant,
@@ -20,8 +20,8 @@ import {
   companyMark,
   Enrich,
   LOOKUPS,
-  lookUp,
   lookupState,
+  lookups,
   lookupsDue,
   queueLookups,
 } from '../src/index.ts';
@@ -34,6 +34,7 @@ let parts: { db: TestDatabase['db']; vault: Vault; outside: Outside };
 let enrich: Enrich;
 let worker: Worker;
 let harbour: Required<Tenant>;
+let broken = false;
 /** What the tables of each workspace hold. */
 const written = new Map<string, string[]>();
 beforeAll(async () => {
@@ -47,7 +48,10 @@ beforeAll(async () => {
     db: t.db,
     pollMs: 20,
     handlers: {
-      [LOOKUPS]: { run: (work) => lookUp(parts, work, async () => written.get(work.tenant.workspaceId) ?? []) },
+      [LOOKUPS]: lookups(parts, async (tenant) => {
+        if (broken) throw new Error('The store does not answer');
+        return written.get(tenant.workspaceId) ?? [];
+      }),
     },
   }).start();
 });
@@ -57,6 +61,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   harbour = await makeTenant(t.db);
+  broken = false;
   house.companies.clear();
   house.asked.length = 0;
   house.fault = undefined;
@@ -117,7 +122,7 @@ it('asks by number and nothing else, once for each company, and gives the answer
   await switchOn();
   house.asked.length = 0;
   await quiet();
-  expect(house.asked.map((a) => a.replace(/\?.*/, ''))).toEqual([
+  expect(house.asked.map((a) => a.replace(/\?.*/, '')).sort()).toEqual([
     'GET /company/01234567',
     'GET /company/01234567/filing-history',
     'GET /company/SC123456',
@@ -144,7 +149,7 @@ it('asks by number and nothing else, once for each company, and gives the answer
   expect(said).toHaveLength(3);
   expect((await enrich.page(harbour)).companies).toMatchObject({ known: 2, left: 0, asking: false, problem: null });
 
-  // Nothing is asked twice, and nobody else sees any of it
+  // Nothing is asked twice, nobody waits while there is nothing to ask, and nobody else sees any of it
   const mark = await inside((tx) => companyMark(tx));
   house.asked.length = 0;
   await inside((tx) => queueLookups(tx, harbour));
@@ -164,7 +169,7 @@ it('keeps the key sealed, and tries it before it is kept', async () => {
   expect(await enrich.page(harbour)).toEqual({ companies: null });
   await switchOn();
   await switchOn();
-  expect(await trail()).toEqual(['Companies House key replaced', 'Companies House switched on']);
+  expect(await trail()).toEqual(['Companies House key replaced', 'Companies House connected']);
   const everything = await t.asAdmin(async (admin) =>
     JSON.stringify([
       await admin`select * from churngrid.outside_services where org_id = ${harbour.orgId}`,
@@ -183,6 +188,7 @@ it('stops when it has asked too much, keeps what it has, and goes on later', asy
   await settled();
   await t.asAdmin((admin) => admin`delete from churngrid.company_answers where org_id = ${harbour.orgId}`);
   house.allows = 49;
+  await waited();
   await inside((tx) => queueLookups(tx, harbour, true));
   await expect
     .poll(async () => (await enrich.page(harbour)).companies, { timeout: 20_000 })
@@ -264,6 +270,80 @@ it('goes past a company that nobody can answer about', async () => {
   );
 });
 
+it('takes several companies in a row that it cannot read for a fault over there', async () => {
+  const numbers = ['01234567', '01234568', '01234569', '01234570'];
+  holds(...numbers);
+  for (const number of numbers) house.companies.set(number, 418);
+  await switchOn();
+  await expect
+    .poll(async () => (await enrich.page(harbour)).companies, { timeout: 20_000 })
+    .toMatchObject({ known: 0, left: 4, problem: 'away' });
+});
+
+it('asks nothing twice when two jobs start together, and neither keeps the other waiting', async () => {
+  await switchOn();
+  await settled();
+  holds(...Array.from({ length: 12 }, (_, n) => String(7_000_000 + n)));
+  house.asked.length = 0;
+  await inside(async (tx) => {
+    await enqueue(tx, harbour, { kind: LOOKUPS });
+    await enqueue(tx, harbour, { kind: LOOKUPS });
+  });
+  await quiet();
+  expect(house.asked).toHaveLength(24);
+  expect(await facts()).toHaveLength(12);
+});
+
+it('stops at once when it is given another key, and the other key does the rest', async () => {
+  holds(...Array.from({ length: 30 }, (_, n) => String(8_000_000 + n)));
+  await switchOn();
+  await expect.poll(() => house.asked.length, { timeout: 20_000, interval: 2 }).toBeGreaterThan(6);
+  await switchOn();
+  await quiet();
+  expect(await facts()).toHaveLength(30);
+  // Two tries, two for each company, and what was thrown away with the old key
+  expect(house.asked.length).toBeLessThan(2 + 60 + 2 * 21);
+});
+
+it('leaves no key behind when one person replaces it and another disconnects', async () => {
+  await switchOn();
+  await Promise.all([switchOn(), enrich.dropCompanies(harbour), switchOn()]);
+  const left = await inside(async (tx) => [
+    await tx.$count(schema.outsideServices),
+    await tx.$count(schema.sealedValues),
+  ]);
+  expect(left[1]).toBe(left[0]);
+  await quiet();
+});
+
+it('says that there are new answers when a job stopped before it could', async () => {
+  holds('01234567');
+  await switchOn();
+  await quiet();
+  const mark = await inside((tx) => companyMark(tx));
+  await t.asAdmin(
+    (admin) => admin`update churngrid.outside_services set answered_at = null where org_id = ${harbour.orgId}`,
+  );
+  await inside((tx) => queueLookups(tx, harbour));
+  await quiet();
+  expect(mark).not.toBeNull();
+  expect(await inside((tx) => companyMark(tx))).not.toBeNull();
+});
+
+it('tries again later when something broke over here', async () => {
+  holds('01234567');
+  await switchOn();
+  await quiet();
+  broken = true;
+  await inside((tx) => enqueue(tx, harbour, { kind: LOOKUPS, mostTries: 1 }));
+  await expect
+    .poll(
+      () => inside(async (tx) => (await tx.select().from(schema.jobs)).filter((j) => j.runAfter > new Date()).length),
+      { timeout: 20_000 },
+    )
+    .toBe(1);
+});
+
 it('asks again before an answer is 30 days old, and forgets it after that', async () => {
   holds('01234567', '01234568');
   await switchOn();
@@ -282,6 +362,14 @@ it('asks again before an answer is 30 days old, and forgets it after that', asyn
   await lookupsDue(t.db, new AbortController().signal);
   await expect.poll(() => house.asked.length, { timeout: 20_000 }).toBe(4);
   await quiet();
+  // Not about one that is in no table any more, and that one is forgotten
+  holds('01234567');
+  house.asked.length = 0;
+  await older(28);
+  await lookupsDue(t.db, new AbortController().signal);
+  await expect.poll(() => house.asked.length, { timeout: 20_000 }).toBe(2);
+  await quiet();
+  expect((await enrich.page(harbour)).companies?.known).toBe(1);
   await older(31);
   expect(await facts()).toEqual([]);
   house.fault = 503;
@@ -301,7 +389,7 @@ it('takes the key and the answers away when it is switched off, and uses nothing
   expect(
     await inside(async (tx) => [await tx.$count(schema.companyAnswers), await tx.$count(schema.sealedValues)]),
   ).toEqual([0, 0]);
-  expect((await trail())[0]).toBe('Companies House switched off');
+  expect((await trail())[0]).toBe('Companies House disconnected');
   house.asked.length = 0;
   await inside((tx) => queueLookups(tx, harbour));
   await settled();

@@ -11,6 +11,7 @@
     "@churngrid/db": "workspace:*",
     "@churngrid/egress": "workspace:*",
     "@churngrid/enrich": "workspace:*",
+    "@churngrid/ledger": "workspace:*",
     "@churngrid/maps": "workspace:*",
     "@churngrid/queue": "workspace:*",
     "@churngrid/settings": "workspace:*",

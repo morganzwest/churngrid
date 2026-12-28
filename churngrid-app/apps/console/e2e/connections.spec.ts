@@ -66,16 +66,18 @@ test('Companies House is connected with a key, asked by a recipe, and disconnect
     .fill(await key(page));
   await dialog(page).getByRole('button', { name: 'Connect' }).click();
   await expect(page.getByText('Connected', { exact: true })).toBeVisible(slow);
-  await expect(page.getByText('Nothing has been asked yet.')).toBeVisible();
+  await expect(page.getByText('No answers yet.')).toBeVisible();
   await looksRight(page);
 
   // Nothing leaves before somebody has said so
   await page.goto(`${base}/recipe`);
   await step.click();
   await expect(dialog(page)).toContainText('Send company numbers to Companies House?');
+  await expect(dialog(page)).toContainText('the column “Company Number”');
   await looksRight(page);
   await dialog(page).getByRole('button', { name: 'Switch on' }).click();
   await expect(step).toBeChecked();
+  await expect(page.getByText('Company numbers are already being sent')).toBeVisible();
   await page.getByRole('button', { name: 'Show Company age and overdue accounts' }).click();
   await expect(dialog(page).getByRole('table').first()).toBeVisible(slow);
   await looksRight(page);
@@ -89,6 +91,6 @@ test('Companies House is connected with a key, asked by a recipe, and disconnect
   await dialog(page).getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByText('Nothing is sent to Companies House.')).toBeVisible();
   await page.goto(`${base}/recipe`);
-  await expect(page.getByText('Companies House is not connected any more')).toBeVisible();
+  await expect(page.getByText('Companies House is not connected, so')).toBeVisible();
   await looksRight(page);
 });

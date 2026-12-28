@@ -1,10 +1,10 @@
 import { Fault } from '@churngrid/contract';
-import { eq, schema, type Tx } from '@churngrid/db';
+import { eq, ne, schema, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { CompaniesHouse, NoAnswer } from './companies-house.ts';
 import { type EnrichParts, type LookupState, lookupState, queueLookups, service, type Workspace } from './lookups.ts';
 
-const { companyAnswers, outsideServices, workspaces } = schema;
+const { companyAnswers, outsideServices, recipeAnswers, workspaces } = schema;
 export interface OutsidePage {
   /** Null while it is switched off. */
   companies: (LookupState & { person: string; at: Date; known: number }) | null;
@@ -38,7 +38,7 @@ export class Enrich {
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
       if (error.why === 'refused')
-        throw wrong('Companies House does not accept this key. Check that it is a REST key for the live service.');
+        throw wrong('Companies House does not accept this key. Check that it is a REST key for the live environment.');
       if (error.why === 'unclear')
         throw wrong('Companies House gave an answer that ChurnGrid cannot read. Check the key, then try again.');
       // Too many questions just now says nothing against the key
@@ -49,13 +49,13 @@ export class Enrich {
       const { orgId, workspaceId } = tenant;
       // One at a time, or two could both find it switched off
       await tx.select().from(workspaces).where(eq(workspaces.id, workspaceId)).for('no key update');
-      const old = await service(tx);
+      const old = await service(tx, true);
       const sealed = await this.#o.vault.seal(tx, tenant, 'connection.key', key);
       const now = { key: sealed, person: tenant.actor.id, createdAt: new Date(), problem: null, restUntil: null };
       if (old) await tx.update(outsideServices).set(now).where(eq(outsideServices.kind, 'companies'));
       else await tx.insert(outsideServices).values({ orgId, workspaceId, kind: 'companies', ...now });
       if (old) await this.#o.vault.discard(tx, old.key);
-      await tell(tx, tenant, old ? 'Companies House key replaced' : 'Companies House switched on');
+      await tell(tx, tenant, old ? 'Companies House key replaced' : 'Companies House connected');
       await queueLookups(tx, tenant, true);
     });
   }
@@ -67,8 +67,10 @@ export class Enrich {
       if (!old) return;
       await tx.delete(outsideServices).where(eq(outsideServices.kind, 'companies'));
       await tx.delete(companyAnswers);
+      // The looks at a recipe show them too
+      await tx.delete(recipeAnswers).where(ne(recipeAnswers.look, 'steps'));
       await this.#o.vault.discard(tx, old.key);
-      await tell(tx, tenant, 'Companies House switched off');
+      await tell(tx, tenant, 'Companies House disconnected');
     });
   }
 }

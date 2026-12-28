@@ -7,10 +7,15 @@ const LETTERS = new Set(
 
 /**
  * A company number as the register writes it, or null for anything else. Only what this gives is ever sent. Tables often
- * lose the zeros in front. With fewer than five digits it is more likely to be something else.
+ * lose the zeros in front, or write 1234567.0. With fewer than five digits it is more likely to be something else, and so
+ * is one with anything between its digits, such as a date, a sort code or a telephone number.
  */
 export function companyNumber(written: string): string | null {
-  const text = written.toUpperCase().replace(/[\s.-]/g, '');
+  const text = written
+    .trim()
+    .toUpperCase()
+    .replace(/^(\d+)\.0+$/, '$1')
+    .replace(/^([A-Z]+)[\s.-]+/, '$1');
   if (/^\d{5,8}$/.test(text)) return text.padStart(8, '0');
   const [, letters = '', digits = ''] = /^([A-Z]{2})(\d{3,6})$/.exec(text) ?? [];
   if (LETTERS.has(letters)) return letters + digits.padStart(6, '0');

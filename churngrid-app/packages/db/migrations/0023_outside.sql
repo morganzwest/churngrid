@@ -57,9 +57,10 @@ grant select (org_id, workspace_id, asked_at, again_at), delete on churngrid.com
 create function churngrid.companies_due(p_most integer) returns table (org_id text, workspace_id text)
 language sql stable security definer set search_path = pg_catalog as $$
   select s.org_id, s.workspace_id from churngrid.outside_services s
-   where s.kind = 'companies' and s.problem is distinct from 'refused' and exists (
-     select from churngrid.company_answers a
-      where a.org_id = s.org_id and a.workspace_id = s.workspace_id and a.again_at <= now())
+    join churngrid.company_answers a on a.org_id = s.org_id and a.workspace_id = s.workspace_id
+   where s.kind = 'companies' and s.problem is distinct from 'refused' and a.again_at <= now()
+   group by s.org_id, s.workspace_id
+   order by min(a.again_at)
    limit p_most
 $$;
 create function churngrid.companies_tidy() returns void

@@ -32,6 +32,8 @@ export interface RecipeStep {
   why: string;
   /** The step that joins its table, when that is off. */
   without: string | null;
+  /** The column whose values are sent to Companies House. */
+  column: string | null;
 }
 /** One choice of a person: a switch, or what one spelling becomes. Null brings back what was suggested for it. */
 export type RecipeChange = { step: string; on: boolean } | { step: string; was: string; becomes: string | null };

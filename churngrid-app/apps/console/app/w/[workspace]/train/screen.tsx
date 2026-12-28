@@ -18,7 +18,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, keepFocus, Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
-import { lookupNews } from '../../../../lib/companies.ts';
+import { LookupStatus, lookupNews } from '../../../../lib/companies.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
@@ -107,6 +107,7 @@ export function Screen() {
         {looking && ' You can look at it here, but not train.'}
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
+      <LookupStatus state={page.companies} />
       {page.drafts && (
         <Message tone="info">
           There are unsaved changes in the data map or the recipe. Training uses the saved versions.
@@ -301,7 +302,8 @@ function Ready(props: {
             </Empty>
           ) : waits ? (
             <Empty icon={Turning} title="Waiting for Companies House">
-              Every record is checked once its answers are there.
+              The data is checked after that. You can leave this page meanwhile. To train without these facts, switch
+              the step off in the recipe and save it.
             </Empty>
           ) : (
             <Empty icon={Turning} title="Checking every record">

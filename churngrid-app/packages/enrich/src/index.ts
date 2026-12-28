@@ -6,9 +6,10 @@ export {
   LOOKUPS,
   type LookupState,
   type Lookups,
-  lookUp,
   lookupState,
+  lookups,
   lookupsDue,
   queueLookups,
 } from './lookups.ts';
+export { companyNumber } from './numbers.ts';
 export { Enrich, type OutsidePage } from './services.ts';

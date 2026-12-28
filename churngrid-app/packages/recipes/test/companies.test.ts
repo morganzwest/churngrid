@@ -1,5 +1,6 @@
 import { schema } from '@churngrid/db';
 import { queueLookups } from '@churngrid/enrich';
+import { read } from '@churngrid/ledger';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { csv } from '../../maps/test/start.ts';
 import { fault, looked, send, settled, type Workspace } from '../../sources/test/start.ts';
@@ -69,6 +70,8 @@ it('asks only once somebody has connected it and switched the step on, and then 
   });
   await change(true);
   await quiet(who);
+  const trail = await a.s.t.db.withTenant(who, (tx) => read(tx));
+  expect(trail[0]).toMatchObject({ type: 'connection.changed', text: 'Company facts switched on in the draft recipe' });
   expect(new Set(asked())).toEqual(
     new Set(
       clients.flatMap(([, , number]) =>

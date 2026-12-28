@@ -1,7 +1,7 @@
 import { Described, FactsPreview, type Recipe, Shown } from '@churngrid/contract';
 import { and, desc, eq, inArray, ne, schema, sql, type Tx } from '@churngrid/db';
 import type { Inside, Outside } from '@churngrid/egress';
-import { LOOKUPS, lookUp, queueLookups } from '@churngrid/enrich';
+import { LOOKUPS, lookups, queueLookups } from '@churngrid/enrich';
 import { matching, copied as recount } from '@churngrid/maps';
 import { CannotDo, enqueue, type Handler, type Work } from '@churngrid/queue';
 import { dropDraft, holdDraft, keepDraft, live, mapsOf, readDraft, save } from '@churngrid/settings';
@@ -235,5 +235,5 @@ export const allWork = (o: WithEngine, next: Copied = async () => {}): Record<st
   }),
   ...matching(o),
   [KIND]: recipe(o),
-  [LOOKUPS]: { run: (work) => lookUp(o, work, () => wanted(o, work.tenant)) },
+  [LOOKUPS]: lookups(o, (tenant) => wanted(o, tenant)),
 });

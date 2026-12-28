@@ -99,6 +99,12 @@ export function StepLook(props: {
         <Problem problem={problem} look={look} />
         {!found && !problem && <Moment />}
         {found && <Effect {...props} shown={found} about={about} failed={problem !== ''} />}
+        {outside && found && (
+          <p className="muted small">
+            Unknown means that there is no usable number, or that Companies House could not say. Charities and some
+            others file their accounts elsewhere.
+          </p>
+        )}
       </div>
     </Dialog>
   );
