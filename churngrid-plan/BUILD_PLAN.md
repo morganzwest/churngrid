@@ -152,9 +152,9 @@ These could not be confirmed from public documentation. Each has a task that set
 | Whether HubSpot signs workflow actions with version 2 only, as documented, or with version 3 too | Version 2 holds no time, so an old request cannot be told from a new one | Check version 3 when it is there and version 2 otherwise. The callback ID stops a repeat (FR-136) | T8.1 |
 | How long Jev keeps text, and whether it has a UK or EU region. Its public pages name neither. There is a processing agreement, and keeping nothing can be agreed on request (`docs/JEV.md` of `churngrid-app`) | Whether personal text may be sent at all | Off by default. Text is masked. The switch says plainly where text goes | T8.6 |
 | How well Jev's stated confidence matches reality | Whether it can be used as a fact | Use the likeliest answer as the fact, show its probability when a question is tried, and let the leak and value checks judge the result | T8.6 |
-| Whether QuickBooks and Sage offer a read-only permission | ChurnGrid may be given more than it needs. QuickBooks' public pages show none. Sage's are unclear | The connector contains no code that can write, and the guard allows only reading calls to those addresses | T8.8 |
-| Xero's exact read-only permission names, and how long each company's tokens last | Connections could stop, or ask for too much | Ask for invoices and contacts only, store a replaced refresh token every time, tell someone as soon as a connection ends | T8.8 |
-| Current call limits and prices of all three | A first copy of many years of invoices could take days, or cost money | Work to the limits in 6.1, read changes only, and show the expected time before starting | T8.8 |
+| Whether QuickBooks and Sage offer a read-only permission | ChurnGrid may be given more than it needs. QuickBooks' public pages show none. Sage's are unclear | The connector contains no code that can write, and only reading calls leave for those addresses | T8.8 |
+| Xero's exact read-only permission names, and how long each company's tokens last | Connections could stop, or ask for too much | Ask to read invoices and contacts only, store a replaced refresh token every time, look once a day whether the approval still stands, and say so on the source as soon as it does not. What the documentation says is in `docs/ACCOUNTING.md` of `churngrid-app` | T8.8 |
+| Current call limits and prices of all three | A first copy of many years of invoices could take days, or cost money | Work to the limits in 6.1. Invoices come a thousand to a call, so a first copy of 100,000 takes a hundred calls and minutes, not days | T8.8 |
 
 ### 2.5 Not in version 1
 
@@ -398,7 +398,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 | Amazon S3 or compatible | A read-only role with an external ID (AWS), or access keys for R2 and MinIO | List under a folder, read new or changed objects | CSV, TSV, JSON Lines, Parquet, XLSX |
 | Upload a file | – | Resumable chunks up to 5 GB | XLSX, CSV, TSV, Parquet, JSON Lines |
 | HubSpot | OAuth, as a HubSpot app | Batch read, then changed-since search | Companies, deals, contacts and tickets, with the links between them |
-| Xero | OAuth, approved inside Xero | Sales invoices, then changed-since | [Xero's limits](https://developer.xero.com/faq/limits): 60 calls a minute and 5 at once for each company, and 1,000 or 5,000 a day by plan. New apps ask for [invoices only](https://developer.xero.com/faq/granular-scopes) |
+| Xero | OAuth, approved inside Xero | All sales invoices each time, a thousand to a call, so that none that was changed or removed is missed | [Xero's limits](https://developer.xero.com/faq/limits): 60 calls a minute and 5 at once for each company, and 1,000 or 5,000 a day by plan. New apps ask for [invoices only](https://developer.xero.com/faq/granular-scopes) |
 | QuickBooks Online | OAuth, approved inside QuickBooks | Sales invoices, then its change feed | Its public pages show no read-only permission, see 2.4 |
 | Sage Accounting | OAuth, approved inside Sage | Sales invoices, then changed-since | Tokens last minutes, so renewal is constant. Permission to be confirmed, see 2.4 |
 
@@ -407,8 +407,8 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 - **FR-34** Credentials are written once, sealed (SEC-10) and never shown again. Editing a source means entering them again.
 - **FR-35** The Connections page lists the fixed addresses ChurnGrid connects from, for the customer's firewall.
 - **FR-36** ChurnGrid never accepts SQL from a user. Table and column names come from the database's own catalogue and are quoted by the driver.
-- **FR-139** **Accounting systems** are approved in the accounting system itself, so no password or key is typed into ChurnGrid. It reads sales invoices only: who, how much, when due and when paid. It never reads bank details, payroll, bills or journals, and holds no code that can write. The approval can be withdrawn from either side, and ChurnGrid notices within a day.
-- **FR-140** All three arrive as the same table, **Sales invoices** (contact, invoice number, invoice date, due date, paid date, amount, status), so one recipe works with any of them. Contacts rarely carry the client's ID, so they are matched on a shared number where there is one, and otherwise by name with a person's approval (FR-114 to FR-116).
+- **FR-139** **Accounting systems** are approved in the accounting system itself, so no password or key is typed into ChurnGrid. It copies sales invoices only: who, how much, when due and when paid, and the number the firm gave each contact. A service may send more with a contact, such as its address. That is thrown away at once and never stored. It never asks for payroll, bills or journals, and holds no code that can write. The approval can be withdrawn from either side, and ChurnGrid notices within a day. Whoever runs an installation makes its own app at each service, and one that has none says so.
+- **FR-140** All three arrive as the same table, **Sales invoices** (contact and its number, invoice number, invoice date, due date, paid date, amount, currency, paid or not), so one recipe works with any of them. Contacts rarely carry the client's ID, so they are matched on a shared number where there is one, and otherwise by name with a person's approval (FR-114 to FR-116).
 
 ### 6.2 Reading files safely
 
@@ -874,7 +874,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `reports` | Monthly reports: month, address, fingerprint, version, who made it, and when a record was erased from it |
 | `api_keys`, `webhooks`, `webhook_calls` | Outside access. Keys as hashes, secrets and addresses sealed |
 | `hubspot_connections`, `hubspot_maps`, `hubspot_calls` | HubSpot account, record type to question, and log |
-| `accounting_connections` | Xero, QuickBooks and Sage: company, sealed tokens, when each ends |
+| `approval_trips` | Somebody on their way to approve ChurnGrid in an accounting system, for half an hour. The approval itself is a row of `connections`: company, sealed tokens, when it is looked at next |
 | `outside_services`, `jev_answers`, `jev_spend`, `company_answers` | Jev and Companies House: sealed key, limit, spend and kept answers |
 | `ledger_entries`, `ledger_heads` | The audit chains |
 | `erasures`, `suppressed_ids` | Erasure requests, and keyed hashes of IDs that must not come back |
@@ -1168,7 +1168,7 @@ What is worth protecting: customer rows, source credentials, model bundles, the 
 | **T-21** | A compromised dependency | SEC-35. No way out from the engine | Planted package that calls home | Zero-day in the outer layer |
 | **T-22** | Rows attached to the wrong client, by a careless match or by a name typed to look like another client's | FR-114 to 116. No match by name without a person, no guessing between two, every decision named and reversible | Tables with colliding IDs, look-alike names and shared names | A person approving in haste. The client page shows which spellings were matched |
 | **T-23** | A digest reaches the wrong person, or is forwarded | FR-149, 159. Active members only, checked again as it is sent. Nobody gets the list of a name that two members have, also when one is suspended. IDs instead of names if chosen. The link needs a sign-in | Someone suspended between choosing and sending, two people with one name, hostile client names | What was in an email that was already sent. Somebody blocked only at the company sign-on, without a directory, stays active here until they are suspended |
-| **T-24** | A stolen accounting connection is used to read or change the books | FR-139, SEC-10. Fewest permissions offered, tokens sealed, no writing code, and the guard allows only reading calls | A stand-in server that records any call that would write | QuickBooks and Sage may grant more than ChurnGrid uses. Withdrawing it in the accounting system ends it at once |
+| **T-24** | A stolen accounting connection is used to read or change the books | FR-139, SEC-10. Fewest permissions offered, tokens sealed, no writing code, and the one way out of ChurnGrid refuses any other call to those addresses before it is sent. The guard cannot see it, because it is encrypted | A stand-in server that records any call that would write | QuickBooks and Sage may grant more than ChurnGrid uses. Withdrawing it in the accounting system ends it at once |
 
 ---
 
@@ -1848,7 +1848,7 @@ Tests: stand-in service. Deps: T3.5, T0.7.
 
 **T8.8 · Xero, QuickBooks and Sage · L**
 Goal: settle the accounting rows of 2.4 in test companies, then FR-139 and FR-140. Split into three pull requests.
-Accept: each passes the shared connector tests. A call that would write is refused by the guard. Withdrawing approval in the accounting system is noticed within a day. A first copy keeps within each system's limits.
+Accept: each passes the shared connector tests. A call that would write is refused before it leaves. Withdrawing approval in the accounting system is noticed within a day. A first copy keeps within each system's limits.
 Tests: stand-in servers with limits, paging and expiring tokens. Deps: T2.6, T0.7. A person has to create the test companies.
 
 ### Phase 9: Company sign-on, watching and privacy

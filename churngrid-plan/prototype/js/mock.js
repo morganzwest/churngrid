@@ -79,16 +79,14 @@
     for (const o of OTHERS) add(o, now - 400, now); rows.sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0);
     return { cols: ['call_id', 'company', 'called_on', 'minutes', 'result'], rows };
   }
-  /* Sales invoices as each accounting service hands them over, with the customer copied on to every invoice. They bill the same
-     made-up companies, but name them in their own way: Xero by account number, Sage by a reference, QuickBooks only by name. */
+  /* Sales invoices, as the same table whichever accounting system they come from, with the customer copied on to every invoice.
+     They bill the same made-up companies, but Xero and Sage know a number for most of them and QuickBooks only a name. */
   function books(type, seed, n) {
-    const u = uni(seed, n), r = rng(seed + 1303), who = new Map(u.clients.map(c => [c[0], c[1]])), blank = new Set(), how = {}, seen = new Set();
+    const u = uni(seed, n), r = rng(seed + 1303), blank = new Set(), how = {}, seen = new Set();
     for (const c of u.clients) { if (seen.has(c[0])) continue; seen.add(c[0]); if (r() < 0.02) blank.add(c[0]); const q = r(); how[c[0]] = q < 0.6 ? c[1] : q < 0.85 ? c[1] + ' Ltd' : c[1] + ' Limited'; }
-    const rows = u.invoices.map((i, k) => { const id = i[1], owed = i[4] === null ? i[5] : 0, no = i[0].slice(4);
-      if (type === 'xero') return [`demo-${(k + 4096).toString(16)}`, 'INV-' + no, how[id], blank.has(id) ? null : id.replace('-', ''), i[2], i[3], i[4], i[5], owed, owed ? 'AUTHORISED' : 'PAID'];
-      if (type === 'sage') return ['SI-' + no, how[id], blank.has(id) ? null : id.toLowerCase(), i[2], i[3], i[4], i[5], owed, owed ? 'Unpaid' : 'Paid'];
-      return [no, how[id], i[2], i[3], i[4], i[5], owed]; });
-    return { xero: { cols: ['invoice_id', 'invoice_number', 'contact_name', 'account_number', 'issued_on', 'due_on', 'paid_on', 'total', 'amount_due', 'status'], rows }, sage: { cols: ['invoice_id', 'contact_name', 'customer_reference', 'issued_on', 'due_on', 'paid_on', 'total', 'outstanding', 'status'], rows }, quickbooks: { cols: ['doc_number', 'customer_name', 'issued_on', 'due_on', 'paid_on', 'total', 'balance'], rows } }[type];
+    const number = id => type === 'quickbooks' || blank.has(id) ? null : type === 'xero' ? id.replace('-', '') : id.toLowerCase();
+    const rows = u.invoices.map((i, k) => [`demo-${(k + 4096).toString(16)}`, 'INV-' + i[0].slice(4), how[i[1]], number(i[1]), i[2], i[3], i[4], i[5], 'GBP', i[4] === null ? 'Unpaid' : 'Paid']);
+    return { cols: ['invoice_id', 'invoice_number', 'contact', 'contact_number', 'invoice_date', 'due_date', 'paid_date', 'amount', 'currency', 'status'], rows };
   }
   root.MOCK = { books, details, calls, universe: uni, reviews, deals, catalogue, COLS, PEOPLE };
 })(typeof window === 'undefined' ? globalThis : window);
