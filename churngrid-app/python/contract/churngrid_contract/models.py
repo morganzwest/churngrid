@@ -88,6 +88,25 @@ class Check4(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
+    code: Literal["others"]
+    level: Literal["stop"]
+    found: Annotated[int, Field(ge=0, le=9007199254740991)]
+    needed: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Check5(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    code: Literal["no_day", "gone"]
+    level: Literal["warn"]
+    found: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Check7(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     code: Literal["no_leak"]
     level: Literal["ok"]
 
@@ -327,6 +346,7 @@ class RelatedItem(Message):
     )
     table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
     rows: Annotated[list[dict[str, float | str | bool | None]], Field(max_length=10000)]
+    until: date_aliased | None = None
 
 
 class UnmatchedItem(RootModel[str]):
@@ -341,6 +361,7 @@ class OneRecord(Message):
     record: dict[str, float | str | bool | None]
     related: Annotated[list[RelatedItem], Field(max_length=50)]
     unmatched: Annotated[list[UnmatchedItem] | None, Field(max_length=50)] = None
+    stored: bool | None = None
 
 
 class Outcome(Message):
@@ -744,23 +765,34 @@ class Writing(Message):
     serial: bool | None = None
 
 
-class Check5(Message):
+class Check6(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    code: Literal["stopped"]
+    level: Literal["warn"]
+    label: Annotated[str, Field(max_length=200)]
+    last: date_aliased
+    leave_out: LeaveOut
+
+
+class Check8(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
     code: Literal["leak_alone"]
-    level: Literal["stop"]
+    level: Literal["warn", "stop"]
     label: Annotated[str, Field(max_length=200)]
     ranked: Annotated[float, Field(ge=0.0, le=1.0)]
     leave_out: LeaveOut
 
 
-class Check6(Message):
+class Check9(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
     code: Literal["leak_filled", "leak_covers"]
-    level: Literal["stop"]
+    level: Literal["warn", "stop"]
     label: Annotated[str, Field(max_length=200)]
     yes: Annotated[float, Field(ge=0.0, le=1.0)]
     rest: Annotated[float, Field(ge=0.0, le=1.0)]
@@ -772,7 +804,7 @@ class Checked(Message):
         extra="forbid",
     )
     checks: Annotated[
-        list[Check1 | Check2 | Check3 | Check4 | Check5 | Check6],
+        list[Check1 | Check2 | Check3 | Check4 | Check5 | Check6 | Check7 | Check8 | Check9],
         Field(max_length=700, min_length=1),
     ]
 
@@ -889,7 +921,7 @@ class DatasetResult(Message):
         extra="forbid",
     )
     checks: Annotated[
-        list[Check1 | Check2 | Check3 | Check4 | Check5 | Check6],
+        list[Check1 | Check2 | Check3 | Check4 | Check5 | Check6 | Check7 | Check8 | Check9],
         Field(max_length=700, min_length=1),
     ]
     dataset: Dataset | None = None

@@ -122,7 +122,8 @@ export const Fact = z
     column: Column.nullable(),
     // The step that works it out, for all others
     step: StepId.nullable(),
-    // For dates before this, only the oldest value held could be used (FR-61). Null when the past is known
+    // Before this day the past of the fact is not known (FR-61). What one record is like now then stands in for it, and
+    // facts that count the rows of a table are unknown. Null when it is known all along
     known_from: Day.nullable(),
   })
   .meta({ id: 'Fact' });
@@ -177,11 +178,20 @@ export const OneRecord = z
     record_id: z.string().min(1).max(200),
     record: z.record(z.string(), Value),
     related: z
-      .array(z.strictObject({ table: TableId, rows: z.array(z.record(z.string(), Value)).max(10_000) }))
+      .array(
+        z.strictObject({
+          table: TableId,
+          rows: z.array(z.record(z.string(), Value)).max(10_000),
+          // The day the rows are as of, when they were read out of a copy. Without it they are as of the day asked about
+          until: Day.optional(),
+        }),
+      )
       .max(50),
     // Tables whose rows cannot be told for this record, such as when nobody approved its name (FR-118). Facts about them
     // are unknown. A table that is in neither list has no rows
     unmatched: z.array(TableId).max(50).optional(),
+    // It was read out of the copies. What is odd about it, such as a fee below zero, is then no reason to refuse it
+    stored: z.boolean().optional(),
   })
   .meta({ id: 'OneRecord' });
 export type OneRecord = z.infer<typeof OneRecord>;

@@ -117,11 +117,24 @@ export const Check = z
     z.strictObject({ code: z.literal('dated'), level: z.enum(['ok', 'warn']) }),
     // Of the rows to learn from, how many are "yes"
     z.strictObject({ code: z.literal('balance'), level: z.enum(['ok', 'warn']), share: z.number().min(0).max(1) }),
+    // Records that did not end in "yes". Without enough of them there is nothing to compare with
+    z.strictObject({ code: z.literal('others'), level: z.literal('stop'), found: count, needed: count }),
+    // Records left out because their outcome has no day, and records that older copies have and the newest one lacks
+    z.strictObject({ code: z.enum(['no_day', 'gone']), level: z.literal('warn'), found: count }),
+    // The rows of a joined table stop some time before its newest copy was made. Later days are not learned from
+    z.strictObject({
+      code: z.literal('stopped'),
+      level: z.literal('warn'),
+      label: Text,
+      last: Day,
+      leave_out: LeaveOut,
+    }),
     z.strictObject({ code: z.literal('no_leak'), level: z.literal('ok') }),
-    // One fact by itself puts a "yes" above a "no" in this share of pairs
+    // One fact by itself puts a "yes" above a "no" in this share of pairs. A leak is a warning when it comes close to the
+    // limit, or when most of the values are from before the outcome already
     z.strictObject({
       code: z.literal('leak_alone'),
-      level: z.literal('stop'),
+      level: z.enum(['warn', 'stop']),
       label: Text,
       ranked: z.number().min(0).max(1),
       leave_out: LeaveOut,
@@ -129,7 +142,7 @@ export const Check = z
     // A column, a table or a detail that is there for one group far more than for the other
     z.strictObject({
       code: z.enum(['leak_filled', 'leak_covers']),
-      level: z.literal('stop'),
+      level: z.enum(['warn', 'stop']),
       label: Text,
       yes: z.number().min(0).max(1),
       rest: z.number().min(0).max(1),
