@@ -287,13 +287,13 @@ export async function namesTouched(tx: Tx, goalId: string): Promise<boolean> {
     .limit(1);
   return one !== undefined;
 }
-/** Of every decision the draft holds, so that a version says which ones it was saved with. */
-export async function namesFingerprint(tx: Tx, goalId: string, map: DataMap): Promise<string | null> {
+/** Of every decision the draft holds, or a version, which says with it which ones it was saved with. */
+export async function namesFingerprint(tx: Tx, goalId: string, map: DataMap, version?: number): Promise<string | null> {
   const hash = createHash('sha256');
   const rows = await tx
     .select({ table: nameLinks.tableId, name: nameLinks.name, record: nameLinks.record })
     .from(nameLinks)
-    .where(and(eq(nameLinks.goalId, goalId), now, aboutIt(map)))
+    .where(and(eq(nameLinks.goalId, goalId), version === undefined ? now : ofVersion(version), aboutIt(map)))
     .orderBy(sql`${nameLinks.tableId} collate "C"`, sql`${nameLinks.name} collate "C"`);
   for (const row of rows) hash.update(`${JSON.stringify([row.table, row.name, row.record])}\n`);
   return rows.length > 0 ? hash.digest('hex') : null;

@@ -59,6 +59,7 @@ export class GoingLive {
       if (version.stage === 'waiting') throw new Fault('not-allowed', 'This version is waiting for approval already.');
       if (version.quality === 'guessing')
         throw new Fault('not-allowed', 'This version is no better than guessing, so it cannot go live.');
+      notOver(version);
       const waits = await secondApproval(tx, tenant);
       if (form.approval && !waits)
         throw new Fault(
@@ -91,6 +92,7 @@ export class GoingLive {
       if (asked.requestedBy === tenant.actor.id)
         throw new Fault('not-allowed', 'A different person has to approve this.');
       await sameLive(tx, goalId, form.seen);
+      notOver(version);
       await decide(tx, asked, { state: 'live', decidedBy: tenant.actor.id });
       await answered(tx, tenant, 'model.approved', asked);
       await say(tx, tenant, goalId, version.number, 'model.approved', 'Approved');
@@ -174,6 +176,7 @@ export class GoingLive {
           id: modelVersions.id,
           number: modelVersions.number,
           stage: modelVersions.stage,
+          replaceBy: modelVersions.replaceBy,
           quality: sql<string>`${modelVersions.result} #>> '{methods,0,quality}'`,
         })
         .from(modelVersions)
@@ -183,7 +186,15 @@ export class GoingLive {
     });
   }
 }
-type Version = Pick<typeof modelVersions.$inferSelect, 'id' | 'number' | 'stage'> & { quality: string };
+type Version = Pick<typeof modelVersions.$inferSelect, 'id' | 'number' | 'stage' | 'replaceBy'> & { quality: string };
+/** It learned from a record that was erased, and the time to replace it is over (FR-154). */
+function notOver({ replaceBy }: Version): void {
+  if (replaceBy && replaceBy <= new Date())
+    throw new Fault(
+      'not-allowed',
+      'This version learned from a record that was erased more than 30 days ago, so it cannot go live any more. Train a new one.',
+    );
+}
 
 export async function secondApproval(tx: Tx, { workspaceId }: Workspace): Promise<boolean> {
   const [row] = await tx

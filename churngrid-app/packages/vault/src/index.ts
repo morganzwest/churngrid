@@ -1,4 +1,12 @@
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto';
 import { newId } from '@churngrid/contract';
 import { and, type Db, desc, eq, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
@@ -15,6 +23,7 @@ export type Purpose =
   | 'webhook.address'
   | 'hubspot.token'
   | 'connection.key'
+  | 'privacy.blocked'
   | 'sso.secret'
   | 'authenticator.key';
 
@@ -31,6 +40,11 @@ const MOST_KEPT = 500;
 const contextOf = (orgId: string, version: number) => JSON.stringify(['churngrid/data-key/v1', orgId, version]);
 const about = (tenant: Tenant, purpose: Purpose, id: string) =>
   Buffer.from(JSON.stringify(['churngrid/sealed/v1', tenant.orgId, tenant.workspaceId ?? null, purpose, id]));
+
+const markOf = (key: Uint8Array, text: string) =>
+  createHmac('sha256', new Uint8Array(hkdfSync('sha256', key, '', 'churngrid/mark/v1', 32)))
+    .update(text)
+    .digest();
 
 export class Vault {
   readonly #now: KeyProvider;
@@ -93,6 +107,16 @@ export class Vault {
     if (salt.length !== 32) throw new CannotOpen();
     const key = await this.#key(tx, orgId, version);
     return new Uint8Array(hkdfSync('sha256', key, salt, `churngrid/file/v1\0${version}\0${path}`, 32));
+  }
+
+  /** Shows that ChurnGrid itself wrote this down, and not somebody who can only write to the database. */
+  async mark(tx: Tx, orgId: string, text: string): Promise<{ version: number; mark: Buffer }> {
+    const { key, version } = await this.#current(tx, orgId);
+    return { version, mark: markOf(key, text) };
+  }
+  async isMarked(tx: Tx, orgId: string, text: string, by: { version: number; mark: Uint8Array }): Promise<boolean> {
+    const made = markOf(await this.#key(tx, orgId, by.version), text);
+    return made.length === by.mark.length && timingSafeEqual(made, by.mark);
   }
 
   /** Makes a new data key for whatever is sealed from now on. Older values still open with theirs. */

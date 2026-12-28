@@ -161,6 +161,16 @@ export const ledgerEntries = churngrid.table('ledger_entries', {
   hash: bytes('hash').notNull(),
 });
 
+export const ledgerStarts = churngrid.table('ledger_starts', {
+  chain: text('chain').primaryKey(),
+  orgId: text('org_id').notNull(),
+  /** The last entry that was cleared, and its fingerprint. */
+  seq: bigint('seq', { mode: 'number' }).notNull(),
+  hash: bytes('hash').notNull(),
+  keyVersion: integer('key_version').notNull(),
+  signature: bytes('signature').notNull(),
+});
+
 export const orgKeys = churngrid.table('org_keys', {
   orgId: text('org_id').notNull(),
   version: integer('version').notNull(),
@@ -578,6 +588,8 @@ export const modelVersions = churngrid.table('model_versions', {
   result: jsonb('result').notNull(),
   person: text('person').notNull(),
   createdAt: when('created_at').defaultNow(),
+  /** It learned from a record that was erased. From this day on it may not be put live (FR-154). */
+  replaceBy: timestamp('replace_by', { withTimezone: true }),
 });
 export const promotions = churngrid.table('promotions', {
   id: text('id').primaryKey(),
@@ -806,4 +818,52 @@ export const singleScores = churngrid.table('single_scores', {
   sent: boolean('sent').notNull(),
   chance: doublePrecision('chance').notNull(),
   answer: jsonb('answer').notNull(),
+});
+
+export const privacyRules = churngrid.table('privacy_rules', {
+  ...inWorkspace,
+  singleDays: integer('single_days').notNull().default(365),
+  runMonths: integer('run_months').notNull().default(24),
+  copyMonths: integer('copy_months').notNull().default(24),
+  trailMonths: integer('trail_months').notNull().default(84),
+  /** The sealed key of the hashes in `suppressed_ids`. */
+  blocked: text('blocked'),
+  /** The day of the last clearing. */
+  done: date('done'),
+});
+export const recordRequests = churngrid.table('record_requests', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  kind: text('kind', { enum: ['export', 'erasure'] }).notNull(),
+  state: text('state', { enum: ['looking', 'ready', 'waiting', 'done', 'failed'] })
+    .notNull()
+    .default('looking'),
+  recordId: text('record_id'),
+  /** As `packages/privacy` made it. */
+  found: jsonb('found'),
+  number: integer('number'),
+  counts: jsonb('counts'),
+  problem: text('problem'),
+  person: text('person').notNull(),
+  jobId: text('job_id'),
+  createdAt: when('created_at').defaultNow(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+});
+/** Keyed hashes of values that meant a record which was erased. */
+export const suppressedIds = churngrid.table('suppressed_ids', {
+  ...inWorkspace,
+  requestId: text('request_id').notNull(),
+  tableId: text('table_id').notNull(),
+  columnName: text('column_name').notNull(),
+  own: boolean('own').notNull(),
+  tidied: boolean('tidied').notNull(),
+  hash: bytes('hash').notNull(),
+});
+/** Copies that are over, while a later one still uses some of their parts. */
+export const oldCopies = churngrid.table('old_copies', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  tables: text('tables').array().notNull(),
 });

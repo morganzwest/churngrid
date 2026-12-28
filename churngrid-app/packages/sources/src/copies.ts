@@ -1,7 +1,7 @@
 import { crc32, zstdDecompressSync } from 'node:zlib';
 import { MOST_PARTS, type Value } from '@churngrid/contract';
 import type { Tenant } from '@churngrid/db';
-import type { Item, Store } from '@churngrid/storage';
+import { type Item, Replaced, type Store } from '@churngrid/storage';
 import { type FileMetaData, parquetMetadataAsync, parquetReadObjects } from 'hyparquet';
 
 export type Row = Record<string, Value>;
@@ -21,6 +21,8 @@ export function partOf(record: string, parts: number): number {
 
 interface Open {
   bytes: number;
+  /** Of this opening, so that nothing kept of a file is taken for a part of the one that replaced it. */
+  number: number;
   until: number;
   meta: FileMetaData;
   read(from: number, to: number): Promise<ArrayBuffer>;
@@ -36,6 +38,7 @@ export class Copies {
   readonly #open = new Map<string, Promise<Open>>();
   readonly #groups = new Map<string, Promise<ArrayBuffer>>();
   #held = 0;
+  #opened = 0;
 
   /** `most` is how many bytes of recently used parts are kept in memory. */
   constructor(store: Store, most = 128 * 1024 * 1024) {
@@ -131,18 +134,24 @@ export class Copies {
   }
 
   /** `passing` is for whoever reads the whole of it once, so nothing of it is kept in memory. */
-  async *#rowsOf(
-    tenant: Required<Tenant>,
-    item: Item,
-    options: {
-      columns?: string[] | undefined;
-      only?: { key: string; wanted: string } | undefined;
-      rows?: { from: number; until: number } | undefined;
-      passing?: boolean;
-    },
-  ): AsyncGenerator<Row[]> {
-    const { columns, only, rows, passing } = options;
+  async *#rowsOf(tenant: Required<Tenant>, item: Item, options: How): AsyncGenerator<Row[]> {
     const name = `${tenant.orgId}/${tenant.workspaceId}/${JSON.stringify(item)}`;
+    let begun = false;
+    try {
+      for await (const rows of this.#rowsIn(tenant, item, name, options)) {
+        begun = true;
+        yield rows;
+      }
+    } catch (error) {
+      // A record was erased from it since it was opened. Half of each would be neither
+      if (!(error instanceof Replaced) || begun) throw error;
+      this.#open.delete(name);
+      yield* this.#rowsIn(tenant, item, name, options);
+    }
+  }
+
+  async *#rowsIn(tenant: Required<Tenant>, item: Item, name: string, options: How): AsyncGenerator<Row[]> {
+    const { columns, only, rows, passing } = options;
     const file = await (passing
       ? this.#file(tenant, item)
       : this.#keep(this.#open, name, () => this.#file(tenant, item)));
@@ -153,7 +162,7 @@ export class Copies {
       if (first < last && (!only || mayHold(group, only.key, only.wanted))) {
         const { from, to } = extent(group);
         const read = () => file.read(from, to);
-        const bytes = await (passing ? read() : this.#group(`${name}/${number}`, read));
+        const bytes = await (passing ? read() : this.#group(`${name}/${file.number}/${number}`, read));
         const found = await parquetReadObjects({
           file: { byteLength: to, slice: (start, end) => bytes.slice(start - from, (end ?? to) - from) },
           metadata: file.meta,
@@ -182,6 +191,7 @@ export class Copies {
     const meta = await parquetMetadataAsync({ byteLength: size, slice }, { initialFetchSize: Math.min(size, END) });
     return {
       bytes: end.length,
+      number: ++this.#opened,
       until: Date.now() + FIVE_MINUTES,
       meta,
       read: async (start: number, stop: number) => exact(await read(start, stop - start)),
@@ -201,16 +211,21 @@ export class Copies {
     try {
       const bytes = await reading;
       this.#held += bytes.byteLength;
+      // What was erased from a file does not stay in memory, even if nobody asks for anything again
+      setTimeout(() => this.#forget(name, bytes), FIVE_MINUTES).unref();
       for (const [other, held] of this.#groups) {
         if (this.#held <= this.#most || other === name) break;
-        this.#groups.delete(other);
-        this.#held -= (await held).byteLength;
+        this.#forget(other, await held);
       }
       return bytes;
     } catch (error) {
       this.#groups.delete(name);
       throw error;
     }
+  }
+
+  #forget(name: string, bytes: ArrayBuffer): void {
+    if (this.#groups.delete(name)) this.#held -= bytes.byteLength;
   }
 
   async #keep(map: Map<string, Promise<Open>>, name: string, make: () => Promise<Open>): Promise<Open> {
@@ -223,12 +238,20 @@ export class Copies {
     }
     const making = make();
     map.set(name, making);
+    // The end of a file says between which records each part of it is
+    setTimeout(() => map.get(name) === making && map.delete(name), FIVE_MINUTES).unref();
     if (map.size > 2_000) map.delete(map.keys().next().value ?? '');
     making.catch(() => map.delete(name));
     return making;
   }
 }
 
+interface How {
+  columns?: string[] | undefined;
+  only?: { key: string; wanted: string } | undefined;
+  rows?: { from: number; until: number } | undefined;
+  passing?: boolean;
+}
 type Group = FileMetaData['row_groups'][number];
 
 /** Whether the record could be in this group, from the first and last record written down for it. */

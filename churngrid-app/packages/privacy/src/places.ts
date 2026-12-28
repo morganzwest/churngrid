@@ -59,6 +59,8 @@ export const TABLES: Record<string, Place> = {
     held: { refs: 'words' },
   },
 
+  ledger_starts: { plain: 'chain org_id seq hash key_version signature' },
+
   // Where rows come from
   uploads: {
     plain: `id ${OURS} person size modified piece storage key_version salt status look choices job_id problem created_at expires_at`,
@@ -105,7 +107,7 @@ export const TABLES: Record<string, Place> = {
     held: { result: 'count' },
   },
   model_versions: {
-    plain: `id ${OURS} goal_id dataset_id number stage result person created_at`,
+    plain: `id ${OURS} goal_id dataset_id number stage result person created_at replace_by`,
     held: { note: 'words' },
   },
   promotions: {
@@ -164,6 +166,16 @@ export const TABLES: Record<string, Place> = {
   jev_answers: { plain: `${OURS} question asked_at`, held: { note: 'delete', value: 'delete', sure: 'delete' } },
   jev_spend: { plain: `${OURS} month tokens` },
   company_answers: { plain: `${OURS} asked_at again_at`, held: { number: 'delete', answer: 'delete' } },
+
+  // What was asked for here
+  privacy_rules: { plain: `${OURS} single_days run_months copy_months trail_months blocked done` },
+  record_requests: {
+    plain: `id ${OURS} goal_id kind state number counts problem person job_id created_at confirmed_at ended_at`,
+    held: { record_id: 'delete', found: 'delete' },
+  },
+  // Its hashes say nothing without the key
+  suppressed_ids: { plain: `${OURS} request_id table_id column_name own tidied hash` },
+  old_copies: { plain: `id ${OURS} tables` },
 };
 
 /** The same for every kind of file. `temporary`: only there while a job runs, and none runs beside an erasure. */
@@ -178,4 +190,5 @@ export const FILES: Record<Item['kind'], Rule | 'plain' | 'temporary'> = {
   look: 'clean',
   invoices: 'temporary',
   names: 'temporary',
+  export: 'delete',
 };

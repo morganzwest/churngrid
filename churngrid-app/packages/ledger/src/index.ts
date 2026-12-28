@@ -17,6 +17,10 @@ export async function append(tx: Tx, tenant: Tenant, entry: NewAuditEntry): Prom
   return Number(row.seq);
 }
 
+/** What is signed when the oldest entries go: the last of them, and its fingerprint. */
+export const beginning = (chain: string, seq: number, hash: Uint8Array) =>
+  JSON.stringify(['churngrid/trail/v1', chain, seq, Buffer.from(hash).toString('hex')]);
+
 export interface Checked {
   ok: boolean;
   entries: number;

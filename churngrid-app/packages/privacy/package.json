@@ -7,10 +7,24 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",
-    "@churngrid/storage": "workspace:*"
+    "@churngrid/enrich": "workspace:*",
+    "@churngrid/ledger": "workspace:*",
+    "@churngrid/maps": "workspace:*",
+    "@churngrid/models": "workspace:*",
+    "@churngrid/notifications": "workspace:*",
+    "@churngrid/queue": "workspace:*",
+    "@churngrid/recipes": "workspace:*",
+    "@churngrid/scores": "workspace:*",
+    "@churngrid/settings": "workspace:*",
+    "@churngrid/sources": "workspace:*",
+    "@churngrid/storage": "workspace:*",
+    "@churngrid/tokens": "workspace:*",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@churngrid/testing": "workspace:*",
     "drizzle-orm": "^0.45.4"
   }
 }

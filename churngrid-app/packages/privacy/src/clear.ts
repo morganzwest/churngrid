@@ -1,0 +1,156 @@
+import { and, asc, desc, eq, inArray, isNull, lt, lte, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { append, beginning } from '@churngrid/ledger';
+import { tell } from '@churngrid/notifications';
+import { enqueue, type Handler } from '@churngrid/queue';
+import { dayOf } from '@churngrid/recipes';
+import type { Workspace } from '@churngrid/sources';
+import { copiesOf, type WithKeeper } from './files.ts';
+import { copiesToEnd, daysAgo, type Rules, runsToEnd, STANDARD, trailBefore } from './kept.ts';
+import { endCopies, sweep } from './old.ts';
+
+const { datasets, ledgerEntries, modelVersions, privacyRules, recordRequests, runs, singleScores } = schema;
+/** The queue runs nothing else of the workspace beside it. */
+export const CLEAR = 'clear';
+/** The hour, in UK time, from which a day's clearing begins. */
+const FROM_HOUR = 1;
+const SYSTEM = { kind: 'system', id: 'system', route: 'Schedule', address: null } as const;
+
+export async function rulesOf(tx: Tx): Promise<Rules> {
+  const [row] = await tx.select().from(privacyRules);
+  const { singleDays, runMonths, copyMonths, trailMonths } = row ?? STANDARD;
+  return { singleDays, runMonths, copyMonths, trailMonths };
+}
+
+/** Every workspace once in a night (FR-151). */
+export async function clearDue(o: Pick<WithKeeper, 'db'>, now = new Date()): Promise<void> {
+  const hour = Number(now.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit' }).slice(0, 2));
+  if (hour < FROM_HOUR) return;
+  const day = dayOf(now);
+  const due = await o.db.withoutTenant((tx) =>
+    tx.execute<{ org_id: string; workspace_id: string }>(
+      sql`select * from churngrid.workspaces_to_clear(${day}::date, 1000)`,
+    ),
+  );
+  for (const { org_id: orgId, workspace_id: workspaceId } of due) {
+    const tenant = { orgId, workspaceId, actor: SYSTEM };
+    await o.db.withTenant(tenant, (tx) => enqueue(tx, tenant, { kind: CLEAR, requestKey: day }));
+  }
+}
+
+export const clear = (o: WithKeeper, clock = () => new Date()): Handler => ({
+  async run({ tenant }) {
+    const now = clock();
+    const rules = await o.db.withTenant(tenant, rulesOf);
+    await closeOld(o, tenant, now);
+    const { count: single } = await o.keeper.withTenant(tenant, (tx) =>
+      tx.delete(singleScores).where(lt(singleScores.at, daysAgo(now, rules.singleDays))),
+    );
+    const all = await o.db.withTenant(tenant, (tx) =>
+      tx.select({ id: runs.id, goalId: runs.goalId, day: runs.day, at: runs.at }).from(runs),
+    );
+    const old = runsToEnd(all, now, rules);
+    for (const { id } of old) {
+      // Its row last, because that is what says there is something to remove
+      await o.store.removeRun(tenant, id);
+      await o.keeper.withTenant(tenant, (tx) => tx.delete(runs).where(eq(runs.id, id)));
+    }
+    const behind = await o.db.withTenant(tenant, (tx) =>
+      tx
+        .select({ copies: datasets.copies })
+        .from(modelVersions)
+        .innerJoin(datasets, eq(datasets.id, modelVersions.datasetId))
+        .where(inArray(modelVersions.stage, ['live', 'waiting'])),
+    );
+    const copies = copiesToEnd(
+      await copiesOf(o.db, tenant),
+      behind.flatMap((b) => b.copies),
+      now,
+      rules,
+    );
+    await endCopies(
+      o,
+      tenant,
+      copies.map((c) => c.id),
+    );
+    await sweep(o, tenant);
+    const entries = await clearTrail(o, tenant, trailBefore(now, rules));
+    // The trail of the organisation itself has the standard time, because it belongs to no workspace
+    await clearTrail(o, { orgId: tenant.orgId, actor: tenant.actor }, trailBefore(now, STANDARD));
+    const gone = { single, runs: old.length, copies: copies.length, entries };
+    return {
+      result: gone,
+      save: async (tx) => {
+        await remind(tx, tenant, now);
+        const { orgId, workspaceId } = tenant;
+        const done = dayOf(now);
+        await tx
+          .insert(privacyRules)
+          .values({ orgId, workspaceId, done })
+          .onConflictDoUpdate({ target: [privacyRules.orgId, privacyRules.workspaceId], set: { done } });
+        if (Object.values(gone).some((n) => n > 0))
+          await append(tx, tenant, {
+            type: 'privacy.retention',
+            text: `Cleared what is older than its time: ${said(gone)}`,
+            detail: gone,
+          });
+      },
+    };
+  },
+});
+const said = (gone: { single: number; runs: number; copies: number; entries: number }) =>
+  (
+    [
+      [gone.single, 'single score', 'single scores'],
+      [gone.runs, 'scoring run', 'scoring runs'],
+      [gone.copies, 'copy', 'copies'],
+      [gone.entries, 'audit entry', 'audit entries'],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, one, more]) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : more}`)
+    .join(', ');
+
+/** Looks that nobody went on with, and copies of everything about a record, are only there for a day. */
+async function closeOld(o: WithKeeper, tenant: Workspace, now: Date): Promise<void> {
+  const old = and(isNull(recordRequests.number), lt(recordRequests.createdAt, daysAgo(now, 1)));
+  const rows = await o.db.withTenant(tenant, (tx) =>
+    tx.select({ id: recordRequests.id }).from(recordRequests).where(old),
+  );
+  for (const { id } of rows) await o.store.remove(tenant, { kind: 'export', request: id });
+  await o.db.withTenant(tenant, (tx) => tx.delete(recordRequests).where(old));
+}
+
+/** Whoever can put a version live hears of it every day (FR-154). */
+async function remind(tx: Tx, tenant: Workspace, now: Date): Promise<void> {
+  const late = await tx
+    .select({ id: modelVersions.id })
+    .from(modelVersions)
+    .where(and(eq(modelVersions.stage, 'live'), lte(modelVersions.replaceBy, now)));
+  for (const { id } of late) await tell(tx, tenant, { kind: 'model.overdue', ref: id });
+}
+
+/** The oldest entries go, and a signed note says where the trail begins now (FR-112). Gives how many went. */
+async function clearTrail(o: WithKeeper, tenant: Tenant, before: Date): Promise<number> {
+  const last = await o.db.withTenant(tenant, async (tx) => {
+    const [oldest] = await tx.select().from(ledgerEntries).orderBy(asc(ledgerEntries.seq)).limit(1);
+    if (!oldest || oldest.at >= before) return;
+    const [newest] = await tx.select().from(ledgerEntries).orderBy(desc(ledgerEntries.seq)).limit(1);
+    const [last] = await tx
+      .select()
+      .from(ledgerEntries)
+      // The next entry follows the newest, so that one stays
+      .where(and(lt(ledgerEntries.at, before), lt(ledgerEntries.seq, newest?.seq ?? 0)))
+      .orderBy(desc(ledgerEntries.seq))
+      .limit(1);
+    if (!last) return;
+    const { version, mark } = await o.vault.mark(tx, tenant.orgId, beginning(last.chain, last.seq, last.hash));
+    return { seq: last.seq, version, mark };
+  });
+  if (!last) return 0;
+  return o.keeper.withTenant(tenant, async (tx) => {
+    const [gone] = await tx.execute<{ n: string }>(
+      sql`select churngrid.ledger_clear(${last.seq}, ${last.version}, ${last.mark}) as n`,
+    );
+    return Number(gone?.n ?? 0);
+  });
+}

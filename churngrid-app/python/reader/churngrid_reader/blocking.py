@@ -53,7 +53,7 @@ class Block:
         key = base64.b64decode(plain["key"])
 
         def hashed(value: str) -> str:
-            """`packages/privacy` works out the same."""
+            """`packages/sources` works out the same."""
             return hmac.digest(key, value.encode(), hashlib.sha256).hex()
 
         self._columns = {

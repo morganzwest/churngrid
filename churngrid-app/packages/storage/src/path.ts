@@ -23,7 +23,9 @@ export type Item =
   /** Invoices on their way from an accounting system to the reader, one on each line. Only there while they are copied. */
   | { kind: 'invoices'; connection: string }
   /** Which records the names in a table might be. Only there while they are carried from the reader to the database. */
-  | { kind: 'names'; job: string; number: number };
+  | { kind: 'names'; job: string; number: number }
+  /** Everything about one record, for whoever asked for it. Only there for a day. */
+  | { kind: 'export'; request: string };
 
 export const PARTS = 256;
 const MODEL_FILES = ['manifest', 'model', 'within-30', 'within-60', 'within-90', 'within-180'];
@@ -88,5 +90,7 @@ export function pathOf(tenant: Tenant, item: Item): string {
       if (!Number.isInteger(item.number) || item.number < 0 || item.number > 50)
         throw new Error('There are no such names');
       return `${folder}names/${id('job', item.job)}/${item.number}.json`;
+    case 'export':
+      return `${folder}exports/${id('recordRequest', item.request)}.json`;
   }
 }

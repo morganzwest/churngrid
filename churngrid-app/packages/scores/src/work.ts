@@ -4,7 +4,7 @@ import { append } from '@churngrid/ledger';
 import { hold } from '@churngrid/models';
 import { over, tell } from '@churngrid/notifications';
 import { cancel, enqueue, type Handler, NotYet, type Refs as QueueRefs } from '@churngrid/queue';
-import { askOutside, dayOf, type WithEngine } from '@churngrid/recipes';
+import { askOutside, dayOf, followed, type WithEngine } from '@churngrid/recipes';
 import { type Goal, goal, live } from '@churngrid/settings';
 import { Copies, type Workspace } from '@churngrid/sources';
 import { emit } from '@churngrid/webhooks';
@@ -396,3 +396,6 @@ async function forgetRows(tx: Tx, o: Pick<WithEngine, 'store'>, tenant: Workspac
     for (const { table } of rows ?? []) await o.store.remove(tenant, { kind: 'run', run: id, table });
   }
 }
+
+/** Matching, facts and scores again, after rows have changed without a new copy. */
+export const afterRows = followed(copied);

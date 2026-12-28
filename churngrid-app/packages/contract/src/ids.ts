@@ -18,6 +18,7 @@ export const ID_PREFIX = {
   score: 'scr',
   batch: 'bat',
   report: 'rep',
+  recordRequest: 'prq',
   job: 'job',
   sealedValue: 'sv',
   upload: 'up',

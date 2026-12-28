@@ -22,6 +22,7 @@ export { type Band, bandOf, cell, type Reason, reason } from './words.ts';
 export {
   type AfterRun,
   afterLive,
+  afterRows,
   CHANGED,
   lastJob,
   liveVersion,

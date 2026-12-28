@@ -238,15 +238,19 @@ const askEngine = (o: WithEngine, work: Work, input: object) =>
 
 /** What a part that builds on this one does when facts from these tables have changed, in the same transaction. */
 export type Copied = (tx: Tx, tenant: Workspace, tables: string[]) => Promise<void>;
-/** Everything the worker can do. What follows from a new copy goes from one part to the next. */
-export const allWork = (o: WithEngine, next: Copied = async () => {}): Record<string, Handler> => ({
-  ...sourceWork(o, async (tx, tenant, tables) => {
+/** What follows from other rows in some tables. */
+export const followed =
+  (next: Copied): Copied =>
+  async (tx, tenant, tables) => {
     await recount(tx, tenant, tables);
     await copied(tx, tenant, tables);
     // The version that is live may ask what the newest recipe does not
     await askOutside(tx, tenant);
     await next(tx, tenant, tables);
-  }),
+  };
+/** Everything the worker can do. What follows from a new copy goes from one part to the next. */
+export const allWork = (o: WithEngine, next: Copied = async () => {}): Record<string, Handler> => ({
+  ...sourceWork(o, followed(next)),
   ...matching(o),
   [KIND]: recipe(o),
   [LOOKUPS]: lookups(

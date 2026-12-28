@@ -47,6 +47,11 @@ export class AlreadyThere extends Error {
   override readonly name = 'AlreadyThere';
 }
 
+/** The file is another one now, because a record was erased from it while it was being read. */
+export class Replaced extends Error {
+  override readonly name = 'Replaced';
+}
+
 /** A file that arrives in parts, perhaps over days. All of it can be written down between them: it holds no key. */
 export interface Arriving {
   item: Item;
@@ -71,11 +76,15 @@ export class Store {
     this.#db = options.db;
   }
 
-  /** Never replaces a file. Gives back the fingerprint and size of what was put in, before encryption. */
+  /**
+   * Never replaces a file, unless a record is erased from it. Whoever reads then has the old one or the new one, and no
+   * mixture. Gives back the fingerprint and size of what was put in, before encryption.
+   */
   async write(
     tenant: Tenant,
     item: Item,
     source: Uint8Array | AsyncIterable<Uint8Array>,
+    how?: { replace: boolean },
   ): Promise<{ fingerprint: string; size: number }> {
     const path = pathOf(tenant, item);
     // The key is fetched first, so that no transaction stays open during a long upload
@@ -96,7 +105,7 @@ export class Store {
         Bucket: this.#bucket,
         Key: path,
         Body: Readable.from(encrypt(counted(), file), { objectMode: false, highWaterMark: PIECE }),
-        IfNoneMatch: '*',
+        ...(how?.replace ? {} : { IfNoneMatch: '*' }),
       },
       queueSize: 3,
     });
@@ -149,16 +158,23 @@ export class Store {
     item: Item,
   ): Promise<{ size: number; read(from: number, length: number): Promise<Buffer> }> {
     const path = pathOf(tenant, item);
-    const { key, encryptedSize } = await this.#open(tenant, path);
+    const { key, encryptedSize, tag } = await this.#open(tenant, path);
     return {
       size: locate(encryptedSize, 0, 0).size,
-      read: (from, length) => this.#part(path, key, encryptedSize, from, length),
+      read: async (from, length) => {
+        const at = locate(encryptedSize, from, length);
+        const { body } = await this.#get(path, `bytes=${at.start}-${at.end - 1}`, tag);
+        return this.#part(body, key, at, length);
+      },
     };
   }
 
-  async #part(path: string, key: Uint8Array, encryptedSize: number, from: number, length: number): Promise<Buffer> {
-    const at = locate(encryptedSize, from, length);
-    const { body } = await this.#get(path, `bytes=${at.start}-${at.end - 1}`);
+  async #part(
+    body: AsyncIterable<Uint8Array>,
+    key: Uint8Array,
+    at: ReturnType<typeof locate>,
+    length: number,
+  ): Promise<Buffer> {
     const chunks: Uint8Array[] = [];
     for await (const chunk of body) chunks.push(chunk);
     const bytes = Buffer.concat(chunks);
@@ -189,19 +205,25 @@ export class Store {
     return pass;
   }
 
-  /** The same for many files at once. */
-  async passesToWrite(tenant: Tenant, items: Item[], seconds = 3600): Promise<FilePass[]> {
+  /** The same for many files at once. `replace` is for a file that a record is erased from, and for nothing else. */
+  async passesToWrite(
+    tenant: Tenant,
+    items: Item[],
+    seconds = 3600,
+    { replace } = { replace: false },
+  ): Promise<FilePass[]> {
+    const once = replace ? {} : { IfNoneMatch: '*' };
     const paths = items.map((item) => pathOf(tenant, item));
     const files = await this.#newKeys(tenant, paths);
     return Promise.all(
       files.map(async ({ path, ...file }) => ({
-        url: await getSignedUrl(this.#s3, new PutObjectCommand({ Bucket: this.#bucket, Key: path, IfNoneMatch: '*' }), {
+        url: await getSignedUrl(this.#s3, new PutObjectCommand({ Bucket: this.#bucket, Key: path, ...once }), {
           expiresIn: seconds,
           unhoistableHeaders: new Set(['if-none-match']),
         }),
         key: Buffer.from(file.key).toString('base64'),
         start: header(file).toString('base64'),
-        headers: { 'if-none-match': '*' },
+        headers: (replace ? {} : { 'if-none-match': '*' }) as Record<string, string>,
       })),
     );
   }
@@ -281,12 +303,26 @@ export class Store {
   }
 
   async remove(tenant: Tenant, item: Item): Promise<void> {
-    await this.#removeAll(pathOf(tenant, item), true);
+    const path = pathOf(tenant, item);
+    await this.#removeAll(path, (one) => one === path);
   }
 
   /** Everything one copy wrote, or one table of it. Later copies may still use its parts. */
   async removeCopy(tenant: Tenant, snapshot: string, table?: string): Promise<number> {
-    return this.#removeAll(copyFolder(tenant, snapshot, table), false);
+    return this.#removeAll(copyFolder(tenant, snapshot, table));
+  }
+
+  /** What no other copy needs of one table of a copy. `used` is asked about each part, and with null about their list. */
+  async removeUnused(
+    tenant: Tenant,
+    snapshot: string,
+    table: string,
+    used: (part: number | null) => boolean,
+  ): Promise<number> {
+    return this.#removeAll(copyFolder(tenant, snapshot, table), (path) => {
+      const part = /part-(\d+)\.parquet$/.exec(path)?.[1];
+      return !used(part === undefined ? null : Number(part));
+    });
   }
 
   /** An upload and everything that was found in it. */
@@ -297,12 +333,12 @@ export class Store {
 
   /** What was found in an upload or a database. It quotes a few rows of it. */
   async removeLooks(tenant: Tenant, of: string): Promise<void> {
-    await this.#removeAll(looksFolder(tenant, of), false);
+    await this.#removeAll(looksFolder(tenant, of));
   }
 
   /** Whatever a scoring run has written. */
   async removeRun(tenant: Tenant, run: string): Promise<void> {
-    await this.#removeAll(runFolder(tenant, run), false);
+    await this.#removeAll(runFolder(tenant, run));
   }
 
   /** Records that were sent together, and their answers. */
@@ -315,20 +351,25 @@ export class Store {
         await this.#s3.send(new AbortMultipartUploadCommand({ Bucket: this.#bucket, Key, UploadId })).catch((error) => {
           if (!missing(error)) throw error;
         });
-    await this.#removeAll(Prefix, false);
+    await this.#removeAll(Prefix);
   }
 
   /** Every file of a workspace. Gives back how many there were. */
   async removeWorkspace(tenant: Tenant): Promise<number> {
-    return this.#removeAll(folderOf(tenant), false);
+    return this.#removeAll(folderOf(tenant));
   }
 
-  async #removeAll(prefix: string, exactly: boolean): Promise<number> {
+  async #removeAll(prefix: string, which: (path: string) => boolean = () => true): Promise<number> {
     let removed = 0;
-    for (;;) {
-      const page = await this.#s3.send(new ListObjectsV2Command({ Bucket: this.#bucket, Prefix: prefix }));
-      const Objects = (page.Contents ?? []).filter((o) => !exactly || o.Key === prefix).map(({ Key }) => ({ Key }));
-      if (Objects.length === 0) return removed;
+    for (let after: string | undefined; ; ) {
+      const page = await this.#s3.send(
+        new ListObjectsV2Command({ Bucket: this.#bucket, Prefix: prefix, ...(after ? { StartAfter: after } : {}) }),
+      );
+      const paths = (page.Contents ?? []).flatMap((o) => o.Key ?? []);
+      if (paths.length === 0) return removed;
+      after = paths.at(-1);
+      const Objects = paths.filter(which).map((Key) => ({ Key }));
+      if (Objects.length === 0) continue;
       const done = await this.#s3.send(
         new DeleteObjectsCommand({ Bucket: this.#bucket, Delete: { Objects, Quiet: true } }),
       );
@@ -338,10 +379,10 @@ export class Store {
   }
 
   async #open(tenant: Tenant, path: string) {
-    const { body, encryptedSize } = await this.#get(path, `bytes=0-${HEADER - 1}`);
+    const { body, encryptedSize, tag } = await this.#get(path, `bytes=0-${HEADER - 1}`);
     const chunks: Uint8Array[] = [];
     for await (const chunk of body) chunks.push(chunk);
-    return { key: await this.#key(tenant, path, Buffer.concat(chunks)), encryptedSize };
+    return { key: await this.#key(tenant, path, Buffer.concat(chunks)), encryptedSize, tag };
   }
 
   async #newKey(tenant: Tenant, path: string): Promise<FileKey> {
@@ -367,17 +408,27 @@ export class Store {
     return this.#db.withTenant(tenant, (tx) => this.#vault.fileKey(tx, tenant.orgId, version, path, salt));
   }
 
-  async #get(path: string, Range?: string) {
+  /** With a `tag` it has to be the very file that had it. */
+  async #get(path: string, Range?: string, tag?: string) {
     const answer = await this.#s3
-      .send(new GetObjectCommand({ Bucket: this.#bucket, Key: path, ...(Range ? { Range } : {}) }))
+      .send(
+        new GetObjectCommand({
+          Bucket: this.#bucket,
+          Key: path,
+          ...(Range ? { Range } : {}),
+          ...(tag ? { IfMatch: tag } : {}),
+        }),
+      )
       .catch((error) => {
         if (missing(error)) throw new NoSuchFile(path);
+        if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 412) throw new Replaced(path);
         throw error;
       });
     if (!answer.Body) throw new DamagedFile();
     return {
       body: answer.Body as unknown as AsyncIterable<Uint8Array>,
       encryptedSize: Number(answer.ContentRange?.split('/')[1] ?? answer.ContentLength),
+      tag: answer.ETag,
     };
   }
 }

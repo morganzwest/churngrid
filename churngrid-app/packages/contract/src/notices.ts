@@ -4,7 +4,7 @@ import type { Permission } from './permissions.ts';
 export const NOTICE_GROUPS = {
   sources: 'A source stops syncing or its columns change',
   names: 'New spellings of names wait for approval',
-  versions: 'Training ends, or a version needs approval or was decided on',
+  versions: 'Training ends, or a version needs approval, was decided on or has to be replaced',
   scores: 'Scoring everyone does not finish',
   webhooks: 'ChurnGrid paused a webhook',
   jev: 'Jev reached its monthly limit or refused the key',
@@ -110,6 +110,30 @@ export const NOTICES = {
     title: (about) => `Version ${about} was refused`,
     text: (by) => `Refused by ${by}. The reason is with the version.`,
     email: ['Your version was refused', 'The reason is with the version.'],
+    page: (_, about) => `versions/${about}`,
+  },
+  'model.replace': {
+    group: 'versions',
+    needs: 'build',
+    lasts: false,
+    title: (about) => `Version ${about} has to be replaced within 30 days`,
+    text: () => 'It learned from a record that was erased since. Train a new version from the data of today.',
+    email: [
+      'A version has to be replaced within 30 days',
+      'It learned from a record that was erased since. Train a new version from the data of today.',
+    ],
+    page: (_, about) => `versions/${about}`,
+  },
+  'model.overdue': {
+    group: 'versions',
+    needs: 'promote',
+    lasts: false,
+    title: (about) => `Version ${about} is still live and should have been replaced`,
+    text: () => 'It learned from a record that was erased more than 30 days ago. Put a newer version live.',
+    email: [
+      'A version that is live should have been replaced',
+      'It learned from a record that was erased more than 30 days ago. Put a newer version live.',
+    ],
     page: (_, about) => `versions/${about}`,
   },
   'run.failed': {

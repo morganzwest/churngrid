@@ -18,7 +18,7 @@ import {
   TableCopyResult,
   type TablePlan,
 } from '@churngrid/contract';
-import { and, asc, desc, eq, inArray, isNull, lte, ne, or, schema, sql, type Tx } from '@churngrid/db';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, schema, sql, type Tx } from '@churngrid/db';
 import { Busy, type Inside } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 import { over, tell } from '@churngrid/notifications';
@@ -27,6 +27,7 @@ import type { Item } from '@churngrid/storage';
 import type { TokenMaker } from '@churngrid/tokens';
 import { emit } from '@churngrid/webhooks';
 import { nextDue } from './begin.ts';
+import { blockedIn } from './blocked.ts';
 import { many } from './catalogue.ts';
 import { changeOf, noted, retyped, type TableChange } from './changes.ts';
 import { type Connection, countTry, leftAlone, passFor, removeConnection } from './connections.ts';
@@ -38,7 +39,7 @@ import { problemOf } from './problems.ts';
 import { CannotConnect } from './roles.ts';
 import { removeUpload } from './uploads.ts';
 
-const { connections, jobs, matchCounts, nameLinks, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
+const { batches, connections, jobs, matchCounts, nameLinks, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
 const HOUR = 3600;
 /** Longer than any job may take, because the parts are written at its end. */
 const PASS = 2 * HOUR;
@@ -265,7 +266,7 @@ const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean,
       database: await passFor(o, tenant, row, work.id),
       table: table.name,
       plan,
-      since: useful ? { mark: synced.mark, parts } : null,
+      since: useful ? { mark: synced.mark, parts, blocked: before.blocked } : null,
     };
   },
   compare: async (table, how) => ({
@@ -422,7 +423,7 @@ const copy = (o: Parts, copied: Copied): Handler => ({
             number,
             shape: from.shape.number,
             rows,
-            fingerprint: hash(Object.entries(tables).map(([t, d]) => [t, d.fingerprint])),
+            fingerprint: ofCopy(tables),
             tables,
           });
         await tx
@@ -510,6 +511,12 @@ const gone = (table: string, missing: string[]): Refusal => ({
     )}${missing.length > 5 ? ' and others' : ''} ${missing.length === 1 ? 'was' : 'were'} there before. The last good copy is still in use.`,
 });
 const hash = (what: unknown) => createHash('sha256').update(JSON.stringify(what)).digest();
+/** Of one table: the columns it has, and the rows. */
+export const ofTable = (columns: ColumnPlan[], parts: { fingerprint: string }[]) =>
+  hash([columns.filter((c) => c.keep).map((c) => [c.name, c.type]), parts.map((p) => p.fingerprint)]).toString('hex');
+/** Of a whole copy. */
+export const ofCopy = (tables: Record<string, { fingerprint: string }>) =>
+  hash(Object.entries(tables).map(([t, d]) => [t, d.fingerprint]));
 
 /** Where the next copy of a table can go on from. */
 async function remember(tx: Tx, table: Table, done: Done | undefined): Promise<void> {
@@ -591,11 +598,13 @@ async function copyTable(
   );
   // Parts can only be shared if they were split up the same way
   const last = before?.key === table.key ? before.parts : [];
+  const blocked = await o.db.withTenant(tenant, (tx) => blockedIn(tx, o.vault, tenant, table));
   const plan: TablePlan = {
     columns,
     key: table.key,
     last: last.map((p) => p.fingerprint),
     parts: await o.store.passesToWrite(tenant, items, PASS),
+    ...(blocked ? { blocked } : {}),
   };
   const {
     copied,
@@ -623,10 +632,12 @@ async function copyTable(
     return { snapshot: from, fingerprint: p.fingerprint, rows: p.rows };
   });
   const added = shape ? noted(shape.added) : null;
-  const kept = columns.filter((c) => c.keep).map((c) => [c.name, c.type]);
-  const fingerprint = hash([kept, parts.map((p) => p.fingerprint)]).toString('hex');
+  const fingerprint = ofTable(columns, parts);
   // The same rows, unless the file of now says more about them, or a value that did not fit has been put right
-  const same = isDeepStrictEqual(before?.misfits, copied.misfits) && !before?.columns.some((c) => c.last === undefined);
+  const same =
+    isDeepStrictEqual(before?.misfits, copied.misfits) &&
+    before?.blocked === (copied.blocked ?? 0) &&
+    !before.columns.some((c) => c.last === undefined);
   if (a.before !== undefined && same && copied.parts.every((p) => p.size === null) && parts.length === last.length)
     return { done: { rows: copied.rows, fingerprint, at: a.before, mark, whole, asked, added } };
   const { rows, no_key, skipped, shortened, misfits } = copied;
@@ -638,6 +649,7 @@ async function copyTable(
     no_key,
     skipped,
     shortened,
+    blocked: copied.blocked ?? 0,
     misfits,
     parts,
   };
@@ -665,7 +677,13 @@ async function whatChanged(
 }
 
 /** Files of copies that were never finished. Nothing refers to them, but they hold rows. */
-async function clearUnfinished(o: Parts, tenant: Workspace, source: string, except: string, most = 20): Promise<void> {
+async function clearUnfinished(
+  o: Pick<Parts, 'db' | 'store'>,
+  tenant: Workspace,
+  source: string,
+  except: string,
+  most = 20,
+): Promise<void> {
   const begun = await o.db.withTenant(tenant, async (tx) => {
     const rows = await tx
       .select({ snapshot: sql<string | null>`${jobs.stages} -> 'start' ->> 'snapshot'` })
@@ -693,7 +711,8 @@ export const handlers = (o: Parts, copied: Copied): Record<string, Handler> => (
 });
 
 /** Deletes uploads and sign-ins nobody uses after a day, and the copies of a source 30 days after it was removed (FR-48). */
-export async function tidy(o: Pick<Parts, 'db' | 'store' | 'vault' | 'approvals'>, signal: AbortSignal): Promise<void> {
+type Tidying = Pick<Parts, 'db' | 'store' | 'vault' | 'approvals'>;
+export async function tidy(o: Tidying, signal: AbortSignal): Promise<void> {
   const due = await o.db.withoutTenant((tx) =>
     tx.execute<{ org_id: string; workspace_id: string }>(sql`select * from churngrid.sources_to_tidy(100)`),
   );
@@ -704,45 +723,85 @@ export async function tidy(o: Pick<Parts, 'db' | 'store' | 'vault' | 'approvals'
       workspaceId: workspace_id,
       actor: { kind: 'system', id: 'worker', route: 'Schedule', address: null },
     };
-    const { old, signIns, removed } = await o.db.withTenant(tenant, async (tx) => ({
-      old: await tx.select().from(uploads).where(lte(uploads.expiresAt, sql`now()`)).limit(100),
-      signIns: await tx.select().from(connections).where(lte(connections.expiresAt, sql`now()`)).limit(100),
-      removed: await tx
-        .select({ id: sources.id })
-        .from(sources)
-        .where(and(lte(sources.removedAt, sql`now() - interval '30 days'`), isNull(sources.clearedAt))),
-    }));
-    for (const upload of old) await removeUpload(o, tenant, upload);
-    for (const row of signIns) {
-      if (row.status !== 'used') {
-        await removeConnection(o, tenant, row);
-        continue;
-      }
-      // Only what was found. Invoices may be on their way to the reader at this moment
-      await o.store.remove(tenant, { kind: 'look', of: row.id, number: 1 });
-      await o.db.withTenant(tenant, (tx) =>
-        tx.update(connections).set({ expiresAt: null }).where(eq(connections.id, row.id)),
-      );
-    }
-    for (const { id } of removed) {
-      await clearUnfinished(o as Parts, tenant, id, '', 10_000);
-      const copies = await o.db.withTenant(tenant, (tx) =>
-        tx.select({ id: snapshots.id }).from(snapshots).where(eq(snapshots.sourceId, id)),
-      );
-      for (const { id: snapshot } of copies) await o.store.removeCopy(tenant, snapshot);
-      await o.db.withTenant(tenant, async (tx) => {
-        // What was worked out from its rows goes too. Which columns it had stays, for the versions that used them
-        const its = tx.select({ id: sourceTables.id }).from(sourceTables).where(eq(sourceTables.sourceId, id));
-        for (const about of [matchCounts, nameLinks])
-          await tx.delete(about).where(or(inArray(about.mainId, its), inArray(about.tableId, its)));
-        await tx.update(sources).set({ clearedAt: sql`now()` }).where(eq(sources.id, id));
-        await append(tx, tenant, {
-          type: 'source.removed',
-          text: `${many(copies.length, 'copy').replace('copys', 'copies')} deleted, 30 days after the source was removed`,
-          ref: id,
-        });
-        await dropLater(tx, id, new Date());
-      });
-    }
+    await tidyOne(o, tenant);
   }
 }
+async function tidyOne(o: Tidying, tenant: Workspace): Promise<void> {
+  const { old, signIns, removed } = await o.db.withTenant(tenant, async (tx) => ({
+    old: await tx.select().from(uploads).where(lte(uploads.expiresAt, sql`now()`)).limit(100),
+    signIns: await tx.select().from(connections).where(lte(connections.expiresAt, sql`now()`)).limit(100),
+    removed: await tx
+      .select({ id: sources.id })
+      .from(sources)
+      .where(and(lte(sources.removedAt, sql`now() - interval '30 days'`), isNull(sources.clearedAt))),
+  }));
+  for (const upload of old) await removeUpload(o, tenant, upload);
+  for (const row of signIns) {
+    if (row.status !== 'used') {
+      await removeConnection(o, tenant, row);
+      continue;
+    }
+    // Only what was found. Invoices may be on their way to the reader at this moment
+    await o.store.remove(tenant, { kind: 'look', of: row.id, number: 1 });
+    await o.db.withTenant(tenant, (tx) =>
+      tx.update(connections).set({ expiresAt: null }).where(eq(connections.id, row.id)),
+    );
+  }
+  for (const { id } of removed) {
+    await clearUnfinished(o, tenant, id, '', 10_000);
+    const copies = await o.db.withTenant(tenant, (tx) =>
+      tx.select({ id: snapshots.id }).from(snapshots).where(eq(snapshots.sourceId, id)),
+    );
+    for (const { id: snapshot } of copies) await o.store.removeCopy(tenant, snapshot);
+    await o.db.withTenant(tenant, async (tx) => {
+      // What was worked out from its rows goes too. Which columns it had stays, for the versions that used them
+      const its = tx.select({ id: sourceTables.id }).from(sourceTables).where(eq(sourceTables.sourceId, id));
+      for (const about of [matchCounts, nameLinks])
+        await tx.delete(about).where(or(inArray(about.mainId, its), inArray(about.tableId, its)));
+      await tx.update(sources).set({ clearedAt: sql`now()` }).where(eq(sources.id, id));
+      await append(tx, tenant, {
+        type: 'source.removed',
+        text: `${many(copies.length, 'copy').replace('copys', 'copies')} deleted, 30 days after the source was removed`,
+        ref: id,
+      });
+      await dropLater(tx, id, new Date());
+    });
+  }
+}
+
+/**
+ * Whatever quotes rows and is only there for somebody to look at: uploads, sign-ins that were tried, what a stopped copy
+ * found, and files of copies that were never finished. An erasure cannot look into all of them, so they go (FR-153).
+ */
+export async function forgetLooks(o: Tidying, tenant: Workspace): Promise<void> {
+  const all = await o.db.withTenant(tenant, async (tx) => {
+    // One that is about to be copied goes right after that, and the copy leaves out whoever was erased
+    const waits = tx
+      .select({ id: sql`${jobs.refs} ->> 'upload'` })
+      .from(jobs)
+      .where(and(eq(jobs.kind, 'copy'), eq(jobs.status, 'waiting'), sql`${jobs.refs} ? 'upload'`));
+    const scored = tx
+      .select({ id: batches.uploadId })
+      .from(batches)
+      .where(and(isNotNull(batches.uploadId), isNull(batches.result), isNull(batches.problem)));
+    await tx.update(uploads).set({ expiresAt: sql`now()` }).where(and(notInArray(uploads.id, waits), notInArray(uploads.id, scored)));
+    await tx
+      .update(connections)
+      .set({ expiresAt: sql`now()` })
+      .where(inArray(connections.status, ['ready', 'refused']));
+    await tx
+      .update(sources)
+      .set({ status: 'failed', changed: null, problem: LOOK_AGAIN })
+      .where(eq(sources.status, 'changed'));
+    return tx.select({ id: sources.id }).from(sources).where(isNull(sources.clearedAt));
+  });
+  for (const { id } of all) {
+    await o.store.removeLooks(tenant, id);
+    await clearUnfinished(o, tenant, id, '', 10_000);
+  }
+  await tidyOne(o, tenant);
+}
+const LOOK_AGAIN: Refusal = {
+  title: 'Look for the change again',
+  text: 'What had changed in this source was forgotten, because a record was erased. Sync it, or add the file again.',
+};
