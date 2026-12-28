@@ -309,7 +309,8 @@
       for (const id of idx.ids) { const r = idx.byId.get(id), y = toYes(r[oj]); if (y === null) continue; const at = o.at ? toDay(r[idx.col[o.at]]) : null; /* recorded, and nobody knows when: it cannot be placed among the others */ if (o.at && (at === null || at > opts.now)) continue; rows.push({ id, asOf: at === null ? opts.now : at, y, x: factsFor(idx, map, feats, id, r, at === null ? opts.now : at) }); }
       return { idx, feats, rows, began, dated: !!o.at, cutoffs: [...new Set(rows.map(r => r.asOf))].sort((a, b) => a - b) };
     }
-    const last = monthStart(opts.now - opts.horizon), cutoffs = []; for (let i = 23; i >= 0; i--) cutoffs.push(addMonths(last, -i));
+    /* one in each month, mostly five days earlier in it than the one before, and never past the 27th, which every month has */
+    const until = opts.now - opts.horizon, on = i => { const d = new Date(until * 864e5), y = d.getUTCFullYear(), m = d.getUTCMonth() - i; return Date.UTC(y, m, ((y - 1970) * 12 + m) * 22 % 27 + 1) / 864e5; }, cutoffs = []; for (let i = 24; i >= 0; i--) if (on(i) <= until) cutoffs.push(on(i)); cutoffs.splice(0, cutoffs.length - 24);
     for (const c of cutoffs) for (const id of idx.ids) {
       const r = idx.byId.get(id), s = began.get(id), l = toDay(r[oj]);
       if ((s !== null && s > c - 30) || (l !== null && l <= c)) continue;
