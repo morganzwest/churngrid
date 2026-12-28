@@ -160,7 +160,7 @@ const SEEDS = {
     for (const a of past) w.actions.push({ id: 'ACT-' + (101 + w.actions.length), ...a });
     const monday = now - (new Date(now * DAY).getUTCDay() + 6) % 7; Object.assign(w.digest, { on: true, sent: [21, 14, 7, 0].map(d => ({ at: (monday - d) * DAY + 8 * 36e5, n: 2, kind: 'Weekly' })).filter(x => x.at < Date.now()).reverse() }); audit('digest.on', 'Weekly digest switched on, Mondays at 08:00', { at: T(26), by: 'Alex Marlow' }, w);
     w.keys.push({ id: uid('key'), name: 'CRM nightly job', prefix: 'cg_demo_7Kq2', scopes: ['scores:write', 'scores:read'], at: T(100), by: 'Alex Marlow', used: T(0.4), status: 'Active', days: 365, expires: now + 265, from: '' }); w.hooks.push({ id: uid('wh'), url: 'https://crm.harbour.example/hooks/churngrid', events: ['score.high', 'run.finished'], status: 'Active', calls: [{ at: Date.now() - 5 * 36e5, type: 'run.finished', said: 'Answered 200' }, { at: Date.now() - 5 * 36e5, type: 'score.high', said: 'Answered 200', tries: 2 }, { at: T(1), type: 'score.high', said: 'Answered 200' }] });
-    notify('source', 'Support desk export has stopped syncing', 'A column was renamed. Scores still use the last good copy.', 'source:' + s3.id, { at: T(0.3) }, w); notify('model', 'Version 3 is ready to check', 'Trained by Jon Feld. It reads ticket notes with Jev.', 'version:3', { at: T(3) }, w); notify('scores', 'Clients scored', `${last(w.runs).high} are high risk.`, 'overview', { at: Date.now() - 5 * 36e5, read: true }, w);
+    notify('source', 'The last sync of HubSpot failed', 'Nothing newer arrives until it works again. Its page says why.', 'sources', { at: T(9), read: true }, w); notify('model', 'Version 3 is ready to check', 'See how good it is before it goes live.', 'version:3', { at: T(3) }, w); notify('source', 'The columns of Support desk export have changed', 'It is not copied until you say what happened to them.', 'source:' + s3.id, { at: T(0.3) }, w);
     w.hooks.length && await SEEDS.deals(w, say);
   },
   async deals(w, say) { // a second question in the same workspace, from HubSpot deals
@@ -178,12 +178,12 @@ const SEEDS = {
     saveVersion('map', E.suggestMap(w.tables), 'One row per account and quarter', { at: T(75), by: 'Jon Feld' }, w); saveVersion('recipe', { steps: E.suggestRecipe(w.tables, cur('map', w).data) }, 'Suggested steps', { at: T(75), by: 'Jon Feld', mapV: 1 }, w);
     say('Rebuilding version 1'); let set = buildSet(w, now - 60), tr = await E.train(set, { algos: ['logit'], horizon: 30, seed: 3, refit: false }); const m1 = recordModel(w, tr, set, { at: T(60), by: 'Jon Feld', note: 'Simple first version' }); goLive(w, m1, 'First live version', { at: T(59), by: 'Alex Marlow' });
     say('Rebuilding version 2'); set = buildSet(w, now); tr = await E.train(set, { algos: ['forest', 'boost'], horizon: 30, seed: 3, refit: false }); const m2 = recordModel(w, tr, set, { at: T(6), by: 'Jon Feld', note: 'Compared two tree models' }); goLive(w, m2, 'Better at finding late payers', { at: T(5), by: 'Alex Marlow' });
-    scoreAll(w, m2, now, { at: T(1) }); notify('scores', 'Accounts scored', `${last(w.runs).high} are likely to pay late.`, 'overview', { at: T(1) }, w);
+    scoreAll(w, m2, now, { at: T(1) });
   },
   async brightmoor(w) {
     const T = d => Date.now() - d * DAY, u = MOCK.universe(w.seed, w.n), C = MOCK.COLS; firstVersions(w, CHURN, { at: T(4), by: 'Jon Feld' });
     addSource(w, { type: 'hubspot', name: 'HubSpot companies', detail: 'Brightmoor demo account (account 20260077)', schedule: 'Every hour' }, [{ name: 'companies', cols: C.companies, rows: u.clients }], T(4), 'Jon Feld'); w.conn.hubspot = { on: true, account: 'Brightmoor demo account', portal: '20260077', at: T(4), by: 'Alex Marlow', write: true, log: [], maps: [{ type: 'companies', goal: w.gid, match: 'hs_object_id' }] };
-    saveVersion('map', E.suggestMap(w.tables), 'HubSpot companies', { at: T(4), by: 'Jon Feld' }, w); saveVersion('recipe', { steps: E.suggestRecipe(w.tables, cur('map', w).data) }, 'Suggested steps', { at: T(4), by: 'Jon Feld', mapV: 1 }, w); notify('model', 'Not enough history to train yet', 'See what is missing and what to do about it.', 'train', { at: T(4) }, w);
+    saveVersion('map', E.suggestMap(w.tables), 'HubSpot companies', { at: T(4), by: 'Jon Feld' }, w); saveVersion('recipe', { steps: E.suggestRecipe(w.tables, cur('map', w).data) }, 'Suggested steps', { at: T(4), by: 'Jon Feld', mapV: 1 }, w);
   },
   async calder(w, say) {
     const now = E.today(), T = d => Date.now() - d * DAY, u = MOCK.universe(w.seed, w.n), C = MOCK.COLS, by = 'Noor Calder'; firstVersions(w, CHURN, { at: T(130), by });

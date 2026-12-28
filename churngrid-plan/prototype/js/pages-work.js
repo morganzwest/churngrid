@@ -28,7 +28,7 @@ function attention(w) {
   return out;
 }
 const todoList = t => `<div class="list">${t.map(([i, tone, a, b, to, l]) => `<div>${badge('', tone, i)}<div class="grow"><strong>${esc(a)}</strong><div class="muted small">${esc(b)}</div></div>${btn(l, 'go', { arg: to, sm: 1 })}</div>`).join('')}</div>`;
-A.scoreall = async () => { const w = W(), m = live(); if (!m) return toast('Put a version live first', 'bad'); if (U.job) return toast('Something is already running', 'bad'); U.job = { kind: 'score' }; render(); await sleep(450); const r = scoreAll(w, m, E.today(), { kind: 'By hand', by: me().name }); U.job = null; notify('scores', `${plural(r.n, goal().noun, goal().nouns)} scored`, `${r.high} are high risk.`, 'overview'); persist(); render(); toast(`${plural(r.n, goal().noun, goal().nouns)} scored with version ${m.v}`); };
+A.scoreall = async () => { const w = W(), m = live(); if (!m) return toast('Put a version live first', 'bad'); if (U.job) return toast('Something is already running', 'bad'); U.job = { kind: 'score' }; render(); await sleep(450); const r = scoreAll(w, m, E.today(), { kind: 'By hand', by: me().name }); U.job = null; persist(); render(); toast(`${plural(r.n, goal().noun, goal().nouns)} scored with version ${m.v}`); };
 
 /* ---------- clients ---------- */
 V.clients = () => {
