@@ -334,7 +334,7 @@ export const PUBLIC_CALLS = {
     },
   },
   'PUT /tables/{table}/records/{id}': {
-    does: 'Add or change one record, until its table is copied again',
+    does: 'Add or change one record, until a copy of its table has it',
     needs: 'records:write',
     path: z.strictObject({
       table: z
@@ -356,7 +356,9 @@ export const PUBLIC_CALLS = {
     answer: z.strictObject({
       table: z.string().describe('The name of the table'),
       record_id: z.string(),
-      at: z.iso.datetime().describe('When it was kept. A copy that is started after this replaces it'),
+      at: z.iso
+        .datetime()
+        .describe('When it was kept. A copy that is started after this and has the record replaces it'),
       new: z.boolean().describe('True when nobody with this ID was in the last scoring run'),
     }),
     example: { table: 'Clients', record_id: 'C-1002', at: '2026-12-28T09:12:03.518Z', new: false },

@@ -151,7 +151,8 @@ export class Copies {
   }
 
   async *#rowsIn(tenant: Required<Tenant>, item: Item, name: string, options: How): AsyncGenerator<Row[]> {
-    const { columns, only, rows, passing } = options;
+    // Whoever keeps nothing reads everything once
+    const { columns, only, rows, passing = this.#most === 0 } = options;
     const file = await (passing
       ? this.#file(tenant, item)
       : this.#keep(this.#open, name, () => this.#file(tenant, item)));
@@ -160,7 +161,7 @@ export class Copies {
       const rowEnd = rowStart + Number(group.num_rows);
       const [first, last] = [Math.max(rowStart, rows?.from ?? 0), Math.min(rowEnd, rows?.until ?? rowEnd)];
       if (first < last && (!only || mayHold(group, only.key, only.wanted))) {
-        const { from, to } = extent(group);
+        const { from, to } = extent(group, passing ? columns : undefined);
         const read = () => file.read(from, to);
         const bytes = await (passing ? read() : this.#group(`${name}/${file.number}/${number}`, read));
         const found = await parquetReadObjects({
@@ -264,16 +265,17 @@ function mayHold(group: Group, key: string, record: string): boolean {
   return Buffer.compare(Buffer.from(min, 'utf8'), at) <= 0 && Buffer.compare(at, Buffer.from(max, 'utf8')) <= 0;
 }
 
-function extent(group: Group): { from: number; to: number } {
+function extent(group: Group, columns?: string[]): { from: number; to: number } {
   let from = Number.POSITIVE_INFINITY;
   let to = 0;
   for (const { meta_data: about } of group.columns) {
-    if (!about) continue;
+    if (!about || (columns && !columns.includes(about.path_in_schema[0] ?? ''))) continue;
     const start = Number(about.dictionary_page_offset ?? about.data_page_offset);
     from = Math.min(from, start);
     to = Math.max(to, start + Number(about.total_compressed_size));
   }
-  return { from, to };
+  // A file without these columns has to say so itself
+  return columns && to === 0 ? extent(group) : { from, to };
 }
 
 const exact = (bytes: Buffer): ArrayBuffer => new Uint8Array(bytes).buffer;

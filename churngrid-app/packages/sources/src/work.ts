@@ -47,7 +47,7 @@ import { many } from './catalogue.ts';
 import { changeOf, noted, retyped, type TableChange } from './changes.ts';
 import { type Connection, countTry, leftAlone, passFor, removeConnection } from './connections.ts';
 import { gather, INVOICES } from './invoices.ts';
-import { dropLater } from './later.ts';
+import { dropLater, newInTables } from './later.ts';
 import { type Manifest, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
 import { problemOf } from './problems.ts';
@@ -433,6 +433,12 @@ const copy = (o: Parts, copied: Copied): Handler => ({
         },
       };
     }
+    const added = await newInTables(
+      o,
+      tenant,
+      Object.entries(tables).map(([id, { at }]) => ({ id, now: at, before: last?.tables[id]?.at })),
+      work.signal,
+    );
     const same =
       last?.shape === from.shape.number && Object.entries(tables).every(([t, d]) => last.tables[t]?.at === d.at);
     const rows = Object.values(tables).reduce((n, t) => n + t.rows, 0);
@@ -481,7 +487,7 @@ const copy = (o: Parts, copied: Copied): Handler => ({
           detail: { copy: number, rows },
         });
         const [own] = await tx.select({ at: jobs.createdAt }).from(jobs).where(eq(jobs.id, work.id));
-        const without = own ? await dropLater(tx, id, own.at) : [];
+        const without = own ? await dropLater(tx, id, own.at, added) : [];
         const other = Object.entries(tables).filter(([t, d]) => last?.tables[t]?.fingerprint !== d.fingerprint);
         await copied(tx, tenant, [...new Set([...other.map(([t]) => t), ...without])]);
       },

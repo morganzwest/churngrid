@@ -13,8 +13,16 @@ import { type Sent, SingleScores } from '../src/index.ts';
 import { CALLS, COUNT, calls } from './calls.ts';
 import { startScores } from './start.ts';
 
-const { companyAnswers, ledgerEntries, modelVersions, recordChanges, settingVersions, singleScores, webhookCalls } =
-  schema;
+const {
+  companyAnswers,
+  ledgerEntries,
+  modelVersions,
+  recordChanges,
+  scores,
+  settingVersions,
+  singleScores,
+  webhookCalls,
+} = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let made: Awaited<ReturnType<typeof a.live>>;
 let single: SingleScores;
@@ -397,11 +405,11 @@ it('knows nobody of another workspace', async () => {
   expect(await single.page(newcomer.who)).toMatchObject({ live: null, columns: [], moves: [], recent: [] });
 });
 
-it('takes what another system sends about a record, until its table is copied again', async () => {
+it('takes what another system sends about a record, until a copy has it', async () => {
   const { who, goal, page } = made;
   const told: string[] = [];
   const records = new Records(a.s.parts, async (_, { workspaceId }) => void told.push(workspaceId));
-  const [known, other] = page.first.map((c) => c.id);
+  const [known, other, leaving] = page.first.map((c) => c.id);
   const put = (id = '', record: Record<string, Value> = {}, table = 'clients', by = who) =>
     records.put(by, { table, id, record });
   const [before, same] = [await single.score(who, { id: known }), await single.score(who, { id: other })];
@@ -419,8 +427,10 @@ it('takes what another system sends about a record, until its table is copied ag
   expect(await put('NEW-9', rest)).toMatchObject({ new: true });
   // Known by now, although nobody has been scored since
   expect(await refused(put('new 009', rest))).toHaveProperty('id');
+  // Somebody who has left is nobody to score
+  await put('NEW-8', { ...rest, 'Leaving Date': '2026-11-30' });
   // Whoever looks companies up hears of each that was kept
-  expect(told).toEqual([who, who, who].map((w) => w.workspaceId));
+  expect(told).toEqual([who, who, who, who].map((w) => w.workspaceId));
   expect(await fault(single.score(who, { id: 'NEW-9' }))).toMatch(
     /^This client was not in the last scoring run\. If it is new/,
   );
@@ -433,7 +443,7 @@ it('takes what another system sends about a record, until its table is copied ag
     expect(await fault(work)).toMatch(/^No question has a main table of this name/);
   const written = await entries(who, 'record.sent');
   expect(written.map((e) => [e.text, e.ref])).toEqual(
-    [known, known, 'NEW-9'].map((id) => ['One client sent by another system', id]),
+    [known, known, 'NEW-9', 'NEW-8'].map((id) => ['One client sent by another system', id]),
   );
 
   await a.scores.scoreEveryone(who, { goal });
@@ -445,9 +455,9 @@ it('takes what another system sends about a record, until its table is copied ag
   expect(added.name).toBe(GOOD['Company Name']);
 
   const waiting = () => inside(who, (tx) => tx.$count(recordChanges));
-  expect(await waiting()).toBe(2);
+  expect(await waiting()).toBe(3);
   const main = (await a.s.sources.list(who)).sources.find((s) => s.name === 'Clients');
-  expect((await a.s.sources.one(who, main?.id ?? '')).tables[0]?.later).toBe(2);
+  expect((await a.s.sources.one(who, main?.id ?? '')).tables[0]?.later).toBe(3);
   const { sources } = await a.s.sources.list(who);
   const copyAgain = async (name: string, head: string[], rows: unknown[][], meanwhile = async () => {}) => {
     const source = sources.find((s) => s.name === name)?.id ?? '';
@@ -459,15 +469,50 @@ it('takes what another system sends about a record, until its table is copied ag
   };
   // Another source says nothing about these
   await copyAgain('Calls', CALLS, calls());
-  expect(await waiting()).toBe(2);
+  expect(await waiting()).toBe(3);
   const rows = clients({ count: COUNT }).map((row) => row.slice(0, -1));
   // What comes while it is copied may not be in it, but what the same record was sent before is
   await put(other, { 'Monthly Fee': 77_000 });
   await copyAgain('Clients', HEAD.slice(0, -1), rows, async () => void (await put(other, { Seats: 3 })));
   // The source has the last word, so everyone is scored again without what is gone
-  await expect.poll(async () => (await a.scored(who)).run?.records, { timeout: 120_000 }).toBe(page.run?.records);
-  const left = () => inside(who, (tx) => tx.select().from(recordChanges).orderBy(recordChanges.recordId));
-  expect((await left()).map((r) => [r.recordId, r.given])).toEqual([[other, { 'Client ID': other, Seats: 3 }]]);
+  const feeOf = async (record = '') =>
+    (await a.scores.client(who, { record })).client.reasons.find((r) => r.label === 'Monthly fee')?.value;
+  await expect.poll(() => feeOf(known), { timeout: 120_000 }).not.toBe(77_000);
+  // But it has none about somebody whom it does not know
+  expect((await a.scored(who)).run?.records).toBe((page.run?.records ?? 0) + 1);
+  const left = async () => {
+    const all = await inside(who, (tx) => tx.select().from(recordChanges).orderBy(recordChanges.recordId));
+    return all.map((r) => [r.recordId, r.given]);
+  };
+  const sent = { 'Client ID': 'NEW-9', ...rest };
+  expect(await left()).toEqual([
+    [other, { 'Client ID': other, Seats: 3 }],
+    ['NEW-8', { ...sent, 'Client ID': 'NEW-8', 'Leaving Date': '2026-11-30' }],
+    ['NEW-9', sent],
+  ]);
+  // What comes later is added, also from two at the same moment
+  await Promise.all([put('NEW-9', { Seats: 5 }), put('NEW-9', { 'Monthly Fee': 900 })]);
+  expect((await left())[2]).toEqual(['NEW-9', { ...sent, Seats: 5, 'Monthly Fee': 900 }]);
+  // Then the source has them, by an ID that it writes another way, and has somebody else no longer
+  const theirs = HEAD.slice(0, -1).map((name) =>
+    name === 'Client ID' ? 'new 009' : ((rest as Record<string, Value>)[name] ?? ''),
+  );
+  await copyAgain('Clients', HEAD.slice(0, -1), [...rows.filter(([id]) => id !== leaving), theirs], async () => {
+    await put(leaving, { Seats: 3 });
+    await put('NEW-9', { Seats: 6 });
+  });
+  expect((await left()).map(([id]) => id)).toEqual(['NEW-8']);
+  await expect.poll(() => feeOf('new 009').catch(() => null), { timeout: 120_000 }).toBe(rest['Monthly Fee']);
+  const newest = (await a.scored(who)).run?.id ?? '';
+  const scoredNow = await inside(who, (tx) => tx.select().from(scores).where(eq(scores.runId, newest)));
+  const ids = scoredNow.map((s) => s.recordId);
+  expect(ids).toContain('new 009');
+  for (const id of ['NEW-9', 'NEW-8', leaving]) expect(ids).not.toContain(id);
+
+  // Nor does it stay when they are sent again long after they have left, although no copy has them
+  await put(leaving, { Seats: 2 });
+  await copyAgain('Clients', HEAD.slice(0, -1), [...rows.filter(([id]) => id !== leaving), theirs]);
+  expect((await left()).map(([id]) => id)).toEqual(['NEW-8']);
 
   // One client that is sent in two ways at the same moment is still one
   let second: Promise<unknown> | undefined;
@@ -480,26 +525,34 @@ it('takes what another system sends about a record, until its table is copied ag
   expect(await second).toHaveProperty('id');
   // It would be somebody of whom nothing is known
   expect(await fault(put('N-31', { 'Client ID': 'N-31' }))).toBe('Send at least one column besides the ID.');
+  await put(other, { Seats: 3 });
   expect(await fault(put(other, { 'Company Name': 'x'.repeat(40_000) }))).toMatch(
     /^Too much was sent about this client/,
   );
-  const [{ tableId = '' } = {}] = await left();
-  const fill = (many: number, name: string) =>
+  const [{ tableId = '' } = {}] = await inside(who, (tx) => tx.select().from(recordChanges));
+  const fill = (many: number, name: string, fresh = false) =>
     a.s.t.asAdmin(
-      (sql) => sql`insert into churngrid.record_changes (org_id, workspace_id, table_id, record_id, key, given, times)
+      (
+        sql,
+      ) => sql`insert into churngrid.record_changes (org_id, workspace_id, table_id, record_id, key, given, times, fresh)
         select ${who.orgId}, ${who.workspaceId}, ${tableId}, 'FILL-' || n, 'Client ID',
-               jsonb_build_object('Company Name', ${name}::text), '{}' from generate_series(1, ${many}::int) n`,
+               jsonb_build_object('Company Name', ${name}::text), '{}', ${fresh} from generate_series(1, ${many}::int) n`,
     );
   const empty = () => a.s.t.asAdmin((sql) => sql`delete from churngrid.record_changes where record_id like 'FILL-%'`);
-  await fill(4998, 'x');
+  await fill(4997, 'x');
   expect(await fault(put('N-31', rest))).toMatch(/^There is no room for more until “Clients” is copied again/);
   // One that is there already takes no more room
   await put(other, { Seats: 4 });
   await empty();
+  // New ones never take the room for changes to others
+  await fill(2498, 'x', true);
+  expect(await fault(put('N-31', rest))).toMatch(/^There is no room for more new clients/);
+  await put(known, { Seats: 4 });
+  await empty();
   await fill(270, 'x'.repeat(30_000));
   expect(await fault(put('N-31', rest))).toMatch(/^There is no room for more/);
   await empty();
-  expect(await left()).toHaveLength(2);
+  expect(await left()).toHaveLength(4);
 });
 
 it('goes on answering while a version goes live (FR-105)', async () => {

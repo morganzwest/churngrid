@@ -243,25 +243,69 @@ it('takes nothing more about it from another system', async () => {
   expect(await places(a.s, who, gone.words)).toEqual(['ledger_entries']);
 });
 
-it('does not bring it back with the next copy', async () => {
+/** The clients again, with some that only another system knew. */
+async function copyWith(...more: [id: string, name: string][]) {
   const { who } = made;
   const [source] = await inside((tx) => tx.select().from(sources).orderBy(sources.createdAt));
   const rows = clients({ count: COUNT }).map((row) => row.slice(0, -1));
-  // Without somebody new it would be the same copy again
+  // Without somebody new it could be the same copy again
   const [like] = rows;
   if (!source || !like) throw new Error('Nothing to copy');
-  const file = csv(HEAD.slice(0, -1), [...rows, ['C-9999', 'Somebody New', ...like.slice(2)]]);
-  const upload = await send(a.s, who, 'Clients.csv', file, 2);
+  for (const [id, name] of more) rows.push([id, name, ...like.slice(2)]);
+  const upload = await send(a.s, who, 'Clients.csv', csv(HEAD.slice(0, -1), rows), 2);
   await looked(a.s, who, upload);
   await a.s.sources.replace(who, { id: source.id, upload });
   expect(await settled(a.s, who, source.id)).toMatchObject({ status: 'ok' });
   await a.scored(who);
   await a.s.t.asAdmin((admin) => admin`update churngrid.uploads set expires_at = now()`);
-  const copies = await inside((tx) => tx.select().from(snapshots).orderBy(snapshots.takenAt));
-  // Everybody and somebody new, but not the one who was erased
-  expect(copies.filter((c) => c.sourceId === source.id).map((c) => c.rows)).toEqual([COUNT - 1, COUNT]);
   await a.s.store.removeUpload(who, upload);
-  expect(await places(a.s, who, gone.words)).toEqual(['ledger_entries']);
+}
+it('erases one that only another system has sent, however the source will write it', async () => {
+  const { who, goal } = made;
+  const sent = { 'Company Name': 'Quillfern Ltd', Seats: 4 };
+  await records.put(who, { table: 'Clients', id: 'new 77', record: sent });
+  const { id, record, found } = await p.found(who, goal, 'Quillfern Ltd');
+  expect({ record, found }).toMatchObject({ record: 'new 77', found: { name: 'Quillfern Ltd', tables: [], later: 1 } });
+  await p.privacy.confirm(who, { id, typed: 'new 77' });
+  expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 0 } });
+  await a.scored(who);
+  expect(await places(a.s, who, ['new 77', 'Quillfern'])).toEqual(['ledger_entries']);
+  await expect(records.put(who, { table: 'Clients', id: 'NEW-077', record: sent })).rejects.toThrow('erased here');
+  await expect(
+    single.score(who, { sent: { record: { 'Client ID': 'NEW-77', ...sent }, related: {} } }),
+  ).rejects.toMatchObject({ errors: [{ message: expect.stringContaining('was erased here') }] });
+});
+it('also erases one that a copy brings between the search and the erasure, by an ID that it writes another way', async () => {
+  const { who, goal } = made;
+  await records.put(who, { table: 'Clients', id: 'new 88', record: { 'Company Name': 'Rushmere Ltd', Seats: 4 } });
+  await a.scores.scoreEveryone(who, { goal });
+  await a.scored(who);
+  const { id, found } = await p.found(who, goal, 'new 88');
+  expect(found).toMatchObject({ name: 'Rushmere Ltd', tables: [], scores: 1, later: 1 });
+  await copyWith(['NEW-88', 'Rushmere Ltd']);
+  await p.privacy.confirm(who, { id, typed: 'new 88' });
+  expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 1 } });
+  await a.scored(who);
+  expect(await places(a.s, who, ['new 88', 'NEW-88', 'Rushmere'])).toEqual(['ledger_entries']);
+});
+
+it('does not bring them back with the next copy', async () => {
+  const { who } = made;
+  await copyWith(
+    ['C-9999', 'Somebody New'],
+    ['NEW-77', 'Quillfern Ltd'],
+    ['NEW-88', 'Rushmere Ltd'],
+    ['new 88', 'Rushmere Ltd'],
+  );
+  const copies = await inside((tx) => tx.select().from(snapshots).orderBy(snapshots.takenAt));
+  // Everybody and somebody new, but nobody who was erased
+  const [first] = copies;
+  expect(copies.filter((c) => c.sourceId === first?.sourceId).map((c) => c.rows)).toEqual([
+    COUNT - 1,
+    COUNT - 1,
+    COUNT,
+  ]);
+  expect(await places(a.s, who, [...gone.words, 'Quillfern', 'Rushmere'])).toEqual(['ledger_entries']);
 });
 
 it('refuses a version that learned from it, once the time to replace it is over', async () => {

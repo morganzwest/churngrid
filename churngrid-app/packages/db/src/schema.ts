@@ -806,7 +806,7 @@ export const retries = churngrid.table('retries', {
   asked: bytes('asked').notNull(),
   made: text('made').notNull(),
 });
-/** What other systems sent about records since the last copy of their table. */
+/** What other systems sent about records, until a copy of their table has them. */
 export const recordChanges = churngrid.table('record_changes', {
   ...inWorkspace,
   tableId: text('table_id').notNull(),
@@ -816,6 +816,7 @@ export const recordChanges = churngrid.table('record_changes', {
   size: integer('size').generatedAlwaysAs(sql`octet_length(given::text)`).notNull(),
   at: when('at').defaultNow(),
   times: jsonb('times').$type<Record<string, number>>().notNull(),
+  fresh: boolean('fresh').notNull(),
 });
 /** Records that were sent together. They and their answers are files, and all of it goes after a week. */
 export const batches = churngrid.table('batches', {

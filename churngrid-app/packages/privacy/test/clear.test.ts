@@ -24,6 +24,7 @@ const {
   nameLinks,
   notifications,
   privacyRules,
+  recordChanges,
   recordRequests,
   runs,
   scores,
@@ -181,9 +182,14 @@ describe('erasing by way of several questions', () => {
   const twelve = Array.from({ length: 12 }, (_, i) => i + 1);
   const people = twelve.map((i) => [n('C', i), n('G', Math.max(i, 2)), i === 3 ? 'Quillon Ltd' : `Firm ${i} Ltd`]);
   if (people[0]) people[0][2] = 'Quillon Ltd';
+  // Another client, although the ID differs only by a zero
+  people.push(['C-7', 'G-77', 'Marrowby Ltd']);
   const rows = {
     clients: people,
-    contracts: twelve.map((i) => [n('K', i), n('C', Math.max(1, i - 1)), `Line ${i}`]),
+    contracts: [
+      ...twelve.map((i) => [n('K', i), n('C', Math.max(1, i - 1)), `Line ${i}`]),
+      ['K-20', 'NEW-055', 'Line 20'],
+    ],
     tickets: [
       // Only its contract says that this one is about C-01
       [n('T', 1), n('K', 1), n('C', 2), ''],
@@ -271,6 +277,32 @@ describe('erasing by way of several questions', () => {
     for (const other of ['C-02', 'G-02', 'C-03'])
       expect((await places(a.s, who, [other])).join()).toContain('snapshots/');
   }, 60_000);
+  it('never takes another client whose ID differs only in how it is written, also when it begins again', async () => {
+    await inside(who, (tx) => append(tx, who, { type: 'record.sent', text: 'One client was sent', ref: 'C-07' }));
+    const { id, found } = await p.found(who, goals.clients, 'C-07');
+    expect(found?.tables.find((t) => t.name === 'clients')).toMatchObject({ rows: 1 });
+    failAt((of) => of === table.clients);
+    await p.privacy.confirm(who, { id, typed: 'C-07' });
+    expect(await p.ended(who, id)).toMatchObject({ state: 'failed' });
+    await p.privacy.again(who, id);
+    expect(await p.ended(who, id)).toMatchObject({ state: 'done' });
+    expect((await places(a.s, who, ['Marrowby'])).join()).toContain('snapshots/');
+    expect(await places(a.s, who, ['C-07'])).toEqual(['ledger_entries']);
+    expect((await p.found(who, goals.clients, 'C-07')).problem).toContain('here has this as its ID');
+    expect((await p.found(who, goals.clients, 'C-7')).found).toMatchObject({ name: 'Marrowby Ltd' });
+  }, 60_000);
+  it('finds the rows of one that only another system has sent, however other tables write the ID', async () => {
+    const { orgId, workspaceId } = who;
+    const given = { 'Client ID': 'new 55', 'Company Name': 'Quillfern Ltd' };
+    const row = { orgId, workspaceId, tableId: table.clients, key: 'Client ID', times: {}, fresh: true };
+    await inside(who, (tx) => tx.insert(recordChanges).values({ ...row, recordId: 'new 55', given }));
+    const { id, record, found } = await p.found(who, goals.clients, 'Quillfern Ltd');
+    expect(record).toBe('new 55');
+    expect(found).toMatchObject({ name: 'Quillfern Ltd', tables: [{ name: 'contracts', rows: 1 }], later: 1 });
+    await p.privacy.confirm(who, { id, typed: 'new 55' });
+    expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 1 } });
+    expect(await places(a.s, who, ['new 55', 'NEW-055', 'Quillfern'])).toEqual(['ledger_entries']);
+  }, 60_000);
 });
 
 describe('what others have answered', () => {
@@ -320,6 +352,50 @@ describe('a night of clearing', () => {
     expect((await inside(who, (tx) => tx.select({ id: runs.id }).from(runs))).map((r) => r.id)).toEqual([last]);
     expect(await inside(who, (tx) => tx.$count(scores))).toBe(5);
     expect(await cleared(who, later(800))).toMatchObject({ runs: 0 });
+  });
+  it('drops what another system sent once nothing more came for as long as single scores are kept', async () => {
+    const { who, goal } = await a.newcomer();
+    const other = await somebody(a.s.t.db);
+    const { orgId, workspaceId } = who;
+    const { table } = await a.add(who, 'Clients', COLUMNS, clients);
+    const { table: theirs } = await a.add(other, 'Clients', COLUMNS, clients);
+    await a.maps.suggest(who, { goal });
+    await a.ready(who);
+    await a.maps.save(who, { goal, note: 'First data map' });
+    await a.ready(who);
+    const row = {
+      orgId,
+      workspaceId,
+      tableId: table,
+      key: 'Client ID',
+      fresh: true,
+      given: { Seats: 1 },
+      times: { Seats: 1 },
+    };
+    const sent = [
+      { ...row, recordId: 'NEW-1', at: later(-31) },
+      { ...row, recordId: 'NEW-2', at: later(-29) },
+    ];
+    await inside(who, (tx) => tx.insert(recordChanges).values(sent));
+    await inside(other, (tx) =>
+      tx.insert(recordChanges).values({
+        ...row,
+        ...{ orgId: other.orgId, workspaceId: other.workspaceId, tableId: theirs, recordId: 'NEW-3', at: later(-31) },
+      }),
+    );
+    const matched = () => inside(who, (tx) => tx.$count(jobs, eq(jobs.kind, 'match')));
+    const before = await matched();
+    expect(await cleared(who, new Date())).toMatchObject({ sent: 0 });
+    expect(await matched()).toBe(before);
+    await p.privacy.keepFor(who, { ...STANDARD, singleDays: 30 });
+    expect(await cleared(who, new Date())).toMatchObject({ sent: 1 });
+    // Everyone is scored again without it, which begins with this
+    expect(await matched()).toBe(before + 1);
+    const of = (whose: Workspace) =>
+      inside(whose, (tx) => tx.select({ id: recordChanges.recordId }).from(recordChanges));
+    expect([await of(who), await of(other)]).toEqual([[{ id: 'NEW-2' }], [{ id: 'NEW-3' }]]);
+    const [entry] = await inside(who, (tx) => read(tx));
+    expect(entry?.text).toBe('Cleared what is older than its time: 1 record from another system');
   });
   it('ends old copies and their files, but not what the newest is made of', async () => {
     const who = await somebody(a.s.t.db);

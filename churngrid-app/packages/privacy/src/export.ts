@@ -91,7 +91,7 @@ export async function exported(o: WithEngine, tenant: Workspace, record: Traced,
         made: new Date().toISOString(),
         record: { id: record.record, name: found.name },
         tables: tables.filter((t) => t.rows.length > 0),
-        sent_since_the_last_copy: record.later.map(({ table, given }) => ({
+        sent_by_other_systems: record.later.map(({ table, given }) => ({
           table: all.names.get(table) ?? '',
           row: given,
         })),

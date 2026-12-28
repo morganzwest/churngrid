@@ -128,7 +128,7 @@ interface Form {
   map: DataMap;
   mapNumber: number;
   recipe: Recipe;
-  /** With what other systems sent since the last copy. A version never learns from that, because no copy has it. */
+  /** With what other systems sent. A version never learns from that, because no copy has it. */
   later?: boolean;
   /** Copies of the main table from all of the time since this day, and not only those that the facts need. */
   since?: string | undefined;

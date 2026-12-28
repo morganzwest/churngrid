@@ -139,7 +139,7 @@ export const Fact = z
   .meta({ id: 'Fact' });
 export type Fact = z.infer<typeof Fact>;
 
-/** What other systems sent about the records of a table since it was copied. */
+/** What other systems sent about the records of a table, and no copy has replaced yet. */
 export const Later = z
   .strictObject({
     // The column with the ID of the record
@@ -166,7 +166,7 @@ export const TableCopies = z
       .array(z.strictObject({ taken: Day, parts: z.array(FilePass).min(1).max(256) }))
       .min(1)
       .max(36),
-    // What other systems sent since the newest copy, which it stands over. A record that is not there is a new one
+    // What other systems sent, which stands over the newest copy. A record that is not there is a new one
     later: Later.optional(),
   })
   .meta({ id: 'TableCopies' });

@@ -200,7 +200,7 @@ For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBo
 3. In the Webhooks tab, add `https://hooks.harbour.example:8443/churngrid` for "A source changes shape". It stands for the firm's own system, on your computer. Copy the secret, then point at the webhook and press "Send a test": you see all of what was sent, and what came back.
 4. Rename a column of the database as in step 12, sync, and open "Calls". The change is there a few seconds later.
 5. Look at the bell at the top right. It says that the columns of the source have changed, and leads to the page where you settle it. If you leave it unread, an email follows about two minutes later.
-6. Make a key that can "Send new and changed records" and score a record. In "Try it", choose "Add or change one record", put the ID of a client in it and a new monthly fee, and send it. Score that client again: the value at risk has changed. The page of the source says that a change waits for the next copy.
+6. Make a key that can "Send new and changed records" and score a record. In "Try it", choose "Add or change one record", put the ID of a client in it and a new monthly fee, and send it. Score that client again: the value at risk has changed. The page of the source says that something was sent about one record.
 
 **Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address (the answer names the address it came from), or a webhook to `https://192.168.1.20/`, which is in a private network.
 

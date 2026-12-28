@@ -185,9 +185,13 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
             show them, and new records are scored, after the next scoring run.
           </p>
           <p className="hint">
-            Change the source as well. Its next copy replaces everything you sent before it, even if nobody was scored
-            in between. A file is copied again only when somebody uploads a newer one. Up to 5,000 records can wait for
-            the next copy.
+            Change the source as well. Its next copy replaces what you sent about records that it has, even if nobody
+            was scored in between. A file is copied again only when somebody uploads a newer one.
+          </p>
+          <p className="hint">
+            A new record stays until a copy has it, and whatever you send about it before that is added. If it never
+            comes with a copy, it goes when nothing was sent about it for as long as single scores are kept. Up to 5,000
+            records of a table can wait, and 2,500 of them can be new.
           </p>
         </div>
       </Card>
@@ -351,7 +355,7 @@ export function TryIt({ mayMakeKeys }: { mayMakeKeys: boolean }) {
                 lines
                   ? 'One record on each line. The records and their scores are deleted after 7 days.'
                   : method === 'PUT'
-                    ? 'This changes the record for everyone in this workspace, until its source is copied again.'
+                    ? 'This changes the record for everyone in this workspace, until a copy of its source has it.'
                     : 'The answer is kept, as every score is.'
               }
             >

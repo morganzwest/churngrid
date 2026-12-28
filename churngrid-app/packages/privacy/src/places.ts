@@ -83,7 +83,7 @@ export const TABLES: Record<string, Place> = {
   },
 
   record_changes: {
-    plain: `${OURS} table_id key size at times`,
+    plain: `${OURS} table_id key size at times fresh`,
     held: { record_id: 'delete', given: 'delete' },
   },
 

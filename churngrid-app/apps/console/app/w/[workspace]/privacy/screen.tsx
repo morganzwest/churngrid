@@ -204,7 +204,13 @@ function Erased({ page, guard, read }: Doing) {
 }
 
 const TIMES = [
-  { name: 'singleDays', label: 'Single scores, in days', what: 'single scores', unit: 'day' },
+  {
+    name: 'singleDays',
+    label: 'Single scores, in days',
+    what: 'what other systems sent and single scores',
+    unit: 'day',
+    hint: 'Also what another system sent about a record, from the last time it sent anything.',
+  },
   {
     name: 'runMonths',
     label: 'Scoring runs, in months',

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { meansOne } from '../../src/index.ts';
+import { meansOne } from '../../src/tidied.ts';
 
 const meant = [{ column: 'Client ID', exact: ['C-0012'], tidy: ['c12'] }];
 it.each([

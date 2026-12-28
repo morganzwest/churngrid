@@ -1,12 +1,12 @@
 import type { DataMap, Meant, Recipe, Value } from '@churngrid/contract';
 import { and, desc, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
 import { noteKey } from '@churngrid/enrich';
-import { aboutOf, meansOne, tableNames } from '@churngrid/maps';
+import { aboutOf, sentAs, tableNames } from '@churngrid/maps';
 import { CannotDo, type Work } from '@churngrid/queue';
 import type { WithEngine } from '@churngrid/recipes';
 import { namedInReports, namesInReports, reportsWith } from '@churngrid/reports';
 import { goals, version } from '@churngrid/settings';
-import type { Workspace } from '@churngrid/sources';
+import { erasedIn, meansOne, tidyId, type Workspace } from '@churngrid/sources';
 import { copiesOf, heldOf, partsOf, rowsIn, trace } from './files.ts';
 import {
   type Approved,
@@ -62,7 +62,7 @@ export interface Traced {
   notes: string[];
   /** `cut` when there are more different ones than are shown. */
   rows: Map<string, { all: number; now: number; shown: Record<string, Value>[]; cut: boolean }>;
-  /** What another system sent since the last copy of a table. */
+  /** What another system sent and no copy has replaced yet. */
   later: { table: string; record: string; given: Record<string, Value> }[];
 }
 
@@ -130,16 +130,16 @@ export async function findRecord(
     known.set(key, one);
     for (const r of records) one.records.add(r);
   };
-  meet(main, id, [record]);
-  // Two records with one ID do not exist, however it is written
-  const tables = new Map<string, Meant[]>([[main, [{ column: id, exact: [record], tidy: [] }]]]);
+  const written = await writtenAs(o, work, partsOf(await held(main)), { main, id, record });
+  meet(main, id, written.ids);
+  const tables = new Map<string, Meant[]>([[main, [{ column: id, exact: written.ids, tidy: [] }]]]);
   /** Which tables were found by way of each. */
   const ways = new Map<string, Set<string>>();
   const found = new Map<string, Awaited<ReturnType<typeof rowsIn>> & { all: number; now: number }>();
   const looked = new Map<string, string>();
   const gone: Traced['gone'] = [];
   const owners = new Map<string, Map<string, string[]>>();
-  const words = new Set([record]);
+  const words = new Set(written.ids);
 
   /** Finds the rows about it in one table, and whose records they are in other questions. */
   const look = async (table: string) => {
@@ -187,7 +187,9 @@ export async function findRecord(
       columns: [...new Set([one.id, ...namesOf(one.main), ...reach.joins.map((j) => j.main)])],
     });
     const others = onlyIts(traced.own, traced.shared);
-    const its = [...others.filter((m) => m.column !== one.id), ownIds(others, one.id, records)];
+    const own = ownIds(others, one.id, records);
+    if (one.main === main && one.id === id) own.tidy = [...own.tidy, ...written.tidy];
+    const its = [...others.filter((m) => m.column !== one.id), own];
     const approved = await o.db.withTenant(tenant, (tx) => approvedFor(tx, one, reach, records));
     for (const { name } of approved) words.add(name);
     gone.push(...goneOf(one, records, reach, its));
@@ -215,6 +217,7 @@ export async function findRecord(
     order.push([table, tables.get(table) ?? []]);
   };
   walk(main);
+  gone.push({ table: main, column: id, own: true, exact: [], tidy: written.tidy });
   // Also the columns that they are joined by now, whatever becomes of the data map
   for (const [table, meant] of order) for (const m of meant) if (table !== main) gone.push({ table, own: true, ...m });
   const told = (columns: string[]) => columns.flatMap((c) => found.get(main)?.told.get(c) ?? []);
@@ -234,7 +237,7 @@ export async function findRecord(
       ...[...tables].flatMap(([table, meant]) => meant.map((m) => placeOf(table, m.column))),
       ...[...known.values()].flatMap((k) => [k.id, ...namesOf(k.main)].map((c) => placeOf(k.main, c))),
     ]),
-    name: told(namesOf(main))[0] ?? null,
+    name: told(namesOf(main))[0] ?? said(main, namesOf(main))[0] ?? null,
     companies: [...told(looks.companies), ...said(main, looks.companies)],
     notes: [
       ...[...found.values()].flatMap((f) => f.notes),
@@ -248,6 +251,34 @@ export async function findRecord(
     ),
   };
 }
+/**
+ * Another system can write an ID in another way than the source does. If the copies have it in one way only, all of them
+ * mean one record. `tidy` is there when no copy has it in any way, so that it can still come in every one. Once it is
+ * blocked nothing is decided again, because by then some of its rows can be gone: it is what was blocked with it.
+ */
+async function writtenAs(
+  o: WithEngine,
+  work: Work,
+  files: Parameters<typeof rowsIn>[2],
+  { main, id, record }: { main: string; id: string; record: string },
+): Promise<{ ids: string[]; tidy: string[] }> {
+  const [sent, erased] = await o.db.withTenant(work.tenant, async (tx) => [
+    await sentAs(tx, main, record),
+    await erasedIn(tx, o.vault, work.tenant, { table: main, column: id }),
+  ]);
+  const alone = { ids: [record], tidy: [] };
+  if (sent.length === 0) return alone;
+  const tidy = [tidyId(record)];
+  const { told } = await rowsIn(o, work, files, { key: null, meant: [{ column: id, exact: [], tidy }], tell: [id] });
+  const there = told.get(id) ?? [];
+  if (erased?.(record))
+    return {
+      ids: [...new Set([record, ...[...there, ...sent].filter((other) => erased(other, 'exact'))])],
+      tidy: erased(record, 'tidy') ? tidy : [],
+    };
+  if (there.length > 1) return alone;
+  return { ids: [...new Set([record, ...there, ...sent])], tidy: there.length === 0 ? tidy : [] };
+}
 const idsOf = (owners: Traced['owners']) => {
   const ids = new Map<string, string[]>();
   for (const [goal, its] of [...owners.values()].flatMap((o) => [...o]))
@@ -256,20 +287,23 @@ const idsOf = (owners: Traced['owners']) => {
 };
 const once = <T>(all: T[]): T[] => [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
 
-/** Records with exactly this name, in the main table or in a report. People ask by name, and the page takes an ID (FR-152). */
+/** Records with exactly this name in the main table, in a report or sent by another system. People ask by name, and the page takes an ID (FR-152). */
 export async function idsNamed(o: WithEngine, work: Work, asked: { goal: string; name: string }): Promise<string[]> {
   const map = await o.db.withTenant(work.tenant, async (tx) => (await version(tx, asked.goal, 'map'))?.body.map);
   const reported = await namedInReports(o, work.tenant, asked);
   if (!map?.name) return reported;
+  const meant = [{ column: map.name, exact: [asked.name], tidy: [] }];
+  const sent = await o.db.withTenant(work.tenant, (tx) => sentAbout(tx, new Map([[map.main, meant]])));
   const copies = await copiesOf(o.db, work.tenant);
   const { told } = await rowsIn(o, work, partsOf(await heldOf(o, work.tenant, copies, map.main)), {
-    ...{ key: null, meant: [{ column: map.name, exact: [asked.name], tidy: [] }] },
+    ...{ key: null, meant },
     tell: [map.id],
   });
-  return [...new Set([...(told.get(map.id) ?? []), ...reported])];
+  const given = sent.flatMap((s) => s.given[map.id] ?? []).map(String);
+  return [...new Set([...(told.get(map.id) ?? []), ...given, ...reported])];
 }
 
-/** What another system sent about it since the last copy of each table. */
+/** What another system sent about it, and no copy has replaced yet. */
 export async function sentAbout(tx: Tx, tables: Traced['tables']): Promise<Traced['later']> {
   const rows = await tx
     .select({ table: recordChanges.tableId, record: recordChanges.recordId, given: recordChanges.given })
@@ -325,7 +359,7 @@ export interface Found {
   single: number;
   /** What people do about it, or have done. */
   actions: number;
-  /** What another system sent about it since the last copy. */
+  /** Records of it that another system sent and no copy has replaced yet. */
   later: number;
   /** Files and batches of the last week that it is in. They go whole. */
   batches: number;

@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import type { Blocked, DataMap } from '@churngrid/contract';
 import { and, desc, eq, inArray, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import type { Vault } from '@churngrid/vault';
+import { tidyId } from './tidied.ts';
 
 const { privacyRules, settingVersions, sourceTables, suppressedIds } = schema;
 const PURPOSE = 'privacy.blocked';
@@ -103,6 +104,16 @@ export function columnsToBlock(
 /** What a table is called where it comes from. A file with only one is called like the file. */
 const called = sql<string>`coalesce(${sourceTables.name}, ${sourceTables.label})`;
 
+/** The data map of each question as it was saved last. */
+export async function savedMaps(tx: Tx): Promise<DataMap[]> {
+  const newest = await tx
+    .selectDistinctOn([settingVersions.goalId], { map: sql<DataMap>`${settingVersions.body} -> 'map'` })
+    .from(settingVersions)
+    .where(eq(settingVersions.kind, 'map'))
+    .orderBy(settingVersions.goalId, desc(settingVersions.number));
+  return newest.map((b) => b.map);
+}
+
 /** For the reader, which leaves out every row with one of these. */
 export async function blockedIn(
   tx: Tx,
@@ -114,12 +125,7 @@ export async function blockedIn(
   if (!key) return;
   const rows = await tx.select().from(suppressedIds);
   // Only the data maps of now. A wrong join that somebody has put right would leave out rows of others for ever
-  const newest = await tx
-    .selectDistinctOn([settingVersions.goalId], { map: sql<DataMap>`${settingVersions.body} -> 'map'` })
-    .from(settingVersions)
-    .where(eq(settingVersions.kind, 'map'))
-    .orderBy(settingVersions.goalId, desc(settingVersions.number));
-  const maps = newest.map((b) => b.map);
+  const maps = await savedMaps(tx);
   const ids = [...new Set([...rows.map((r) => r.tableId), ...maps.map((m) => m.main)])];
   const named = await tx
     .select({ id: sourceTables.id, name: called })
@@ -135,11 +141,11 @@ export async function erasedIn(
   vault: Vault,
   tenant: Required<Tenant>,
   { table, column }: { table: string; column: string },
-): Promise<((record: string) => boolean) | undefined> {
+): Promise<((record: string, how?: 'exact' | 'tidy') => boolean) | undefined> {
   const key = await keyNow(tx, vault, tenant);
   if (!key) return;
   const rows = await tx
-    .select({ hash: suppressedIds.hash })
+    .select({ hash: suppressedIds.hash, tidied: suppressedIds.tidied })
     .from(suppressedIds)
     .innerJoin(sourceTables, eq(sourceTables.id, suppressedIds.tableId))
     .where(
@@ -147,9 +153,14 @@ export async function erasedIn(
         sql`${called} = (select coalesce(t.name, t.label) from ${sourceTables} t where t.id = ${table})`,
         eq(suppressedIds.columnName, column),
         eq(suppressedIds.own, true),
-        eq(suppressedIds.tidied, false),
       ),
     );
-  const all = new Set(rows.map((r) => Buffer.from(r.hash).toString('hex')));
-  return all.size > 0 ? (record) => all.has(hashOf(key, record.trim()).toString('hex')) : undefined;
+  if (rows.length === 0) return;
+  const as = { exact: (record: string) => record, tidy: tidyId };
+  const nameOf = (how: keyof typeof as, hash: Uint8Array) => `${how} ${Buffer.from(hash).toString('hex')}`;
+  const all = new Set(rows.map((r) => nameOf(r.tidied ? 'tidy' : 'exact', r.hash)));
+  return (record, only) =>
+    (only ? [only] : (['exact', 'tidy'] as const)).some((how) =>
+      all.has(nameOf(how, hashOf(key, as[how](record.trim())))),
+    );
 }

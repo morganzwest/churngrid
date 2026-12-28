@@ -70,7 +70,7 @@ export interface SourceTable {
   shortened: number;
   /** Rows that the source still has of records that were erased here. */
   blocked: number;
-  /** Records that other systems sent since it was copied last. */
+  /** Records that other systems sent something about that no copy has replaced yet. */
   later: number;
   /** Which questions use it in their data map, and which columns they cannot do without (6.4). */
   usedBy: { goal: string; question: string; columns: string[] }[];

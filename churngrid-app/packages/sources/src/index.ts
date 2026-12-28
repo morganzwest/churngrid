@@ -11,5 +11,6 @@ export { Manifest, placeOf, readManifest } from './manifest.ts';
 export type { HubSpotAccount, Parts, Workspace } from './parts.ts';
 export { Roles } from './roles.ts';
 export { syncDue } from './schedule.ts';
+export { meansOne, tidyId } from './tidied.ts';
 export { forgetUpload, LARGEST, lookOf, mine, PIECE, type UploadState, Uploads, useUpload } from './uploads.ts';
 export { ask as askReader, askService, forgetLooks, handlers, ofCopy, ofTable, tidy } from './work.ts';

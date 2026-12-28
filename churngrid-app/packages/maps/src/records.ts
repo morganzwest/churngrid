@@ -3,19 +3,20 @@ import { type ColumnType, Fault, type PublicAnswer, type Row, type Value } from 
 import { and, type Db, desc, eq, inArray, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { mapsOf } from '@churngrid/settings';
-import { blockedIn, hashOf, howMuchLater, sendLater } from '@churngrid/sources';
+import { blockedIn, hashOf, howMuchLater, meansOne, sendLater, tidyId } from '@churngrid/sources';
 import type { Vault } from '@churngrid/vault';
 import type { Workspace } from './parts.ts';
 import { apart, newest } from './tables.ts';
-import { meansOne, tidyId } from './tidied.ts';
 
-const { recordChanges, runs, scores, sourceTables } = schema;
+const { ledgerEntries, recordChanges, runs, scores, sourceTables } = schema;
 /** All of them go to the engine with every scoring run. */
 const [MOST_RECORDS, MOST_SIZE] = [5000, 8_000_000];
+/** New ones can stay for long, so half is for changes to those that a source has. */
+const NEW = 0.5;
 /** Of one record, in bytes, with what was sent about it before. */
 const LARGEST = 40_000;
 
-/** What other systems say about records between two copies of a table (13.1 in the plan). */
+/** What other systems say about records before a copy does (13.1 in the plan). */
 export class Records {
   readonly #db: Db;
   readonly #vault: Vault;
@@ -32,7 +33,7 @@ export class Records {
     { table: name, id, record }: { table: string; id: string; record: Row },
   ): Promise<PublicAnswer<'PUT /tables/{table}/records/{id}'>> {
     return this.#db.withTenant(tenant, async (tx) => {
-      const { table, key, noun, goals } = await tableCalled(tx, name);
+      const { table, key, noun, nouns, goals } = await tableCalled(tx, name);
       const { given, errors } = valuesOf(table.columns, key, id, record);
       if (errors.length > 0)
         throw new Fault('the-record-has-problems', 'Fix the fields listed and send it again.', { errors });
@@ -47,20 +48,25 @@ export class Records {
       const now = await lastRuns(tx, goals);
       const { known, alike } = isDeepStrictEqual(now, last) ? before : await scoredAs(tx, now, id);
       if (!known) await oneWriting(tx, table.id, id, alike);
-      const { at, size: own } = await sendLater(tx, tenant, { table: table.id, key, record: id, given });
-      if (own > LARGEST)
+      const fresh = !known && !(await everScored(tx, goals, id));
+      const sent = await sendLater(tx, tenant, { table: table.id, key, record: id, given, fresh });
+      if (sent.size > LARGEST)
         throw new Fault(
           'the-record-has-problems',
-          `Too much was sent about this ${noun}. Until the next copy, there is room for ${LARGEST / 1000} KB.`,
+          `Too much was sent about this ${noun}. There is room for ${LARGEST / 1000} KB until a copy has it.`,
         );
-      const { records, size } = await howMuchLater(tx, table.id);
-      if (records > MOST_RECORDS || size > MOST_SIZE)
+      if (sent.fresh && isFull(await howMuchLater(tx, table.id, true), NEW))
+        throw new Fault(
+          'not-allowed',
+          `There is no room for more new ${nouns}. They wait until a copy of “${table.name}” has them.`,
+        );
+      if (isFull(await howMuchLater(tx, table.id)))
         throw new Fault(
           'not-allowed',
           `There is no room for more until “${table.name}” is copied again. Press “Sync now” on its source, or upload a newer file.`,
         );
       await this.#sent(tx, tenant);
-      return { table: table.name, record_id: id, at: at.toISOString(), new: !known };
+      return { table: table.name, record_id: id, at: sent.at.toISOString(), new: !known };
     });
   }
 
@@ -78,6 +84,9 @@ export class Records {
   }
 }
 
+const isFull = ({ records, size }: { records: number; size: number }, share = 1) =>
+  records > MOST_RECORDS * share || size > MOST_SIZE * share;
+
 /** A table by its name or ID, if each of its rows is a record of a question. */
 async function tableCalled(tx: Tx, name: string) {
   const all = await newest(tx);
@@ -88,8 +97,9 @@ async function tableCalled(tx: Tx, name: string) {
     const [first] = its;
     if (!first) return [];
     const table = { id, name: names.get(id) ?? '', columns };
+    const { noun, nouns } = first.goal.question;
     const same = its.every(({ key }) => key === first.key);
-    return [{ table, key: first.key, same, goals: its.map((i) => i.goal.id), noun: first.goal.question.noun }];
+    return [{ table, key: first.key, same, goals: its.map((i) => i.goal.id), noun, nouns }];
   });
   const wanted = name.trim().toLowerCase();
   const found = known.filter(({ table }) => table.id === name || table.name.toLowerCase() === wanted);
@@ -130,14 +140,36 @@ async function scoredAs(tx: Tx, last: Awaited<ReturnType<typeof lastRuns>>, id: 
   }
   return { known: false, alike };
 }
+/** Also in a run long ago. Whoever was has been in a source, unless another system had sent them then. */
+const everScored = async (tx: Tx, goals: string[], id: string) =>
+  (
+    await tx
+      .select({ id: scores.recordId })
+      .from(scores)
+      .where(and(inArray(scores.goalId, goals), eq(scores.recordId, id)))
+      .limit(1)
+  ).length > 0;
+/** Every way in which other systems have written this ID, by the audit trail and by what still waits. */
+export async function sentAs(tx: Tx, table: string, id: string): Promise<string[]> {
+  const { ref, type } = ledgerEntries;
+  const before = await tx
+    .selectDistinct({ id: ref })
+    .from(ledgerEntries)
+    .where(and(eq(type, 'record.sent'), like(ref, id)));
+  const waiting = await alikeWaiting(tx, table, id);
+  return [...new Set([...before.flatMap((r) => r.id ?? []), ...waiting])].filter((one) => tidyId(one) === tidyId(id));
+}
+const alikeWaiting = async (tx: Tx, table: string, id: string) =>
+  (
+    await tx
+      .select({ id: recordChanges.recordId })
+      .from(recordChanges)
+      .where(and(eq(recordChanges.tableId, table), like(recordChanges.recordId, id)))
+      .limit(1000)
+  ).map((r) => r.id);
 /** An ID that is only written another way than a known one would become a second record. */
 async function oneWriting(tx: Tx, table: string, id: string, alike: string[]): Promise<void> {
-  const waiting = await tx
-    .select({ id: recordChanges.recordId })
-    .from(recordChanges)
-    .where(and(eq(recordChanges.tableId, table), like(recordChanges.recordId, id)))
-    .limit(1000);
-  const others = [...alike, ...waiting.map((r) => r.id)];
+  const others = [...alike, ...(await alikeWaiting(tx, table, id))];
   if (!others.includes(id) && others.some((other) => tidyId(other) === tidyId(id)))
     throw new Fault('the-record-has-problems', 'Fix the ID and send it again.', {
       errors: [{ field: 'id', message: 'This ID is known, but written another way. Write it as it is in your data.' }],

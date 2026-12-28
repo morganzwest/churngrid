@@ -3,12 +3,14 @@ import { append, beginning, beginsRight, check } from '@churngrid/ledger';
 import { over, tell } from '@churngrid/notifications';
 import { enqueue, type Handler } from '@churngrid/queue';
 import { dayOf } from '@churngrid/recipes';
+import { afterRows } from '@churngrid/scores';
 import type { Workspace } from '@churngrid/sources';
 import { copiesOf, type WithKeeper } from './files.ts';
 import { copiesToEnd, daysAgo, type Rules, runsToEnd, STANDARD, trailBefore } from './kept.ts';
 import { endCopies, sweep } from './old.ts';
 
-const { datasets, ledgerEntries, modelVersions, privacyRules, recordRequests, runs, singleScores } = schema;
+const { datasets, ledgerEntries, modelVersions, privacyRules, recordChanges, recordRequests, runs, singleScores } =
+  schema;
 /** The queue runs nothing else of the workspace beside it. */
 export const CLEAR = 'clear';
 /** The hour, in UK time, from which a day's clearing begins. */
@@ -38,13 +40,23 @@ export async function clearDue(o: Pick<WithKeeper, 'db'>, now = new Date()): Pro
 }
 
 export const clear = (o: WithKeeper, clock = () => new Date()): Handler => ({
-  async run({ tenant }) {
+  async run({ tenant, stage }) {
     const now = clock();
     const rules = await o.db.withTenant(tenant, rulesOf);
     await closeOld(o, tenant, now);
     const { count: single } = await o.keeper.withTenant(tenant, (tx) =>
       tx.delete(singleScores).where(lt(singleScores.at, daysAgo(now, rules.singleDays))),
     );
+    // A record that never came with a copy, or a change to one whose source is never copied again (FR-151)
+    const sent = await stage('sent', async () => {
+      const gone = await o.db.withTenant(tenant, (tx) =>
+        tx
+          .delete(recordChanges)
+          .where(lt(recordChanges.at, daysAgo(now, rules.singleDays)))
+          .returning({ table: recordChanges.tableId }),
+      );
+      return { records: gone.length, tables: [...new Set(gone.map((g) => g.table))] };
+    });
     const all = await o.db.withTenant(tenant, (tx) =>
       tx.select({ id: runs.id, goalId: runs.goalId, day: runs.day, at: runs.at }).from(runs),
     );
@@ -84,7 +96,7 @@ export const clear = (o: WithKeeper, clock = () => new Date()): Handler => ({
           text: `Cleared what is older than its time: ${many(general, 'audit entry', 'audit entries')}`,
         }),
       );
-    const gone = { single, runs: old.length, copies: copies.length, entries };
+    const gone = { single, sent: sent.records, runs: old.length, copies: copies.length, entries };
     return {
       result: gone,
       save: async (tx) => {
@@ -101,14 +113,17 @@ export const clear = (o: WithKeeper, clock = () => new Date()): Handler => ({
             text: `Cleared what is older than its time: ${said(gone)}`,
             detail: gone,
           });
+        // After the entry, because whoever stops a job takes the trail first as well
+        if (sent.records > 0) await afterRows(tx, tenant, sent.tables);
       },
     };
   },
 });
-const said = (gone: { single: number; runs: number; copies: number; entries: number }) =>
+const said = (gone: { single: number; sent: number; runs: number; copies: number; entries: number }) =>
   (
     [
       [gone.single, 'single score', 'single scores'],
+      [gone.sent, 'record from another system', 'records from other systems'],
       [gone.runs, 'scoring run', 'scoring runs'],
       [gone.copies, 'copy', 'copies'],
       [gone.entries, 'audit entry', 'audit entries'],

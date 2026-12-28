@@ -168,7 +168,7 @@ function WhatIsHeld({ found }: { found: Found }) {
         {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies.</li>}
         {scores && <li>{scores}, with the reasons.</li>}
         {found.actions > 0 && <li>{many(found.actions, 'action')}.</li>}
-        {found.later > 0 && <li>What another system sent since the last copy.</li>}
+        {found.later > 0 && <li>What another system sent about it.</li>}
         {found.versions.length > 0 && <li>Which versions learned from it.</li>}
       </ul>
       <p className="hint">
@@ -207,7 +207,7 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
         <ul>
           {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies. A later copy leaves them out.</li>}
           {rest && <li>{rest}.</li>}
-          {found.later > 0 && <li>What another system sent since the last copy.</li>}
+          {found.later > 0 && <li>What another system sent about it.</li>}
           {found.batches > 0 && (
             <li>
               {many(found.batches, 'file or batch', 'files or batches')} scored in the last week, with the results of

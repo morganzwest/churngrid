@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import tidy from '../../contract/src/tidy.json' with { type: 'json' };
+import { tidyId } from '../../sources/src/tidied.ts';
 import { valuesOf } from '../src/records.ts';
-import { tidyId } from '../src/tidied.ts';
 
 const columns = [
   { name: 'Client ID', type: 'id' },
