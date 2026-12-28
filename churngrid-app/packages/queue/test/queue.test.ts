@@ -12,6 +12,7 @@ import {
   type Handler,
   hurry,
   job,
+  late,
   NotYet,
   TryAgain,
   Worker,
@@ -375,6 +376,31 @@ describe('sharing', () => {
     expect(most).toBe(1);
     expect(beside).toBe(true);
   });
+});
+
+it('that waits for long is counted for whoever runs the installation', async () => {
+  for (const kind of ['train', 'train', 'sync', 'score']) await add(kind);
+  let asked = 0;
+  const busy = {
+    run: async () => {
+      asked++;
+      throw new NotYet();
+    },
+  };
+  work({ read: busy }, { againMs: 60_000 });
+  const read = await add('read');
+  await expect.poll(() => asked).toBe(1);
+  await ends(read, 'waiting');
+  await t.asAdmin(async (admin) => {
+    await admin`update churngrid.jobs set run_after = now() - interval '40 minutes' where kind = 'train'`;
+    await admin`update churngrid.jobs set run_after = now() - interval '14 minutes' where kind = 'sync'`;
+    // Tried first long ago and again just now, because there was never a free place
+    await admin`update churngrid.jobs set started_at = now() - interval '3 hours' where kind = 'read'`;
+  });
+  expect((await late(t.db)).map((one) => ({ ...one }))).toEqual([
+    { kind: 'read', jobs: 1, minutes: 180 },
+    { kind: 'train', jobs: 2, minutes: 40 },
+  ]);
 });
 
 describe('schedules', () => {

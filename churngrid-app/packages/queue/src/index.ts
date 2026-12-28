@@ -131,6 +131,12 @@ export interface WorkerOptions {
   log?: (entry: WorkerLog) => void;
 }
 
+/** What has waited for more than 15 minutes, whoever's it is. */
+export const late = (db: Db) =>
+  db.withoutTenant((tx) =>
+    tx.execute<{ kind: string; jobs: number; minutes: number }>(sql`select * from churngrid.jobs_late()`),
+  );
+
 const UNKNOWN =
   'Something went wrong on our side and the work stopped. Try again, and get in touch if it keeps happening.';
 

@@ -115,7 +115,7 @@ describe('a directory', () => {
     const made = await add(org);
     const one = await signedIn(org, made.userName);
     await directory().users.patch(org.tenant, made.id, active(false));
-    expect(await on.auth.session(one.secret)).toBeUndefined();
+    expect(await on.auth.session(one.secret, on.from())).toBeUndefined();
     expect(await signIn(org, made.userName)).toMatchObject({ fault: 'suspended' });
     expect(await roleOf(org, made.id)).toMatchObject({ status: 'suspended' });
     // Saying it twice is one event
@@ -135,7 +135,7 @@ describe('a directory', () => {
     const made = await add(org);
     const one = await signedIn(org, made.userName);
     await directory().users.remove(org.tenant, made.id);
-    expect(await on.auth.session(one.secret)).toBeUndefined();
+    expect(await on.auth.session(one.secret, on.from())).toBeUndefined();
     expect(await fault(directory().users.one(org.tenant, made.id))).toBe('404');
     expect(await fault(directory().users.remove(org.tenant, made.id))).toBe('404');
     expect((await add(org, { userName: made.userName })).id).toBe(made.id);
@@ -195,7 +195,7 @@ describe('a directory', () => {
       patch({ op: 'replace', value: { userName, displayName: 'Robin Hales' } }),
     );
     expect(changed).toMatchObject({ id: made.id, userName, name: 'Robin Hales' });
-    expect(await on.auth.session(one.secret)).toBeUndefined();
+    expect(await on.auth.session(one.secret, on.from())).toBeUndefined();
     expect((await signedIn(org, userName)).session.user).toMatchObject({ id: made.id, name: 'Robin Hales' });
     const other = await add(org);
     const take = patch({ op: 'replace', path: 'userName', value: other.userName });
@@ -341,7 +341,7 @@ describe('whoever has a token', () => {
     const { id } = session.user;
     await on.auth.forgot({ email: before }, on.from());
     await directory().users.patch(org.tenant, id, patch({ op: 'replace', path: 'userName', value: after }));
-    expect(await on.auth.session(secret)).toBeUndefined();
+    expect(await on.auth.session(secret, on.from())).toBeUndefined();
     for (const email of [before, after]) expect((await on.fault(on.signIn(email))).kind).toBe('refused');
     expect((await on.post()).filter((m) => m.to === before || m.to === after)).toEqual([]);
     for (const table of ['passkeys', 'authenticators', 'recovery_codes', 'trusted_devices', 'links']) {
@@ -376,8 +376,8 @@ describe('whoever has a token', () => {
       const done = await work().catch(() => undefined);
       spy.mockRestore();
       if (step < at) return false;
-      if (done) expect(await on.auth.session(done.secret), `${kind} ${at}`).toBeUndefined();
-      expect(await on.auth.session(secret)).toBeUndefined();
+      if (done) expect(await on.auth.session(done.secret, on.from()), `${kind} ${at}`).toBeUndefined();
+      expect(await on.auth.session(secret, on.from())).toBeUndefined();
       await expect((await use())(), `${kind} ${at}`).rejects.toThrow();
       return true;
     };
@@ -413,8 +413,8 @@ describe('whoever has a token', () => {
     const made = await add(org, { userName: email });
     const through = await signedIn(org, email);
     await directory().users.patch(org.tenant, made.id, active(false));
-    expect(await on.auth.session(through.secret)).toBeUndefined();
-    expect(await on.auth.session(own.secret)).toBeDefined();
+    expect(await on.auth.session(through.secret, on.from())).toBeUndefined();
+    expect(await on.auth.session(own.secret, on.from())).toBeDefined();
     expect(await on.auth.organisations.enter(own.session, org.orgId, on.from())).toBeUndefined();
   });
   it('changes the address of somebody who is signing on in the same moment', async () => {
@@ -427,7 +427,8 @@ describe('whoever has a token', () => {
         directory().users.patch(org.tenant, id, patch({ op: 'replace', path: 'userName', value })),
       ]);
       // In before it, and signed out by it, or too late to be this person
-      if (done.signedIn?.session.user.id === id) expect(await on.auth.session(done.signedIn.secret)).toBeUndefined();
+      if (done.signedIn?.session.user.id === id)
+        expect(await on.auth.session(done.signedIn.secret, on.from())).toBeUndefined();
       userName = value;
     }
   });
@@ -440,7 +441,7 @@ describe('whoever has a token', () => {
         signIn(org, made.userName),
         directory().users.patch(org.tenant, made.id, active(false)),
       ]);
-      if (done.signedIn) expect(await on.auth.session(done.signedIn.secret)).toBeUndefined();
+      if (done.signedIn) expect(await on.auth.session(done.signedIn.secret, on.from())).toBeUndefined();
     }
   });
   it('can do nothing to an Owner, whichever way it is asked', async () => {
@@ -463,7 +464,7 @@ describe('whoever has a token', () => {
       expect(await fault(work())).toBe('403');
     expect(await fault(users.add(org.tenant, { ...whole, active: false }))).toBe('409 uniqueness');
     expect(await roleOf(org, id)).toMatchObject({ role: 'owner', status: 'active', name: 'Robin Hale', email });
-    expect(await on.auth.session(secret)).toBeDefined();
+    expect(await on.auth.session(secret, on.from())).toBeDefined();
     expect(await entries(org)).toContain(
       'Directory: Refused: This person is an Owner, whom a directory cannot change. Do it under Team in ChurnGrid, or leave them out of what your directory sends. (Robin Hale)',
     );

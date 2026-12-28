@@ -93,7 +93,7 @@ describe.each([
     const again = async (as: string) => comeBack(org.place, await signOn().beginAgain(session, on.from()), as);
     expect(await again(`else@${org.domain}`)).toEqual({ kind: 'again', fault: 'person' });
     expect(await again(email)).toEqual({ kind: 'again' });
-    const now = await on.auth.session(secret);
+    const now = await on.auth.session(secret, on.from());
     expect(now?.provedAt?.getTime()).toBeGreaterThan(Date.now() - 5000);
   });
 });
@@ -288,7 +288,7 @@ describe('a session that came through company sign-on', () => {
     // Nor does it end the sessions the person has elsewhere, or show in the other organisation's trail
     expect(await account.endSessions(session, from)).toBe(0);
     await on.auth.signOut(session, from);
-    expect(await on.auth.session(secret)).toBeUndefined();
+    expect(await on.auth.session(secret, on.from())).toBeUndefined();
     expect((await on.trail(other.orgId)).filter((l) => /company sign-on|Signed out/.test(l))).toEqual([]);
   });
   it('lasts as long as the organisation says, or less if the provider does', async () => {

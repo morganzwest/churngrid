@@ -1,5 +1,5 @@
 import { type MailGroup, newId } from '@churngrid/contract';
-import { and, eq, gt, inArray, isNull, lt, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { and, eq, gt, inArray, isNotNull, isNull, lt, or, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import {
   asPeople,
   challenges,
@@ -36,7 +36,7 @@ import { Organisations } from './organisations.ts';
 import { Passkeys } from './passkeys.ts';
 import { passwordFault } from './password.ts';
 import { SecondStep } from './second.ts';
-import { fingerprint, looksLikeEmail, newSecret, normalEmail } from './secrets.ts';
+import { deviceName, fingerprint, looksLikeEmail, newSecret, normalEmail } from './secrets.ts';
 import { SignOn } from './sign-on.ts';
 import { Trail } from './trail.ts';
 import { count, forget, PERSON } from './tries.ts';
@@ -60,6 +60,18 @@ export { attributeName, GROUP, ScimFault, USER } from './scim.ts';
 export type { Outcome, Trip } from './sign-on.ts';
 
 const REFUSED = 'The email or password is not right.';
+/** What an organisation and its first Owner need, whoever makes them. */
+function start(form: { organisation: string; name: string; email: string }) {
+  const made = { organisation: form.organisation.trim(), name: form.name.trim(), email: normalEmail(form.email) };
+  const faults: FieldFault[] = [];
+  const need = (ok: boolean, field: string, message: string) => ok || faults.push({ field, message });
+  need(made.organisation.length > 0, 'organisation', 'Enter a name for the organisation.');
+  need(made.organisation.length <= 120, 'organisation', 'Use at most 120 characters.');
+  need(made.name.length > 0, 'name', 'Enter your name.');
+  need(made.name.length <= 120, 'name', 'Use at most 120 characters.');
+  need(looksLikeEmail(made.email), 'email', 'Enter a full email address.');
+  return { ...made, faults };
+}
 export class Auth {
   readonly #core: Core;
   /** Authenticator apps, recovery codes and trusted devices. */
@@ -97,16 +109,7 @@ export class Auth {
   /** Asks for an account. The answer is the same for an email that has one already, and that person is told by email. */
   signUp(form: { organisation: string; name: string; email: string; password: string }, from: From): Promise<void> {
     return this.#core.evenly(async (now) => {
-      const email = normalEmail(form.email);
-      const organisation = form.organisation.trim();
-      const name = form.name.trim();
-      const faults: FieldFault[] = [];
-      const need = (ok: boolean, field: string, message: string) => ok || faults.push({ field, message });
-      need(organisation.length > 0, 'organisation', 'Enter a name for the organisation.');
-      need(organisation.length <= 120, 'organisation', 'Use at most 120 characters.');
-      need(name.length > 0, 'name', 'Enter your name.');
-      need(name.length <= 120, 'name', 'Use at most 120 characters.');
-      need(looksLikeEmail(email), 'email', 'Enter a full email address.');
+      const { organisation, name, email, faults } = start(form);
       const fault = await passwordFault(form.password, email, this.#core.o.breached);
       if (fault) faults.push({ field: 'password', message: fault });
       if (faults.length) throw new AuthFault('form', FORM, { faults });
@@ -159,6 +162,55 @@ export class Auth {
       await append(tx, tenant, { type: 'org.created', text: 'Organisation created' });
       return { email: asked.email };
     });
+  }
+
+  /** Whether nobody has come in yet, as in an installation that was just made. */
+  async nobodyYet(): Promise<boolean> {
+    const [came] = await this.#core.people((tx) =>
+      tx
+        .select({ id: users.id })
+        .from(users)
+        .where(or(isNotNull(users.password), isNotNull(users.seenAt)))
+        .limit(1),
+    );
+    return !came;
+  }
+  /**
+   * The first organisation of an installation, for whoever set it up and may not have email working yet. Gives back the link
+   * where its Owner chooses a password. Asked again before anybody has come in, it puts the names right and makes
+   * a new link, and the old one ends.
+   */
+  async firstOwner(form: { organisation: string; name: string; email: string }): Promise<string> {
+    const { organisation, name, email, faults } = start(form);
+    if (faults.length) throw new AuthFault('form', FORM, { faults });
+    if (!(await this.nobodyYet())) throw new AuthFault('refused', 'Somebody has an account here already.');
+    const [before] = await this.#core.people((tx) => tx.select({ id: users.id }).from(users));
+    const [place] = before ? await this.#core.belongs(before.id) : [];
+    const orgId = place?.id ?? newId('organisation');
+    const userId = before?.id ?? newId('user');
+    const tenant: Tenant = { orgId, actor: { kind: 'system', id: 'first-owner', route: 'Console', address: null } };
+    const secret = newSecret();
+    const expiresAt = new Date(this.#core.o.now().getTime() + LASTS.confirm);
+    await this.#core.o.db.withTenant(tenant, async (tx) => {
+      await asPeople(tx, async () => {
+        const who = { email, name };
+        await tx
+          .insert(users)
+          .values({ id: userId, ...who })
+          .onConflictDoUpdate({ target: users.id, set: who });
+        await tx.delete(links).where(eq(links.userId, userId));
+        await tx.insert(links).values({ hash: fingerprint(secret), kind: 'reset', userId, expiresAt });
+      });
+      if (place)
+        await tx.update(schema.organisations).set({ name: organisation }).where(eq(schema.organisations.id, orgId));
+      else {
+        await tx.insert(schema.organisations).values({ id: orgId, name: organisation });
+        await tx.insert(schema.memberships).values({ orgId, userId, role: 'owner' });
+      }
+      const text = place ? 'New link made for the first Owner, before anybody had signed in' : 'Organisation created';
+      await append(tx, tenant, { type: 'org.created', text });
+    });
+    return `${this.#core.o.address}/reset#${secret}`;
   }
 
   /**
@@ -246,23 +298,36 @@ export class Auth {
     this.#core.recentlyProved(session);
   }
 
-  /** Who is asking. Undefined when the session is unknown or over. */
-  async session(secret: string): Promise<Session | undefined> {
+  /**
+   * Who is asking. Undefined when the session is unknown or over. It belongs to the browser that signed in: in another one
+   * somebody has copied it, so it ends for both (T-13).
+   */
+  async session(secret: string, from: From): Promise<Session | undefined> {
     const now = this.#core.o.now();
-    return this.#core.people(async (tx) => {
+    const found = await this.#core.people(async (tx) => {
       const [row] = await tx
         .select({ s: sessions, name: users.name, email: users.email })
         .from(sessions)
         .innerJoin(users, eq(users.id, sessions.userId))
         .where(and(eq(sessions.hash, fingerprint(secret)), gt(sessions.expiresAt, now)));
       if (!row) return undefined;
-      if (now.getTime() - row.s.seenAt.getTime() > MINUTE) {
+      const copied = row.s.device !== deviceName(from.agent);
+      if (copied) {
+        // Of many requests at once only one ends it, and writes that down
+        const ended = await tx.delete(sessions).where(eq(sessions.id, row.s.id)).returning({ id: sessions.id });
+        if (!ended.length) return undefined;
+      } else if (now.getTime() - row.s.seenAt.getTime() > MINUTE) {
         await tx.update(sessions).set({ seenAt: now }).where(eq(sessions.id, row.s.id));
         await tx.update(users).set({ seenAt: now }).where(eq(users.id, row.s.userId));
       }
       const { id, strength, expiresAt, provedAt, through, userId } = row.s;
-      return { id, strength, expiresAt, provedAt, through, user: { id: userId, name: row.name, email: row.email } };
+      const user = { id: userId, name: row.name, email: row.email };
+      return { copied, session: { id, strength, expiresAt, provedAt, through, user } };
     });
+    if (!found?.copied) return found?.session;
+    const { user, through } = found.session;
+    await this.#core.tell(user.id, from, 'session.ended', 'Ended because another browser used it', through);
+    return undefined;
   }
 
   async signOut(session: Session, from: From): Promise<void> {
@@ -306,6 +371,28 @@ export class Auth {
       );
       return user;
     });
+  }
+
+  /** Remembers whether the mail server takes this address. */
+  async mailed(email: string, taken: boolean): Promise<void> {
+    await this.#core.people((tx) =>
+      tx
+        .update(users)
+        .set({ mailRefusedAt: taken ? null : this.#core.o.now() })
+        .where(
+          and(
+            eq(users.email, normalEmail(email)),
+            taken ? isNotNull(users.mailRefusedAt) : isNull(users.mailRefusedAt),
+          ),
+        ),
+    );
+  }
+  /** Whether the last email to this person was refused for good. */
+  async mailRefused(userId: string): Promise<boolean> {
+    const [user] = await this.#core.people((tx) =>
+      tx.select({ at: users.mailRefusedAt }).from(users).where(eq(users.id, userId)),
+    );
+    return Boolean(user?.at);
   }
 
   /** Sends what is waiting. A link is made at the moment of sending, and nothing but its fingerprint is kept. */
@@ -362,6 +449,11 @@ export class Auth {
       }
     }
     return sent;
+  }
+
+  /** How many people, addresses or organisations are held back now, after too much that was refused. */
+  locked(): Promise<number> {
+    return this.#core.people((tx) => tx.$count(tries, gt(tries.lockedUntil, this.#core.o.now())));
   }
 
   /** Removes what has run out. */

@@ -12,6 +12,8 @@ export interface Me {
   hasPasskey: boolean;
   /** Came in through company sign-on, so only that organisation is open and nothing of their own can be changed. */
   through: boolean;
+  /** The mail server refused the last email to them for good. */
+  mailRefused: boolean;
   /** Goes with every change, and only fits this session. */
   token: string;
 }

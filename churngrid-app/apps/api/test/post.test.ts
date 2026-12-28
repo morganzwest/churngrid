@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { posting } from '../src/post.ts';
+
+const MAIL = { to: 'marta@harbour.example', subject: 'A subject', text: 'Some text' };
+const fault = (code: string, command: string, responseCode?: number) =>
+  Object.assign(new Error('Not taken'), { code, command, responseCode });
+const sending = (error?: Error, mailed?: () => Promise<void>) => {
+  const said: [string, boolean][] = [];
+  const auth = { mailed: mailed ?? (async (to: string, taken: boolean) => void said.push([to, taken])) };
+  const send = posting(auth, async () => {
+    if (error) throw error;
+  });
+  return { said, sent: send(MAIL) };
+};
+describe('an email that leaves', () => {
+  it('says that the address works', async () => {
+    const { said, sent } = sending();
+    await sent;
+    expect(said).toEqual([[MAIL.to, true]]);
+  });
+  it('is not sent again because that could not be written down', async () => {
+    await sending(undefined, () => Promise.reject(new Error('No database'))).sent;
+  });
+});
+describe('an email that is not taken', () => {
+  it('says so of an address that is refused for good', async () => {
+    const { said, sent } = sending(fault('EENVELOPE', 'RCPT TO', 550));
+    await expect(sent).rejects.toThrow('Not taken');
+    expect(said).toEqual([[MAIL.to, false]]);
+  });
+  it.each([
+    ['refused for now', fault('EENVELOPE', 'RCPT TO', 450)],
+    ['refused for what is in it', fault('EMESSAGE', 'DATA', 554)],
+    ['held up by a server that is away', fault('ECONNECTION', 'CONN')],
+    ['refused with the sender', fault('EENVELOPE', 'MAIL FROM', 550)],
+  ])('says nothing of the address when it is %s', async (_, error) => {
+    const { said, sent } = sending(error);
+    await expect(sent).rejects.toThrow('Not taken');
+    expect(said).toEqual([]);
+  });
+});

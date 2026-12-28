@@ -12,6 +12,7 @@ export const users = churngrid.table('users', {
   passwordAt: timestamp('password_at', { withTimezone: true }),
   createdAt: when('created_at').defaultNow(),
   seenAt: timestamp('seen_at', { withTimezone: true }),
+  mailRefusedAt: timestamp('mail_refused_at', { withTimezone: true }),
 });
 export const signUps = churngrid.table('sign_ups', {
   id: text('id').primaryKey(),

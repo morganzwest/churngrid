@@ -50,6 +50,7 @@ import { allWork, Watching } from '@churngrid/watching';
 import { sendDue, Webhooks } from '@churngrid/webhooks';
 import { serve } from '@hono/node-server';
 import { makeApi } from '../src/app.ts';
+import { posting } from '../src/post.ts';
 import { approvalPage, booksPage, customerPage, mailPage, workflowPage } from './pages.ts';
 
 const [address = '', port = '', mailPort = '', sample = ''] = process.argv.slice(2);
@@ -178,6 +179,13 @@ const hooks = {
 };
 const evaluations = new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(t.db, tenant, asked));
 const box: Mail[] = [];
+/** Addresses that the mail server does not take. */
+const refused = new Set<string>();
+const send = posting(auth, async (mail) => {
+  if (refused.has(mail.to))
+    throw Object.assign(new Error('No such mailbox'), { code: 'EENVELOPE', command: 'RCPT TO', responseCode: 550 });
+  box.push(mail);
+});
 const letters = { db: t.db, address, people: (tenant: Parameters<typeof auth.everyone>[0]) => auth.everyone(tenant) };
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
@@ -193,14 +201,14 @@ new Worker({
             db: t.db,
             address,
             reach: (tenant, user) => auth.reach(tenant, user),
-            send: async (mail) => void box.push(mail),
+            send,
           },
           signal,
         ),
     },
     'send-digests': {
       everySeconds: 2,
-      run: (signal) => sendDigests({ ...letters, send: async (mail) => void box.push(mail) }, signal),
+      run: (signal) => sendDigests({ ...letters, send }, signal),
     },
     'check-approvals': { everySeconds: 1, run: (signal) => approvals.checkDue(signal) },
     'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
@@ -254,6 +262,18 @@ createServer(async (request, response) => {
   const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
   const reads = request.headers.accept?.includes('text/html');
   const show = (page: string) => response.setHeader('content-type', 'text/html; charset=utf-8').end(page);
+  if (pathname === '/refuse-mail' && request.headers['x-churngrid-test']) {
+    refused.add(searchParams.get('to') ?? '');
+    return void response.end();
+  }
+  if (pathname === '/time-for-mail' && request.headers['x-churngrid-test']) {
+    // As if the two minutes were over that a notification waits for others
+    await t.asAdmin(
+      (sql) => sql`update churngrid.notifications set mail_at = now() where mail_at is not null and user_id =
+        (select id from churngrid.users where email = ${searchParams.get('to')})`,
+    );
+    return void response.end();
+  }
   if (pathname === '/stop-webhook' && request.headers['x-churngrid-test']) {
     // As after a day in which every call failed
     const path = searchParams.get('path') ?? '';
@@ -352,7 +372,7 @@ createServer(async (request, response) => {
   }
   if (pathname === '/jev') return void response.end(JSON.stringify({ key: jev.key, asked: jev.asked }));
   const to = searchParams.get('to');
-  await auth.sendWaiting(async (mail) => void box.push(mail));
+  await auth.sendWaiting(send);
   if (reads) return void show(mailPage(box, to));
   response.end(JSON.stringify(box.filter((m) => m.to === to)));
 }).listen(Number(mailPort), '127.0.0.1');

@@ -28,7 +28,7 @@ export function isWritten(email: string, given: string): boolean {
 export const looksLikeEmail = (email: string) =>
   email.length <= 254 && /^[^\s@<>"(),:;[\]\\]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.)+[\p{L}\p{N}-]{2,63}$/u.test(email);
 
-/** "Firefox on Windows", so that a person can recognise a session. Nothing depends on it being right. */
+/** "Firefox on Windows", so that a person can recognise a session. One whose name changes has ended (T-13). */
 export function deviceName(agent: string | undefined): string {
   const first = (names: [RegExp, string][]) => names.find(([sign]) => sign.test(agent ?? ''))?.[1];
   const browser = first([

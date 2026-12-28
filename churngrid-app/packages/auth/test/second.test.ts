@@ -24,7 +24,7 @@ describe('setting up', () => {
     expect(new Set(done.recoveryCodes).size).toBe(8);
     expect(done.session.strength).toBe('full');
     expect(done.session.expiresAt.getTime() - on.now()).toBe(12 * 60 * 60_000);
-    expect(await on.auth.session(done.secret)).toMatchObject({ strength: 'full' });
+    expect(await on.auth.session(done.secret, on.from())).toMatchObject({ strength: 'full' });
     expect(await on.auth.second.next(done.session)).toMatchObject({ next: 'ready' });
     expect((await on.post()).map((m) => m.subject)).toEqual(['Your ChurnGrid account now has a second step']);
     expect(await on.trail(orgId)).toEqual(
@@ -97,7 +97,7 @@ describe('giving a code', () => {
     const tries = await Promise.allSettled([1, 2, 3, 4].map(() => on.give(session, now)));
     expect(tries.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     // The session that was only worth a password is gone
-    expect(await on.auth.session(secret)).toBeUndefined();
+    expect(await on.auth.session(secret, on.from())).toBeUndefined();
     const again = (await on.signIn(email)).session;
     expect((await on.fault(on.give(again, now))).faults[0]?.message).toContain('used already');
     // Nor can one from before it

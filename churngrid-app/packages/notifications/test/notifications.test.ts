@@ -261,6 +261,26 @@ ChurnGrid
     await expect(some).rejects.toThrow('No such mailbox');
     expect(box).toHaveLength(1);
   });
+  it('is not tried again at an address that is refused for good, and is at one refused for now', async () => {
+    await member('owner');
+    await say({ kind: 'source.failed', ref: SOURCE });
+    await later();
+    let tries = 0;
+    const refusing = (responseCode: number) =>
+      send({
+        send: async () => {
+          tries += 1;
+          throw Object.assign(new Error('Refused'), { code: 'EENVELOPE', command: 'RCPT TO', responseCode });
+        },
+      });
+    await expect(refusing(450)).rejects.toThrow('Refused');
+    await later('2 hours');
+    // Whoever runs this need not hear of it. The page Team says so
+    await refusing(550);
+    await later('2 hours');
+    await refusing(550);
+    expect(tries).toBe(2);
+  });
   it('is not sent about old news', async () => {
     await member('owner');
     await say({ kind: 'source.failed', ref: SOURCE });

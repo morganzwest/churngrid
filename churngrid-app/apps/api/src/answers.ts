@@ -13,11 +13,12 @@ export const tooLarge = () =>
     { status: 413, headers: { 'content-type': 'application/problem+json' } },
   );
 
-/** Which address a request came from, with so many proxies of our own in front. */
-export function addressOf(c: Context, proxies: number): string | null {
-  // Only our own proxy adds to the end. Whatever a person sent themselves is further to the left
-  const passed = (c.req.header('x-forwarded-for') ?? '').split(',').map((a) => a.trim());
-  const address = passed.at(-proxies) || null;
+/**
+ * Which address a request came from. The front door works it out and writes that one address (`infra/Caddyfile`). If
+ * something else stood in its place and only added to a list, the last one is what it saw, and the rest is only claimed.
+ */
+export function addressOf(c: Context): string | null {
+  const address = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() || null;
   return address && address.length <= 60 ? address : null;
 }
 

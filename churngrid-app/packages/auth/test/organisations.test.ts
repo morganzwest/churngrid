@@ -214,9 +214,9 @@ describe('a member', () => {
   it('is signed out everywhere at once when removed, and finds nothing there afterwards', async () => {
     const { place, orgId } = await owner();
     const who = await joined(place);
-    expect(await on.auth.session(who.secret)).toBeDefined();
+    expect(await on.auth.session(who.secret, on.from())).toBeDefined();
     await on.auth.organisations.remove(place, who.id);
-    expect(await on.auth.session(who.secret)).toBeUndefined();
+    expect(await on.auth.session(who.secret, on.from())).toBeUndefined();
     // Even a request that was already under way
     expect(await on.auth.organisations.enter(who.session, orgId, on.from())).toBeUndefined();
     expect(await on.trail(orgId)).toContain('member.removed: Removed someone from the team');
@@ -225,13 +225,13 @@ describe('a member', () => {
     const { place, orgId, secret, key } = await owner();
     const who = await joined(place);
     on.pass(11);
-    const stale = await enter((await on.auth.session(secret)) as Session, orgId);
+    const stale = await enter((await on.auth.session(secret, on.from())) as Session, orgId);
     expect((await on.fault(on.auth.organisations.setRole(stale, who.id, 'viewer'))).kind).toBe('again');
     await on.auth.second.again(stale.session, { kind: 'code', code: on.code(key) }, on.from());
-    const fresh = await enter((await on.auth.session(secret)) as Session, orgId);
+    const fresh = await enter((await on.auth.session(secret, on.from())) as Session, orgId);
     await on.auth.organisations.setRole(fresh, who.id, 'viewer');
-    expect(await on.auth.session(who.secret)).toBeUndefined();
-    expect(await on.auth.session(secret)).toBeDefined();
+    expect(await on.auth.session(who.secret, on.from())).toBeUndefined();
+    expect(await on.auth.session(secret, on.from())).toBeDefined();
     expect(await on.trail(orgId)).toContain('member.changed: Changed a role from Analyst to Viewer');
   });
   it('who is an Admin cannot make, change, remove or invite an Owner', async () => {

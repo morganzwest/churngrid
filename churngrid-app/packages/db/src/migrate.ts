@@ -5,10 +5,13 @@ import postgres from 'postgres';
 
 const FOLDER = join(import.meta.dirname, '..', 'migrations');
 
-/** Makes the roles. Needs a database administrator, and is safe to run again. The passwords come from the installation. */
+/**
+ * Makes the roles. Needs a database administrator, and is safe to run again. The passwords come from the installation.
+ * Only one that makes its own backups has a password for that role.
+ */
 export async function prepareRoles(
   adminUrl: string,
-  passwords: { owner: string; app: string; privacy: string },
+  passwords: { owner: string; app: string; privacy: string; backup?: string },
 ): Promise<void> {
   const admin = postgres(adminUrl, { max: 1, onnotice: () => {} });
   try {
@@ -28,6 +31,14 @@ export async function prepareRoles(
     await role('churngrid_owner', passwords.owner);
     await role('churngrid_app', passwords.app);
     await role('churngrid_privacy', passwords.privacy);
+    if (passwords.backup) {
+      await role('churngrid_backup', passwords.backup);
+      // It copies the database as a whole and can open no table. The two functions mark a moment to go back to
+      await admin.unsafe(`alter role churngrid_backup replication`);
+      await admin.unsafe(
+        `grant execute on function pg_create_restore_point(text), pg_switch_wal() to churngrid_backup`,
+      );
+    }
     await role('churngrid_ledger');
     await role('churngrid_lookup');
     await role('churngrid_auth');
@@ -38,6 +49,7 @@ export async function prepareRoles(
     await admin.unsafe(`revoke all on schema public from public`);
     await admin.unsafe(`revoke all on database ${database} from public`);
     await admin.unsafe(`grant connect on database ${database} to churngrid_owner, churngrid_app, churngrid_privacy`);
+    if (passwords.backup) await admin.unsafe(`grant connect on database ${database} to churngrid_backup`);
     await admin.unsafe(`grant create on database ${database} to churngrid_owner`);
   } finally {
     await admin.end();

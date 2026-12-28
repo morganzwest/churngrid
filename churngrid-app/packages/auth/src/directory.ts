@@ -564,7 +564,7 @@ export class Directory {
       throw new ScimFault(409, TAKEN, 'uniqueness');
     // Both say the same, so that the answer does not say which it was
     if (taken || (await this.#elsewhere(tx, tenant, userId))) throw new ScimFault(403, NOT_MOVED, undefined, userId);
-    await asPeople(tx, () => tx.update(users).set({ email }).where(eq(users.id, userId)));
+    await asPeople(tx, () => tx.update(users).set({ email, mailRefusedAt: null }).where(eq(users.id, userId)));
     await this.#close(tx, userId);
   }
   /** Nobody joins another organisation as this person until the end. */

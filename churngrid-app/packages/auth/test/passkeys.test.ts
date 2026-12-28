@@ -21,7 +21,7 @@ const signIn = async (key: SoftKey, faults: SoftKeyFaults = {}) =>
   on.auth.passkeys.signIn(key.answer(await on.auth.passkeys.beginSignIn(on.from()), faults), on.from());
 /** The same session as the API would read it for the next request. */
 const reread = async (secret: string) => {
-  const session = await on.auth.session(secret);
+  const session = await on.auth.session(secret, on.from());
   if (!session) throw new Error('The session is over');
   return session;
 };
@@ -164,8 +164,8 @@ describe('moving to a new phone', () => {
     await on.auth.second.again(who.session, { kind: 'code', code: on.code(who.key) }, on.from());
 
     const done = await on.auth.second.confirm(who.session, on.code(key), on.from());
-    expect(await on.auth.session(elsewhere.secret)).toBeUndefined();
-    expect(await on.auth.session(who.secret)).toBeUndefined();
+    expect(await on.auth.session(elsewhere.secret, on.from())).toBeUndefined();
+    expect(await on.auth.session(who.secret, on.from())).toBeUndefined();
     expect((await on.signIn(who.email, device?.secret)).session.strength).toBe('password');
     on.pass(1);
     const next = (await on.signIn(who.email)).session;
@@ -210,10 +210,10 @@ describe('your account', () => {
     expect((await account.read(who.session)).devices).toHaveLength(1);
 
     expect(await account.endSessions(who.session, on.from(), second.session.id)).toBe(1);
-    expect(await on.auth.session(second.secret)).toBeUndefined();
-    expect(await on.auth.session(third.secret)).toBeDefined();
+    expect(await on.auth.session(second.secret, on.from())).toBeUndefined();
+    expect(await on.auth.session(third.secret, on.from())).toBeDefined();
     expect(await account.endSessions(who.session, on.from())).toBe(1);
-    expect(await on.auth.session(who.secret)).toBeDefined();
+    expect(await on.auth.session(who.secret, on.from())).toBeDefined();
     await account.forgetDevice(who.session, devices[0]?.id ?? '', on.from());
     expect((await on.signIn(who.email, second.device?.secret)).session.strength).toBe('password');
     expect(await on.trail(who.orgId)).toEqual(

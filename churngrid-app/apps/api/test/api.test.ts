@@ -12,16 +12,17 @@ import { Keys } from '@churngrid/keys';
 import { Maps, Records } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
+import { Worker } from '@churngrid/queue';
 import { Recipes } from '@churngrid/recipes';
 import { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Approvals, Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
-import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
+import { ACTOR, QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
 import type { TokenMaker } from '@churngrid/tokens';
-import { LocalKey, Vault } from '@churngrid/vault';
+import { LocalKey, type Purpose, Vault } from '@churngrid/vault';
 import { Watching } from '@churngrid/watching';
 import { Webhooks } from '@churngrid/webhooks';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeApi } from '../src/app.ts';
 import { ROUTES } from '../src/organisations.ts';
 
@@ -43,9 +44,11 @@ class Counted extends Uploads {
     pieces.push({ org: tenant.orgId, person: tenant.actor.id, upload, number, bytes: bytes.length });
   }
 }
+/** Kept outside the database, as in every installation. */
+const vault = new Vault(new LocalKey(randomBytes(32)));
 /** Nothing here gets as far as a file. */
 const services = () => {
-  const parts = { db: t.db, store: {} as Store, vault: new Vault(new LocalKey(randomBytes(32))) };
+  const parts = { db: t.db, store: {} as Store, vault };
   const copies = new Copies(parts.store);
   const toHubSpot = { ...parts, outside: {} as Outside, address: HOME, app: APP };
   const hubspot = new HubSpot(toHubSpot);
@@ -81,7 +84,7 @@ beforeAll(async () => {
   t = await startDatabase();
   auth = new Auth({
     db: t.db,
-    vault: new Vault(new LocalKey(randomBytes(32))),
+    vault,
     outside: { texts: async () => [record], send: async () => Promise.reject(new Error('Nothing is outside here')) },
     address: HOME,
     breached: async () => false,
@@ -128,6 +131,27 @@ const signIn = async (email: string) => {
 };
 
 describe('signing in', () => {
+  it('counts only in the browser that signed in, and a copy of its cookie ends it (T-13)', async () => {
+    const as = (agent: string) => ({ 'user-agent': `Mozilla/5.0 (${agent}` });
+    const [here, elsewhere] = [as('Windows NT 10.0) Firefox/140.0'), as('X11; Linux x86_64) Chrome/140.0')];
+    const email = await account();
+    const cookie = async () =>
+      (await post('/api/auth/sign-in', { email, password: PASSWORD }, here)).headers.get('set-cookie')?.split(';')[0] ??
+      '';
+    const me = async (headers: Record<string, string>) => (await app.request('/api/me', { headers })).status;
+    const first = await cookie();
+    expect(await me({ cookie: first, ...here })).toBe(200);
+    // A newer version of the same browser is still the same one
+    expect(await me({ cookie: first, ...as('Windows NT 10.0) Firefox/141.0') })).toBe(200);
+    // A page asks for several things at once
+    const copied = await Promise.all([1, 2, 3, 4].map(() => me({ cookie: first, ...elsewhere })));
+    expect(copied).toEqual([401, 401, 401, 401]);
+    expect(await me({ cookie: first, ...here })).toBe(401);
+    const ended = await t.asAdmin(
+      (admin) => admin`select text from churngrid.ledger_entries where type = 'session.ended'`,
+    );
+    expect(ended.filter((e) => e.text === 'Ended because another browser used it')).toHaveLength(1);
+  });
   it('gives a cookie that scripts and other sites cannot use', async () => {
     const { answer, set } = await signIn(await account());
     expect(answer.status).toBe(200);
@@ -757,6 +781,150 @@ describe('company sign-on', () => {
       expect((await comeBack(path, 'AAAA', '')).status, path).toBe(403);
     const link = await app.request('/api/sign-on/x/oidc?code=a&state=b');
     expect(link.headers.get('location')).toBe('/sign-in?sign-on=old');
+  });
+});
+
+describe('secrets', () => {
+  /** Whatever way it might have been written down. */
+  const forms = (secret: string) => {
+    const bytes = Buffer.from(secret);
+    return [secret, bytes.toString('hex'), bytes.toString('base64url'), encodeURIComponent(secret)];
+  };
+  it('are nowhere that somebody could read them, and a copy of the database without the key opens none (T-7, T-8)', async () => {
+    const said: string[] = [];
+    const planted: Record<string, string> = {};
+    const plant = (name: string) => {
+      planted[name] = `planted ${name} ${randomBytes(9).toString('base64')}`;
+      return planted[name];
+    };
+    // One that would reach the other end, and one where everything that leaves breaks with the secret in its words
+    const reached = { connect: async () => ({ destroy: () => {} }) } as unknown as Outside;
+    const breaks = {
+      send: async (_: object, request: object) => Promise.reject(new Error(JSON.stringify(request))),
+    } as unknown as Outside;
+    const parts = { db: t.db, vault };
+    const whole = makeApi({
+      auth,
+      ...services(),
+      webhooks: new Webhooks({ ...parts, outside: reached }),
+      enrich: new Enrich({ ...parts, outside: breaks }),
+      address: HOME,
+      log: (entry) => said.push(JSON.stringify(entry)),
+    });
+    const printed = (['stdout', 'stderr'] as const).map((name) =>
+      vi.spyOn(process[name], 'write').mockImplementation((text) => said.push(String(text)) > 0),
+    );
+
+    const { headers, org, workspace } = await person();
+    planted.session = headers.cookie.split('=')[1] ?? '';
+    const ask = (path: string, body: object, method = 'POST') =>
+      whole.request(path, {
+        method,
+        headers: { ...headers, origin: HOME, 'content-type': 'application/json' },
+        ...(method === 'GET' ? {} : { body: JSON.stringify(body) }),
+      });
+    const inOrg = `/api/organisations/${org}`;
+    const inWorkspace = `${inOrg}/workspaces/${workspace}`;
+    /** What is said once, to whoever made it. */
+    const once = async (path: string, body: object) => {
+      const answer = await ask(path, body);
+      expect(answer.status, path).toBe(200);
+      return json(answer);
+    };
+    const key = await once(`${inWorkspace}/keys`, { name: 'Nightly', can: ['scores:read'], days: 90, addresses: [] });
+    planted['API key'] = key.key;
+    planted['directory token'] = (await once(`${inOrg}/directory/tokens`, {})).token;
+    const [code = ''] = (await once('/api/account/recovery-codes', {})).recoveryCodes;
+    planted['recovery code'] = code;
+    const url = `https://hooks.harbour.example/${randomBytes(9).toString('hex')}`;
+    planted['webhook address'] = url;
+    planted['webhook secret'] = (await once(`${inWorkspace}/webhooks`, { url, events: ['run.finished'] })).secret;
+    const at = {
+      kind: 'postgres',
+      host: 'db.harbour.example',
+      port: 5432,
+      database: 'crm',
+      user: 'reader',
+      authority: '',
+    };
+    await once(`${inWorkspace}/connections`, { ...at, password: plant('database password') });
+    // And what is refused, which is where words are often repeated
+    const refused: [string, object][] = [
+      [`${inWorkspace}/connections`, { ...at, port: 22, password: plant('refused database password') }],
+      [`${inWorkspace}/connections`, { ...at, wrong: true, password: plant('misplaced database password') }],
+      [`${inWorkspace}/outside/jev`, { key: plant('Jev key'), limit: 20 }],
+      [`${inWorkspace}/outside/companies`, { key: plant('Companies House key') }],
+      [
+        `${inOrg}/sign-on/provider`,
+        { protocol: 'oidc', name: 'Id', issuer: 'https://id.example', clientId: 'x', secret: plant('client secret') },
+      ],
+      ['/api/auth/sign-in', { email: 'nobody@harbour.example', password: plant('wrong password') }],
+      ['/api/auth/reset', { link: plant('link'), password: plant('new password') }],
+      ['/api/auth/again', { recovery: plant('wrong recovery code') }],
+    ];
+    for (const [path, body] of refused) {
+      const answer = await ask(path, body);
+      expect(answer.status, path).toBeGreaterThan(399);
+      said.push(await answer.text());
+    }
+    // A job that breaks with the secret in its words, and says nothing of them
+    const worker = new Worker({
+      db: t.db,
+      pollMs: 20,
+      handlers: {
+        connect: { run: () => Promise.reject(new Error(`No answer to ${planted['database password']}`)) },
+      },
+      log: (entry) => said.push(JSON.stringify(entry)),
+    }).start();
+    await expect.poll(() => said.filter((text) => text.includes('"kind":"connect"')).length).toBeGreaterThan(0);
+    await worker.stop();
+    for (const page of ['/audit', '/directory', '/sign-on'])
+      said.push(await (await ask(inOrg + page, {}, 'GET')).text());
+    for (const page of ['/audit', '/connections', '/keys', '/outside'])
+      said.push(await (await ask(inWorkspace + page, {}, 'GET')).text());
+    for (const one of printed) one.mockRestore();
+
+    // Everything that a backup of the database holds
+    const copy = await t.asAdmin(async (admin) => {
+      const tables = await admin<{ name: string }[]>`
+        select table_name as name from information_schema.tables where table_schema = 'churngrid'`;
+      const rows = await Promise.all(
+        tables.map(({ name }) => admin`select to_jsonb(t)::text as row from churngrid.${admin(name)} t`),
+      );
+      return rows.flat().map((r) => String(r.row));
+    });
+    expect(Object.keys(planted)).toHaveLength(16);
+    for (const [name, secret] of Object.entries(planted))
+      for (const form of forms(secret)) {
+        expect(
+          said.filter((text) => text.includes(form)),
+          `${name} was said`,
+        ).toEqual([]);
+        expect(
+          copy.filter((text) => text.includes(form)),
+          `${name} is in the database`,
+        ).toEqual([]);
+      }
+
+    const sealed = await t.asAdmin(
+      (admin) => admin<{ id: string; purpose: Purpose; workspace: string | null }[]>`
+        select id, purpose, workspace_id as workspace from churngrid.sealed_values where org_id = ${org}`,
+    );
+    expect(sealed.map((s) => s.purpose).sort()).toEqual([
+      'authenticator.key',
+      'source.credential',
+      'webhook.address',
+      'webhook.secret',
+    ]);
+    const open = (using: Vault, { id, purpose, workspace: workspaceId }: (typeof sealed)[number]) => {
+      const tenant = { orgId: org, actor: ACTOR, ...(workspaceId ? { workspaceId } : {}) };
+      return t.db.withTenant(tenant, (tx) => using.open(tx, tenant, purpose, id));
+    };
+    const thief = new Vault(new LocalKey(randomBytes(32)));
+    for (const one of sealed) {
+      expect(await open(vault, one)).toBeTruthy();
+      await expect(open(thief, one), one.purpose).rejects.toThrow();
+    }
   });
 });
 

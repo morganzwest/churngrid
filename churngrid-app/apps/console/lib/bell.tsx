@@ -139,6 +139,12 @@ export function Emails({ me }: { me: Me }) {
         title="Emails"
         about={`Sent to ${me.email}. Notifications that you switch off here still show under the bell. The weekly digest only comes by email. Emails about signing in always come.`}
       >
+        {me.mailRefused && (
+          <Message tone="warn" title={`Emails to ${me.email} are refused`}>
+            The mail server did not accept our last email to you. Ask whoever looks after your email whether the address
+            still works. This notice goes away once an email is accepted.
+          </Message>
+        )}
         {problem && <Message tone="bad">{problem}</Message>}
         {!organisations && !problem && <Moment />}
         <div className="stack">

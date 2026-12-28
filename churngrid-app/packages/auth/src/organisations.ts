@@ -133,7 +133,13 @@ export class Organisations {
       // The list of members was read under the organisation's own policy. Only those people are looked up
       const people = await asPeople(tx, async () => ({
         users: await tx
-          .select({ id: users.id, name: users.name, email: users.email, seenAt: users.seenAt })
+          .select({
+            id: users.id,
+            name: users.name,
+            email: users.email,
+            seenAt: users.seenAt,
+            refused: users.mailRefusedAt,
+          })
           .from(users)
           .where(inArray(users.id, ids)),
         ready: await tx
@@ -152,12 +158,13 @@ export class Organisations {
           .flatMap((m) => {
             const user = known.get(m.userId);
             if (!user) return [];
-            const { id, name, email, seenAt } = user;
+            const { id, name, email, seenAt, refused } = user;
             return [
               {
                 id,
                 name,
                 email,
+                mailRefused: refused !== null,
                 seenAt,
                 role: m.role,
                 byGroup: ruled.has(id),

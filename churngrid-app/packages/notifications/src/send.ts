@@ -19,14 +19,14 @@ export interface MailParts {
 }
 
 /**
- * The server does not take this one email, because of its address or of what is in it. `forGood` when another try would
+ * The server does not take this one email, because of its `address` or of what is in it. `forGood` when another try would
  * not help. Undefined for a fault of the server itself, or of how it is set up.
  */
-export function notTaken(error: unknown): { forGood: boolean } | undefined {
+export function notTaken(error: unknown): { forGood: boolean; address: boolean } | undefined {
   const { code, command, responseCode } = error as { code?: unknown; command?: unknown; responseCode?: unknown };
   const forGood = Number(responseCode) >= 500;
   const address = code === 'EENVELOPE' && command === 'RCPT TO';
-  return address || (code === 'EMESSAGE' && command === 'DATA' && forGood) ? { forGood } : undefined;
+  return address || (code === 'EMESSAGE' && command === 'DATA' && forGood) ? { forGood, address } : undefined;
 }
 
 /** Sends every email that is due: one to each person for a workspace, with all that waits for them. */
@@ -50,10 +50,13 @@ export async function sendDue(o: MailParts, signal?: AbortSignal): Promise<void>
     try {
       if (to) await o.send({ to: to.email, ...write(`${o.address}/w/${workspaceId}`, o.address, notes) });
     } catch (error) {
-      failed ??= error;
+      const one = notTaken(error);
+      // An address that is refused for good is shown on the page Team, where somebody can do something about it
+      if (!(one?.forGood && one.address)) failed ??= error;
       // One address does not keep everybody behind it waiting. A server that is away would only fail them all
-      if (notTaken(error)) continue;
-      break;
+      if (!one) break;
+      // Some servers take an address only the second time
+      if (!one.forGood) continue;
     }
     await o.db.withTenant(tenant, (tx) =>
       tx

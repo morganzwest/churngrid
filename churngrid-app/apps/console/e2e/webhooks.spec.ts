@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { signedIn } from './people.ts';
+import { mailsTo, signedIn } from './people.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
 test.use({ expected: [/status of 422/] });
 
 const URL = 'https://hooks.harbour.example:8443/churngrid';
 const toWebhooks = async (page: Page) => {
-  await signedIn(page);
+  const who = await signedIn(page);
   await page.getByRole('button', { name: 'New workspace' }).click();
   await page.getByRole('dialog').getByLabel('Name').fill('UK clients');
   await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
@@ -14,7 +14,11 @@ const toWebhooks = async (page: Page) => {
   if (phone(page)) await page.getByRole('button', { name: 'Open the menu' }).click();
   await page.getByRole('link', { name: 'Developers' }).click();
   await page.getByRole('tab', { name: 'Webhooks' }).click();
+  return who;
 };
+/** Something that only the test can bring about. */
+const happens = (page: Page, what: string) =>
+  page.request.post(`http://127.0.0.1:53012/${what}`, { headers: { 'x-churngrid-test': '1' } });
 
 test('a webhook is added, tested, paused, resumed and removed', async ({ page }) => {
   await toWebhooks(page);
@@ -104,7 +108,7 @@ test('a webhook that fails says so, and one that ChurnGrid paused can be resumed
   await looksRight(page);
   await close.click();
 
-  await page.request.post(`http://127.0.0.1:53012/stop-webhook?path=${path}`, { headers: { 'x-churngrid-test': '1' } });
+  await happens(page, `stop-webhook?path=${path}`);
   await page.goto(page.url().replace(/developers.*/, 'overview'));
   // The bell leads to the tab where it can be resumed
   await page.getByRole('button', { name: 'Notifications, 1 unread' }).click();
@@ -131,4 +135,44 @@ test('a webhook that fails says so, and one that ChurnGrid paused can be resumed
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible();
   expect(marked).toBe(0);
+});
+
+test('a notification comes by email, and a refused address is shown to whoever can do something about it', async ({
+  page,
+}) => {
+  const { email } = await toWebhooks(page);
+  const path = `/quiet-${randomUUID().slice(0, 8)}`;
+  await page.getByRole('button', { name: 'Add a webhook' }).click();
+  const form = page.getByRole('dialog', { name: 'Add a webhook' });
+  await form.getByLabel('Address').fill(`https://hooks.harbour.example:8443${path}`);
+  await form.getByLabel('A source changes shape').check();
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'I have copied it' }).click();
+  const at = page.url().replace(/developers.*/, '');
+
+  await happens(page, `stop-webhook?path=${path}`);
+  const told = async () => (await mailsTo(page, email)).find((m) => m.subject === 'A webhook was paused in ChurnGrid');
+  // Not at once, because somebody may see it in the console first
+  expect(await told()).toBeUndefined();
+  await happens(page, `time-for-mail?to=${email}`);
+  await expect.poll(told, { timeout: 30_000 }).toBeTruthy();
+  const mail = await told();
+  // It names nothing that somebody typed, and leads to where it is put right
+  expect(mail?.text).not.toContain(path);
+  await page.goto(mail?.text.match(/^https?:\S+$/m)?.[0] ?? '');
+  await expect(page.getByText('Paused by ChurnGrid')).toBeVisible();
+
+  await happens(page, `refuse-mail?to=${email}`);
+  await page.getByRole('button', { name: /^Resume / }).click();
+  await expect(page.getByText('Active', { exact: true })).toBeVisible();
+  await happens(page, `stop-webhook?path=${path}`);
+  await happens(page, `time-for-mail?to=${email}`);
+  await expect(async () => {
+    await page.goto(`${at}team`);
+    await expect(page.getByText('Emails to them are refused')).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+  await looksRight(page);
+  await page.goto('/account#emails');
+  await expect(page.getByText(`Emails to ${email} are refused`)).toBeVisible();
+  await looksRight(page);
 });

@@ -17,8 +17,6 @@ import { makePublic } from './v1.ts';
 export interface ApiOptions extends Services {
   /** Where people open ChurnGrid. A change asked for by any other site is refused. */
   address: string;
-  /** How many proxies of our own stand in front. The address of a person is read that many places from the end. */
-  proxies?: number;
   log?: (entry: { event: string } & Record<string, unknown>) => void;
 }
 type Env = { Variables: { session: Session; secret: string } };
@@ -76,10 +74,9 @@ const codeOf = (form: { code: string } | { recovery: string }) =>
 export function makeApi(options: ApiOptions) {
   const { auth, log } = options;
   const origin = new URL(options.address).origin;
-  const proxies = options.proxies ?? 1;
   const app = new Hono<Env>();
 
-  const from = (c: C): From => ({ address: addressOf(c, proxies), agent: c.req.header('user-agent') });
+  const from = (c: C): From => ({ address: addressOf(c), agent: c.req.header('user-agent') });
   const understood = <T>(form: z.ZodType<T>, given: unknown): T => {
     const body = form.safeParse(given);
     if (!body.success) throw new AuthFault('form', 'The request was not understood.');
@@ -128,7 +125,7 @@ export function makeApi(options: ApiOptions) {
     bodyLimit({ maxSize, onError: tooLarge }),
   );
   // Before what follows, which is about browsers and people. It reads nothing before it knows the key
-  app.route('/v1', makePublic({ ...options, proxies, log, address: origin }));
+  app.route('/v1', makePublic({ ...options, log, address: origin }));
   app.use((c, next) => (aPiece(c) ? large : aSignOn(c) ? answer : small)?.(c, next) ?? next());
   app.route('/api/hubspot', makeHubSpotCalls(options.evaluations, log));
   // A browser always says which site a change came from, and no page can alter it
@@ -146,7 +143,7 @@ export function makeApi(options: ApiOptions) {
     (strength: Session['strength']): MiddlewareHandler<Env> =>
     async (c, next) => {
       const secret = getCookie(c, COOKIE) ?? '';
-      const session = secret ? await auth.session(secret) : undefined;
+      const session = secret ? await auth.session(secret, from(c)) : undefined;
       if (!session) return refuse(c, 'sign-in-refused', 'Sign in to carry on.');
       if (strength === 'full' && session.strength !== 'full')
         return refuse(c, 'not-allowed', 'Finish signing in with your second step first.');
@@ -295,6 +292,7 @@ export function makeApi(options: ApiOptions) {
       email: user.email,
       ...next,
       through,
+      mailRefused: await auth.mailRefused(user.id),
       token: tokenFor(c.get('secret')),
     });
   });

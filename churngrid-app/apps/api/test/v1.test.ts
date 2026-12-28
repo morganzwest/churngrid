@@ -34,7 +34,6 @@ const parts = () => ({
   records,
   single,
   address: 'https://churngrid.example',
-  proxies: 1,
 });
 const open = (options = {}) => makePublic({ ...parts(), log: (entry) => log.push(entry), ...options });
 const ask = (app: ReturnType<typeof open>, path: string, authorization: string, address = '203.0.113.7') =>
@@ -124,9 +123,9 @@ describe('the public API', () => {
 });
 
 describe('one score', () => {
-  const asking = async (more: Record<string, string> = {}) => {
+  const asking = async (more: Record<string, string> = {}, options = {}) => {
     const { key } = await make(['scores:write', 'scores:read']);
-    const app = open();
+    const app = open(options);
     return async (body: unknown, path = 'scores', headers = more) => {
       const answer = await app.request(`/goals/clients-who-may-leave/${path}`, {
         method: 'POST',
@@ -155,6 +154,13 @@ describe('one score', () => {
     })),
     warnings: [],
     took_ms: 26,
+  });
+  it('that took long is written down for whoever runs the installation, without whose it was', async () => {
+    const score = () => new Promise((next) => setTimeout(() => next(ONE), 850));
+    await (await asking())({ record_id: 'C-1002' });
+    expect(log).toEqual([]);
+    await (await asking({}, { single: { score } }))({ record_id: 'C-1002' });
+    expect(log).toEqual([{ event: 'answer-slow', route: 'POST /goals/{goal}/scores', ms: expect.any(Number) }]);
   });
   it('is asked for by an ID or with a record, with five reasons or all, and never with a name', async () => {
     const post = await asking();

@@ -3,17 +3,21 @@ import { sendDigests, tidyDigests } from '@churngrid/digest';
 import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
 import { sendDue as sendNotifications, tidy as tidyNotifications } from '@churngrid/notifications';
-import { Worker } from '@churngrid/queue';
+import { late, Worker } from '@churngrid/queue';
 import { scoreDue, tidyBatches } from '@churngrid/scores';
 import { syncDue, tidy } from '@churngrid/sources';
 import { allWork } from '@churngrid/watching';
 import { sealAddresses, sendDue, tidy as tidyWebhooks } from '@churngrid/webhooks';
+import { posting } from './post.ts';
 import { makeParts, readSettings } from './settings.ts';
 
 const settings = readSettings();
 const parts = makeParts(settings);
 const { db, vault, anchors, auth, mailer } = parts;
 const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
+const send = mailer && posting(auth, (mail) => mailer.send(mail));
+/** A person who mistypes is locked out now and then. This many at once is somebody who guesses. */
+const MANY_LOCKED = 5;
 const worker = new Worker({
   db,
   handlers: allWork({ ...parts, address: settings.CHURNGRID_ADDRESS }),
@@ -32,11 +36,11 @@ const worker = new Worker({
     'check-approvals': { everySeconds: 300, run: (signal) => parts.approvals.checkDue(signal) },
     'tidy-batches': { everySeconds: 300, run: (signal) => tidyBatches(parts, signal) },
     'tidy-sources': { everySeconds: 300, run: (signal) => tidy(parts, signal) },
-    ...(mailer
+    ...(send
       ? {
           'send-mail': {
             everySeconds: 2,
-            run: async (signal) => void (await auth.sendWaiting((m) => mailer.send(m), signal)),
+            run: async (signal) => void (await auth.sendWaiting(send, signal)),
           },
           'send-digests': {
             everySeconds: 15,
@@ -46,7 +50,7 @@ const worker = new Worker({
                   db,
                   address: settings.CHURNGRID_ADDRESS,
                   people: (tenant) => auth.everyone(tenant),
-                  send: (m) => mailer.send(m),
+                  send,
                 },
                 signal,
               ),
@@ -59,7 +63,7 @@ const worker = new Worker({
                   db,
                   address: settings.CHURNGRID_ADDRESS,
                   reach: (tenant, user) => auth.reach(tenant, user),
-                  send: (m) => mailer.send(m),
+                  send,
                 },
                 signal,
               ),
@@ -78,6 +82,15 @@ const worker = new Worker({
     'tidy-digests': { everySeconds: 3600, run: () => tidyDigests(db) },
     'tidy-notifications': { everySeconds: 3600, run: () => tidyNotifications(db) },
     'seal-webhooks': { everySeconds: 3600, run: () => sealAddresses(parts) },
+    // Alerts for whoever runs ChurnGrid. Every quarter of an hour, so that what lasts is said again and nothing twice
+    'watch-installation': {
+      everySeconds: 900,
+      run: async () => {
+        for (const kind of await late(db)) say({ event: 'jobs-late', ...kind });
+        const locked = await auth.locked();
+        if (locked >= MANY_LOCKED) say({ event: 'sign-ins-locked', locked });
+      },
+    },
     'wrap-keys': { everySeconds: 3600, run: async () => void (await vault.wrapAgain(db)) },
   },
   log: say,

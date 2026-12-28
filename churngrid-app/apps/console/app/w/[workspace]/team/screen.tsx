@@ -34,6 +34,8 @@ interface Person {
 interface Member extends Person {
   status: 'active' | 'suspended';
   twoStep: boolean;
+  /** The mail server refused the last email to them for good. */
+  mailRefused: boolean;
   /** Whether they can come in through company sign-on. */
   company: boolean;
   /** Whether a group of the directory gave the role. */
@@ -165,6 +167,12 @@ export function Screen() {
                   <>
                     <strong>{r.name}</strong> {isMe(r) && <span className="muted">(you)</span>}
                     <div className="muted small wrap">{r.email}</div>
+                    {r.is === 'member' && r.mailRefused && (
+                      <>
+                        <Badge tone="warn">Emails to them are refused</Badge>
+                        <div className="muted small">Ask them whether the address is right.</div>
+                      </>
+                    )}
                   </>
                 ),
               },

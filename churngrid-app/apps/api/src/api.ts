@@ -9,7 +9,6 @@ const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new 
 const app = makeApi({
   ...services,
   address: settings.CHURNGRID_ADDRESS,
-  proxies: settings.CHURNGRID_PROXIES,
   log: say,
 });
 const server = serve({ fetch: app.fetch, port: settings.CHURNGRID_PORT, hostname: settings.CHURNGRID_LISTEN }, () =>

@@ -76,7 +76,7 @@ describe('a domain', () => {
     records[`_churngrid.${old.domain}`] = [mine?.record ?? ''];
     await signOn().checkDomain(next.place, old.domain);
     expect(await signOn().read(old.place)).toMatchObject({ domains: [], provider: { on: false } });
-    expect(await on.auth.session(inside.secret)).toBeUndefined();
+    expect(await on.auth.session(inside.secret, on.from())).toBeUndefined();
     expect(await on.trail(old.orgId)).toContain(
       `sso.changed: Lost the domain ${old.domain}. Its text record is gone, and another organisation proved it`,
     );
@@ -204,10 +204,10 @@ describe('what a provider vouched for', () => {
       await signOn().checkDomain(org.place, second);
       const [one, two] = [await signedIn(org), await signedIn(org, `two@${second}`)];
       await what(org);
-      expect(await on.auth.session(one.secret)).toBeUndefined();
-      expect(await on.auth.session(two.secret)).toBeUndefined();
+      expect(await on.auth.session(one.secret, on.from())).toBeUndefined();
+      expect(await on.auth.session(two.secret, on.from())).toBeUndefined();
       // Sessions of people who gave a password go on
-      expect(await on.auth.session(org.secret)).toBeDefined();
+      expect(await on.auth.session(org.secret, on.from())).toBeDefined();
     }
   });
   it('cannot change it, so that nobody locks themselves out or the real Owners', async () => {

@@ -46,7 +46,7 @@ beforeAll(async () => {
   }));
   const app = new Hono().route(
     '/v1',
-    makePublic({ keys, lists: new Lists(t), ...services, proxies: 1, address: 'https://churngrid.example' }),
+    makePublic({ keys, lists: new Lists(t), ...services, address: 'https://churngrid.example' }),
   );
   await new Promise<void>((done) => {
     server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => done());

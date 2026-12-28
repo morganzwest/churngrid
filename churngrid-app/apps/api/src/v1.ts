@@ -22,15 +22,16 @@ import type { Services } from './route.ts';
 type PublicServices = Pick<Services, 'batches' | 'lists' | 'records' | 'single'>;
 export interface PublicOptions extends PublicServices {
   keys: Keys;
-  proxies: number;
   /** Where this installation is, for the description of itself. */
   address: string;
-  log?: ((entry: { event: string; route: string; error: string }) => void) | undefined;
+  log?: ((entry: { event: string; route: string; error?: string; ms?: number }) => void) | undefined;
 }
 /** A record can bring thousands of rows of other tables. */
 const LARGEST = 1024 * 1024;
 /** What is sent is in memory while it is scored, so one workspace may send so many at once and no more. */
 const AT_ONCE = 20;
+/** Of 100 scores, 99 come within this many milliseconds (NFR-1). */
+const SLOW = 800;
 /** Lines take a while to arrive and up to 20 MB of memory for each request, so there are fewer: of one workspace, and of all. */
 const [LINES_AT_ONCE, ALL_LINES_AT_ONCE] = [3, 12];
 interface PublicRoute {
@@ -94,7 +95,7 @@ export const V1_ROUTES: Record<string, PublicRoute> = Object.fromEntries(
  * What other systems call, with a key and nothing else. A cookie means nothing here and no other site is let in by a
  * browser, so the checks that protect somebody who is signed in are not needed.
  */
-export function makePublic({ keys, proxies, log, address, ...services }: PublicOptions, routes = V1_ROUTES) {
+export function makePublic({ keys, log, address, ...services }: PublicOptions, routes = V1_ROUTES) {
   const app = new Hono<{ Variables: { key: Entered } }>();
   const requests = new PerMinute(REQUESTS_A_MINUTE);
   /** Wrong keys, by the address they came from. */
@@ -125,7 +126,7 @@ export function makePublic({ keys, proxies, log, address, ...services }: PublicO
   const description = openApi(address);
   app.get('/openapi.json', (c) => c.json(description));
   app.use(async (c, next) => {
-    const from = addressOf(c, proxies);
+    const from = addressOf(c);
     const [, given = ''] = /^Bearer +(\S+) *$/i.exec(c.req.header('authorization') ?? '') ?? [];
     // Something that cannot be a key costs nothing to refuse, so any page on the web may send it as often as it likes
     const print = printOf(given)?.toString('hex');
@@ -159,7 +160,11 @@ export function makePublic({ keys, proxies, log, address, ...services }: PublicO
         };
         const retry = given.retry && retryOf(c.req.header('idempotency-key'), [name, asked]);
         const sent = given.lines && linesIn(c.req.raw, retry);
-        return c.json(await run(key, { ...asked, retry, sent }, services), sent ? 202 : 200);
+        const began = performance.now();
+        const found = await run(key, { ...asked, retry, sent }, services);
+        const ms = Math.round(performance.now() - began);
+        if (given.body && ms > SLOW) log?.({ event: 'answer-slow', route: name, ms });
+        return c.json(found, sent ? 202 : 200);
       };
       if (!given.body && !given.lines) return answer();
       // Whoever sends many slowly does not take the places of single records

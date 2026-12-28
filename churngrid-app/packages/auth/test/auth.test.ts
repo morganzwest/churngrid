@@ -145,9 +145,12 @@ describe('signing in', () => {
   it('works whatever the capitals, and only leads to the second step', async () => {
     const { email } = await join();
     const { secret } = await auth.signIn({ email: ` ${email.toUpperCase()} `, password: PASSWORD }, from());
-    expect(await auth.session(secret)).toMatchObject({ strength: 'password', user: { email, name: 'Marta Ellis' } });
+    expect(await auth.session(secret, from())).toMatchObject({
+      strength: 'password',
+      user: { email, name: 'Marta Ellis' },
+    });
     pass(16);
-    expect(await auth.session(secret)).toBeUndefined();
+    expect(await auth.session(secret, from())).toBeUndefined();
   });
   it('answers the same for a wrong password and an email nobody has, up to and after the lock', async () => {
     const { email, org } = await join();
@@ -196,6 +199,7 @@ describe('signing in', () => {
   it('slows down an address that tries many accounts, and nobody else', async () => {
     const address = { address: '192.0.2.77' };
     const { email } = await join();
+    const before = await auth.locked();
     const guess = (i: number) =>
       fault(auth.signIn({ email: `guess${i}@harbour.example`, password: 'wrong password 1' }, address));
     let refused = 0;
@@ -207,6 +211,7 @@ describe('signing in', () => {
         else refused++;
     expect(locked).toBe(true);
     expect(refused).toBe(40);
+    expect(await auth.locked()).toBe(before + 1);
     expect((await fault(auth.signIn({ email, password: PASSWORD }, address))).kind).toBe('locked');
     await auth.signIn({ email, password: PASSWORD }, from());
   });
@@ -239,7 +244,7 @@ describe('signing in', () => {
     const { email } = await join();
     const { secret, session } = await auth.signIn({ email, password: PASSWORD }, from());
     await auth.signOut(session, from());
-    expect(await auth.session(secret)).toBeUndefined();
+    expect(await auth.session(secret, from())).toBeUndefined();
   });
 });
 
@@ -259,7 +264,7 @@ describe('a forgotten password', () => {
     const [link = '', other = ''] = (await post()).map(linkIn);
     expect((await fault(auth.reset(link, 'short', from()))).faults[0]?.field).toBe('password');
     await auth.reset(link, 'a brand new password 9', from());
-    expect(await auth.session(secret)).toBeUndefined();
+    expect(await auth.session(secret, from())).toBeUndefined();
     expect((await fault(auth.reset(link, 'a brand new password 8', from()))).kind).toBe('link');
     // An older link must not undo it
     expect((await fault(auth.reset(other, 'a brand new password 8', from()))).kind).toBe('link');
@@ -323,6 +328,23 @@ describe('what is kept', () => {
 });
 
 describe('an email that cannot be sent', () => {
+  it('for good is seen by the person and by whoever looks after the team, until one arrives again', async () => {
+    const { email, userId, org } = await join();
+    const { session } = await auth.signIn({ email, password: PASSWORD }, from());
+    const tenant = { orgId: org.id, actor: { ...ACTOR, id: userId } };
+    const place = { tenant, role: 'owner' as const, session, from: from() };
+    const seen = async () => [
+      await auth.mailRefused(userId),
+      (await auth.organisations.team(place)).members.map((m) => m.mailRefused),
+    ];
+    expect(await seen()).toEqual([false, [false]]);
+    await auth.mailed(email.toUpperCase(), false);
+    expect(await seen()).toEqual([true, [true]]);
+    await auth.mailed(email, true);
+    expect(await seen()).toEqual([false, [false]]);
+    // Nobody is told of an address that nobody has
+    await auth.mailed('nobody@harbour.example', false);
+  });
   it('is tried again later with a new link, and stops after six', async () => {
     await auth.signUp({ organisation: 'A', name: 'B', email: 'slow@harbour.example', password: PASSWORD }, from());
     const seen: string[] = [];
