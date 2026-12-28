@@ -13,8 +13,25 @@ import {
   TableCopyRequest,
   TableCopyResult,
 } from './src/database.ts';
-import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
+import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims } from './src/engine.ts';
 import { MatchRequest, MatchResult, NameGuess } from './src/matching.ts';
+import {
+  DriftRequest,
+  DriftResult,
+  ForecastRequest,
+  ForecastResult,
+  ImpactRequest,
+  ImpactResult,
+  PastRequest,
+  PastResult,
+  ScoreAnswer,
+  ScoreManyRequest,
+  ScoreManyResult,
+  ScoreRequest,
+  ScoreResult,
+  TrainRequest,
+  TrainResult,
+} from './src/model.ts';
 import {
   Checked,
   CheckRequest,
@@ -53,11 +70,17 @@ const all = {
   DatasetRequest,
   DatasetResult,
   Described,
+  DriftRequest,
+  DriftResult,
   EngineAbout,
   Fact,
   FactsPreview,
   FileChoices,
   FilePass,
+  ForecastRequest,
+  ForecastResult,
+  ImpactRequest,
+  ImpactResult,
   JobClaims,
   JobEvent,
   LookRequest,
@@ -67,9 +90,14 @@ const all = {
   NameGuess,
   OneRecord,
   PassageClaims,
+  PastRequest,
+  PastResult,
   Prepared,
   PreviewRequest,
   Problem,
+  ScoreAnswer,
+  ScoreManyRequest,
+  ScoreManyResult,
   ScoreRequest,
   ScoreResult,
   Shown,
@@ -79,6 +107,8 @@ const all = {
   TableCompareResult,
   TableCopyRequest,
   TableCopyResult,
+  TrainRequest,
+  TrainResult,
 };
 
 /** `text or nothing` as one type with its limits. As two, each would become a class of its own in Python. */

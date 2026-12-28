@@ -13,7 +13,6 @@ export const Fingerprint = z.string().regex(/^[0-9a-f]{64}$/);
 /** A cell or a fact. Unknown is always null, never an empty string, a zero or a missing field. */
 export const Value = z.union([z.number(), z.string(), z.boolean(), z.null()]);
 export type Value = z.infer<typeof Value>;
-const Chance = z.number().min(0).max(1);
 
 export const EngineAbout = z
   .strictObject({
@@ -74,6 +73,8 @@ export const JobEvent = z
   .strictObject({
     type: z.enum(['alive', 'progress', 'done', 'failed']),
     percent: z.int().min(0).max(100).optional(),
+    // What it is busy with, such as `Random forest: pass 2 of 3`. Never quotes a row either
+    doing: z.string().min(1).max(200).optional(),
     result: z.json().optional(),
     // In words for the person who asked. Never quotes a row
     problem: z.string().min(1).max(500).optional(),
@@ -82,46 +83,3 @@ export const JobEvent = z
   })
   .meta({ id: 'JobEvent' });
 export type JobEvent = z.infer<typeof JobEvent>;
-
-export const Row = z.record(z.string(), Value);
-export const ScoreRequest = z
-  .strictObject({
-    bundle: z.strictObject({ key: z.string().min(1).max(500), fingerprint: Fingerprint }),
-    record_id: z.string().min(1).max(200),
-    as_of: Day,
-    record: Row,
-    related: z.record(z.string(), z.array(Row).max(10_000)),
-  })
-  .meta({ id: 'ScoreRequest' });
-export type ScoreRequest = z.infer<typeof ScoreRequest>;
-
-export const Reason = z
-  .strictObject({
-    fact: z.string().min(1).max(200),
-    label: z.string().min(1).max(200),
-    value: Value,
-    // Points out of 100. With `average`, all of them add up to the chance
-    points: z.number().min(-100).max(100),
-  })
-  .meta({ id: 'Reason' });
-export const Warning = z
-  .strictObject({ field: z.string().nullable(), message: z.string().min(1).max(500) })
-  .meta({ id: 'Warning' });
-
-const windows = z.strictObject({
-  '30': Chance.optional(),
-  '60': Chance.optional(),
-  '90': Chance.optional(),
-  '180': Chance.optional(),
-});
-export const ScoreResult = z
-  .strictObject({
-    record_id: z.string().min(1).max(200),
-    probability: Chance,
-    average: Chance,
-    chances: windows.meta({ id: 'Chances' }).optional(),
-    reasons: z.array(Reason).max(2_000),
-    warnings: z.array(Warning).max(200),
-  })
-  .meta({ id: 'ScoreResult' });
-export type ScoreResult = z.infer<typeof ScoreResult>;

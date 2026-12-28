@@ -1,0 +1,409 @@
+import { z } from 'zod';
+import { Day, FilePass, Fingerprint, Value } from './engine.ts';
+import { ColumnType } from './reading.ts';
+import { DataMap, Fact, OneRecord, Prepared, Recipe, TableCopies } from './recipe.ts';
+
+/** Training, scoring and watching (sections 8 and 9 of the plan). Nothing here holds a row to learn from. */
+const count = z.int().min(0);
+const Chance = z.number().min(0).max(1);
+const FactKey = z.string().min(1).max(200);
+const Label = z.string().min(1).max(200);
+const Points = z.number().min(-100).max(100);
+
+/** A number of days ahead. */
+export const Window = z.union([z.literal(30), z.literal(60), z.literal(90), z.literal(180)]);
+export type Window = z.infer<typeof Window>;
+
+export const Method = z.enum(['boosted_trees', 'random_forest', 'logistic_regression']).meta({ id: 'Method' });
+export type Method = z.infer<typeof Method>;
+
+/** One version in storage: two files of plain data, and the fingerprint of both together (FR-78, FR-79). */
+export const Bundle = z
+  .strictObject({ manifest: FilePass, model: FilePass, fingerprint: Fingerprint })
+  .meta({ id: 'Bundle' });
+export type Bundle = z.infer<typeof Bundle>;
+
+export const TrainRequest = z
+  .strictObject({
+    do: z.literal('train'),
+    dataset: z.strictObject({ file: FilePass, fingerprint: Fingerprint }),
+    methods: z.array(Method).min(1).max(3),
+    seed: z.int().min(0).max(1_000_000),
+    // Where the version goes. Both are written once
+    manifest: FilePass,
+    model: FilePass,
+  })
+  .meta({ id: 'TrainRequest' });
+export type TrainRequest = z.infer<typeof TrainRequest>;
+
+/** In words on the version page (FR-75). `too_few`: under 10 records with a "yes" in the test, so nobody can say. */
+export const Quality = z.enum(['too_few', 'guessing', 'weak', 'useful', 'good']).meta({ id: 'Quality' });
+export type Quality = z.infer<typeof Quality>;
+
+/** Working down the list, riskiest first: after `rows` of them, `found` really were a "yes". */
+const Found = z.strictObject({ rows: count, found: z.number().min(0) });
+
+/** How one method did on rows it never saw (section 8.3). One row is one record on one reference date. */
+export const Tested = z
+  .strictObject({
+    method: Method,
+    rows: count,
+    yes: count,
+    // How many different records those are
+    records: count,
+    yes_records: count,
+    quality: Quality,
+    // The share of pairs, one "yes" and one "no", that it puts the right way round
+    ranking: Chance,
+    average_precision: Chance,
+    brier: Chance,
+    // The same for somebody who always says the average
+    brier_average: Chance,
+    // Of its riskiest tenth
+    tenth: z.strictObject({ rows: count, found: count, by_chance: count }),
+  })
+  .meta({ id: 'Tested' });
+export type Tested = z.infer<typeof Tested>;
+
+/** How a window did on months of its own (FR-141). Left out when there were too few to learn from or to be tested on. */
+export const WindowTested = z
+  .strictObject({
+    days: Window,
+    learned: z.boolean(),
+    // With nothing learned these are zero, null and empty
+    rows: count,
+    expected: z.number().min(0),
+    left: count,
+    ranking: Chance.nullable(),
+    // For each month of the test. What the forecast is widened by
+    dates: z
+      .array(
+        z
+          .strictObject({ as_of: Day, rows: count, expected: z.number().min(0), left: count })
+          .meta({ id: 'MonthTested' }),
+      )
+      .max(400),
+  })
+  .meta({ id: 'WindowTested' });
+export type WindowTested = z.infer<typeof WindowTested>;
+
+export const TrainResult = z
+  .strictObject({
+    fingerprint: Fingerprint,
+    // Of the two files, for the pass that reads them
+    sizes: z.strictObject({ manifest: count, model: count }),
+    method: Method,
+    seed: count,
+    engine: z.string().min(1).max(60),
+    libraries: z.record(z.string(), z.string()),
+    rows: count,
+    records: count,
+    yes_records: count,
+    // Fewer than 100 records with a "yes" (FR-65)
+    low_confidence: z.boolean(),
+    split: z.strictObject({
+      kind: z.enum(['time', 'random']),
+      // The months it was tested on. Null when it was split at random
+      from: Day.nullable(),
+      to: Day.nullable(),
+      train: count,
+      gap: count,
+      test: count,
+    }),
+    // The method chosen comes first
+    methods: z.array(Tested).min(1).max(3),
+    curve: z.array(Found.extend({ chance: Chance })).max(600),
+    // At each whole number of points: how many score that or more, and how many of those were a "yes"
+    lines: z.array(z.strictObject({ at: z.int().min(1).max(99), rows: count, found: count })).length(99),
+    // Eight equal groups, lowest scores first
+    groups: z.array(z.strictObject({ rows: count, said: Chance, happened: Chance })).max(8),
+    // The single best column to sort by. Null when no fact is a number or yes and no (FR-74)
+    rule: z
+      .strictObject({
+        fact: FactKey,
+        label: Label,
+        highest_first: z.boolean(),
+        ranking: Chance,
+        found: count,
+        curve: z.array(Found).max(600),
+        // Finds as many in the riskiest tenth as the version does
+        as_good: z.boolean(),
+      })
+      .nullable(),
+    // The average push of each fact, up or down, in points. Strongest first
+    drives: z.array(z.strictObject({ fact: FactKey, label: Label, points: z.number().min(0).max(100) })).max(1000),
+    windows: z.array(WindowTested).max(4),
+    // What each fact was like, for the controls of "what if" and of a new record
+    facts: z
+      .array(
+        z
+          .strictObject({
+            fact: Fact,
+            low: z.number().nullable(),
+            high: z.number().nullable(),
+            values: z.array(z.string().max(200)).max(40),
+          })
+          .meta({ id: 'FactRange' }),
+      )
+      .max(1000),
+  })
+  .meta({ id: 'TrainResult' });
+export type TrainResult = z.infer<typeof TrainResult>;
+
+/** A table as it is, with none of its rows. */
+export const TableShape = z
+  .strictObject({
+    table: TableCopies.shape.table,
+    name: Label,
+    columns: z
+      .array(z.strictObject({ name: z.string().min(1).max(80), type: ColumnType }))
+      .min(1)
+      .max(200),
+  })
+  .meta({ id: 'TableShape' });
+export type TableShape = z.infer<typeof TableShape>;
+
+/** One record, answered at once by the running engine and not by a job (section 11.2). */
+export const ScoreRequest = z
+  .strictObject({
+    bundle: Bundle,
+    // The ones this version learned with
+    map: DataMap,
+    recipe: Recipe,
+    tables: z.array(TableShape).min(1).max(51),
+    as_of: Day,
+    one: OneRecord,
+    // Facts to put in place of its own, for "what if" (FR-84)
+    move: z.array(z.strictObject({ fact: FactKey, value: Value })).max(100),
+  })
+  .meta({ id: 'ScoreRequest' });
+export type ScoreRequest = z.infer<typeof ScoreRequest>;
+
+export const Reason = z
+  .strictObject({
+    fact: FactKey,
+    label: Label,
+    value: Value,
+    // Points out of 100. With `average`, all of them add up to the chance
+    points: Points,
+    // The same push on the scale the method works with inside (FR-87)
+    raw: z.number(),
+  })
+  .meta({ id: 'Reason' });
+export const Warning = z
+  .strictObject({ field: z.string().max(300).nullable(), message: z.string().min(1).max(500) })
+  .meta({ id: 'Warning' });
+export type Warning = z.infer<typeof Warning>;
+
+export const Chances = z
+  .strictObject({
+    '30': Chance.optional(),
+    '60': Chance.optional(),
+    '90': Chance.optional(),
+    '180': Chance.optional(),
+  })
+  .meta({ id: 'Chances' });
+export const ScoreResult = z
+  .strictObject({
+    record_id: z.string().min(1).max(200),
+    probability: Chance,
+    average: Chance,
+    // Only when the version learned more than one window
+    chances: Chances.optional(),
+    // Every fact, the strongest push first
+    reasons: z.array(Reason).max(1000),
+    warnings: z.array(Warning).max(1000),
+  })
+  .meta({ id: 'ScoreResult' });
+export type ScoreResult = z.infer<typeof ScoreResult>;
+
+/** Exactly one of the two is there. `refused` has a message for each field that has to be put right (FR-81). */
+export const ScoreAnswer = z
+  .strictObject({ score: ScoreResult.optional(), refused: z.array(Warning).min(1).max(1000).optional() })
+  .meta({ id: 'ScoreAnswer' });
+export type ScoreAnswer = z.infer<typeof ScoreAnswer>;
+
+/**
+ * Everybody who has not left. The file is Parquet with one row for each record, sorted by `record_id`: `name`, `owner`,
+ * `money`, `term`, `probability`, `within_30` and so on for each window learned, and for the fact at place 0 of `facts`
+ * its `value_0` and its push `points_0`, in points out of 100, and so on.
+ */
+export const ScoreManyRequest = z
+  .strictObject({ do: z.literal('score'), bundle: Bundle, prepared: Prepared, results: FilePass })
+  .meta({ id: 'ScoreManyRequest' });
+export type ScoreManyRequest = z.infer<typeof ScoreManyRequest>;
+
+export const ScoreManyResult = z
+  .strictObject({
+    scored: count,
+    as_of: Day,
+    average: Chance,
+    facts: z.array(Fact).max(1000),
+    windows: z.array(Window).max(4),
+    results: z.strictObject({ fingerprint: Fingerprint, size: count }),
+  })
+  .meta({ id: 'ScoreManyResult' });
+export type ScoreManyResult = z.infer<typeof ScoreManyResult>;
+
+/** The results of an earlier run, and what they were an answer to. */
+export const PastRun = z
+  .strictObject({
+    id: z.string().min(1).max(60),
+    // Which version made it. Scores of different versions are never compared
+    version: z.string().min(1).max(60),
+    as_of: Day,
+    horizon: Window,
+    // Where high risk began
+    high: Chance,
+    results: FilePass,
+  })
+  .meta({ id: 'PastRun' });
+export type PastRun = z.infer<typeof PastRun>;
+
+/** Whether today's facts still look like the ones it learned from (FR-97). */
+export const DriftRequest = z
+  .strictObject({ do: z.literal('drift'), bundle: Bundle, prepared: Prepared })
+  .meta({ id: 'DriftRequest' });
+export type DriftRequest = z.infer<typeof DriftRequest>;
+export const DriftResult = z
+  .strictObject({
+    records: count,
+    // The most changed first
+    facts: z
+      .array(
+        z
+          .strictObject({
+            fact: FactKey,
+            label: Label,
+            // Population stability index
+            change: z.number().min(0),
+            state: z.enum(['steady', 'shifting', 'changed']),
+          })
+          .meta({ id: 'FactChange' }),
+      )
+      .max(1000),
+  })
+  .meta({ id: 'DriftResult' });
+export type DriftResult = z.infer<typeof DriftResult>;
+
+/** Whether past scores came true (FR-96). */
+export const PastRequest = z
+  .strictObject({ do: z.literal('past'), prepared: Prepared, runs: z.array(PastRun).max(400) })
+  .meta({ id: 'PastRequest' });
+export type PastRequest = z.infer<typeof PastRequest>;
+export const PastResult = z
+  .strictObject({
+    // Only runs whose window has passed, oldest first
+    runs: z
+      .array(
+        z
+          .strictObject({
+            id: z.string(),
+            scored: count,
+            expected: z.number().min(0),
+            left: count,
+            high: count,
+            high_left: count,
+            // Scored then, and not in the data any more, so nobody can say. Not in the counts above
+            gone_from_data: count,
+          })
+          .meta({ id: 'RunChecked' }),
+      )
+      .max(400),
+    // How many are still too recent
+    waiting: count,
+  })
+  .meta({ id: 'PastResult' });
+export type PastResult = z.infer<typeof PastResult>;
+
+/** Monthly revenue to expect from today's records (FR-143, FR-144). */
+export const ForecastRequest = z
+  .strictObject({
+    do: z.literal('forecast'),
+    map: DataMap,
+    run: PastRun,
+    // How its version did in the longest window that it learned, from `TrainResult`
+    dates: WindowTested.shape.dates,
+  })
+  .meta({ id: 'ForecastRequest' });
+export type ForecastRequest = z.infer<typeof ForecastRequest>;
+const money = z.number().min(0);
+export const ForecastResult = z
+  .strictObject({
+    // What has to be there first. Then everything below is empty
+    missing: z.enum(['dates', 'money', 'windows', 'records']).nullable(),
+    total: money,
+    // Today and each month after it, as far as the version can see and six at most
+    months: z
+      .array(z.strictObject({ month: count, expected: money, low: money, high: money, lost: money, leaving: money }))
+      .max(7),
+    // How far past forecasts missed by more than luck, as a share
+    miss: z.number().min(0),
+    records: count,
+    // Active, but nothing says what they pay
+    no_money: count,
+    // The ones that move it most, over all the months
+    movers: z.array(z.strictObject({ record_id: z.string(), money, chance: Chance, loss: money })).max(100),
+    // By who looks after them. Null when nobody is named
+    owners: z.array(z.strictObject({ owner: z.string().nullable(), records: count, money, loss: money })).max(200),
+  })
+  .meta({ id: 'ForecastResult' });
+export type ForecastResult = z.infer<typeof ForecastResult>;
+
+/** Whether contact was followed by more staying (FR-145, FR-146). */
+export const ImpactRequest = z
+  .strictObject({
+    do: z.literal('impact'),
+    prepared: Prepared,
+    runs: z.array(PastRun).max(400),
+    // Finished ones only
+    contacts: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1).max(60),
+          record_id: z.string().min(1).max(200),
+          at: Day,
+          kind: z.string().min(1).max(60),
+        }),
+      )
+      .max(20_000),
+  })
+  .meta({ id: 'ImpactRequest' });
+export type ImpactRequest = z.infer<typeof ImpactRequest>;
+const effect = {
+  contacts: count,
+  left: count,
+  // Shares who left. Null when nothing could be compared
+  contacted: Chance.nullable(),
+  similar: Chance.nullable(),
+  // The average chance before the contact, on both sides
+  before: Chance.nullable(),
+  similar_before: Chance.nullable(),
+  // Fewer leaving, as a share, and where the truth should be 19 times in 20
+  difference: z.number().nullable(),
+  low: z.number().nullable(),
+  high: z.number().nullable(),
+  answer: z.enum(['more_staying', 'more_leaving', 'no_clear_difference', 'too_early']),
+};
+export const ImpactResult = z
+  .strictObject({
+    all: z.strictObject(effect).meta({ id: 'Effect' }),
+    kinds: z.array(z.strictObject({ kind: z.string(), ...effect }).meta({ id: 'EffectOfKind' })).max(100),
+    // The average monthly fee of the ones compared
+    money: money.nullable(),
+    // Contacts that could not be used, by reason
+    not_used: z.strictObject({ early: count, repeated: count, not_scored: count, already_left: count, alone: count }),
+    compared: z
+      .array(
+        z.strictObject({
+          id: z.string(),
+          chance: Chance,
+          left: z.boolean(),
+          similar: z.int().min(1),
+          similar_left: count,
+        }),
+      )
+      .max(20_000),
+  })
+  .meta({ id: 'ImpactResult' });
+export type ImpactResult = z.infer<typeof ImpactResult>;

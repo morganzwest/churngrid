@@ -6,19 +6,29 @@ import os
 import sys
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from churngrid_contract.models import EngineAbout, JobEvent
+from churngrid_contract.models import EngineAbout, JobClaims, JobEvent
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from .errors import CannotDoError
 from .tokens import TokenChecker, TokenRefusedError
+from .work import where
 
 LARGEST_BODY = 32 * 1024 * 1024
 # Without these Windows writes its own files into the working folder
 WINDOWS_NEEDS = ("SYSTEMROOT", "SYSTEMDRIVE")
+# How many threads they use can only be said before they start
+COUNTING = ("POLARS_MAX_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS")
 LARGEST_LINE = 8 * 1024 * 1024
+# Questions that are answered at once, inside this process
+LARGEST_QUESTION = 4 * 1024 * 1024
+QUESTIONS_AT_ONCE = 8
+
+type Answer = Callable[[JobClaims, dict[str, Any]], Any]
 
 
 @dataclass(frozen=True)
@@ -27,6 +37,8 @@ class Limits:
 
     memory: int = 4 * 1024**3
     seconds: int = 3600
+    # What the libraries that count may use. Without it each takes every processor there is
+    threads: int = 4
 
 
 def _refuse(status: int, problem: str, again: bool) -> Response:
@@ -41,11 +53,15 @@ def make_app(
     about: Callable[[], EngineAbout] | None = None,
     at_once: int | None = None,
     beat: float = 5,
+    now: Mapping[str, Answer] | None = None,
+    patience: float = 10,
 ) -> Starlette:
-    """`handlers` maps a kind of job to `package.module:function` and its limits, all of which each may use."""
+    """`handlers` maps a kind of job to `package.module:function` and its limits, all of which each may use.
+    `now` maps a kind to a function that answers inside this process, within `patience` seconds."""
     checker = TokenChecker(public_key, service)
     places = asyncio.Semaphore(at_once or int(os.environ.get("CHURNGRID_AT_ONCE", "2")))
     endings: set[asyncio.Task[None]] = set()
+    asking = asyncio.Semaphore(QUESTIONS_AT_ONCE)
 
     async def health(_: Request) -> Response:
         return JSONResponse({"service": service})
@@ -55,29 +71,65 @@ def make_app(
             return Response(status_code=404)
         return Response(about().to_json(), media_type="application/json")
 
-    async def jobs(request: Request) -> Response:
+    async def opened(request: Request, known: Mapping[str, Any], most: int) -> Response | tuple[JobClaims, bytes, Any]:
+        """The checks before any work: the token, the kind, the size and the shape."""
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         try:
             claims = checker.job(token if scheme == "Bearer" else "")
         except TokenRefusedError:
             return _refuse(401, "The token was not accepted.", again=False)
-        found = handlers.get(claims.kind)
-        if found is None:
+        if claims.kind not in known:
             return _refuse(501, "This is not available yet.", again=False)
         body = bytearray()
         async for chunk in request.stream():
             body += chunk
-            if len(body) > LARGEST_BODY:
+            if len(body) > most:
                 return _refuse(413, "The request was too large.", again=False)
         try:
-            if not isinstance(json.loads(body), dict):
+            asked = json.loads(body)
+            if not isinstance(asked, dict):
                 raise ValueError
-        except ValueError:
+        except (ValueError, RecursionError):
             return _refuse(400, "The request could not be read.", again=False)
+        return claims, bytes(body), asked
+
+    def finished(work: asyncio.Task[Any]) -> None:
+        asking.release()
+        # Looked at even when nobody waits for it any more, or Python complains
+        if not work.cancelled():
+            work.exception()
+
+    async def answer(request: Request) -> Response:
+        found = await opened(request, now or {}, LARGEST_QUESTION)
+        if isinstance(found, Response):
+            return found
+        claims, _, asked = found
+        if asking.locked():
+            return _refuse(503, "Every place is taken.", again=True)
+        await asking.acquire()
+        # A thread cannot be stopped, so its place is free only once it has really finished
+        work = asyncio.create_task(asyncio.to_thread((now or {})[claims.kind], claims, asked))
+        work.add_done_callback(finished)
+        try:
+            async with asyncio.timeout(patience):
+                return JSONResponse(await asyncio.shield(work))
+        except TimeoutError:
+            return _refuse(504, "This took too long to answer.", again=True)
+        except CannotDoError as error:
+            return _refuse(422, str(error)[:500], again=False)
+        except Exception as error:
+            print(where(error), file=sys.stderr)
+            return _refuse(500, "Something went wrong on our side.", again=True)
+
+    async def jobs(request: Request) -> Response:
+        found = await opened(request, handlers, LARGEST_BODY)
+        if isinstance(found, Response):
+            return found
+        claims, body, _ = found
         if places.locked():
             return _refuse(503, "Every place is taken.", again=True)
         await places.acquire()
-        return StreamingResponse(_run(bytes(body), *found), media_type="application/x-ndjson")
+        return StreamingResponse(_run(body, *handlers[claims.kind]), media_type="application/x-ndjson")
 
     async def _run(body: bytes, target: str, limits: Limits) -> AsyncIterator[bytes]:
         # The child gets what Python needs to start and nothing else from our own settings
@@ -94,7 +146,8 @@ def make_app(
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 limit=LARGEST_LINE,
-                env={name: os.environ[name] for name in keep if name in os.environ},
+                env={name: os.environ[name] for name in keep if name in os.environ}
+                | {name: str(limits.threads) for name in COUNTING},
             )
             assert child.stdin and child.stdout  # noqa: S101
             feeding = asyncio.create_task(_feed(child.stdin, body))
@@ -135,6 +188,7 @@ def make_app(
             Route("/health", health),
             Route("/about", said),
             Route("/jobs", jobs, methods=["POST"]),
+            Route("/now", answer, methods=["POST"]),
         ]
     )
 

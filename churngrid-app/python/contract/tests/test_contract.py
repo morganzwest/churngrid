@@ -13,17 +13,33 @@ from churngrid_contract.models import JobClaims, Reason, ScoreRequest, ScoreResu
 
 value = st.one_of(st.none(), st.booleans(), st.floats(allow_nan=False, allow_infinity=False), st.text())
 row = st.dictionaries(st.text(), value, max_size=6)
+FILE = {"url": "https://storage.example/a", "key": "A" * 43 + "=", "size": 1, "headers": {}}
+TABLE = "tbl_" + "0" * 26
 requests = st.builds(
-    lambda as_of, record, related: {
-        "bundle": {"key": "org/a/models/b", "fingerprint": "0" * 64},
-        "record_id": "C-1",
+    lambda as_of, record, related, value: {
+        "bundle": {"manifest": FILE, "model": FILE, "fingerprint": "0" * 64},
+        "map": {
+            "main": TABLE,
+            "id": "client_id",
+            "name": None,
+            "owner": None,
+            "start": None,
+            "term": None,
+            "money": None,
+            "outcome": {"kind": "date", "column": "left_on", "at": None},
+            "columns": [{"name": "left_on", "use": "role"}],
+            "joins": [],
+        },
+        "recipe": {"steps": []},
+        "tables": [{"table": TABLE, "name": "Clients", "columns": [{"name": "left_on", "type": "date"}]}],
         "as_of": as_of.isoformat(),
-        "record": record,
-        "related": related,
+        "one": {"record_id": "C-1", "record": record, "related": [{"table": TABLE, "rows": related}]},
+        "move": [{"fact": "fee", "value": value}],
     },
     st.dates(min_value=date(1900, 1, 1), max_value=date(2100, 1, 1)),
     row,
-    st.dictionaries(st.text(), st.lists(row, max_size=3), max_size=3),
+    st.lists(row, max_size=3),
+    value,
 )
 
 
@@ -31,8 +47,8 @@ requests = st.builds(
 def test_every_value_survives(message: dict) -> None:
     again = json.loads(ScoreRequest.model_validate_json(json.dumps(message)).to_json())
     assert again == message
-    for name, before in message["record"].items():
-        assert isinstance(again["record"][name], bool) == isinstance(before, bool)
+    for name, before in message["one"]["record"].items():
+        assert isinstance(again["one"]["record"][name], bool) == isinstance(before, bool)
 
 
 def test_missing_and_null_stay_different() -> None:
@@ -45,7 +61,7 @@ def test_missing_and_null_stay_different() -> None:
 @pytest.mark.parametrize("points", ["1", None, float("nan"), 101])
 def test_refuses_bad_numbers(points: object) -> None:
     with pytest.raises(ValidationError):
-        Reason.model_validate({"fact": "a", "label": "A", "value": None, "points": points})
+        Reason.model_validate({"fact": "a", "label": "A", "value": None, "points": points, "raw": 0.0})
 
 
 def test_refuses_unknown_fields_and_wrong_ids() -> None:

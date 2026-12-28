@@ -7,6 +7,11 @@ export class Busy extends Error {
   override readonly name = 'Busy';
 }
 
+/** The service will not do this, and trying again will not help. The message is for the person who asked. */
+export class Refused extends Error {
+  override readonly name = 'Refused';
+}
+
 /** ChurnGrid's own services on the private network: the engine and the reader. Nothing here can reach the outside. */
 export class Inside {
   readonly #at: URL;
@@ -40,11 +45,23 @@ export class Inside {
     return EngineAbout.parse(JSON.parse(text));
   }
 
+  /** Asks for something that is answered at once, such as one score. A refusal says why in words for a person. */
+  async now(token: string, input: object, signal?: AbortSignal): Promise<unknown> {
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const answer = await this.#ask('POST', '/now', headers, JSON.stringify(input), signal);
+    let text = '';
+    for await (const chunk of answer) text += chunk;
+    if (answer.statusCode === 503) throw new Busy('Every place is taken');
+    if (answer.statusCode === 422) throw new Refused(JobEvent.parse(JSON.parse(text)).problem);
+    if (answer.statusCode !== 200) throw new Error(`The service answered ${answer.statusCode}`);
+    return JSON.parse(text);
+  }
+
   /** Runs one job and gives back its last event. Ending `signal` hangs up, which stops the job over there. */
   async job(
     token: string,
     input: object,
-    options: { signal?: AbortSignal; progress?: (percent: number) => void } = {},
+    options: { signal?: AbortSignal; progress?: (percent: number, doing?: string) => void } = {},
   ): Promise<JobEvent> {
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
     const answer = await this.#ask('POST', '/jobs', headers, JSON.stringify(input), options.signal);
@@ -52,7 +69,7 @@ export class Inside {
       if (answer.statusCode === 503) throw new Busy('Every place is taken');
       for await (const line of createInterface({ input: answer, crlfDelay: Number.POSITIVE_INFINITY })) {
         const event = JobEvent.parse(JSON.parse(line));
-        if (event.type === 'progress') options.progress?.(event.percent ?? 0);
+        if (event.type === 'progress') options.progress?.(event.percent ?? 0, event.doing);
         if (event.type === 'done' || event.type === 'failed') return event;
       }
     } finally {

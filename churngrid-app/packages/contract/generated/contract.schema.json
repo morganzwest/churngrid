@@ -33,6 +33,27 @@
         }
       ]
     },
+    "Bundle": {
+      "type": "object",
+      "properties": {
+        "manifest": {
+          "$ref": "#/$defs/FilePass"
+        },
+        "model": {
+          "$ref": "#/$defs/FilePass"
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "manifest",
+        "model",
+        "fingerprint"
+      ],
+      "additionalProperties": false
+    },
     "Chances": {
       "type": "object",
       "properties": {
@@ -1285,6 +1306,227 @@
       ],
       "additionalProperties": false
     },
+    "DriftRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "drift"
+        },
+        "bundle": {
+          "$ref": "#/$defs/Bundle"
+        },
+        "prepared": {
+          "$ref": "#/$defs/Prepared"
+        }
+      },
+      "required": [
+        "do",
+        "bundle",
+        "prepared"
+      ],
+      "additionalProperties": false
+    },
+    "DriftResult": {
+      "type": "object",
+      "properties": {
+        "records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "facts": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FactChange"
+          }
+        }
+      },
+      "required": [
+        "records",
+        "facts"
+      ],
+      "additionalProperties": false
+    },
+    "Effect": {
+      "type": "object",
+      "properties": {
+        "contacts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "left": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "contacted": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "similar": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "before": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "similar_before": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "difference": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "low": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "high": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "answer": {
+          "type": "string",
+          "enum": [
+            "more_staying",
+            "more_leaving",
+            "no_clear_difference",
+            "too_early"
+          ]
+        }
+      },
+      "required": [
+        "contacts",
+        "left",
+        "contacted",
+        "similar",
+        "before",
+        "similar_before",
+        "difference",
+        "low",
+        "high",
+        "answer"
+      ],
+      "additionalProperties": false
+    },
+    "EffectOfKind": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "contacts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "left": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "contacted": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "similar": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "before": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "similar_before": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "difference": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "low": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "high": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "answer": {
+          "type": "string",
+          "enum": [
+            "more_staying",
+            "more_leaving",
+            "no_clear_difference",
+            "too_early"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "contacts",
+        "left",
+        "contacted",
+        "similar",
+        "before",
+        "similar_before",
+        "difference",
+        "low",
+        "high",
+        "answer"
+      ],
+      "additionalProperties": false
+    },
     "EngineAbout": {
       "type": "object",
       "properties": {
@@ -1400,6 +1642,75 @@
         "column",
         "step",
         "known_from"
+      ],
+      "additionalProperties": false
+    },
+    "FactChange": {
+      "type": "object",
+      "properties": {
+        "fact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "change": {
+          "type": "number",
+          "minimum": 0
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "steady",
+            "shifting",
+            "changed"
+          ]
+        }
+      },
+      "required": [
+        "fact",
+        "label",
+        "change",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "FactRange": {
+      "type": "object",
+      "properties": {
+        "fact": {
+          "$ref": "#/$defs/Fact"
+        },
+        "low": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "high": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "values": {
+          "maxItems": 40,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "fact",
+        "low",
+        "high",
+        "values"
       ],
       "additionalProperties": false
     },
@@ -1617,6 +1928,195 @@
       ],
       "additionalProperties": false
     },
+    "ForecastRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "forecast"
+        },
+        "map": {
+          "$ref": "#/$defs/DataMap"
+        },
+        "run": {
+          "$ref": "#/$defs/PastRun"
+        },
+        "dates": {
+          "maxItems": 400,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MonthTested"
+          }
+        }
+      },
+      "required": [
+        "do",
+        "map",
+        "run",
+        "dates"
+      ],
+      "additionalProperties": false
+    },
+    "ForecastResult": {
+      "type": "object",
+      "properties": {
+        "missing": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "dates",
+                "money",
+                "windows",
+                "records"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "total": {
+          "type": "number",
+          "minimum": 0
+        },
+        "months": {
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "expected": {
+                "type": "number",
+                "minimum": 0
+              },
+              "low": {
+                "type": "number",
+                "minimum": 0
+              },
+              "high": {
+                "type": "number",
+                "minimum": 0
+              },
+              "lost": {
+                "type": "number",
+                "minimum": 0
+              },
+              "leaving": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "month",
+              "expected",
+              "low",
+              "high",
+              "lost",
+              "leaving"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "miss": {
+          "type": "number",
+          "minimum": 0
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "no_money": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "movers": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "record_id": {
+                "type": "string"
+              },
+              "money": {
+                "type": "number",
+                "minimum": 0
+              },
+              "chance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "loss": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "record_id",
+              "money",
+              "chance",
+              "loss"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "owners": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "owner": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "records": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "money": {
+                "type": "number",
+                "minimum": 0
+              },
+              "loss": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "owner",
+              "records",
+              "money",
+              "loss"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "missing",
+        "total",
+        "months",
+        "miss",
+        "records",
+        "no_money",
+        "movers",
+        "owners"
+      ],
+      "additionalProperties": false
+    },
     "IdMatch": {
       "type": "object",
       "properties": {
@@ -1668,6 +2168,174 @@
         "tidied",
         "shared",
         "clash"
+      ],
+      "additionalProperties": false
+    },
+    "ImpactRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "impact"
+        },
+        "prepared": {
+          "$ref": "#/$defs/Prepared"
+        },
+        "runs": {
+          "maxItems": 400,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastRun"
+          }
+        },
+        "contacts": {
+          "maxItems": 20000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "record_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "at": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              }
+            },
+            "required": [
+              "id",
+              "record_id",
+              "at",
+              "kind"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "do",
+        "prepared",
+        "runs",
+        "contacts"
+      ],
+      "additionalProperties": false
+    },
+    "ImpactResult": {
+      "type": "object",
+      "properties": {
+        "all": {
+          "$ref": "#/$defs/Effect"
+        },
+        "kinds": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EffectOfKind"
+          }
+        },
+        "money": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "not_used": {
+          "type": "object",
+          "properties": {
+            "early": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "repeated": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "not_scored": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "already_left": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "alone": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "early",
+            "repeated",
+            "not_scored",
+            "already_left",
+            "alone"
+          ],
+          "additionalProperties": false
+        },
+        "compared": {
+          "maxItems": 20000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "chance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "left": {
+                "type": "boolean"
+              },
+              "similar": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "similar_left": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "chance",
+              "left",
+              "similar",
+              "similar_left"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "all",
+        "kinds",
+        "money",
+        "not_used",
+        "compared"
       ],
       "additionalProperties": false
     },
@@ -1735,6 +2403,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 100
+        },
+        "doing": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         },
         "result": {
           "$ref": "#/$defs/__schema0"
@@ -2085,6 +2758,45 @@
       ],
       "additionalProperties": false
     },
+    "Method": {
+      "type": "string",
+      "enum": [
+        "boosted_trees",
+        "random_forest",
+        "logistic_regression"
+      ]
+    },
+    "MonthTested": {
+      "type": "object",
+      "properties": {
+        "as_of": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "expected": {
+          "type": "number",
+          "minimum": 0
+        },
+        "left": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "as_of",
+        "rows",
+        "expected",
+        "left"
+      ],
+      "additionalProperties": false
+    },
     "NameGuess": {
       "type": "object",
       "properties": {
@@ -2396,6 +3108,110 @@
       ],
       "additionalProperties": false
     },
+    "PastRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "past"
+        },
+        "prepared": {
+          "$ref": "#/$defs/Prepared"
+        },
+        "runs": {
+          "maxItems": 400,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PastRun"
+          }
+        }
+      },
+      "required": [
+        "do",
+        "prepared",
+        "runs"
+      ],
+      "additionalProperties": false
+    },
+    "PastResult": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "maxItems": 400,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunChecked"
+          }
+        },
+        "waiting": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "runs",
+        "waiting"
+      ],
+      "additionalProperties": false
+    },
+    "PastRun": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "horizon": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 30
+            },
+            {
+              "type": "number",
+              "const": 60
+            },
+            {
+              "type": "number",
+              "const": 90
+            },
+            {
+              "type": "number",
+              "const": 180
+            }
+          ]
+        },
+        "high": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "results": {
+          "$ref": "#/$defs/FilePass"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "as_of",
+        "horizon",
+        "high",
+        "results"
+      ],
+      "additionalProperties": false
+    },
     "Prepared": {
       "type": "object",
       "properties": {
@@ -2567,6 +3383,16 @@
       ],
       "additionalProperties": false
     },
+    "Quality": {
+      "type": "string",
+      "enum": [
+        "too_few",
+        "guessing",
+        "weak",
+        "useful",
+        "good"
+      ]
+    },
     "Reason": {
       "type": "object",
       "properties": {
@@ -2592,13 +3418,17 @@
           "type": "number",
           "minimum": -100,
           "maximum": 100
+        },
+        "raw": {
+          "type": "number"
         }
       },
       "required": [
         "fact",
         "label",
         "value",
-        "points"
+        "points",
+        "raw"
       ],
       "additionalProperties": false
     },
@@ -2638,66 +3468,214 @@
       ],
       "additionalProperties": false
     },
-    "ScoreRequest": {
+    "RunChecked": {
       "type": "object",
       "properties": {
-        "bundle": {
-          "type": "object",
-          "properties": {
-            "key": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 500
-            },
-            "fingerprint": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            }
-          },
-          "required": [
-            "key",
-            "fingerprint"
-          ],
-          "additionalProperties": false
+        "id": {
+          "type": "string"
         },
-        "record_id": {
+        "scored": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "expected": {
+          "type": "number",
+          "minimum": 0
+        },
+        "left": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "high": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "high_left": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "gone_from_data": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "scored",
+        "expected",
+        "left",
+        "high",
+        "high_left",
+        "gone_from_data"
+      ],
+      "additionalProperties": false
+    },
+    "ScoreAnswer": {
+      "type": "object",
+      "properties": {
+        "score": {
+          "$ref": "#/$defs/ScoreResult"
+        },
+        "refused": {
+          "minItems": 1,
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Warning"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ScoreManyRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "const": "score"
+        },
+        "bundle": {
+          "$ref": "#/$defs/Bundle"
+        },
+        "prepared": {
+          "$ref": "#/$defs/Prepared"
+        },
+        "results": {
+          "$ref": "#/$defs/FilePass"
+        }
+      },
+      "required": [
+        "do",
+        "bundle",
+        "prepared",
+        "results"
+      ],
+      "additionalProperties": false
+    },
+    "ScoreManyResult": {
+      "type": "object",
+      "properties": {
+        "scored": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "as_of": {
           "type": "string",
           "format": "date",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
         },
-        "record": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "type": [
-              "number",
-              "string",
-              "boolean",
-              "null"
+        "average": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "facts": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Fact"
+          }
+        },
+        "windows": {
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 30
+              },
+              {
+                "type": "number",
+                "const": 60
+              },
+              {
+                "type": "number",
+                "const": 90
+              },
+              {
+                "type": "number",
+                "const": 180
+              }
             ]
           }
         },
-        "related": {
+        "results": {
           "type": "object",
-          "propertyNames": {
-            "type": "string"
+          "properties": {
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
           },
-          "additionalProperties": {
-            "maxItems": 10000,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
+          "required": [
+            "fingerprint",
+            "size"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scored",
+        "as_of",
+        "average",
+        "facts",
+        "windows",
+        "results"
+      ],
+      "additionalProperties": false
+    },
+    "ScoreRequest": {
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "$ref": "#/$defs/Bundle"
+        },
+        "map": {
+          "$ref": "#/$defs/DataMap"
+        },
+        "recipe": {
+          "$ref": "#/$defs/Recipe"
+        },
+        "tables": {
+          "minItems": 1,
+          "maxItems": 51,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableShape"
+          }
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "one": {
+          "$ref": "#/$defs/OneRecord"
+        },
+        "move": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fact": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
               },
-              "additionalProperties": {
+              "value": {
                 "type": [
                   "number",
                   "string",
@@ -2705,16 +3683,23 @@
                   "null"
                 ]
               }
-            }
+            },
+            "required": [
+              "fact",
+              "value"
+            ],
+            "additionalProperties": false
           }
         }
       },
       "required": [
         "bundle",
-        "record_id",
+        "map",
+        "recipe",
+        "tables",
         "as_of",
-        "record",
-        "related"
+        "one",
+        "move"
       ],
       "additionalProperties": false
     },
@@ -2740,14 +3725,14 @@
           "$ref": "#/$defs/Chances"
         },
         "reasons": {
-          "maxItems": 2000,
+          "maxItems": 1000,
           "type": "array",
           "items": {
             "$ref": "#/$defs/Reason"
           }
         },
         "warnings": {
-          "maxItems": 200,
+          "maxItems": 1000,
           "type": "array",
           "items": {
             "$ref": "#/$defs/Warning"
@@ -3995,6 +4980,550 @@
       ],
       "additionalProperties": false
     },
+    "TableShape": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string",
+          "pattern": "^tbl_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "columns": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "type": {
+                "$ref": "#/$defs/ColumnType"
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "table",
+        "name",
+        "columns"
+      ],
+      "additionalProperties": false
+    },
+    "Tested": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "yes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "yes_records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "quality": {
+          "$ref": "#/$defs/Quality"
+        },
+        "ranking": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "average_precision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "brier": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "brier_average": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "tenth": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "found": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "by_chance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "rows",
+            "found",
+            "by_chance"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "method",
+        "rows",
+        "yes",
+        "records",
+        "yes_records",
+        "quality",
+        "ranking",
+        "average_precision",
+        "brier",
+        "brier_average",
+        "tenth"
+      ],
+      "additionalProperties": false
+    },
+    "TrainRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "train"
+        },
+        "dataset": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "$ref": "#/$defs/FilePass"
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "file",
+            "fingerprint"
+          ],
+          "additionalProperties": false
+        },
+        "methods": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Method"
+          }
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "manifest": {
+          "$ref": "#/$defs/FilePass"
+        },
+        "model": {
+          "$ref": "#/$defs/FilePass"
+        }
+      },
+      "required": [
+        "do",
+        "dataset",
+        "methods",
+        "seed",
+        "manifest",
+        "model"
+      ],
+      "additionalProperties": false
+    },
+    "TrainResult": {
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sizes": {
+          "type": "object",
+          "properties": {
+            "manifest": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "model": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "manifest",
+            "model"
+          ],
+          "additionalProperties": false
+        },
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "engine": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "libraries": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "yes_records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "low_confidence": {
+          "type": "boolean"
+        },
+        "split": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "time",
+                "random"
+              ]
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "to": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "train": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "gap": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "test": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "train",
+            "gap",
+            "test"
+          ],
+          "additionalProperties": false
+        },
+        "methods": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Tested"
+          }
+        },
+        "curve": {
+          "maxItems": 600,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "found": {
+                "type": "number",
+                "minimum": 0
+              },
+              "chance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "rows",
+              "found",
+              "chance"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "lines": {
+          "minItems": 99,
+          "maxItems": 99,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "found": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "at",
+              "rows",
+              "found"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "groups": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "said": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "happened": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "rows",
+              "said",
+              "happened"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "rule": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "fact": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "highest_first": {
+                  "type": "boolean"
+                },
+                "ranking": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "found": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "curve": {
+                  "maxItems": 600,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "rows": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "found": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "rows",
+                      "found"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "as_good": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "fact",
+                "label",
+                "highest_first",
+                "ranking",
+                "found",
+                "curve",
+                "as_good"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "drives": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fact": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "points": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "fact",
+              "label",
+              "points"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "windows": {
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WindowTested"
+          }
+        },
+        "facts": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FactRange"
+          }
+        }
+      },
+      "required": [
+        "fingerprint",
+        "sizes",
+        "method",
+        "seed",
+        "engine",
+        "libraries",
+        "rows",
+        "records",
+        "yes_records",
+        "low_confidence",
+        "split",
+        "methods",
+        "curve",
+        "lines",
+        "groups",
+        "rule",
+        "drives",
+        "windows",
+        "facts"
+      ],
+      "additionalProperties": false
+    },
     "Warning": {
       "type": "object",
       "properties": {
@@ -4002,7 +5531,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "maxLength": 300
         },
         "message": {
           "type": "string",
@@ -4013,6 +5543,73 @@
       "required": [
         "field",
         "message"
+      ],
+      "additionalProperties": false
+    },
+    "WindowTested": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 30
+            },
+            {
+              "type": "number",
+              "const": 60
+            },
+            {
+              "type": "number",
+              "const": 90
+            },
+            {
+              "type": "number",
+              "const": 180
+            }
+          ]
+        },
+        "learned": {
+          "type": "boolean"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "expected": {
+          "type": "number",
+          "minimum": 0
+        },
+        "left": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ranking": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "dates": {
+          "maxItems": 400,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MonthTested"
+          }
+        }
+      },
+      "required": [
+        "days",
+        "learned",
+        "rows",
+        "expected",
+        "left",
+        "ranking",
+        "dates"
       ],
       "additionalProperties": false
     },

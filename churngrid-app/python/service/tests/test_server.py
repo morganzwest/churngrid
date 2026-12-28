@@ -1,10 +1,12 @@
 """The server over real HTTP, because hanging up is how a job is cancelled."""
 
 import json
+import os
 import sys
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -12,13 +14,14 @@ import pytest
 import uvicorn
 from test_tokens import CLAIMS, PUBLIC, make
 
-from churngrid_service.server import Limits, make_app
+from churngrid_service.errors import CannotDoError
+from churngrid_service.server import QUESTIONS_AT_ONCE, Limits, make_app
 
 SMALL = Limits(memory=512 * 1024**2, seconds=20)
 
 
-def app(target: str, limits: Limits = SMALL, at_once: int = 2):
-    return make_app("engine", PUBLIC, {"train": (f"sample_work:{target}", limits)}, at_once=at_once, beat=0.1)
+def app(target: str, limits: Limits = SMALL, at_once: int = 2, **more):
+    return make_app("engine", PUBLIC, {"train": (f"sample_work:{target}", limits)}, at_once=at_once, beat=0.1, **more)
 
 
 @pytest.fixture
@@ -120,3 +123,71 @@ def test_hanging_up_stops_the_job_and_frees_its_place(serve, tmp_path: Path) -> 
 def test_a_job_does_not_see_our_settings(serve) -> None:
     [event] = ask(serve(app("environment")))
     assert "A_SECRET" not in event["result"]
+    assert "POLARS_MAX_THREADS" in event["result"]
+
+
+def test_says_what_a_job_is_busy_with(serve) -> None:
+    said = ask(serve(app("talkative")))
+    assert said[0] == {"type": "progress", "percent": 10, "doing": "Random forest: pass 1 of 3"}
+
+
+# ---------- questions that are answered at once
+
+
+def now(url: str, body: object = None, **claims: object) -> httpx.Response:
+    return httpx.post(f"{url}/now", headers=headers(**claims), json=body or {}, timeout=30)
+
+
+def test_answers_at_once_and_in_the_same_process(serve) -> None:
+    url = serve(app("add", now={"score": lambda claims, body: [claims.org, body, os.getpid()]}))
+    answer = now(url, {"a": 1}, kind="score")
+    assert (answer.status_code, answer.json()) == (200, [CLAIMS["org"], {"a": 1}, os.getpid()])
+
+
+def test_a_question_needs_the_right_token_too(serve) -> None:
+    asked = []
+    url = serve(app("add", now={"score": lambda *given: asked.append(given)}))
+    assert httpx.post(f"{url}/now", json={}).status_code == 401
+    assert now(url, kind="score", expires=1).status_code == 401
+    assert now(url, kind="score", **{"for": "reader"}).status_code == 401
+    # A token for training answers no questions, and a question starts no job
+    assert now(url, kind="train").status_code == 501
+    assert httpx.post(f"{url}/jobs", json={}, headers=headers(kind="score")).status_code == 501
+    assert httpx.post(f"{url}/now", content="[1]", headers=headers(kind="score")).status_code == 400
+    assert httpx.post(f"{url}/now", content="[" * 200_000, headers=headers(kind="score")).status_code == 400
+    assert now(url, {"a": "x" * 4 * 1024 * 1024}, kind="score").status_code == 413
+    assert asked == []
+    assert now(serve(app("add")), kind="score").status_code == 501
+
+
+def test_says_how_a_question_failed_and_never_quotes_a_row(serve, capfd) -> None:
+    def fail(_, body):
+        if body:
+            raise CannotDoError("This version is too old.")
+        raise ValueError("row 7 of Harbour IT Support is broken")
+
+    url = serve(app("add", now={"score": fail}))
+    refused, broken = now(url, {"a": 1}, kind="score"), now(url, kind="score")
+    assert (refused.status_code, refused.json()["problem"]) == (422, "This version is too old.")
+    assert (broken.status_code, broken.json()["again"]) == (500, True)
+    log = capfd.readouterr().err
+    assert "ValueError at test_server.py" in log and "Harbour" not in log + broken.text
+
+
+def test_a_slow_question_keeps_its_place_until_it_has_ended(serve) -> None:
+    go_on, started = threading.Event(), []
+
+    def slow(*_):
+        started.append(1)
+        go_on.wait(20)
+
+    url = serve(app("add", now={"score": slow}, patience=0.2))
+    with ThreadPoolExecutor(QUESTIONS_AT_ONCE) as many:
+        answers = list(many.map(lambda _: now(url, kind="score").status_code, range(QUESTIONS_AT_ONCE)))
+    assert answers == [504] * QUESTIONS_AT_ONCE
+    assert (now(url, kind="score").status_code, len(started)) == (503, QUESTIONS_AT_ONCE)
+    go_on.set()
+    deadline = time.time() + 10
+    while now(url, kind="score").status_code == 503:
+        assert time.time() < deadline
+        time.sleep(0.05)

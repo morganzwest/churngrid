@@ -7,7 +7,6 @@ from typing import Annotated, Any, Literal, Optional, Union
 
 from churngrid_contract.base import Message
 from pydantic import AnyUrl, ConfigDict, Field, RootModel
-from typing_extensions import TypeAliasType
 
 
 class ChurngridContract(RootModel[Any]):
@@ -137,6 +136,12 @@ class ColumnStats(Message):
     more: bool
 
 
+class ColumnType(
+    RootModel[Literal["number", "date", "yes_no", "category", "id", "text", "long_text", "empty"]]
+):
+    root: Literal["number", "date", "yes_no", "category", "id", "text", "long_text", "empty"]
+
+
 class Fit(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -195,6 +200,39 @@ class Column(Message):
     use: Literal["use", "show", "after", "overwritten", "role"]
 
 
+class Effect(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    contacts: Annotated[int, Field(ge=0, le=9007199254740991)]
+    left: Annotated[int, Field(ge=0, le=9007199254740991)]
+    contacted: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    similar: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    before: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    similar_before: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    difference: float | None
+    low: float | None
+    high: float | None
+    answer: Literal["more_staying", "more_leaving", "no_clear_difference", "too_early"]
+
+
+class EffectOfKind(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: str
+    contacts: Annotated[int, Field(ge=0, le=9007199254740991)]
+    left: Annotated[int, Field(ge=0, le=9007199254740991)]
+    contacted: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    similar: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    before: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    similar_before: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    difference: float | None
+    low: float | None
+    high: float | None
+    answer: Literal["more_staying", "more_leaving", "no_clear_difference", "too_early"]
+
+
 class EngineAbout(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -217,6 +255,30 @@ class Fact(Message):
     column: Annotated[str | None, Field(max_length=80, min_length=1)]
     step: Annotated[str | None, Field(max_length=40, min_length=1)]
     known_from: date_aliased | None
+
+
+class FactChange(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fact: Annotated[str, Field(max_length=200, min_length=1)]
+    label: Annotated[str, Field(max_length=200, min_length=1)]
+    change: Annotated[float, Field(ge=0.0)]
+    state: Literal["steady", "shifting", "changed"]
+
+
+class Value(RootModel[str]):
+    root: Annotated[str, Field(max_length=200)]
+
+
+class FactRange(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fact: Fact
+    low: float | None
+    high: float | None
+    values: Annotated[list[Value], Field(max_length=40)]
 
 
 class Fact1(Message):
@@ -271,6 +333,52 @@ class LeftOutItem(Message):
     why: Annotated[str, Field(max_length=200)]
 
 
+class Month(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    month: Annotated[int, Field(ge=0, le=9007199254740991)]
+    expected: Annotated[float, Field(ge=0.0)]
+    low: Annotated[float, Field(ge=0.0)]
+    high: Annotated[float, Field(ge=0.0)]
+    lost: Annotated[float, Field(ge=0.0)]
+    leaving: Annotated[float, Field(ge=0.0)]
+
+
+class Mover(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    record_id: str
+    money: Annotated[float, Field(ge=0.0)]
+    chance: Annotated[float, Field(ge=0.0, le=1.0)]
+    loss: Annotated[float, Field(ge=0.0)]
+
+
+class Owner(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    owner: str | None
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    money: Annotated[float, Field(ge=0.0)]
+    loss: Annotated[float, Field(ge=0.0)]
+
+
+class ForecastResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    missing: Literal["dates", "money", "windows", "records"] | None
+    total: Annotated[float, Field(ge=0.0)]
+    months: Annotated[list[Month], Field(max_length=7)]
+    miss: Annotated[float, Field(ge=0.0)]
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    no_money: Annotated[int, Field(ge=0, le=9007199254740991)]
+    movers: Annotated[list[Mover], Field(max_length=100)]
+    owners: Annotated[list[Owner], Field(max_length=200)]
+
+
 class IdMatch(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -283,6 +391,49 @@ class IdMatch(Message):
     tidied: Annotated[int, Field(ge=0, le=9007199254740991)]
     shared: Annotated[int, Field(ge=0, le=9007199254740991)]
     clash: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Contact(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=60, min_length=1)]
+    record_id: Annotated[str, Field(max_length=200, min_length=1)]
+    at: date_aliased
+    kind: Annotated[str, Field(max_length=60, min_length=1)]
+
+
+class NotUsed(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    early: Annotated[int, Field(ge=0, le=9007199254740991)]
+    repeated: Annotated[int, Field(ge=0, le=9007199254740991)]
+    not_scored: Annotated[int, Field(ge=0, le=9007199254740991)]
+    already_left: Annotated[int, Field(ge=0, le=9007199254740991)]
+    alone: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class ComparedItem(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    chance: Annotated[float, Field(ge=0.0, le=1.0)]
+    left: bool
+    similar: Annotated[int, Field(ge=1, le=9007199254740991)]
+    similar_left: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class ImpactResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    all: Effect
+    kinds: Annotated[list[EffectOfKind], Field(max_length=100)]
+    money: Annotated[float | None, Field(ge=0.0)]
+    not_used: NotUsed
+    compared: Annotated[list[ComparedItem], Field(max_length=20000)]
 
 
 class JobClaims(Message):
@@ -303,6 +454,7 @@ class JobEvent(Message):
     )
     type: Literal["alive", "progress", "done", "failed"]
     percent: Annotated[int | None, Field(ge=0, le=100)] = None
+    doing: Annotated[str | None, Field(max_length=200, min_length=1)] = None
     result: FieldSchema0 | None = None
     problem: Annotated[str | None, Field(max_length=500, min_length=1)] = None
     again: bool | None = None
@@ -387,6 +539,16 @@ class MatchTable(Message):
     ids: Annotated[list[Id], Field(max_length=200)]
     names: Annotated[list[Name], Field(max_length=200)]
     guesses: FilePass | None
+
+
+class MonthTested(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    as_of: date_aliased
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    expected: Annotated[float, Field(ge=0.0)]
+    left: Annotated[int, Field(ge=0, le=9007199254740991)]
 
 
 class Record(Message):
@@ -483,6 +645,18 @@ class PassageClaims(Message):
     expires: Annotated[int, Field(gt=0, le=9007199254740991)]
 
 
+class PastRun(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=60, min_length=1)]
+    version: Annotated[str, Field(max_length=60, min_length=1)]
+    as_of: date_aliased
+    horizon: Literal[30, 60, 90, 180]
+    high: Annotated[float, Field(ge=0.0, le=1.0)]
+    results: FilePass
+
+
 class PreparedRow(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -523,6 +697,7 @@ class Reason(Message):
     label: Annotated[str, Field(max_length=200, min_length=1)]
     value: float | str | bool | None
     points: Annotated[float, Field(ge=-100.0, le=100.0)]
+    raw: float
 
 
 class Refusal(Message):
@@ -533,29 +708,45 @@ class Refusal(Message):
     text: Annotated[str, Field(max_length=400, min_length=1)]
 
 
-class Bundle(Message):
+class RunChecked(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
-    key: Annotated[str, Field(max_length=500, min_length=1)]
+    id: str
+    scored: Annotated[int, Field(ge=0, le=9007199254740991)]
+    expected: Annotated[float, Field(ge=0.0)]
+    left: Annotated[int, Field(ge=0, le=9007199254740991)]
+    high: Annotated[int, Field(ge=0, le=9007199254740991)]
+    high_left: Annotated[int, Field(ge=0, le=9007199254740991)]
+    gone_from_data: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Results(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+    size: Annotated[int, Field(ge=0, le=9007199254740991)]
 
 
-RelatedAdditionalProperty = TypeAliasType(
-    "RelatedAdditionalProperty",
-    Annotated[list[dict[str, float | str | bool | None]], Field(max_length=10000)],
-)
-
-
-class ScoreRequest(Message):
+class ScoreManyResult(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
-    bundle: Bundle
-    record_id: Annotated[str, Field(max_length=200, min_length=1)]
+    scored: Annotated[int, Field(ge=0, le=9007199254740991)]
     as_of: date_aliased
-    record: dict[str, float | str | bool | None]
-    related: dict[str, RelatedAdditionalProperty]
+    average: Annotated[float, Field(ge=0.0, le=1.0)]
+    facts: Annotated[list[Fact], Field(max_length=1000)]
+    windows: Annotated[list[Literal[30, 60, 90, 180]], Field(max_length=4)]
+    results: Results
+
+
+class MoveItem(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fact: Annotated[str, Field(max_length=200, min_length=1)]
+    value: float | str | bool | None
 
 
 class MissingItem(RootModel[str]):
@@ -845,12 +1036,160 @@ class FirstRow(RootModel[list[FirstRowItem | None]]):
     root: Annotated[list[FirstRowItem | None], Field(max_length=200)]
 
 
+class TableShape(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    name: Annotated[str, Field(max_length=200, min_length=1)]
+    columns: Annotated[list[Column2], Field(max_length=200, min_length=1)]
+
+
+class Tenth(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    found: Annotated[int, Field(ge=0, le=9007199254740991)]
+    by_chance: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Tested(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    method: Literal["boosted_trees", "random_forest", "logistic_regression"]
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    yes: Annotated[int, Field(ge=0, le=9007199254740991)]
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    yes_records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    quality: Literal["too_few", "guessing", "weak", "useful", "good"]
+    ranking: Annotated[float, Field(ge=0.0, le=1.0)]
+    average_precision: Annotated[float, Field(ge=0.0, le=1.0)]
+    brier: Annotated[float, Field(ge=0.0, le=1.0)]
+    brier_average: Annotated[float, Field(ge=0.0, le=1.0)]
+    tenth: Tenth
+
+
+class Dataset1(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    file: FilePass
+    fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+
+
+class TrainRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["train"]
+    dataset: Dataset1
+    methods: Annotated[
+        list[Literal["boosted_trees", "random_forest", "logistic_regression"]],
+        Field(max_length=3, min_length=1),
+    ]
+    seed: Annotated[int, Field(ge=0, le=1000000)]
+    manifest: FilePass
+    model: FilePass
+
+
+class Sizes(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    manifest: Annotated[int, Field(ge=0, le=9007199254740991)]
+    model: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Split(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["time", "random"]
+    from_: Annotated[date_aliased | None, Field(alias="from")]
+    to: date_aliased | None
+    train: Annotated[int, Field(ge=0, le=9007199254740991)]
+    gap: Annotated[int, Field(ge=0, le=9007199254740991)]
+    test: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class CurveItem(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    found: Annotated[float, Field(ge=0.0)]
+    chance: Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class Line(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    at: Annotated[int, Field(ge=1, le=99)]
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    found: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Group(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    said: Annotated[float, Field(ge=0.0, le=1.0)]
+    happened: Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class CurveItem1(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    found: Annotated[float, Field(ge=0.0)]
+
+
+class Rule(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fact: Annotated[str, Field(max_length=200, min_length=1)]
+    label: Annotated[str, Field(max_length=200, min_length=1)]
+    highest_first: bool
+    ranking: Annotated[float, Field(ge=0.0, le=1.0)]
+    found: Annotated[int, Field(ge=0, le=9007199254740991)]
+    curve: Annotated[list[CurveItem1], Field(max_length=600)]
+    as_good: bool
+
+
+class Drive(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fact: Annotated[str, Field(max_length=200, min_length=1)]
+    label: Annotated[str, Field(max_length=200, min_length=1)]
+    points: Annotated[float, Field(ge=0.0, le=100.0)]
+
+
 class Warning(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
-    field: str | None
+    field: Annotated[str | None, Field(max_length=300)]
     message: Annotated[str, Field(max_length=500, min_length=1)]
+
+
+class WindowTested(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    days: Literal[30, 60, 90, 180]
+    learned: bool
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    expected: Annotated[float, Field(ge=0.0)]
+    left: Annotated[int, Field(ge=0, le=9007199254740991)]
+    ranking: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    dates: Annotated[list[MonthTested], Field(max_length=400)]
 
 
 class Writing(Message):
@@ -860,6 +1199,15 @@ class Writing(Message):
     day_first: bool | None = None
     comma_decimal: bool | None = None
     serial: bool | None = None
+
+
+class Bundle(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    manifest: FilePass
+    model: FilePass
+    fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 
 
 class Check7(Message):
@@ -1024,6 +1372,14 @@ class DatasetResult(Message):
     dataset: Dataset | None = None
 
 
+class DriftResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    facts: Annotated[list[FactChange], Field(max_length=1000)]
+
+
 class FactsPreview(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1031,6 +1387,16 @@ class FactsPreview(Message):
     records: Annotated[int, Field(ge=0, le=9007199254740991)]
     facts: Annotated[list[Fact1], Field(max_length=700)]
     rows: Annotated[list[PreparedRow], Field(max_length=50)]
+
+
+class ForecastRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["forecast"]
+    map: DataMap
+    run: PastRun
+    dates: Annotated[list[MonthTested], Field(max_length=400)]
 
 
 class MatchRequest(Message):
@@ -1059,6 +1425,14 @@ class MatchResult(Message):
     tables: Annotated[list[Table], Field(max_length=50)]
 
 
+class PastResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    runs: Annotated[list[RunChecked], Field(max_length=400)]
+    waiting: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
 class ScoreResult(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1067,8 +1441,8 @@ class ScoreResult(Message):
     probability: Annotated[float, Field(ge=0.0, le=1.0)]
     average: Annotated[float, Field(ge=0.0, le=1.0)]
     chances: Chances | None = None
-    reasons: Annotated[list[Reason], Field(max_length=2000)]
-    warnings: Annotated[list[Warning], Field(max_length=200)]
+    reasons: Annotated[list[Reason], Field(max_length=1000)]
+    warnings: Annotated[list[Warning], Field(max_length=1000)]
 
 
 class Shape(Message):
@@ -1165,6 +1539,31 @@ class TableProfile(Message):
     shortened: Annotated[int, Field(ge=0, le=9007199254740991)]
     columns: Annotated[list[ColumnProfile], Field(max_length=200, min_length=1)]
     first_rows: Annotated[list[FirstRow], Field(max_length=10)]
+
+
+class TrainResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+    sizes: Sizes
+    method: Literal["boosted_trees", "random_forest", "logistic_regression"]
+    seed: Annotated[int, Field(ge=0, le=9007199254740991)]
+    engine: Annotated[str, Field(max_length=60, min_length=1)]
+    libraries: dict[str, str]
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    yes_records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    low_confidence: bool
+    split: Split
+    methods: Annotated[list[Tested], Field(max_length=3, min_length=1)]
+    curve: Annotated[list[CurveItem], Field(max_length=600)]
+    lines: Annotated[list[Line], Field(max_length=99, min_length=99)]
+    groups: Annotated[list[Group], Field(max_length=8)]
+    rule: Rule | None
+    drives: Annotated[list[Drive], Field(max_length=1000)]
+    windows: Annotated[list[WindowTested], Field(max_length=4)]
+    facts: Annotated[list[FactRange], Field(max_length=1000)]
 
 
 class CompareResult(Message):
@@ -1272,6 +1671,27 @@ class Recipe(Message):
     ]
 
 
+class ScoreAnswer(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    score: ScoreResult | None = None
+    refused: Annotated[list[Warning] | None, Field(max_length=1000, min_length=1)] = None
+
+
+class ScoreRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    bundle: Bundle
+    map: DataMap
+    recipe: Recipe
+    tables: Annotated[list[TableShape], Field(max_length=51, min_length=1)]
+    as_of: date_aliased
+    one: OneRecord
+    move: Annotated[list[MoveItem], Field(max_length=100)]
+
+
 class Shown(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1347,6 +1767,16 @@ class PreviewRequest(Message):
     records: Annotated[list[Record1], Field(max_length=50)]
 
 
+class ScoreManyRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["score"]
+    bundle: Bundle
+    prepared: Prepared
+    results: FilePass
+
+
 class ShowRequest(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1379,6 +1809,34 @@ class DatasetRequest(Message):
     do: Literal["dataset"]
     data: Prepared
     into: FilePass
+
+
+class DriftRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["drift"]
+    bundle: Bundle
+    prepared: Prepared
+
+
+class ImpactRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["impact"]
+    prepared: Prepared
+    runs: Annotated[list[PastRun], Field(max_length=400)]
+    contacts: Annotated[list[Contact], Field(max_length=20000)]
+
+
+class PastRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["past"]
+    prepared: Prepared
+    runs: Annotated[list[PastRun], Field(max_length=400)]
 
 
 FieldSchema0.model_rebuild()

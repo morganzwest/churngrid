@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { newId } from '@churngrid/contract';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Busy, Inside } from '../src/index.ts';
+import { Busy, Inside, Refused } from '../src/index.ts';
 
 /** Our TypeScript client and tokens against the real Python server. */
 const keys = makeTokenKeys();
@@ -51,6 +51,13 @@ describe('a private service', () => {
     expect(await engine.job(token('train', makeTokenKeys()), {})).toMatchObject({
       problem: 'The token was not accepted.',
     });
+  });
+  it('answers a question at once, or says why not', async () => {
+    expect(await engine.now(token('score'), { a: 2 })).toMatchObject({ sum: 3 });
+    const refused = engine.now(token('score'), { a: -1 });
+    await expect(refused).rejects.toThrow(Refused);
+    await expect(refused).rejects.toThrow('This cannot be below zero.');
+    await expect(engine.now(token('train'), { a: 2 })).rejects.toThrow('501');
   });
   it('stops when we stop', async () => {
     const note = join(mkdtempSync(join(tmpdir(), 'churngrid-inside-')), 'note');

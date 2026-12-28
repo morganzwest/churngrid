@@ -19,6 +19,10 @@ def add(body: dict[str, Any], report: Report) -> dict[str, Any]:
     return {"sum": body["a"] + body["b"], "pid": os.getpid()}
 
 
+def talkative(_: dict[str, Any], report: Any) -> None:
+    report(10, "Random forest: pass 1 of 3")
+
+
 def refuse(_: dict[str, Any], __: Report) -> None:
     raise CannotDoError("The table has no dates.")
 

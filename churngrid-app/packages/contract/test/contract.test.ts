@@ -30,14 +30,38 @@ const value = fc.oneof(
 );
 const row = fc.dictionary(fc.string(), value, { maxKeys: 6, noNullPrototype: true });
 const chance = fc.double({ min: 0, max: 1, noNaN: true });
+const file = { url: 'https://storage.example/a', key: `${'A'.repeat(43)}=`, size: 1, headers: {} };
+const table = 'tbl_01JFZ3V8M4Q6T9C2X5Y7B1N0KD';
 const request = fc.record({
-  bundle: fc.constant({ key: 'org/a/models/b', fingerprint: 'a'.repeat(64) }),
-  record_id: fc.string({ minLength: 1, maxLength: 40 }),
+  bundle: fc.constant({ manifest: file, model: file, fingerprint: 'a'.repeat(64) }),
+  map: fc.constant({
+    main: table,
+    id: 'client_id',
+    name: null,
+    owner: null,
+    start: null,
+    term: null,
+    money: 'monthly_fee',
+    outcome: { kind: 'date', column: 'left_on', at: null },
+    columns: [{ name: 'monthly_fee', use: 'use' }],
+    joins: [],
+  }),
+  recipe: fc.constant({ steps: [{ id: 'blanks', on: true, kind: 'blanks' }] }),
+  tables: fc.constant([{ table, name: 'Clients', columns: [{ name: 'monthly_fee', type: 'number' }] }]),
   as_of: fc
     .date({ min: new Date('1900-01-01'), max: new Date('2100-01-01'), noInvalidDate: true })
     .map((d) => d.toISOString().slice(0, 10)),
-  record: row,
-  related: fc.dictionary(fc.string(), fc.array(row, { maxLength: 3 }), { maxKeys: 3, noNullPrototype: true }),
+  one: fc.record(
+    {
+      record_id: fc.string({ minLength: 1, maxLength: 40 }),
+      record: row,
+      related: fc.array(fc.record({ table: fc.constant(table), rows: fc.array(row, { maxLength: 3 }) }), {
+        maxLength: 3,
+      }),
+    },
+    { noNullPrototype: true },
+  ),
+  move: fc.array(fc.record({ fact: fc.constant('fee'), value }, { noNullPrototype: true }), { maxLength: 2 }),
 });
 const result = fc.record(
   {
@@ -55,6 +79,7 @@ const result = fc.record(
           label: fc.constant('Months to renewal'),
           value,
           points: fc.double({ min: -100, max: 100, noNaN: true }),
+          raw: fc.double({ min: -50, max: 50, noNaN: true }),
         },
         { noNullPrototype: true },
       ),

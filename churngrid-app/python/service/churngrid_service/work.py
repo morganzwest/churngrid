@@ -9,14 +9,20 @@ import json
 import os
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 from churngrid_contract.models import JobEvent
 
 from churngrid_service.errors import CannotDoError
 
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
-type Handler = Callable[[dict[str, Any], Callable[[int], None]], Json]
+
+
+class Report(Protocol):
+    def __call__(self, percent: int, doing: str | None = None) -> None: ...
+
+
+type Handler = Callable[[dict[str, Any], Report], Json]
 
 
 def limit(memory: int, seconds: int) -> None:
@@ -31,6 +37,15 @@ def limit(memory: int, seconds: int) -> None:
     resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
 
 
+def where(error: Exception) -> str:
+    """The kind of error and where, for the log, but not its message, which may quote a row."""
+    at = error.__traceback__
+    while at and at.tb_next:
+        at = at.tb_next
+    place = f"{os.path.basename(at.tb_frame.f_code.co_filename)}:{at.tb_lineno}" if at else "?"
+    return f"{type(error).__name__} at {place}"
+
+
 def main() -> None:
     # Anything that prints goes to the log and cannot break the messages
     events = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
@@ -40,23 +55,21 @@ def main() -> None:
         events.write(JobEvent.model_validate(event).to_json() + "\n")
         events.flush()
 
+    def progress(percent: int, doing: str | None = None) -> None:
+        say(type="progress", percent=percent, **({"doing": doing} if doing else {}))
+
     limit(int(sys.argv[2]), int(sys.argv[3]))
     module, _, name = sys.argv[1].partition(":")
     try:
         handler: Handler = getattr(importlib.import_module(module), name)
-        result = handler(json.load(sys.stdin), lambda percent: say(type="progress", percent=percent))
+        result = handler(json.load(sys.stdin), progress)
         say(type="done", result=result)
     except CannotDoError as error:
         say(type="failed", problem=str(error)[:500], again=False)
     except MemoryError:
         say(type="failed", problem="This needed more memory than one job may use.", again=False)
     except Exception as error:
-        # The kind of error and where, but not its message, which may quote a row
-        at = error.__traceback__
-        while at and at.tb_next:
-            at = at.tb_next
-        where = f"{os.path.basename(at.tb_frame.f_code.co_filename)}:{at.tb_lineno}" if at else "?"
-        print(f"{type(error).__name__} at {where}", file=sys.stderr)
+        print(where(error), file=sys.stderr)
         say(type="failed", problem="Something went wrong on our side and the work stopped.", again=True)
 
 
