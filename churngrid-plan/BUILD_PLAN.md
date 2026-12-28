@@ -366,10 +366,12 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 
 ### 5.4 Company sign-on and SCIM
 
-- **FR-21** SAML 2.0 and OpenID Connect. An email domain must be proved by a DNS TXT record before it can be used, and belongs to one organisation only.
+- **FR-21** SAML 2.0 and OpenID Connect. An email domain must be proved by a DNS TXT record at `_churngrid.<domain>` before it can be used, and belongs to one organisation only. Each organisation has addresses of its own under `/api/sign-on/<organisation>`, so one company's answer can never be taken for another's.
+- **FR-21a** Only an Owner gives or changes the provider's details, because whoever runs the provider can sign in as anyone at the company, Owners included. Admins look after the domains, the test, the switch and the sign-in rules.
 - **FR-22** SAML: assertions must be signed, `InResponseTo`, audience, recipient and time limits are checked, each assertion works once, and sign-in started by the identity provider is refused. OpenID Connect: authorisation code with PKCE, `state`, `nonce`, and issuer and audience checks.
 - **FR-23** A test sign-in must succeed before sign-on can be switched on. It can then be made required. Before it is required, one Owner must be named who keeps other access in case the provider fails.
-- **FR-24** Someone signing on for the first time gets the role chosen in settings: Viewer, Account manager or Analyst. Never Admin or Owner.
+- **FR-24** Someone signing on for the first time gets the role chosen in settings, or the role in a waiting invitation: Viewer, Account manager or Analyst. Never Admin or Owner. Someone invited as one of those opens the invitation first.
+- **FR-24a** A session made by company sign-on opens only that company's organisation, and cannot change the person's password, passkeys or second step. When it is asked to prove itself again (FR-18), it goes back to the provider, which must have asked the person to sign in within the last five minutes.
 - **FR-25** SCIM 2.0 at `/scim/v2/Users` and `/scim/v2/Groups`, following RFC 7643 and 7644, with filters on `userName` and `externalId`, paging and PATCH. Tokens begin `scim_`, are stored as hashes and at most two are active, so that they can be replaced without a gap.
 - **FR-26** Each directory group maps to a role, never Owner. `active: false` suspends the person and ends their sessions. SCIM can neither change nor remove an Owner, and answers 403.
 - **FR-27** Every one of these events is in the organisation's audit trail, with "Directory" or the person as the actor.
@@ -825,7 +827,7 @@ Boundaries checked in CI: only `packages/db` opens a database connection; only `
 |---|---|
 | Console | Next.js, React, the prototype's own style sheet, components matching the prototype, charts drawn as SVG |
 | API | Node, Hono, zod, Drizzle, pino |
-| Sign-in | Our own accounts and sessions, `@simplewebauthn/server`, `@node-saml/node-saml`, our own SCIM |
+| Sign-in | Our own accounts and sessions, `@simplewebauthn/server`, `@node-saml/node-saml`, `openid-client`, our own SCIM |
 | Engine | Python 3.13, Polars, DuckDB, PyArrow, XGBoost, Pydantic, FastAPI |
 | Reader | Python 3.13, PyArrow, and Python's own zip and XML parsers for XLSX, read as a stream |
 | Database drivers | `pg8000`, `PyMySQL`, `python-tds` |
@@ -845,6 +847,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `users`, `sign_ups`, `links`, `mails`, `tries`, `sessions`, `authenticators`, `recovery_codes`, `trusted_devices`, `passkeys`, `challenges` | Identity. Not tenant tables. Read only by `packages/auth` |
 | `members`, `invitations` | Who belongs, with which role, and where it came from (invited, SSO, SCIM) |
 | `sso_connections`, `domains`, `scim_tokens`, `scim_groups` | Company sign-on and directory |
+| `sign_ons` | Company sign-ins that have been sent to the provider and not come back: ten minutes, used once |
 | `sealed_values` | Encrypted credentials: ciphertext, nonce, tag, key version |
 | `org_keys` | Each organisation's data key, wrapped by the installation's key |
 | `goals` | One row for each question, with a pointer to its live version |
@@ -1086,7 +1089,7 @@ The action's definition, as in the prototype:
 
 **The way out**
 
-- **SEC-20** Every outside connection goes through the guard: customer databases, S3 endpoints, webhooks, HubSpot, Companies House and Jev. No other container has a route out.
+- **SEC-20** Every outside connection goes through the guard: customer databases, S3 endpoints, webhooks, HubSpot, Companies House, Jev, and a company's identity provider and text records. No other container has a route out.
 - **SEC-21** The guard looks the name up itself, checks **every** address it gets, and connects to one it checked, so a name that changes its answer a moment later gains nothing. It refuses private, loopback, link-local, shared, multicast, reserved and cloud metadata ranges in IPv4 and IPv6, including IPv4 written inside IPv6. Redirects are refused. Self-hosted installations can allow named private ranges in their own configuration, never through the console.
 - **SEC-22** A database port must be 1024 or higher. Web, mail and remote-login ports are refused.
 
