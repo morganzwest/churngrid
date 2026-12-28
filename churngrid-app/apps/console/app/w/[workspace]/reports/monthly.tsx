@@ -218,7 +218,7 @@ export function Monthly() {
           </Empty>
         ) : (
           <Table
-            label="Past reports"
+            label="Newest report first"
             rows={reports.slice(turned * SIZE, (turned + 1) * SIZE)}
             rowKey={(r) => r.id}
             columns={[

@@ -21,12 +21,15 @@ export async function reports(page: Page, base: string) {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/London' });
   const month = monthName(new Date(Date.parse(`${today.slice(0, 7)}-01`) - 86_400_000).toISOString().slice(0, 7));
   await expect(main(page).getByRole('combobox', { name: 'Month' })).toContainText(month);
-  await main(page).getByRole('switch', { name: 'Make the report on the 2nd of each month' }).check();
+  // Each switch turns once it is saved
+  const monthly = main(page).getByRole('switch', { name: 'Make the report on the 2nd of each month' });
+  await monthly.click();
+  await expect(monthly).toBeChecked();
   await expect(main(page).getByText(/^Next on 2 .+, about .+\.$/)).toBeVisible();
   await expect(main(page).getByText('Nobody is told yet.')).toBeVisible();
-  await main(page)
-    .getByRole('switch', { name: /^Marta Ellis/ })
-    .check();
+  const told = main(page).getByRole('switch', { name: /^Marta Ellis/ });
+  await told.click();
+  await expect(told).toBeChecked();
   await expect(page.getByText('Saved').first()).toBeVisible();
   await main(page).getByRole('button', { name: 'Make the report' }).click();
   const made = main(page).getByRole('link', { name: month });
@@ -37,7 +40,7 @@ export async function reports(page: Page, base: string) {
   await expect(title(page)).toHaveText(`${month} report`);
   await expect(main(page).getByRole('heading', { name: 'In short' })).toBeVisible();
   await looksRight(page);
-  const top = main(page).getByRole('table', { name: 'Highest value at risk' }).getByRole('link');
+  const top = main(page).getByRole('region', { name: 'Clients at risk' }).getByRole('link');
   const names = await top.allTextContents();
   expect(names).toHaveLength(10);
   const [file] = await Promise.all([

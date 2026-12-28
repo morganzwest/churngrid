@@ -152,7 +152,7 @@ function Erased({ page, guard, read }: Doing) {
         </Empty>
       ) : (
         <Table<RequestPage>
-          label="Requests to erase"
+          label="Newest request first"
           rows={page.erasures}
           rowKey={(r) => r.id}
           columns={[

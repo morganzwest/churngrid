@@ -109,7 +109,7 @@ export function Screen() {
       <div className="cols">
         <Card title="How the month went" flush>
           <Table
-            label="How the month went"
+            label="At its start and at its end"
             dense
             rows={words.month}
             rowKey={(r) => r[0]}
@@ -128,7 +128,7 @@ export function Screen() {
             </Empty>
           ) : (
             <Table
-              label={`${capital(nouns)} that ${past}`}
+              label="Each of them and the day"
               dense
               rows={data.left}
               rowKey={(r) => r.id}
@@ -156,7 +156,7 @@ export function Screen() {
       </div>
       <Card title={words.top.title} about={words.top.about} flush>
         <Table
-          label={words.top.title}
+          label={`${capital(nouns)} at risk`}
           dense
           rows={data.top}
           rowKey={(r) => r.id}
