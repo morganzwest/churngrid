@@ -232,7 +232,8 @@ def _leak_kept(ends: _Ends, fact: Fact, step: Step | None) -> Line | None:
     many = "stop" if ends.most(some) else "warn"
     dates = kind in ("tenure", "renewal")
     if dates:
-        values = [at.start, at.number(ends.ready.asked.map.term)][: 1 if kind == "tenure" else 2]
+        # A firm without contracts has no length of one, and only the renewal needs it
+        values = [at.start] if kind == "tenure" else [at.start, at.number(ends.ready.asked.map.term)]
     else:
         values = [at.fact(fact, step)]
     values = [pl.Series(value).fill_nan(None) if fact.kind != "category" else value for value in values]

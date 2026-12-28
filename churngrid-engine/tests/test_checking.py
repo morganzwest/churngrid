@@ -487,6 +487,12 @@ def test_records_that_seem_to_have_been_there_always() -> None:
     assert "no_start" not in lines(firm())
 
 
+def test_a_firm_without_contracts() -> None:
+    steps = recipe([{"kind": "tenure"}])
+    found = lines(firm(map=data_map(term=None, joins=[]), recipe=steps))
+    assert {"records", "outcomes", "no_leak"} <= set(found)
+
+
 def test_nobody_is_left_to_score() -> None:
     outcome = {"kind": "yes_no", "column": "renews", "at": None}
     for each, there in ((lambda i, _: {"renews": i % 3 > 0 if i else None}, False), (lambda i, _: {}, True)):
