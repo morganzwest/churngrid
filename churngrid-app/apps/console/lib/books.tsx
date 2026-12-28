@@ -19,6 +19,7 @@ export const cameFor = () => {
 const ALSO_READS: Record<BooksKind, string> = {
   xero: 'The number you gave each contact, if you use one',
   quickbooks: 'Payments, for the day on which each invoice was paid',
+  sage: 'The reference you gave each contact, if you use one',
 };
 
 /** What ChurnGrid does in an accounting system, and the way there to approve it (FR-139). */
@@ -95,6 +96,13 @@ export function BooksForm(props: {
         <Message tone="info">
           QuickBooks has no approval that only reads. Its page will ask you to let ChurnGrid change your accounts too.
           ChurnGrid never changes anything there, and stops any request of its own that would.
+        </Message>
+      )}
+      {kind === 'sage' && (
+        <Message tone="info">
+          In Sage you cannot choose a company. An approval opens every company that you can open there, now and later.
+          If that is more than one, invite somebody in Sage who can open only the company you want. Then connect it
+          here, and sign in to Sage as them.
         </Message>
       )}
       <div className="row">

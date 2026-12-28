@@ -510,7 +510,7 @@ function Reconnect({ open, source, approved, onClose, done }: Part & { approved:
       onClose={close}
       wide
       title={books ? `Connect ${books} again` : 'Change the sign-in'}
-      about={`${books ? `Choose “${source.detail}” there.` : 'It is tried first, and must lead to the same tables.'} The copies so far stay as they are.`}
+      about={`${source.kind === 'sage' ? `Sign in to Sage as somebody who can open only “${source.detail}”.` : books ? `Choose “${source.detail}” there.` : 'It is tried first, and must lead to the same tables.'} The copies so far stay as they are.`}
       footer={<Button onClick={close}>Close</Button>}
     >
       {isBooks(source.kind) ? (

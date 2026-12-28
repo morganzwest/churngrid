@@ -106,7 +106,7 @@ export class Approvals {
     if (!company)
       throw new Fault(
         'not-allowed',
-        `ChurnGrid was let into more than one company in ${BOOKS[kind]}, or into none, so it cannot tell which one you mean. Connect it again, and choose one company there. The ones you chose now stay under “Connected apps” in Xero until you disconnect them.`,
+        `ChurnGrid was let into more than one company in ${BOOKS[kind]}, or into none, so it cannot tell which one you mean. ${kind === 'sage' ? 'Connect it again, and sign in to Sage as somebody who can open only the company you want.' : 'Connect it again, and choose one company there. The ones you chose now stay under “Connected apps” in Xero until you disconnect them.'}`,
       );
     const id = newId('connection');
     await this.#o.db.withTenant(tenant, async (tx) => {

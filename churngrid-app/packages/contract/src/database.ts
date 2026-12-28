@@ -15,7 +15,7 @@ export const SIGN_INS = [...DATABASES, 's3', 'hubspot'] as const;
 export type SignInKind = (typeof SIGN_INS)[number];
 
 /** Accounting systems, by their names. Somebody approves ChurnGrid over there, and no password is ever typed (FR-139). */
-export const BOOKS = { xero: 'Xero', quickbooks: 'QuickBooks Online' } as const;
+export const BOOKS = { xero: 'Xero', quickbooks: 'QuickBooks Online', sage: 'Sage Accounting' } as const;
 export type BooksKind = keyof typeof BOOKS;
 export const BOOKS_KINDS = Object.keys(BOOKS) as [BooksKind, ...BooksKind[]];
 export const isBooks = (kind: string): kind is BooksKind => Object.hasOwn(BOOKS, kind);

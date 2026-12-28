@@ -60,7 +60,7 @@ export class Line {
     this.behalf = behalf;
   }
 
-  /** Asks for tokens, with the app's own name and secret. */
+  /** Asks for tokens, with the app's own name and secret. Sage wants those in the form, and the others in a header. */
   async tokens(url: string, app: App, form: Record<string, string>, where?: 'form'): Promise<Tokens> {
     const answer = await this.#send({
       method: 'POST',

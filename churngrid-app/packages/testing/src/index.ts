@@ -11,6 +11,7 @@ export { type JevAsked, startJev } from './jev.ts';
 export { type OidcFaults, type SamlFaults, type SamlSaid, StandInOidc, StandInSaml } from './providers.ts';
 export { type MadeUpPayment, numberOf, startQuickBooks } from './quickbooks.ts';
 export { type Received, startReceiver } from './receiver.ts';
+export { startSage } from './sage.ts';
 export { startEngine, startObjects, startReader } from './services.ts';
 export { SoftKey, type SoftKeyFaults } from './soft-key.ts';
 export {

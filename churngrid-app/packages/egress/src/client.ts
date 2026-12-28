@@ -45,13 +45,14 @@ export interface Answer {
  * Somebody's books are only ever read, whatever an approval would allow (FR-139). The guard cannot see inside a
  * connection, so this is where a call that would write is stopped, whoever wrote it.
  */
-const BOOKS = /(^|\.)(xero|intuit)\.com\.?$/;
+const BOOKS = /(^|\.)(xero|intuit|sage|sageone)\.com\.?$/;
 /** Asks for tokens or gives an approval back, which is no part of the books. */
 const APPROVALS = [
   /^POST identity\.xero\.com\/connect\/token$/,
   /^DELETE api\.xero\.com\/Connections\/[0-9a-f-]{36}$/,
   /^POST oauth\.platform\.intuit\.com\/oauth2\/v1\/tokens\/bearer$/,
   /^POST developer\.api\.intuit\.com\/v2\/oauth2\/tokens\/revoke$/,
+  /^POST oauth\.accounting\.sage\.com\/(token|revoke)$/,
 ];
 const wouldWrite = (method: string, host: string, path: string) =>
   BOOKS.test(host) && method !== 'GET' && !APPROVALS.some((one) => one.test(`${method} ${host}${path}`));

@@ -21,7 +21,8 @@ Written on 28 December 2026 from public documentation. **Nothing here has been t
 ```json
 {
   "xero": { "id": "…", "secret": "…" },
-  "quickbooks": { "id": "…", "secret": "…" }
+  "quickbooks": { "id": "…", "secret": "…" },
+  "sage": { "id": "…", "secret": "…" }
 }
 ```
 
@@ -82,11 +83,44 @@ Still to be tried with a test company. Keys for development open only Intuit's o
 6. How long a pause does an answer of 429 ask for?
 7. Compare 20 invoices with their pages in QuickBooks: some paid late, one paid in two parts, one covered by a credit note, one paid by a deposit from before, one in another currency, one made void.
 
+## Sage Accounting
+
+[Sage's pages for developers][sage] do not open for a program. What follows comes from search results that quote them, from Sage's own [sample code][sage-sample], and from what others built with the API ([its description][sage-openapi], [a library][sage-library]). It is the least certain of the three.
+
+| Question           | Answer                                                                                                                                                                                                                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Approval           | OAuth 2.0 at `www.sageone.com/oauth2/auth/central`, and tokens from `oauth.accounting.sage.com/token`. The app says who it is in the form, not in a header                                                                                                                                                                         |
+| Permissions        | `readonly`                                                                                                                                                                                                                                                                                                                         |
+| How long it lasts  | An access token 5 minutes. A refresh token 31 days, and it works once                                                                                                                                                                                                                                                              |
+| Which company      | `GET /v3.1/businesses` lists every company of the person who approves, and the approval opens all of them, also those that are added later. The dialog says so. If there are several, ChurnGrid gives the approval back and asks for somebody who can open only one. So an accountant with many clients cannot connect one of them |
+| Invoices           | `GET /v3.1/sales_invoices`, up to 200 to a page, oldest first. ChurnGrid names the fields it wants, and the company in the header `X-Business`. If fewer come than Sage counts, the copy stops and has to begin again                                                                                                              |
+| Which of them      | All but drafts, void, declined, pro forma and deleted ones. An invoice that is partly paid or disputed is Unpaid                                                                                                                                                                                                                   |
+| Paid when          | The latest day in `payments_allocations`, which has credit notes too, or `last_paid`                                                                                                                                                                                                                                               |
+| A contact's number | `reference` in the list of contacts, and the name comes from there too. An invoice only knows what its contact was called when it was made. If fewer contacts come than Sage counts, the copy stops too                                                                                                                            |
+| Limits             | 1,296,000 calls a day and 150 at once, for the app and so for the whole installation. 100,000 invoices take five hundred calls, one at a time, and the contacts a few more                                                                                                                                                         |
+| Giving it back     | `POST oauth.accounting.sage.com/revoke`. An access token that is out goes on working until it ends, which is five minutes at most                                                                                                                                                                                                  |
+
+Still to be tried with a test company:
+
+1. Is the permission called `readonly`, and is a call that would write refused with it? What does Sage's page say to the person who approves?
+2. Does the address for approving need a country, or does it ask for one?
+3. Does `attributes` take a list of names, and do all of them come back? Does `payments_allocations` hold a date for each?
+4. Is `sort=created_at:asc` accepted, and does the order stay the same from page to page?
+5. Is an amount a number or a text, and is `last_paid` empty until something is paid?
+6. Which statuses are there? ChurnGrid takes one that it does not know for an invoice that is not paid.
+7. Approve twice for the same company, and take one back. Does the other go on working? If not, connecting again as somebody who can now open a second company would also stop the source that works, because ChurnGrid gives an approval back that it cannot use.
+8. Take ChurnGrid out in Sage. Is the next renewal answered with `invalid_grant`? A refresh token works once, so if the answer to a renewal is lost on its way, somebody has to connect again. How often does that happen?
+9. Compare 20 invoices with their pages in Sage: some paid late, one paid in two parts, one covered by a credit note, one in another currency, one made void.
+
 [intuit]: https://static.developer.intuit.com/output_html/qbo/docs/develop/authentication-and-authorization/faq.html
 [intuit-limits]: https://static.developer.intuit.com/output_html/qbo/docs/learn/limits-and-throttles.html
 [intuit-oauth]: https://static.developer.intuit.com/output_html/qbo/docs/develop/authentication-and-authorization/oauth-2.0.html
 [intuit-queries]: https://static.developer.intuit.com/output_html/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries.html
 [intuit-scopes]: https://static.developer.intuit.com/output_html/qbo/docs/learn/scopes.html
+[sage]: https://developer.sage.com/accounting/
+[sage-library]: https://github.com/chrisjohnleah/sage-business-cloud-accounting-api-ts
+[sage-openapi]: https://github.com/nook-io/python-sage
+[sage-sample]: https://github.com/Sage/sbca_api_python_sample
 [xero]: https://developer.xero.com/documentation/api/accounting/invoices
 [xero-limits]: https://developer.xero.com/faq/limits
 [xero-openapi]: https://github.com/XeroAPI/Xero-OpenAPI
