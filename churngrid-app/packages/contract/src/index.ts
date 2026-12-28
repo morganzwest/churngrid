@@ -5,4 +5,5 @@ export * from './ids.ts';
 export * from './permissions.ts';
 export * from './problems.ts';
 export * from './reading.ts';
+export * from './recipe.ts';
 export * from './words.ts';

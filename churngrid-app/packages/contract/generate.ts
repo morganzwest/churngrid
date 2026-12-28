@@ -24,6 +24,7 @@ import {
   LookRequest,
   LookResult,
 } from './src/reading.ts';
+import { Fact, OneRecord, Prepared } from './src/recipe.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const check = process.argv.includes('--check');
@@ -35,13 +36,16 @@ const all = {
   CopyRequest,
   CopyResult,
   EngineAbout,
+  Fact,
   FileChoices,
   FilePass,
   JobClaims,
   JobEvent,
   LookRequest,
   LookResult,
+  OneRecord,
   PassageClaims,
+  Prepared,
   Problem,
   ScoreRequest,
   ScoreResult,
@@ -51,6 +55,16 @@ const all = {
   TableCopyResult,
 };
 
+/** `text or nothing` as one type with its limits. As two, each would become a class of its own in Python. */
+function plain(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(plain);
+  if (typeof schema !== 'object' || schema === null) return schema;
+  const { anyOf, ...rest } = Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, plain(v)]));
+  const [one, none, more] = Array.isArray(anyOf) ? anyOf : [];
+  if (more || none?.type !== 'null' || !['string', 'integer', 'number'].includes(one?.type) || 'enum' in one)
+    return anyOf ? { anyOf, ...rest } : rest;
+  return { ...one, ...rest, type: [one.type, 'null'] };
+}
 const $defs: Record<string, unknown> = {};
 for (const [name, schema] of Object.entries(all)) {
   const { $schema: _, $defs: inner, ...rest } = z.toJSONSchema(schema, { io: 'output', reused: 'inline' });
@@ -62,7 +76,7 @@ const text = JSON.stringify(
   {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     title: 'ChurnGrid contract',
-    $defs: Object.fromEntries(Object.entries($defs).sort(([a], [b]) => a.localeCompare(b))),
+    $defs: plain(Object.fromEntries(Object.entries($defs).sort(([a], [b]) => a.localeCompare(b)))),
   },
   null,
   2,

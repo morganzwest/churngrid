@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date as date_aliased
 from typing import Annotated, Any, Literal, Optional, Union
 
 from churngrid_contract.base import Message
@@ -56,14 +56,6 @@ class Example(RootModel[str]):
     root: Annotated[str, Field(max_length=80)]
 
 
-class Low(RootModel[str]):
-    root: Annotated[str, Field(max_length=80)]
-
-
-class High(RootModel[str]):
-    root: Annotated[str, Field(max_length=80)]
-
-
 class ColumnStats(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -72,14 +64,6 @@ class ColumnStats(Message):
     blank: Annotated[int, Field(ge=0, le=9007199254740991)]
     distinct: Annotated[int, Field(ge=0, le=9007199254740991)]
     more: bool
-
-
-class Table(RootModel[str]):
-    root: Annotated[str, Field(max_length=200)]
-
-
-class Key(RootModel[str]):
-    root: Annotated[str, Field(max_length=80, min_length=1)]
 
 
 class Fit(Message):
@@ -108,21 +92,13 @@ class Misfit(Message):
     count: Annotated[int, Field(ge=1, le=9007199254740991)]
 
 
-class Size(RootModel[int]):
-    root: Annotated[int, Field(ge=0, le=9007199254740991)]
-
-
 class CopiedPart(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
     rows: Annotated[int, Field(ge=0, le=9007199254740991)]
     fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
-    size: Size | None
-
-
-class Authority(RootModel[str]):
-    root: Annotated[str, Field(max_length=20000)]
+    size: Annotated[int | None, Field(ge=0, le=9007199254740991)]
 
 
 class DatabasePass(Message):
@@ -135,9 +111,17 @@ class DatabasePass(Message):
     database: Annotated[str, Field(max_length=128, min_length=1)]
     user: Annotated[str, Field(max_length=128, min_length=1)]
     password: Annotated[str, Field(max_length=1000, min_length=1)]
-    authority: Authority | None
+    authority: Annotated[str | None, Field(max_length=20000)]
     guard: AnyUrl
     token: Annotated[str, Field(max_length=4000)]
+
+
+class Column(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=80, min_length=1)]
+    use: Literal["use", "show", "after", "overwritten", "role"]
 
 
 class EngineAbout(Message):
@@ -148,6 +132,20 @@ class EngineAbout(Message):
     name: Annotated[str, Field(max_length=60, min_length=1)]
     version: Annotated[str, Field(max_length=60, min_length=1)]
     can: list[Literal["windows", "forecast", "compare_methods", "impact", "drift"]]
+
+
+class Fact(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    key: Annotated[str, Field(max_length=200, min_length=1)]
+    label: Annotated[str, Field(max_length=200, min_length=1)]
+    kind: Literal["number", "yes_no", "category"]
+    unit: Literal["none", "count", "days", "months", "years", "hours", "money", "share"]
+    table: Annotated[str | None, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    column: Annotated[str | None, Field(max_length=80, min_length=1)]
+    step: Annotated[str | None, Field(max_length=40, min_length=1)]
+    known_from: date_aliased | None
 
 
 class FileChoices(Message):
@@ -202,7 +200,7 @@ class JobClaims(Message):
     job: Annotated[str, Field(pattern="^job_[0-9A-HJKMNP-TV-Z]{26}$")]
     org: Annotated[str, Field(pattern="^org_[0-9A-HJKMNP-TV-Z]{26}$")]
     workspace: Annotated[str, Field(pattern="^ws_[0-9A-HJKMNP-TV-Z]{26}$")]
-    kind: Literal["read", "train", "score", "drift"]
+    kind: Literal["read", "prepare", "train", "score", "watch"]
     expires: Annotated[int, Field(gt=0, le=9007199254740991)]
 
 
@@ -215,6 +213,19 @@ class JobEvent(Message):
     result: FieldSchema0 | None = None
     problem: Annotated[str | None, Field(max_length=500, min_length=1)] = None
     again: bool | None = None
+
+
+class Join(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    by: Literal["id", "name"]
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    main: Annotated[str, Field(max_length=80, min_length=1)]
+    date: Annotated[str | None, Field(max_length=80, min_length=1)]
+    single: bool
+    on: bool
 
 
 class LookRequest(Message):
@@ -234,12 +245,46 @@ class Mark(Message):
     until: Annotated[str, Field(max_length=80)]
 
 
-class Org(RootModel[str]):
-    root: Annotated[str, Field(pattern="^org_[0-9A-HJKMNP-TV-Z]{26}$")]
+class Link(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=300)]
+    record: Annotated[str | None, Field(max_length=200)]
 
 
-class Job(RootModel[str]):
-    root: Annotated[str, Field(pattern="^job_[0-9A-HJKMNP-TV-Z]{26}$")]
+class NameLinks(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    links: Annotated[list[Link], Field(max_length=200000)]
+
+
+class RelatedItem(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    rows: Annotated[list[dict[str, float | str | bool | None]], Field(max_length=10000)]
+
+
+class OneRecord(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    record_id: Annotated[str, Field(max_length=200, min_length=1)]
+    record: dict[str, float | str | bool | None]
+    related: Annotated[list[RelatedItem], Field(max_length=50)]
+
+
+class Outcome(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["date", "yes_no"]
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    at: Annotated[str | None, Field(max_length=80, min_length=1)]
 
 
 class PassageClaims(Message):
@@ -247,8 +292,8 @@ class PassageClaims(Message):
         extra="forbid",
     )
     for_: Annotated[Literal["guard"], Field(alias="for")]
-    org: Org | None
-    job: Job | None
+    org: Annotated[str | None, Field(pattern="^org_[0-9A-HJKMNP-TV-Z]{26}$")]
+    job: Annotated[str | None, Field(pattern="^job_[0-9A-HJKMNP-TV-Z]{26}$")]
     use: Literal["web", "database", "storage", "mail"]
     host: Annotated[str, Field(max_length=253, min_length=1)]
     port: Annotated[int, Field(ge=1, le=65535)]
@@ -312,13 +357,232 @@ class ScoreRequest(Message):
     )
     bundle: Bundle
     record_id: Annotated[str, Field(max_length=200, min_length=1)]
-    as_of: date
+    as_of: date_aliased
     record: dict[str, float | str | bool | None]
     related: dict[str, RelatedAdditionalProperty]
 
 
 class MissingItem(RootModel[str]):
     root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class StepBlanks(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["blanks"]
+
+
+class StepCompanies(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["companies"]
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class StepCount(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["count"]
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    days: Annotated[int, Field(ge=1, le=730)]
+
+
+class StepDates(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["dates"]
+
+
+class StepDedupe(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["dedupe"]
+
+
+class Choice(RootModel[str]):
+    root: Annotated[str, Field(max_length=60, min_length=1)]
+
+
+class StepJev(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["jev"]
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    name: Annotated[str, Field(max_length=60, min_length=1)]
+    ask: Literal["yes_no", "choice", "score"]
+    question: Annotated[str, Field(max_length=500, min_length=1)]
+    choices: Annotated[list[Choice], Field(max_length=10)]
+    model: Annotated[str, Field(max_length=60, min_length=1)]
+    days: Annotated[int, Field(ge=1, le=730)]
+
+
+class StepJoin(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["join"]
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+
+
+class StepLate(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["late"]
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    due: Annotated[str, Field(max_length=80, min_length=1)]
+    paid: Annotated[str, Field(max_length=80, min_length=1)]
+    days: Annotated[int, Field(ge=1, le=730)]
+
+
+class StepLookup(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["lookup"]
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class StepMean(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["mean"]
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    days: Annotated[int, Field(ge=1, le=730)]
+
+
+class StepRatio(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["ratio"]
+    over: Annotated[str, Field(max_length=80, min_length=1)]
+    under: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class StepRenewal(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["renewal"]
+
+
+class StepSince(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["since"]
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+
+
+class FixItem(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    was: Annotated[str, Field(max_length=200)]
+    becomes: Annotated[str, Field(max_length=200)]
+
+
+class StepSpellings(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["spellings"]
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    fix: Annotated[list[FixItem], Field(max_length=1000)]
+
+
+class StepTenure(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["tenure"]
+
+
+class StepTidyIds(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["tidy_ids"]
+
+
+class StepTrend(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=40, min_length=1)]
+    on: bool
+    kind: Literal["trend"]
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    days: Annotated[int, Field(ge=1, le=730)]
+
+
+class Column1(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=80, min_length=1)]
+    type: Literal["number", "date", "yes_no", "category", "id", "text", "long_text", "empty"]
+
+
+class Copy(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    taken: date_aliased
+    parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
+
+
+class TableCopies(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    name: Annotated[str, Field(max_length=200, min_length=1)]
+    columns: Annotated[list[Column1], Field(max_length=200, min_length=1)]
+    copies: Annotated[list[Copy], Field(max_length=36, min_length=1)]
 
 
 class Since(Message):
@@ -333,24 +597,16 @@ class LastItem(RootModel[str]):
     root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 
 
-class Name(RootModel[str]):
-    root: Annotated[str, Field(max_length=200, min_length=1)]
-
-
-class HeadingRow(RootModel[int]):
-    root: Annotated[int, Field(ge=1, le=9007199254740991)]
-
-
 class SkippedRow(RootModel[int]):
     root: Annotated[int, Field(ge=1, le=9007199254740991)]
 
 
-class FirstRow1(RootModel[str]):
-    root: Annotated[str, Field(max_length=200)]
+class FirstRowItem(RootModel[str | None]):
+    root: Annotated[str | None, Field(max_length=200)]
 
 
-class FirstRow(RootModel[list[FirstRow1 | None]]):
-    root: Annotated[list[FirstRow1 | None], Field(max_length=200)]
+class FirstRow(RootModel[list[FirstRowItem | None]]):
+    root: Annotated[list[FirstRowItem | None], Field(max_length=200)]
 
 
 class Warning(Message):
@@ -396,8 +652,8 @@ class ColumnProfile(Message):
     misfits: Annotated[int, Field(ge=0, le=9007199254740991)]
     misfit_examples: Annotated[list[MisfitExample], Field(max_length=3)]
     examples: Annotated[list[Example], Field(max_length=3)]
-    low: Low | None
-    high: High | None
+    low: Annotated[str | None, Field(max_length=80)]
+    high: Annotated[str | None, Field(max_length=80)]
     flag: Literal["email", "phone", "person", "address", "birth", "card", "national_insurance"] | None
 
 
@@ -408,9 +664,9 @@ class CompareRequest(Message):
     do: Literal["compare"]
     file: FilePass
     choices: FileChoices
-    table: Table | None
+    table: Annotated[str | None, Field(max_length=200)]
     plan: Annotated[list[ColumnPlan], Field(max_length=200, min_length=1)]
-    key: Key | None
+    key: Annotated[str | None, Field(max_length=80, min_length=1)]
     last: Annotated[list[FilePass], Field(max_length=16)]
 
 
@@ -446,6 +702,22 @@ class Copied(Message):
     parts: Annotated[list[CopiedPart], Field(max_length=256, min_length=1)]
 
 
+class DataMap(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    main: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    id: Annotated[str, Field(max_length=80, min_length=1)]
+    name: Annotated[str | None, Field(max_length=80, min_length=1)]
+    owner: Annotated[str | None, Field(max_length=80, min_length=1)]
+    start: Annotated[str | None, Field(max_length=80, min_length=1)]
+    term: Annotated[str | None, Field(max_length=80, min_length=1)]
+    money: Annotated[str | None, Field(max_length=80, min_length=1)]
+    outcome: Outcome
+    columns: Annotated[list[Column], Field(max_length=200, min_length=1)]
+    joins: Annotated[list[Join], Field(max_length=50)]
+
+
 class ScoreResult(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -474,7 +746,7 @@ class TableCompareRequest(Message):
     database: DatabasePass
     table: Annotated[str, Field(max_length=200, min_length=1)]
     plan: Annotated[list[ColumnPlan], Field(max_length=200, min_length=1)]
-    key: Key | None
+    key: Annotated[str | None, Field(max_length=80, min_length=1)]
     last: Annotated[list[FilePass], Field(max_length=16)]
 
 
@@ -533,7 +805,7 @@ class TablePlan(Message):
         extra="forbid",
     )
     columns: Annotated[list[ColumnPlan], Field(max_length=200, min_length=1)]
-    key: Key | None
+    key: Annotated[str | None, Field(max_length=80, min_length=1)]
     last: Annotated[list[LastItem], Field(max_length=256)]
     parts: Annotated[list[FilePass], Field(max_length=256, min_length=256)]
 
@@ -542,11 +814,11 @@ class TableProfile(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
-    name: Name | None
+    name: Annotated[str | None, Field(max_length=200, min_length=1)]
     rows: Annotated[int, Field(ge=0, le=9007199254740991)]
     about: bool | None = None
     looked_at: Annotated[int, Field(ge=0, le=9007199254740991)]
-    heading_row: HeadingRow | None
+    heading_row: Annotated[int | None, Field(ge=1, le=9007199254740991)]
     skipped: Annotated[int, Field(ge=0, le=9007199254740991)]
     skipped_rows: Annotated[list[SkippedRow], Field(max_length=20)]
     shortened: Annotated[int, Field(ge=0, le=9007199254740991)]
@@ -569,7 +841,7 @@ class CopyRequest(Message):
     do: Literal["copy"]
     file: FilePass
     choices: FileChoices
-    table: Table | None
+    table: Annotated[str | None, Field(max_length=200)]
     plan: TablePlan
 
 
@@ -603,6 +875,34 @@ class LookResult(Message):
     refused: Refusal | None = None
 
 
+class Recipe(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    steps: Annotated[
+        list[
+            StepDedupe
+            | StepTidyIds
+            | StepDates
+            | StepSpellings
+            | StepBlanks
+            | StepJoin
+            | StepTenure
+            | StepRenewal
+            | StepRatio
+            | StepLate
+            | StepCount
+            | StepTrend
+            | StepSince
+            | StepMean
+            | StepLookup
+            | StepCompanies
+            | StepJev
+        ],
+        Field(max_length=300),
+    ]
+
+
 class TableCopyRequest(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -634,6 +934,18 @@ class ConnectResult(Message):
         ]
         | None
     ) = None
+
+
+class Prepared(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    today: date_aliased
+    horizon: Literal[30, 60, 90, 180]
+    map: DataMap
+    recipe: Recipe
+    tables: Annotated[list[TableCopies], Field(max_length=51, min_length=1)]
+    names: Annotated[list[NameLinks], Field(max_length=50)]
 
 
 FieldSchema0.model_rebuild()

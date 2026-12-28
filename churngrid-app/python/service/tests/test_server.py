@@ -65,7 +65,7 @@ def test_needs_the_right_token(serve) -> None:
     assert httpx.post(f"{url}/jobs", json=body).status_code == 401
     assert httpx.post(f"{url}/jobs", json=body, headers=headers(expires=1)).status_code == 401
     assert httpx.post(f"{url}/jobs", json=body, headers=headers(**{"for": "reader"})).status_code == 401
-    assert httpx.post(f"{url}/jobs", json=body, headers=headers(kind="drift")).status_code == 501
+    assert httpx.post(f"{url}/jobs", json=body, headers=headers(kind="watch")).status_code == 501
     assert httpx.post(f"{url}/jobs", content="[1]", headers=headers()).status_code == 400
     assert httpx.get(f"{url}/health").json() == {"service": "engine"}
     assert httpx.get(f"{url}/docs").status_code == 404

@@ -9,7 +9,7 @@ from churngrid_service.server import Limits, make_app
 
 handlers = {
     kind: (f"sample_work:{name}", Limits(seconds=20))
-    for kind, name in {"train": "add", "score": "refuse", "drift": "slow"}.items()
+    for kind, name in {"train": "add", "score": "refuse", "watch": "slow"}.items()
 }
 
 

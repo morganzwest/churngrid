@@ -25,7 +25,7 @@ beforeAll(async () => {
   engine = new Inside(`http://127.0.0.1:${port}`);
 });
 afterAll(() => server?.kill());
-const token = (kind: 'train' | 'score' | 'drift' | 'read', from = keys) =>
+const token = (kind: 'train' | 'score' | 'watch' | 'read', from = keys) =>
   new TokenMaker(from.privateKey).job(
     { for: 'engine', job: newId('job'), org: newId('organisation'), workspace: newId('workspace'), kind },
     60,
@@ -55,7 +55,7 @@ describe('a private service', () => {
   it('stops when we stop', async () => {
     const note = join(mkdtempSync(join(tmpdir(), 'churngrid-inside-')), 'note');
     const stop = new AbortController();
-    const asked = engine.job(token('drift'), { note }, { signal: stop.signal });
+    const asked = engine.job(token('watch'), { note }, { signal: stop.signal });
     asked.catch(() => {});
     await expect.poll(() => existsSync(note) && readFileSync(note, 'utf8'), { timeout: 10_000 }).toMatch(/^\d+$/);
     const child = Number(readFileSync(note, 'utf8'));
@@ -74,7 +74,7 @@ describe('a private service', () => {
     const folder = mkdtempSync(join(tmpdir(), 'churngrid-inside-'));
     const stop = new AbortController();
     const notes = ['one', 'two'].map((n) => join(folder, n));
-    for (const note of notes) engine.job(token('drift'), { note }, { signal: stop.signal }).catch(() => {});
+    for (const note of notes) engine.job(token('watch'), { note }, { signal: stop.signal }).catch(() => {});
     await expect.poll(() => notes.every((n) => existsSync(n)), { timeout: 20_000 }).toBe(true);
     await expect(engine.job(token('train'), { a: 1, b: 1 })).rejects.toThrow(Busy);
     stop.abort();

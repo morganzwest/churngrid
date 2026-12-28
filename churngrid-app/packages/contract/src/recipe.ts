@@ -1,0 +1,184 @@
+import { z } from 'zod';
+import { Day, FilePass, Value } from './engine.ts';
+import { idOf } from './ids.ts';
+import { ColumnType } from './reading.ts';
+
+/**
+ * What columns mean and how they become facts (section 7 of the plan). The app keeps these as versions, and an engine
+ * is given them together with the copies. Nothing here holds a row or the name of a person.
+ */
+const TableId = idOf('table');
+const Column = z.string().min(1).max(80);
+const StepId = z.string().min(1).max(40);
+
+/** What is done with a column of the main table (FR-51). `role`: it is the outcome, a date or a length named below. */
+export const ColumnUse = z.enum(['use', 'show', 'after', 'overwritten', 'role']).meta({ id: 'ColumnUse' });
+export type ColumnUse = z.infer<typeof ColumnUse>;
+
+/** The day it happened, blank if it has not, or yes and no with the day that was recorded if there is one (FR-50). */
+export const Outcome = z
+  .strictObject({ kind: z.enum(['date', 'yes_no']), column: Column, at: Column.nullable() })
+  .meta({ id: 'Outcome' });
+export type Outcome = z.infer<typeof Outcome>;
+
+/** How the rows of another table find their record (FR-52, FR-113, FR-115). */
+export const Join = z
+  .strictObject({
+    table: TableId,
+    by: z.enum(['id', 'name']),
+    // A column of that table, and the one of the main table that holds the same
+    column: Column,
+    main: Column,
+    // When each of its rows happened. Without one, today's value stands in for the past
+    date: Column.nullable(),
+    // Whether no record has more than one row. A table with neither this nor a date is shown and never used
+    single: z.boolean(),
+    on: z.boolean(),
+  })
+  .meta({ id: 'Join' });
+export type Join = z.infer<typeof Join>;
+
+export const DataMap = z
+  .strictObject({
+    main: TableId,
+    id: Column,
+    name: Column.nullable(),
+    owner: Column.nullable(),
+    start: Column.nullable(),
+    // In months
+    term: Column.nullable(),
+    // What the record pays each month
+    money: Column.nullable(),
+    outcome: Outcome,
+    // Every column of the main table, once
+    columns: z
+      .array(z.strictObject({ name: Column, use: ColumnUse }))
+      .min(1)
+      .max(200),
+    joins: z.array(Join).max(50),
+  })
+  .meta({ id: 'DataMap' });
+export type DataMap = z.infer<typeof DataMap>;
+
+const step = <K extends string, S extends z.ZodRawShape>(kind: K, more: S) =>
+  z
+    .strictObject({ id: StepId, on: z.boolean(), kind: z.literal(kind), ...more })
+    .meta({ id: `Step_${kind}`.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()) });
+const days = z.int().min(1).max(730);
+
+/** The steps, in order (section 7.2). What a step is called on the screen is worked out from this and never kept. */
+export const Step = z
+  .discriminatedUnion('kind', [
+    // Clean
+    step('dedupe', {}),
+    step('tidy_ids', {}),
+    step('dates', {}),
+    step('spellings', {
+      column: Column,
+      fix: z.array(z.strictObject({ was: z.string().max(200), becomes: z.string().max(200) })).max(1000),
+    }),
+    step('blanks', {}),
+    // Join
+    step('join', { table: TableId }),
+    // Work out
+    step('tenure', {}),
+    step('renewal', {}),
+    step('ratio', { over: Column, under: Column }),
+    step('late', { table: TableId, due: Column, paid: Column, days }),
+    step('count', { table: TableId, days }),
+    step('trend', { table: TableId, days }),
+    step('since', { table: TableId }),
+    step('mean', { table: TableId, column: Column, days }),
+    step('lookup', { table: TableId, column: Column }),
+    // Outside data
+    step('companies', { column: Column }),
+    // Jev
+    step('jev', {
+      table: TableId,
+      column: Column,
+      name: z.string().min(1).max(60),
+      ask: z.enum(['yes_no', 'choice', 'score']),
+      question: z.string().min(1).max(500),
+      choices: z.array(z.string().min(1).max(60)).max(10),
+      model: z.string().min(1).max(60),
+      days,
+    }),
+  ])
+  .meta({ id: 'Step' });
+export type Step = z.infer<typeof Step>;
+
+export const Recipe = z.strictObject({ steps: z.array(Step).max(300) }).meta({ id: 'Recipe' });
+export type Recipe = z.infer<typeof Recipe>;
+
+/** One thing the model may look at. Its key says where it comes from and stays the same from version to version. */
+export const Fact = z
+  .strictObject({
+    key: z.string().min(1).max(200),
+    label: z.string().min(1).max(200),
+    kind: z.enum(['number', 'yes_no', 'category']),
+    unit: z.enum(['none', 'count', 'days', 'months', 'years', 'hours', 'money', 'share']),
+    // The table and column it comes from, when it is one column as it stands
+    table: TableId.nullable(),
+    column: Column.nullable(),
+    // The step that works it out, for all others
+    step: StepId.nullable(),
+    // For dates before this, only the oldest value held could be used (FR-61). Null when the past is known
+    known_from: Day.nullable(),
+  })
+  .meta({ id: 'Fact' });
+export type Fact = z.infer<typeof Fact>;
+
+/** One table as it is on some days. A part may be in several copies, and then its pass is given each time. */
+export const TableCopies = z
+  .strictObject({
+    table: TableId,
+    // For labels, such as `Tickets in last 90 days`
+    name: z.string().min(1).max(200),
+    columns: z
+      .array(z.strictObject({ name: Column, type: ColumnType }))
+      .min(1)
+      .max(200),
+    // Oldest first. The last is the one in use. Only the main table and tables without dates need older ones
+    copies: z
+      .array(z.strictObject({ taken: Day, parts: z.array(FilePass).min(1).max(256) }))
+      .min(1)
+      .max(36),
+  })
+  .meta({ id: 'TableCopies' });
+export type TableCopies = z.infer<typeof TableCopies>;
+
+/** Which exact spellings a person has linked, and to what. No record: decided that it is none of them (FR-116). */
+export const NameLinks = z
+  .strictObject({
+    table: TableId,
+    links: z.array(z.strictObject({ name: z.string().max(300), record: z.string().max(200).nullable() })).max(200_000),
+  })
+  .meta({ id: 'NameLinks' });
+export type NameLinks = z.infer<typeof NameLinks>;
+
+/** Everything that `prepare` needs. The same for training, for everyone and for a preview (FR-60). */
+export const Prepared = z
+  .strictObject({
+    // The day it is, for the organisation
+    today: Day,
+    // How many days ahead the question looks
+    horizon: z.union([z.literal(30), z.literal(60), z.literal(90), z.literal(180)]),
+    map: DataMap,
+    recipe: Recipe,
+    tables: z.array(TableCopies).min(1).max(51),
+    names: z.array(NameLinks).max(50),
+  })
+  .meta({ id: 'Prepared' });
+export type Prepared = z.infer<typeof Prepared>;
+
+/** One record that is sent and not stored, or read out of the copies by the app, with its rows of other tables. */
+export const OneRecord = z
+  .strictObject({
+    record_id: z.string().min(1).max(200),
+    record: z.record(z.string(), Value),
+    related: z
+      .array(z.strictObject({ table: TableId, rows: z.array(z.record(z.string(), Value)).max(10_000) }))
+      .max(50),
+  })
+  .meta({ id: 'OneRecord' });
+export type OneRecord = z.infer<typeof OneRecord>;

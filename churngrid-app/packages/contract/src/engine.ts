@@ -33,7 +33,7 @@ export const JobClaims = z
     job: idOf('job'),
     org: idOf('organisation'),
     workspace: idOf('workspace'),
-    kind: z.enum(['read', 'train', 'score', 'drift']),
+    kind: z.enum(['read', 'prepare', 'train', 'score', 'watch']),
     expires: z.int().positive(),
   })
   .meta({ id: 'JobClaims' });

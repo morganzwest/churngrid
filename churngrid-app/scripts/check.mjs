@@ -25,7 +25,16 @@ const checks = {
   'Python tests: reader': uv('reader', 'pytest', '-c', 'python/reader/pyproject.toml', 'python/reader'),
   'Contract, token and guard tests': ['vitest', 'run', 'packages/contract', 'packages/tokens', 'packages/egress'],
   'Interface and sample tests': ['vitest', 'run', 'packages/ui', 'packages/testing'],
-  'Console in a browser': ['pnpm', '--filter', '@churngrid/console', 'exec', 'playwright', 'test'],
+  'Console in a browser': [
+    'node',
+    'scripts/turn.mjs',
+    'pnpm',
+    '--filter',
+    '@churngrid/console',
+    'exec',
+    'playwright',
+    'test',
+  ],
 };
 // One after another, because they share a small database server
 const withDocker = fast

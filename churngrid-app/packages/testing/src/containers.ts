@@ -1,9 +1,12 @@
 /**
- * The few servers that tests cannot do without. There is at most one of each on this computer, whatever runs at the same
+ * The few servers that tests cannot do without. There is at most one of each for a checkout, whatever runs at the same
  * time, and each has little memory and one processor. They go away by themselves a few minutes after the last test.
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { createConnection } from 'node:net';
+import { join } from 'node:path';
 import { generate } from 'selfsigned';
 
 /** The name in the certificate of a customer's database. Only a test's guard can find it. */
@@ -13,6 +16,13 @@ const POSTGRES = 'postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922
 const OLD_POSTGRES = 'postgres:13-alpine';
 const OBJECTS = 'chrislusf/seaweedfs@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef';
 const VAULT = 'hashicorp/vault:1.21';
+
+/** A git worktree has servers of its own, so that two pieces of work do not wait for each other. */
+const root = join(import.meta.dirname, '..', '..', '..');
+const own = lstatSync(join(root, '.git'), { throwIfNoEntry: false })?.isFile()
+  ? `-${createHash('sha256').update(root).digest('hex').slice(0, 6)}`
+  : '';
+const named = (what: string) => `churngrid-test-${what}${own}`;
 
 const docker = (...args: string[]) =>
   new Promise<{ ok: boolean; said: string }>((done, fail) => {
@@ -75,7 +85,7 @@ async function shared(w: Wanted): Promise<number> {
   throw new Error(`${w.name} was not ready in time`);
 }
 
-const DATABASE = 'churngrid-test-postgres';
+const DATABASE = named('postgres');
 const LEAN =
   '-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=32MB -c max_connections=200 -c max_wal_size=256MB -c autovacuum_max_workers=1';
 
@@ -103,13 +113,13 @@ docker-entrypoint.sh postgres ${LEAN} -c ssl=on -c ssl_cert_file=/tmp/own.crt -c
 
 const OBJECT_PORT = 8333;
 export const postgresServer = () => postgresAt(DATABASE, POSTGRES, '320m', [5432, OBJECT_PORT]);
-export const oldPostgresServer = () => postgresAt('churngrid-test-postgres-13', OLD_POSTGRES, '192m', [5432]);
+export const oldPostgresServer = () => postgresAt(named('postgres-13'), OLD_POSTGRES, '192m', [5432]);
 
 /** Object storage. Whoever uses it uses the database too, so both share one network and go away together. */
 export async function objectServer(): Promise<number> {
   await postgresServer();
   return shared({
-    name: 'churngrid-test-objects',
+    name: named('objects'),
     image: OBJECTS,
     memory: '224m',
     options: ['--network', `container:${DATABASE}`, '--env', 'GOMAXPROCS=1', '--env', 'GOMEMLIMIT=140MiB'],
@@ -124,7 +134,7 @@ export async function objectServer(): Promise<number> {
 
 export const vaultServer = () =>
   shared({
-    name: 'churngrid-test-vault',
+    name: named('vault'),
     image: VAULT,
     memory: '192m',
     options: ['--publish', '127.0.0.1::8200', '--cap-add', 'IPC_LOCK'],
