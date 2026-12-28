@@ -303,19 +303,19 @@
       for (const id of opts.ids || idx.ids) { const r = idx.byId.get(id); if (!r) continue; if (!opts.ids) { const s = start(r); if (s !== null && s > opts.asOf) continue; if (o.kind === 'date') { const l = toDay(r[oj]); if (l !== null && l <= opts.asOf) continue; } else if (o.kind === 'yesno' && !opts.all && !isBlank(r[oj])) continue; } rows.push({ id, asOf: opts.asOf, x: factsFor(idx, map, feats, id, r, opts.asOf) }); }
       return { idx, feats, rows };
     }
-    if (o.kind === 'yesno') { // one row per record, outcome already known
-      for (const id of idx.ids) { const r = idx.byId.get(id), y = toYes(r[oj]); if (y === null) continue; const at = o.at ? toDay(r[idx.col[o.at]]) : null; /* recorded, and nobody knows when: it cannot be placed among the others */ if (o.at && (at === null || at > opts.now)) continue; rows.push({ id, asOf: at === null ? opts.now : at, y, x: factsFor(idx, map, feats, id, r, at === null ? opts.now : at) }); }
-      return { idx, feats, rows, dated: !!o.at, cutoffs: [...new Set(rows.map(r => r.asOf))].sort((a, b) => a - b) };
-    }
-    const last = monthStart(opts.now - opts.horizon), cutoffs = []; for (let i = 23; i >= 0; i--) cutoffs.push(addMonths(last, -i));
     /* without a start date a record began with its first row in another table. Before it there would be a client who has nothing and never leaves */
     const used = Object.entries(idx.child).filter(([k, c]) => map.joins.find(j => j.table === k).date && feats.some(f => f.step && f.step.table === k)), seen = id => { const d = used.map(([, c]) => c.rows.get(id)).filter(Boolean).map(a => a[0][0]); return d.length ? Math.min(...d) : null; }, began = new Map(idx.ids.map(id => [id, start(idx.byId.get(id)) ?? seen(id)]));
+    if (o.kind === 'yesno') { // one row per record, outcome already known
+      for (const id of idx.ids) { const r = idx.byId.get(id), y = toYes(r[oj]); if (y === null) continue; const at = o.at ? toDay(r[idx.col[o.at]]) : null; /* recorded, and nobody knows when: it cannot be placed among the others */ if (o.at && (at === null || at > opts.now)) continue; rows.push({ id, asOf: at === null ? opts.now : at, y, x: factsFor(idx, map, feats, id, r, at === null ? opts.now : at) }); }
+      return { idx, feats, rows, began, dated: !!o.at, cutoffs: [...new Set(rows.map(r => r.asOf))].sort((a, b) => a - b) };
+    }
+    const last = monthStart(opts.now - opts.horizon), cutoffs = []; for (let i = 23; i >= 0; i--) cutoffs.push(addMonths(last, -i));
     for (const c of cutoffs) for (const id of idx.ids) {
       const r = idx.byId.get(id), s = began.get(id), l = toDay(r[oj]);
       if ((s !== null && s > c - 30) || (l !== null && l <= c)) continue;
       rows.push({ id, asOf: c, y: l !== null && l <= c + opts.horizon ? 1 : 0, left: l, x: factsFor(idx, map, feats, id, r, c) });
     }
-    return { idx, feats, rows, dated: true, cutoffs, now: opts.now, never: [...began.values()].filter(s => s === null).length };
+    return { idx, feats, rows, dated: true, cutoffs, now: opts.now, began };
   }
 
   /* ---------- number matrix: bins for trees, one column per category value ---------- */
@@ -441,7 +441,7 @@
     if (others < LIMITS.minOutcomes) add('stop', 'others', `${others} records that did not end in “yes”`, `At least ${LIMITS.minOutcomes} are needed. Without them there is nothing to compare with.`);
     const undated = o.kind === 'yesno' && o.at ? idx.ids.filter(id => { const r = idx.byId.get(id); return toYes(r[idx.col[o.col]]) !== null && toDay(r[idx.col[o.at]]) === null; }).length : 0;
     if (undated) add('warn', 'no_day', `${undated} records left out`, 'Their outcome is known, but not the day it was recorded.');
-    if (set.never) add('warn', 'no_start', `${set.never} records with no start`, 'They have no start date and no dated row, so they are learned from for all of the time, as if they had always been there.');
+    const never = o.kind === 'date' && [...set.began.values()].filter(s => s === null).length; if (never) add('warn', 'no_start', `${never} records with no start`, 'They have no start date and no dated row, so they are learned from for all of the time, as if they had always been there.');
     if (o.col && !idx.ids.some(id => { const r = idx.byId.get(id), v = r[idx.col[o.col]], s = map.start ? toDay(r[idx.col[map.start]]) : null; return (o.kind === 'date' ? !(toDay(v) !== null && toDay(v) <= E.today()) : toYes(v) === null) && !(s !== null && s > E.today()); })) add('warn', 'nobody', 'Nobody to score', 'Every record has an outcome already. Leave it blank for those who are still active.');
     for (const [k, c] of Object.entries(idx.child)) { const last = c.says(E.today())[1]; if (last < E.today() && feats.some(f => f.step && f.step.table === k)) add('warn', 'stopped', `${table(k)} stops on ${iso(last - 1)}`, 'From then on its facts are as they were on that day, because everybody would seem to have gone quiet. Copy it again, or leave it out.', { join: k }); }
     const leaks = findLeaks(set, map); if (leaks.length) leaks.forEach(l => add(l.level, 'leak', `${l.label} ${l.level === 'stop' ? 'gives' : 'may give'} the answer away`, l.why, l)); else add('ok', 'leak', 'No fact gives the answer away', 'No single fact predicts the outcome suspiciously well, and nothing dated after the reference date is used.');
@@ -465,7 +465,7 @@
     for (const [k, c] of Object.entries(idx.child)) {
       const j = map.joins.find(j => j.table === k), key = set.feats.find(f => f.step && f.step.table === k); if (!key) continue;
       const recent = r => (c.rows.get(r.id) || []).some(([d]) => d >= r.asOf - 180 && d < r.asOf);
-      const got = j.date ? cover(r => r.y ? c.rows.has(r.id) : recent(r), last.filter(r => r.asOf >= c.says(r.asOf)[0] + 180)) : cover(r => c.rows.has(r.id)); if (!got) continue;
+      const got = j.date ? cover(r => r.y ? c.rows.has(r.id) : recent(r), last.filter(r => r.asOf >= Math.max(c.says(r.asOf)[0], set.began.get(r.id) ?? -1e9) + 180)) : cover(r => c.rows.has(r.id)); if (!got) continue;
       const [a, b, plenty] = got, gap = j.date ? b - a : Math.abs(a - b); if (gap <= (plenty ? 0.25 : 0.5)) continue; const level = gap > 0.5 ? 'stop' : 'warn'; if (level === 'stop') lost.add(k);
       out.push({ level, key: key.key, join: k, label: c.t.name, why: `It covers ${pc(a)} of records with a "yes" outcome and ${pc(b)} of the rest, so whether a record is in it shows how things ended.` });
     }
@@ -481,7 +481,9 @@
         const begins = child.says(E.today())[0] + (p.days || 0) * (kind === 'trend' ? 2 : 1), told = set.rows.filter(r => r.asOf >= begins), all = alone(f.kind, told.map(r => ({ id: r.id, y: r.y, v: r.x[f.key] }))); if (all > LIMITS.leakAuc) { add('stop', tidyLike(all)); continue; }
         if (kind !== 'mean' && kind !== 'late') continue;
         /* the rows of those who left may still be there, with what they held taken out. Of each record the row in the middle, because the last one is where an honest sign of leaving would be */
-        const each = new Map(); told.forEach(r => (each.get(r.id) || each.set(r.id, []).get(r.id)).push(r)); const middle = [...each].map(([id, a]) => ({ id, y: +ended(set, map, id), v: a[a.length >> 1].x[f.key] })), n = middle.filter(r => r.y).length, few = Math.min(n, middle.length - n); if (few < 5) continue;
+        const each = new Map(); told.forEach(r => (each.get(r.id) || each.set(r.id, []).get(r.id)).push(r)); const middle = [...each].filter(([id]) => ended(set, map, id)).map(([id, a]) => ({ id, y: 1, r: a[a.length >> 1] })), days = middle.map(m => m.r.asOf);
+        /* and of the others a row of one of the same days, or a price that went up for everybody would look like a sign */
+        [...each].filter(([id]) => !ended(set, map, id)).forEach(([id, a], i) => { const same = days.filter(d => d >= a[0].asOf).sort((u, v) => u - v), r = same.length && a.find(r => r.asOf === same[i * 7919 % same.length]); if (r) middle.push({ id, y: 0, r }); }); middle.forEach(m => m.v = m.r.x[f.key]); const n = middle.filter(r => r.y).length, few = Math.min(n, middle.length - n); if (few < 5) continue;
         const kept = alone(f.kind, middle); if (kept > (few >= LIMITS.minOutcomes ? 0.85 : LIMITS.leakAuc)) add(kept > LIMITS.leakAuc ? 'stop' : 'warn', kept > LIMITS.leakAuc ? tidyLike(kept) : `What its rows hold separates the outcomes well (${(kept * 100).toFixed(0)} out of 100), even long before. It may have been changed after the outcome.`);
         continue;
       }
