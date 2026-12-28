@@ -173,6 +173,8 @@ def test_a_dataset_says_how_many_rows_had_a_contact(storage: Storage) -> None:
     assert made.dataset.contacted == 2
     # What is learned from is the same
     assert made.dataset.fingerprint == freeze(storage, data).dataset.fingerprint
+
+
 def test_a_dataset_without_one_record_is_the_one_that_never_had_it(storage: Storage) -> None:
     made = freeze(storage, storage.prepared(LATE)).dataset
     past = load(FilePass.model_validate(storage.given("set", made.size)), made.fingerprint)

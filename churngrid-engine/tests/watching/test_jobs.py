@@ -6,7 +6,14 @@ from typing import Any
 
 import polars as pl
 import pytest
-from churngrid_contract.models import DriftResult, ForecastResult, ImpactResult, PastResult, Prepared
+from churngrid_contract.models import (
+    DriftResult,
+    ForecastResult,
+    ImpactResult,
+    MonthResult,
+    PastResult,
+    Prepared,
+)
 from churngrid_service.errors import CannotDoError
 from conftest import Storage
 from golden import LATE, STAFFED, frame
@@ -75,6 +82,19 @@ def test_past_runs(storage: Storage) -> None:
     for table in body["prepared"]["tables"]:
         table["copies"][0]["taken"] = str(TODAY - timedelta(days=30))
     assert ask(PastResult, body).waiting == 2
+
+
+def test_a_month(storage: Storage) -> None:
+    body = {"do": "month", "prepared": storage.prepared(STAFFED), "first": "2026-01-01", "last": "2026-01-31"}
+    got = ask(MonthResult, body)
+    clients = records_today(Prepared.model_validate_json(json.dumps(body["prepared"])))
+    gone = clients.filter(pl.col(HAPPENED).is_between(date(2026, 1, 1), date(2026, 1, 31)))
+    assert got.left.records == gone.height == len(got.who) > 0
+    assert got.before.records + got.joined.records == got.after.records + got.left.records
+    assert {who.record_id: who.name for who in got.who} == dict(gone.select(RECORD, "name").iter_rows())
+    # The copy has to go on until the month is over
+    with pytest.raises(CannotDoError, match="before the month was over"):
+        ask(MonthResult, {**body, "first": TODAY, "last": TODAY + timedelta(days=1)})
 
 
 def test_a_forecast_and_what_may_be_missing(storage: Storage) -> None:

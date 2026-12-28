@@ -144,8 +144,9 @@ def facts_today(asked: Prepared, report: Callable[[int], None]) -> Facts:
     return prepare(ready, everyone(ready), now=True)
 
 
-def records_today(asked: Prepared) -> pl.DataFrame:
-    """Every record of the newest copy, those whose outcome is known included, once each. Not for a model."""
+def records_today(asked: Prepared, *, began: bool = False) -> pl.DataFrame:
+    """Every record of the newest copy, those whose outcome is known included, once each. Not for a model.
+    `began` asks for the day on which each began too, as its own column says it."""
     given, outcome = asked.map, asked.map.outcome
     cleaned = [step for step in asked.recipe.steps if step.kind in CLEANING]
     # Nothing is worked out, so no other table is read
@@ -167,6 +168,7 @@ def records_today(asked: Prepared) -> pl.DataFrame:
         held("text", given.owner, pl.String()).alias("owner"),
         held("number", given.money, pl.Float64()).alias("money"),
         held("number", given.term, pl.Float64()).alias("term"),
+        *([held("day", given.start, pl.Date()).alias("began")] if began else []),
         happened.alias(HAPPENED),
         known.alias(OUTCOME),
     ).sort(RECORD)

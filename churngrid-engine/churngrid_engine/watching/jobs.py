@@ -16,6 +16,8 @@ from churngrid_contract.models import (
     ForecastResult,
     ImpactRequest,
     ImpactResult,
+    MonthRequest,
+    MonthResult,
     PastRequest,
     PastResult,
     PastRun,
@@ -34,10 +36,12 @@ from churngrid_engine.prepare import Asked, facts_today, gather, records_today
 from churngrid_engine.prepare.steps import CLEANING
 from churngrid_engine.prepare.tables import called
 from churngrid_engine.prepare.windows import day_of, record_of
+from churngrid_engine.prepare.wording import day
 
 from .drift import drift
 from .forecast import Month, forecast
 from .impact import CONTACTS, Contact, Run, compare, effect
+from .month import month
 from .past import came_true, over
 
 # The results of one run
@@ -52,6 +56,8 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
             return _drift(DriftRequest.model_validate_json(text), report)
         case "past":
             return _past(PastRequest.model_validate_json(text), report)
+        case "month":
+            return _month(MonthRequest.model_validate_json(text))
         case "forecast":
             return _forecast(ForecastRequest.model_validate_json(text))
         case "impact":
@@ -76,6 +82,20 @@ def _past(asked: PastRequest, report: Report) -> dict[str, Any]:
         scores = _results(one, [RECORD, "probability"])
         checked.append({"id": one.id, **came_true(scores, records, one.as_of, one.horizon, one.high)})
     return _said(PastResult, {"runs": checked, "waiting": len(asked.runs) - len(done)})
+
+
+def _month(asked: MonthRequest) -> dict[str, Any]:
+    records, until = _followed(asked.prepared)
+    if not over(asked.last, 0, until):
+        raise CannotDoError(
+            f"The newest copy of the data is from {day(until)}, before the month was over. "
+            "Copy it again first."
+        )
+    given = asked.prepared.map
+    return _said(
+        MonthResult,
+        month(records, asked.first, asked.last, given.money is not None, given.start is not None),
+    )
 
 
 def _forecast(asked: ForecastRequest) -> dict[str, Any]:
@@ -153,7 +173,7 @@ def _followed(prepared: Prepared) -> tuple[pl.DataFrame, date]:
     if prepared.map.outcome.kind != "date":
         raise CannotDoError("This needs the day of each outcome. This question is answered with yes or no.")
     newest = max(copy.taken for copy in _main(prepared).copies)
-    return records_today(prepared), min(prepared.today, newest)
+    return records_today(prepared, began=True), min(prepared.today, newest)
 
 
 def _main(prepared: Prepared) -> TableCopies:
