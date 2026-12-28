@@ -209,7 +209,7 @@
       for (const c of t.profile.filter(c => c.type === 'number' && c.name !== j.key && !/id$/i.test(c.name) && c.distinct > 2).slice(0, 2)) { if (due && paid) continue; const u = /hour/i.test(c.name) ? 'hours' : 'number'; add('derive', 'mean', t.key, `Average ${label(c.name).toLowerCase()} in ${tn}`, `Average over the last 90 days of ${tn}.`, { key: slug + '_' + c.name, col: c.name, date: j.date, join: j.key, days: 90, label: `Average ${label(c.name).toLowerCase()} in ${tn} (90 days)`, unit: u }); }
     }
     const co = main.profile.find(c => /company_n|companies_house|crn|registration/i.test(c.name));
-    if (co) add('outside', 'companies', main.key, 'Company age and overdue accounts', 'From the public Companies House register. Sends company numbers outside ChurnGrid, so it starts switched off.', { col: co.name }, false);
+    if (co) add('outside', 'companies', main.key, 'Company age and overdue accounts', 'From the public Companies House register. Nothing is sent until it is on.', { col: co.name }, false);
     return steps;
   }
 
