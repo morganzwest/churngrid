@@ -32,7 +32,7 @@ A.verify = () => { const c = audChain(); let prev = '0'.repeat(64), bad = 0; for
 A.copyaudit = () => { const L = audRows(); copyText(L.map(e => JSON.stringify(e)).join('\n')); (U.tab.aud === 'org' ? auditOrg : audit)('audit.copied', `${plural(L.length, 'audit entry', 'audit entries')} copied`, U.tab.aud === 'org' ? {} : { wide: 1 }); persist(); render(); };
 
 /* ---------- developers ---------- */
-const SCOPES = { 'scores:write': 'Score a record', 'scores:read': 'Read scores and runs', 'records:write': 'Send new and changed records', 'models:read': 'Read versions and results' };
+const SCOPES = { 'scores:write': 'Score records', 'scores:read': 'Read scores and runs', 'records:write': 'Send new and changed records', 'models:read': 'Read versions and results' };
 const EVENTS = { 'score.high': 'A record becomes high risk', 'run.finished': 'A scoring run finishes', 'model.live': 'A version goes live', 'source.drift': 'A source changes shape', 'model.suggested': 'Monitoring suggests a new version' };
 const apiBase = 'https://api.churngrid.example';
 const hmac = async (secret, text) => { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), b = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(text))); return [...b].map(x => x.toString(16).padStart(2, '0')).join(''); };

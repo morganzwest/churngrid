@@ -273,6 +273,7 @@ The prototype really does the cleaning, joining, point-in-time facts, training, 
 | Weekly digest | Shown on the page. Nothing is sent | Sent by email, with bounces and opt-outs handled (FR-149) |
 | Monthly report | The PDF is really made, in the browser | Made by the worker, and kept in encrypted storage |
 | Past contacts in "Did it work?" | Made up, with a known effect built in | Your own finished actions |
+| Scoring a file | At once, up to 2,000 rows, and gone when the window closes | In the background, up to 100,000 rows, and there for 7 days (FR-91) |
 | Exports | Copy to the clipboard | Copy, or a file download |
 
 | Adding a source | A tick for each table | A tick, a type and examples for each column too, and a say in how the file is read (FR-43) |
@@ -340,7 +341,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 |---|---|:--:|:--:|:--:|:--:|:--:|
 | `read` | Read clients, scores, versions and history | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `act` | Score one record and work on actions | ✓ | ✓ | ✓ | ✓ | – |
-| `build` | Sources, data map, recipe, training and making a report | ✓ | ✓ | ✓ | – | – |
+| `build` | Sources, data map, recipe, training, scoring a file and making a report | ✓ | ✓ | ✓ | – | – |
 | `promote` | Put a version live, roll back, score everyone | ✓ | ✓ | ✓ | – | – |
 | `config` | Questions, risk bands, retraining, retention, and who gets the digest and the report | ✓ | ✓ | – | – | – |
 | `keys` | API keys, webhooks and connections | ✓ | ✓ | – | – | – |
@@ -611,6 +612,10 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 - **FR-89** A scoring run covers all active records, which is everyone who has started and for whom the outcome has not happened (FR-50): after each sync, once a day if no sync has led to one, when a version goes live, or by hand. Each run keeps its version, its data date, counts by band and every score with its reasons.
 - **FR-90** Clients are ranked by value at risk, not by chance alone. A record with no money mapped is ranked by chance, below those with one.
 - **FR-91** A file of records can be checked, scored and copied back with chance, band, main reasons and version added. Rows with errors are listed with their reason, and the rest are scored.
+  - Up to 100,000 rows, or 256 MB. Columns are told by their names, as in the main table or as its source calls them now, whatever their capitals. Of several sheets it takes the one with the most known columns, and says which. The page says which columns are missing, which were not used, and where the order of day and month had to be assumed.
+  - A file says nothing about other tables, so facts about them are unknown.
+  - The rows are scored and not kept as clients. No webhook is called about them. The file is deleted once it has been read, and its rows and scores after 7 days, or at once if somebody says so.
+  - What another system sends together (13.1) is on the same page and follows the same rules, but can bring its related rows.
 - **FR-92** Changes since the last run are shown in points, only between runs of the same version. When the version changed, the page says so instead of showing a misleading jump.
 
 #### What revenue to expect
@@ -868,6 +873,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `runs` | Scoring runs: version, data date, counts by band, value at risk, what each fact is called, and which files belong to it |
 | `scores` | One row for each record in each run, with chance, band, value and its strongest reasons. Split by month. Every reason is in the file of the run |
 | `single_scores` | Scores asked for one at a time, with route and time taken, and whether its values were sent. Split by month |
+| `batches` | Files of records, and records sent together: how many, how it ended and when they are deleted. The records and their scores are in storage |
 | `retries` | Fingerprints of requests with an `Idempotency-Key`, and what each made. Kept for 24 hours |
 | `actions` | Follow-ups and what happened |
 | `digests`, `digest_people`, `digest_sends` | Weekly digest settings, which person gets which manager's list, and what was sent to whom. No contents |
@@ -896,6 +902,7 @@ org/{org_id}/ws/{workspace_id}/models/{model_version_id}/{manifest,model}.json
 org/{org_id}/ws/{workspace_id}/models/{model_version_id}/within-{30,60,90,180}.json
 org/{org_id}/ws/{workspace_id}/runs/{run_id}/scores.parquet              every reason of every record
 org/{org_id}/ws/{workspace_id}/runs/{run_id}/rows-{table_id}.parquet      each record's own rows, of the newest run only
+org/{org_id}/ws/{workspace_id}/batches/{batch_id}/{records.jsonl,scores.parquet,scores.csv}   deleted after 7 days
 org/{org_id}/ws/{workspace_id}/reports/{report_id}/{report.json,report.pdf}
 org/{org_id}/ws/{workspace_id}/uploads/{upload_id}       deleted after 24 hours
 ```
@@ -914,7 +921,8 @@ Base address: the installation's own address, which is `https://api.churngrid.ex
 |---|---|---|---|
 | GET | `/v1/key` | What this key can do, and when it ends | Any key |
 | POST | `/v1/goals/{goal}/scores` | Score one record now, with reasons | `scores:write` |
-| POST | `/v1/goals/{goal}/batches` | Score up to 100,000 records in the background | `scores:write` |
+| POST | `/v1/goals/{goal}/batches` | Score up to 100,000 records that are sent, in the background. Answers 202 with a `batch_id` | `scores:write` |
+| GET | `/v1/goals/{goal}/batches/{batch}` | How far a batch is, and its scores in the order they were sent | `scores:read` |
 | GET | `/v1/goals/{goal}/scores/{record_id}` | The latest score for a record | `scores:read` |
 | GET | `/v1/goals/{goal}/runs` | Scoring runs, newest first | `scores:read` |
 | GET | `/v1/goals/{goal}/runs/{run}/scores` | All records in one run, the highest value at risk first. `latest` stands for the newest run, and `?became_high=true` gives only those who were not at high risk before | `scores:read` |
@@ -966,6 +974,15 @@ The answer has the same shape either way:
   "took_ms": 26
 }
 ```
+
+Many records are sent together as lines of JSON (`application/x-ndjson`), one record with its related rows on each, up to 1 MB for one line and 256 MB in all:
+
+```json
+{"record": {"client_id": "NEW-1", "monthly_fee": 480}}
+{"record": {"client_id": "NEW-2", "monthly_fee": 1450}, "related": {"tickets": []}}
+```
+
+Here every record needs an ID, and an ID can come only once. A line with a problem is listed with it, and the others are scored. If no line can be used, the whole request is refused with the problems of the first few. The answers are kept for 7 days, and none of them counts as the latest score of a record. Ten batches can wait in one workspace, and 500 are kept. They are scored with the version that is live when their turn comes.
 
 The latest score of a record has this shape too. When it comes from a scoring run, `run_id` names the run, `score_id` is null and `took_ms` is left out. Values that somebody sent about a record are scored and kept, but they only count as its latest score while ChurnGrid knows nothing else about it.
 
@@ -1188,6 +1205,7 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | Source copies | 24 months | 3 to 84 months | A copy behind a live version is kept until it is replaced |
 | Audit trail | 84 months | 12 to 120 months | |
 | Uploaded files | 24 hours | Fixed | Only the resulting copy stays |
+| Records scored together, or from a file | 7 days | Fixed | Sooner when somebody deletes them |
 | Answers to HubSpot | 4 days | Fixed | For a repeat of the same request (FR-136) |
 | Backups | 35 days | Set for each installation | Erased records leave backups when they expire |
 
