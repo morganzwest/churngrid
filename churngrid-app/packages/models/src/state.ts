@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { schema, sql, type Tx } from '@churngrid/db';
-import { companyMark, type Lookups, lookupState } from '@churngrid/enrich';
+import { answersOf, type Lookups, lookupState } from '@churngrid/enrich';
 import { newest } from '@churngrid/maps';
-import { asksAbout, dayOf, tablesOf } from '@churngrid/recipes';
+import { asksAbout, asksJev, dayOf, tablesOf } from '@churngrid/recipes';
 import { type Goal, goal, live, type Saved } from '@churngrid/settings';
 
 const { modelVersions } = schema;
@@ -22,9 +22,14 @@ export interface State {
   day: string;
   /** Null when the recipe does not ask Companies House. */
   companies: Lookups | null;
+  /** The same for Jev. */
+  jev: Lookups | null;
 }
-/** Half of the answers are there. A version that learned from those would have to be trained again. */
-export const asking = ({ companies }: State) => companies !== null && companies !== 'off' && companies.asking;
+/** Who is still being asked. A version that learned from half of the answers would have to be trained again. */
+export function asking({ companies, jev }: State): string | undefined {
+  const busy = (state: Lookups | null) => state !== null && state !== 'off' && state.asking;
+  return busy(companies) ? 'Companies House' : busy(jev) ? 'Jev' : undefined;
+}
 export async function stateOf(tx: Tx, goalId?: string): Promise<State> {
   const found = await goal(tx, goalId);
   const [question, map, recipe] = [
@@ -34,13 +39,17 @@ export async function stateOf(tx: Tx, goalId?: string): Promise<State> {
   ];
   const tables = map ? tablesOf(map.body.map) : [];
   const copies = (await newest(tx)).filter((t) => tables.includes(t.table.id));
-  const asks = asksAbout(recipe?.body) !== undefined;
+  const asks = {
+    companies: asksAbout(recipe?.body) !== undefined,
+    jev: asksJev(recipe?.body, map?.body.map).length > 0,
+  };
   const what = [
     found.question.horizon,
     map?.number,
     recipe?.number,
     copies.map((t) => [t.table.id, t.table.label, t.kept.fingerprint]).sort(),
-    ...(asks ? [await companyMark(tx)] : []),
+    ...(asks.companies ? [await answersOf(tx, 'companies')] : []),
+    ...(asks.jev ? [await answersOf(tx, 'jev')] : []),
   ];
   return {
     goal: found,
@@ -50,7 +59,8 @@ export async function stateOf(tx: Tx, goalId?: string): Promise<State> {
     behind: map !== null && recipe?.mapNumber !== map.number,
     what: createHash('sha256').update(JSON.stringify(what)).digest(),
     day: dayOf(new Date()),
-    companies: asks ? ((await lookupState(tx)) ?? 'off') : null,
+    companies: asks.companies ? ((await lookupState(tx, 'companies')) ?? 'off') : null,
+    jev: asks.jev ? ((await lookupState(tx, 'jev')) ?? 'off') : null,
   };
 }
 

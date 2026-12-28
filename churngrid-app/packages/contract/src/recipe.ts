@@ -186,6 +186,19 @@ export const CompanyAnswer = z
   .meta({ id: 'CompanyAnswer' });
 export type CompanyAnswer = z.infer<typeof CompanyAnswer>;
 
+/**
+ * What Jev said about the notes that one step asks about (FR-58). Each note is a hash of its text, so that no text has to
+ * be kept beside its answer, and the engine works out the same from the same text.
+ */
+export const JevAnswers = z
+  .strictObject({
+    step: StepId,
+    // 1 or 0 for yes or no, or the place of the answer among the choices
+    answers: z.record(z.string().regex(/^[0-9a-f]{16}$/), z.int().min(0).max(9)),
+  })
+  .meta({ id: 'JevAnswers' });
+export type JevAnswers = z.infer<typeof JevAnswers>;
+
 /** Everything that `prepare` needs. The same for training, for everyone and for a preview (FR-60). */
 export const Prepared = z
   .strictObject({
@@ -199,6 +212,8 @@ export const Prepared = z
     names: z.array(NameLinks).max(50),
     // For a step that asks Companies House. A number without an answer is unknown
     companies: z.array(CompanyAnswer).max(100_000).optional(),
+    // For steps that ask Jev. A note without an answer is left out
+    jev: z.array(JevAnswers).max(300).optional(),
   })
   .meta({ id: 'Prepared' });
 export type Prepared = z.infer<typeof Prepared>;
@@ -226,6 +241,8 @@ export const OneRecord = z
     unmatched: z.array(TableId).max(50).optional(),
     // For a step that asks Companies House
     companies: z.array(CompanyAnswer).max(1).optional(),
+    // For steps that ask Jev, about its rows of other tables
+    jev: z.array(JevAnswers).max(300).optional(),
     // It was read out of the copies. What is odd about it, such as a fee below zero, is then no reason to refuse it
     stored: z.boolean().optional(),
   })

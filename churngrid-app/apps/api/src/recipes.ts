@@ -1,5 +1,7 @@
-import { Change } from '@churngrid/recipes';
+import { Fault } from '@churngrid/contract';
+import { Change, NewQuestion } from '@churngrid/recipes';
 import { z } from 'zod';
+import { PerMinute } from './answers.ts';
 import { inside, known, type Route, route, seen, text } from './route.ts';
 
 const goal = { goal: text };
@@ -8,6 +10,8 @@ const some = { goal: text.optional() };
 const count = z.coerce.number().int().min(1);
 const done = (work: Promise<unknown>) => work.then(() => ({ saved: true }));
 
+/** Each reads a whole column, and sends a few notes. */
+const tries = new PerMinute(10);
 /** How raw tables become facts (FR-54 to FR-56, FR-102). */
 export const recipes: Record<string, Route<unknown>> = {
   'GET /recipe': route('read', z.strictObject(some), async ({ auth, recipes }, place, form) => {
@@ -27,6 +31,14 @@ export const recipes: Record<string, Route<unknown>> = {
   'POST /recipe/change': route('build', z.strictObject({ ...goal, change: Change }), ({ recipes }, place, form) =>
     done(recipes.change(inside(place), form)),
   ),
+  'POST /recipe/try': route('build', z.strictObject({ ...goal, question: NewQuestion }), ({ recipes }, place, form) => {
+    const wait = tries.over(place.tenant.orgId);
+    if (wait)
+      throw new Fault('too-many-requests', `Many questions were tried just now. Wait ${wait} seconds and try again.`, {
+        wait,
+      });
+    return recipes.try(inside(place), form);
+  }),
   'POST /recipe/discard': route('build', z.strictObject({ ...goal, ...seen }), ({ recipes }, place, form) =>
     done(recipes.discard(inside(place), form)),
   ),

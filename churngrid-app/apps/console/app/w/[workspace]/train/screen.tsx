@@ -18,11 +18,11 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, keepFocus, Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
-import { LookupStatus, lookupNews } from '../../../../lib/companies.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { type CheckLine, METHODS, type TrainPage, VersionTable } from '../../../../lib/models.tsx';
+import { isAsking, LookupStatus, type Lookups, lookupNews, type Service } from '../../../../lib/outside.tsx';
 import type { Training } from '../../../../lib/told.ts';
 
 export function Screen() {
@@ -38,7 +38,7 @@ export function Screen() {
     if (working) setSeen(working.id);
   }, [working]);
   // Nobody has to ask for the checks. A page that is only looked at gets them too
-  const waits = page?.companies != null && page.companies !== 'off' && page.companies.asking;
+  const waits = isAsking(page?.companies) ? 'Companies House' : isAsking(page?.jev) ? 'Jev' : undefined;
   const due = Boolean(
     page?.map && page.recipe && !page.fitting && !page.fresh && !page.checking && !page.problem && !waits,
   );
@@ -97,7 +97,6 @@ export function Screen() {
         </Card>
       </>
     );
-  const news = page.companies && lookupNews(page.companies);
   const stopped = checks?.some((c) => c.level === 'stop') ?? false;
   const ready = fresh && !stopped;
   return (
@@ -107,7 +106,8 @@ export function Screen() {
         {looking && ' You can look at it here, but not train.'}
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
-      <LookupStatus state={page.companies} />
+      <LookupStatus of="companies" state={page.companies} />
+      <LookupStatus of="jev" state={page.jev} />
       {page.drafts && (
         <Message tone="info">
           There are unsaved changes in the data map or the recipe. Training uses the saved versions.
@@ -129,19 +129,8 @@ export function Screen() {
             : `The steps could not be fitted to data map v${map}.`}
         </Message>
       )}
-      {news && (
-        <Message
-          tone={news.tone}
-          actions={
-            <Link className="btn sm" href={`${places}/${waits ? 'recipe' : 'connections'}`}>
-              {waits ? 'Open the recipe' : 'Open Connections'}
-            </Link>
-          }
-        >
-          {news.text}
-          {waits && ' The data is checked after that. To train without it, switch the step off in the recipe.'}
-        </Message>
-      )}
+      <News of="companies" state={page.companies} places={places} />
+      <News of="jev" state={page.jev} places={places} />
       {training && !working && <Ended {...{ training, seen: seen === training.id, places }} />}
       <div className="cols">
         <Ready
@@ -194,7 +183,7 @@ export function Screen() {
                   : fitting && !fitting.working
                     ? 'The recipe does not fit the data map yet'
                     : waits
-                      ? 'Companies House is still being asked'
+                      ? `${waits} is still being asked`
                       : page.problem
                         ? 'The data could not be checked'
                         : 'The data is being checked')
@@ -226,6 +215,25 @@ export function Screen() {
         </Card>
       )}
     </>
+  );
+}
+
+function News({ of, state, places }: { of: Service; state: Lookups | null; places: string }) {
+  const news = state && lookupNews(of, state);
+  if (!news) return null;
+  const waits = isAsking(state);
+  return (
+    <Message
+      tone={news.tone}
+      actions={
+        <Link className="btn sm" href={`${places}/${waits ? 'recipe' : 'connections'}`}>
+          {waits ? 'Open the recipe' : 'Open Connections'}
+        </Link>
+      }
+    >
+      {news.text}
+      {waits && ' The data is checked after that.'}
+    </Message>
   );
 }
 
@@ -266,8 +274,8 @@ function Ready(props: {
   why: string | undefined;
   /** Nothing is checked until somebody has put the recipe right. */
   stuck: boolean;
-  /** Nor while answers from Companies House are on their way. */
-  waits: boolean;
+  /** Nor while answers are on their way: who is still being asked. */
+  waits: string | undefined;
   busy: string;
   again: () => void;
   leaveOut: (what: LeaveOut) => void;
@@ -301,7 +309,7 @@ function Ready(props: {
               It is checked once the recipe fits the data map.
             </Empty>
           ) : waits ? (
-            <Empty icon={Turning} title="Waiting for Companies House">
+            <Empty icon={Turning} title={`Waiting for ${waits}`}>
               The data is checked after that. You can leave this page meanwhile. To train without these facts, switch
               the step off in the recipe and save it.
             </Empty>
@@ -338,7 +346,7 @@ function Ready(props: {
             {stuck
               ? 'This is what was found before something changed.'
               : waits
-                ? 'This is what was found before. It is checked again once Companies House has answered.'
+                ? `This is what was found before. It is checked again once ${waits} has answered.`
                 : 'Something has changed, so the data is being checked again.'}
           </span>
         ) : stopped ? (

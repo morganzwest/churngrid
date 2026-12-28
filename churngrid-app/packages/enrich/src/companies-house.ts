@@ -1,20 +1,10 @@
 import { EgressError, type Outside } from '@churngrid/egress';
 import { z } from 'zod';
 import type { Company, Filing } from './judge.ts';
+import { NoAnswer } from './service.ts';
 
 /** Written by its public documentation (docs/COMPANIES-HOUSE.md). Nothing here has met the real service yet. */
 export const COMPANIES_HOUSE = 'https://api.company-information.service.gov.uk';
-
-/** Why there is no answer. The words of the other side go nowhere. */
-export class NoAnswer extends Error {
-  override readonly name = 'NoAnswer';
-  /** `unclear` is about one company only, and asking again at once would not help. */
-  readonly why: 'refused' | 'busy' | 'away' | 'unclear';
-  constructor(why: NoAnswer['why']) {
-    super(`Companies House gave no answer: ${why}`);
-    this.why = why;
-  }
-}
 
 const Day = z.iso.date();
 const Profile = z.object({

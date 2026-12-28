@@ -6,7 +6,7 @@ import { type Said, startStandIn } from './stand-in.ts';
  * (docs/COMPANIES-HOUSE.md). Nothing here has met the real one, and every company in it is made up.
  */
 
-export const COMPANIES_HOUSE_HOST = 'api.company-information.service.gov.uk';
+const COMPANIES_HOUSE_HOST = 'api.company-information.service.gov.uk';
 
 export interface MadeUpCompany {
   type?: string;

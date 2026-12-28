@@ -68,8 +68,10 @@ export function inWords({ steps }: Recipe, map: number | null, tables: Map<strin
     const title = titleOf(step, tables);
     // Only a detail does not say which table it is from
     const from = step.kind === 'lookup' ? `, from ${tables.get(step.table) ?? 'a table that is gone'}` : '';
+    // Two questions can have the same name
+    const asked = step.kind === 'jev' ? `: ${[step.question, ...step.choices].join(' / ')}` : '';
     return [
-      { setting: `${title}${from}`, value: step.on ? 'On' : 'Off' },
+      { setting: `${title}${from}`, value: `${step.on ? 'On' : 'Off'}${asked}` },
       ...(step.kind === 'spellings'
         ? step.fix.map(({ was, becomes }) => ({
             setting: `${label(step.column)}: “${was}”`,

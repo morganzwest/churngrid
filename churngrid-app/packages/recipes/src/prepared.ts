@@ -1,10 +1,14 @@
-import type { DataMap, FilePass, NameLinks, Prepared, Recipe } from '@churngrid/contract';
+import type { DataMap, FilePass, NameLinks, Prepared, Recipe, Step } from '@churngrid/contract';
 import { asc, inArray, schema, type Tx } from '@churngrid/db';
-import { companyFacts, companyNumber } from '@churngrid/enrich';
+import type { Inside, Outside } from '@churngrid/egress';
+import { companyFacts, companyNumber, noteFacts } from '@churngrid/enrich';
 import { linksIn, newest, tableNames } from '@churngrid/maps';
 import { CannotDo } from '@churngrid/queue';
 import { goal, usedOf } from '@churngrid/settings';
 import { Copies, type Parts, placeOf, readManifest, type Workspace } from '@churngrid/sources';
+
+export type WithOutside = Pick<Parts, 'db' | 'store' | 'vault'> & { outside: Outside };
+export type WithEngine = Parts & WithOutside & { engine: Inside };
 
 const { snapshots } = schema;
 const HOUR = 3600;
@@ -47,24 +51,45 @@ export const tablesOf = (map: DataMap) => [map.main, ...map.joins.filter((j) => 
 export const asksAbout = (recipe: Recipe | null | undefined): string | undefined =>
   recipe?.steps.flatMap((s) => (s.kind === 'companies' && s.on ? [s.column] : []))[0];
 
+export type Jev = Extract<Step, { kind: 'jev' }>;
 /**
- * Every company number that a recipe looks at, as the table writes it. From each copy that facts are worked out from:
- * clients that have left may only be in the older ones, and "unknown" for all of those would give away who left. A column
- * can hold anything, so only what can be a number is kept in memory.
+ * The joined tables whose rows can be told before and after a day. As in the engine, which uses none of them when nobody
+ * can say on which day the outcome came.
  */
-export async function numbersIn(
+export const datedIn = ({ outcome, joins }: DataMap) =>
+  outcome.kind === 'date' || outcome.at !== null ? joins.filter((j) => j.on && j.date) : [];
+/** The questions of a recipe that are asked. Where nothing can come of a table, its notes stay here. */
+export function asksJev(recipe: Recipe | null | undefined, map: DataMap | null | undefined): Jev[] {
+  if (!recipe || !map) return [];
+  const joined = recipe.steps.flatMap((s) => (s.kind === 'join' && s.on ? [s.table] : []));
+  const tables = datedIn(map).flatMap((j) => (joined.includes(j.table) ? [j.table] : []));
+  return recipe.steps.filter((s): s is Jev => s.kind === 'jev' && s.on && tables.includes(s.table));
+}
+
+/**
+ * Everything in one column of the main table, as the table writes it. From each copy that facts are worked out from:
+ * those that have left may only be in the older ones. The newest comes first, for whoever does not read to the end.
+ */
+export async function* everIn(
   o: Pick<Parts, 'db' | 'store'>,
   tenant: Workspace,
   map: DataMap,
   column: string,
-): Promise<Set<string>> {
+): AsyncIterable<string> {
   const main = (await o.db.withTenant(tenant, (tx) => copiesFor(tx, map))).find((t) => t.table === map.main);
   const manifests = (main?.copies ?? []).map((c) => readManifest(o.store, tenant, map.main, c.at));
   // A column can be younger than the first copies
   const places = (await Promise.all(manifests)).filter((m) => m.columns.some((c) => c.name === column)).map(placeOf);
+  for await (const row of new Copies(o.store, 0).each(tenant, places.reverse(), [column]))
+    if (row[column] !== null && row[column] !== undefined) yield String(row[column]);
+}
+/**
+ * Every company number that a recipe looks at. "Unknown" for all that have left would give away who did. A column can
+ * hold anything, so only what can be a number is kept in memory.
+ */
+export async function numbersIn(...of: Parameters<typeof everIn>): Promise<Set<string>> {
   const found = new Set<string>();
-  for await (const row of new Copies(o.store, 0).each(tenant, places, [column])) {
-    const value = String(row[column] ?? '');
+  for await (const value of everIn(...of)) {
     if (value.length > 40 || !companyNumber(value)) continue;
     found.add(value);
     if (found.size === MOST_COMPANIES) break;
@@ -105,6 +130,7 @@ export async function gathered(
   const column = asksAbout(recipe);
   const written = column === undefined ? undefined : await numbersIn(o, tenant, map, column);
   const companies = written && (await o.db.withTenant(tenant, (tx) => companyFacts(tx, written)));
+  const jev = await o.db.withTenant(tenant, (tx) => noteFacts(tx, asksJev(recipe, map)));
   const data = {
     today: dayOf(new Date()),
     horizon,
@@ -112,6 +138,7 @@ export async function gathered(
     recipe,
     names: names satisfies NameLinks[],
     ...(companies ? { companies } : {}),
+    ...(jev ? { jev } : {}),
     tables: await Promise.all(
       tables.map(async ({ copies, ...table }) => ({
         ...table,

@@ -1,11 +1,12 @@
 import type { DataMap, Recipe, Step } from '@churngrid/contract';
 import { z } from 'zod';
+import { asStep, NewQuestion } from './notes.ts';
 import { tablesOf } from './prepared.ts';
 
 type Spellings = Extract<Step, { kind: 'spellings' }>;
 type Fix = Spellings['fix'];
 
-/** What a person can change about one step. */
+/** What a person can change about the steps. */
 export const Change = z.union([
   z.strictObject({ step: z.string().max(40), on: z.boolean() }),
   // One spelling: what it becomes, itself when it has to stay as it is, or null for what was suggested
@@ -14,6 +15,9 @@ export const Change = z.union([
     was: z.string().min(1).max(200),
     becomes: z.string().min(1).max(200).nullable(),
   }),
+  // A question about every note, and only a question can be taken out again
+  z.strictObject({ add: NewQuestion }),
+  z.strictObject({ step: z.string().max(40), remove: z.literal(true) }),
 ]);
 export type Change = z.infer<typeof Change>;
 
@@ -84,11 +88,15 @@ export const undecided = ({ steps }: Recipe): Recipe => ({
     ),
 });
 
+const lastOf = (steps: Step[]) => Math.max(0, ...steps.map((s) => Number(/^s(\d+)$/.exec(s.id)?.[1] ?? 0)));
+
 /** Null when there is no such step, or nothing of the kind in it. */
 export function apply({ steps }: Recipe, change: Change): Recipe | null {
+  if ('add' in change) return { steps: [...steps, asStep(change.add, `s${lastOf(steps) + 1}`)] };
   const step = steps.find((s) => s.id === change.step);
   if (!step) return null;
   const put = (next: Step) => ({ steps: steps.map((s) => (s === step ? next : s)) });
+  if ('remove' in change) return step.kind === 'jev' ? { steps: steps.filter((s) => s !== step) } : null;
   if ('on' in change) return ALWAYS.includes(step.kind) ? null : put({ ...step, on: change.on });
   return step.kind === 'spellings' ? put({ ...step, fix: spell(step.fix, change.was, change.becomes) }) : null;
 }
@@ -99,7 +107,7 @@ export function apply({ steps }: Recipe, change: Change): Recipe | null {
  */
 export function merge(before: Recipe, suggested: Recipe, map: DataMap): Recipe {
   const old = new Map(before.steps.map((s) => [sameAs(s), s]));
-  let last = Math.max(0, ...before.steps.map((s) => Number(/^s(\d+)$/.exec(s.id)?.[1] ?? 0)));
+  let last = lastOf(before.steps);
   const steps = suggested.steps.map((step): Step => {
     const was = old.get(sameAs(step));
     if (!was) return { ...step, id: `s${++last}` };

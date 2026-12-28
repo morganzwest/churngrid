@@ -60,7 +60,7 @@ beforeAll(async () => {
     uploads: new Uploads(parts),
     sources: new Sources(parts, copies),
     maps: new Maps(parts, copies, async () => {}),
-    recipes: new Recipes(parts),
+    recipes: new Recipes({ ...parts, outside: {} as Outside }),
     keys: new Keys(t.db),
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
     enrich: new Enrich({ ...parts, outside: {} as Outside }),

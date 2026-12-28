@@ -25,10 +25,12 @@ import {
   bigint,
   boolean,
   customType,
+  date,
   doublePrecision,
   integer,
   jsonb,
   pgSchema,
+  real,
   smallint,
   text,
   timestamp,
@@ -624,15 +626,33 @@ export const scores = churngrid.table('scores', {
 });
 export const outsideServices = churngrid.table('outside_services', {
   ...inWorkspace,
-  kind: text('kind', { enum: ['companies'] }).notNull(),
+  kind: text('kind', { enum: ['companies', 'jev'] }).notNull(),
   key: text('key').notNull(),
   person: text('person').notNull(),
   createdAt: when('created_at').defaultNow(),
-  problem: text('problem', { enum: ['refused', 'away', 'broken'] }),
+  problem: text('problem', { enum: ['refused', 'away', 'broken', 'limit'] }),
   /** How many are still to be asked about, as the last job left it. */
   leftOver: integer('left_over').notNull().default(0),
   restUntil: timestamp('rest_until', { withTimezone: true }),
   answeredAt: timestamp('answered_at', { withTimezone: true }),
+  /** The `answeredAt` that everybody who needs to know has heard of. */
+  toldAt: timestamp('told_at', { withTimezone: true }),
+  /** In whole pounds, for Jev only. */
+  monthlyLimit: integer('monthly_limit'),
+});
+export const jevAnswers = churngrid.table('jev_answers', {
+  ...inWorkspace,
+  question: text('question').notNull(),
+  note: text('note').notNull(),
+  /** Null: it was asked, and there is no answer. */
+  value: smallint('value'),
+  sure: real('sure'),
+  askedAt: when('asked_at').defaultNow(),
+});
+export const jevSpend = churngrid.table('jev_spend', {
+  ...inWorkspace,
+  month: date('month').notNull(),
+  tokens: bigint('tokens', { mode: 'number' }).notNull(),
 });
 export const companyAnswers = churngrid.table('company_answers', {
   ...inWorkspace,

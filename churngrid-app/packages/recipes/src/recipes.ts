@@ -1,6 +1,6 @@
 import { type FactsPreview, Fault, type Recipe, type Shown, type Step } from '@churngrid/contract';
-import type { Db, Tx } from '@churngrid/db';
-import { type Lookups, lookupState } from '@churngrid/enrich';
+import type { Tx } from '@churngrid/db';
+import { type Lookups, lookupState, Off } from '@churngrid/enrich';
 import { append } from '@churngrid/ledger';
 import { type Difference, differences, type Line, tableNames } from '@churngrid/maps';
 import {
@@ -18,7 +18,8 @@ import {
 } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { apply, type Change, MOST, merge, undecided } from './merge.ts';
-import { asksAbout } from './prepared.ts';
+import { type NewQuestion, notForJev, type Tried, textColumns, tryOut } from './notes.ts';
+import { asksAbout, asksJev, type WithOutside } from './prepared.ts';
 import { type State, stateOf } from './state.ts';
 import { absent, inWords, titleOf } from './words.ts';
 import { FACTS, lastDescribed, lookAt, queueUpdate, updating } from './work.ts';
@@ -64,14 +65,20 @@ export interface RecipePage {
   problem: string | null;
   /** Whether Companies House is there to be asked, and how far it is. */
   companies: Lookups;
+  /** The same for Jev. */
+  jev: Lookups;
+  /** The columns with text that Jev can read. */
+  texts: { table: string; column: string; name: string }[];
 }
 export type Looked<T> = { found: T | null; working: boolean; problem: string | null };
 
 /** Everything the console asks about recipes (FR-54 to FR-56, FR-102). */
 export class Recipes {
-  readonly #db: Db;
-  constructor({ db }: { db: Db }) {
-    this.#db = db;
+  readonly #o: WithOutside;
+  readonly #db: WithOutside['db'];
+  constructor(o: WithOutside) {
+    this.#o = o;
+    this.#db = o.db;
   }
 
   async page(tenant: Workspace, goalId?: string): Promise<RecipePage> {
@@ -120,7 +127,9 @@ export class Recipes {
           !job.working && (behind || !fresh) && map
             ? (job.problem ?? 'ChurnGrid has not worked them out for this data map yet.')
             : null,
-        companies: (await lookupState(tx)) ?? 'off',
+        companies: (await lookupState(tx, 'companies')) ?? 'off',
+        jev: (await lookupState(tx, 'jev')) ?? 'off',
+        texts: map ? await textColumns(tx, map.map) : [],
       };
     };
     // If the work ended half way through, the page would say that nothing is there and nothing is coming
@@ -148,9 +157,11 @@ export class Recipes {
   async change(tenant: Workspace, form: { goal: string; change: Change }): Promise<void> {
     await this.#edit(tenant, form, async (tx, state) => {
       const { change } = form;
-      const step = state.recipe.steps.find((s) => s.id === change.step);
-      if (step?.kind === 'companies' && 'on' in change && change.on && !(await lookupState(tx)))
-        throw new Fault('not-allowed', 'Connect Companies House first, under Connections.');
+      if ('add' in change) await askable(tx, state, change.add);
+      else if ('on' in change && change.on) {
+        const { kind } = state.recipe.steps.find((s) => s.id === change.step) ?? {};
+        if (kind === 'companies' || kind === 'jev') await connected(tx, kind);
+      }
       const recipe = apply(state.recipe, change);
       if (!recipe) throw nothing();
       if (recipe.steps.some((s) => s.kind === 'spellings' && s.fix.length > MOST))
@@ -165,6 +176,30 @@ export class Recipes {
       await sending(tx, tenant, state, recipe);
       await queueUpdate(tx, tenant, state.goal);
     });
+  }
+
+  /** What Jev says to a new question about a few notes, before it is added (FR-58). They are sent for that. */
+  async try(tenant: Workspace, form: { goal: string; question: NewQuestion }): Promise<Tried> {
+    const { question } = form;
+    const found = await this.#db.withTenant(tenant, async (tx) => {
+      const { id } = await goal(tx, form.goal);
+      const state = editable(await stateOf(tx, id));
+      await askable(tx, state, question);
+      await append(tx, tenant, {
+        type: 'jev.question',
+        text: 'Question for Jev tried on a few notes',
+        goal: id,
+        ref: 'jev',
+      });
+      return { map: state.map.map, others: state.recipe.steps.filter((s) => s.kind === 'jev').length };
+    });
+    try {
+      return await tryOut(this.#o, tenant, { ...found, question });
+    } catch (error) {
+      // Switched off a moment ago
+      if (error instanceof Off) throw new Fault('not-allowed', FIRST.jev);
+      throw error;
+    }
   }
 
   async discard(tenant: Workspace, form: { goal: string } & Seen): Promise<void> {
@@ -242,11 +277,7 @@ export class Recipes {
       const { id } = await goal(tx, form.goal);
       await holdDraft(tx, id, 'recipe');
       await seenDraft(tx, id, 'recipe', form);
-      const state = await stateOf(tx, id);
-      const { map, version, recipe } = state;
-      if (!map || !version || !recipe) throw nothing();
-      if (state.behind) throw behind();
-      return work(tx, { ...state, map, version, recipe });
+      return work(tx, editable(await stateOf(tx, id)));
     });
   }
 }
@@ -255,13 +286,59 @@ type Editable = State & {
   version: NonNullable<State['version']>;
   recipe: Recipe;
 };
+function editable(state: State): Editable {
+  const { map, version, recipe } = state;
+  if (!map || !version || !recipe) throw nothing();
+  if (state.behind) throw behind();
+  return { ...state, map, version, recipe };
+}
 
-/** Numbers begin to leave with a draft already, so its trail cannot wait for a version. */
-async function sending(tx: Tx, tenant: Workspace, { goal, recipe }: Editable, next: Recipe): Promise<void> {
+const FIRST = {
+  companies: 'Connect Companies House first, under Connections.',
+  jev: 'Allow Jev first, under Connections.',
+};
+async function connected(tx: Tx, kind: keyof typeof FIRST): Promise<void> {
+  if (!(await lookupState(tx, kind))) throw new Fault('not-allowed', FIRST[kind]);
+}
+/** Whether a question can go into the recipe, and so be tried. */
+async function askable(tx: Tx, { map, recipe }: Editable, q: NewQuestion): Promise<void> {
+  await connected(tx, 'jev');
+  const others = recipe.steps.filter((s) => s.kind === 'jev');
+  const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
+  const wrong = (await textColumns(tx, map.map)).some((t) => t.table === q.table && t.column === q.column)
+    ? others.some((o) => o.table === q.table && o.column === q.column && same(o.question, q.question))
+      ? { field: 'question', message: 'This question is in the recipe already.' }
+      : others.some((o) => same(o.name, q.name))
+        ? {
+            field: 'name',
+            message: `“${q.name}” is in the recipe already. To ask it about other text, write your own question and give it another name.`,
+          }
+        : notForJev(q)
+    : { field: 'column', message: 'This column has no text that Jev can read.' };
+  if (wrong) throw new Fault('the-form-has-problems', 'Some of this needs changing.', { errors: [wrong] });
+  if (others.length >= MOST_QUESTIONS)
+    throw new Fault('not-allowed', `A recipe can ask ${MOST_QUESTIONS} questions. Remove one first.`);
+}
+const MOST_QUESTIONS = 20;
+
+/** Numbers and notes begin to leave with a draft already, so its trail cannot wait for a version. */
+async function sending(tx: Tx, tenant: Workspace, { goal, recipe, map }: Editable, next: Recipe): Promise<void> {
   const [before, after] = [recipe, next].map((r) => asksAbout(r) !== undefined);
-  if (before === after) return;
-  const text = `Company facts switched ${after ? 'on' : 'off'} in the draft recipe`;
-  await append(tx, tenant, { type: 'connection.changed', text, goal, ref: 'companies' });
+  if (before !== after) {
+    const text = `Company facts switched ${after ? 'on' : 'off'} in the draft recipe`;
+    await append(tx, tenant, { type: 'connection.changed', text, goal, ref: 'companies' });
+  }
+  const [were, are] = [recipe, next].map((r) => asksJev(r, map.map).map((s) => s.id));
+  const say = (step: string, text: string) =>
+    append(tx, tenant, {
+      type: 'jev.question',
+      text: `Question for Jev ${text}, in the draft recipe`,
+      goal,
+      ref: step,
+    });
+  const has = (r: Recipe, id: string) => r.steps.some((s) => s.id === id);
+  for (const id of are ?? []) if (!were?.includes(id)) await say(id, has(recipe, id) ? 'switched on' : 'added');
+  for (const id of were ?? []) if (!are?.includes(id)) await say(id, has(next, id) ? 'switched off' : 'removed');
 }
 /** A step can be there in one of the two only. */
 const compared = (before: Line[], after: Line[]): Difference[] =>

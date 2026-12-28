@@ -6,7 +6,8 @@ from datetime import date as date_aliased
 from typing import Annotated, Any, Literal, Optional, Union
 
 from churngrid_contract.base import Message
-from pydantic import AnyUrl, ConfigDict, Field, RootModel
+from pydantic import AnyUrl, ConfigDict, Field, RootModel, StringConstraints
+from typing_extensions import TypeAliasType
 
 
 class ChurngridContract(RootModel[Any]):
@@ -470,6 +471,20 @@ class ImpactResult(Message):
     compared: Annotated[list[ComparedItem], Field(max_length=20000)]
 
 
+AnswersAdditionalProperty = TypeAliasType("AnswersAdditionalProperty", Annotated[int, Field(ge=0, le=9)])
+
+
+class JevAnswers(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    step: Annotated[str, Field(max_length=40, min_length=1)]
+    answers: dict[
+        Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{16}$")],
+        AnswersAdditionalProperty,
+    ]
+
+
 class JobClaims(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -656,6 +671,7 @@ class OneRecord(Message):
     related: Annotated[list[RelatedItem], Field(max_length=50)]
     unmatched: Annotated[list[UnmatchedItem] | None, Field(max_length=50)] = None
     companies: Annotated[list[CompanyAnswer] | None, Field(max_length=1)] = None
+    jev: Annotated[list[JevAnswers] | None, Field(max_length=300)] = None
     stored: bool | None = None
 
 
@@ -1867,6 +1883,7 @@ class Prepared(Message):
     tables: Annotated[list[TableCopies], Field(max_length=51, min_length=1)]
     names: Annotated[list[NameLinks], Field(max_length=50)]
     companies: Annotated[list[CompanyAnswer] | None, Field(max_length=100000)] = None
+    jev: Annotated[list[JevAnswers] | None, Field(max_length=300)] = None
 
 
 class PreviewRequest(Message):

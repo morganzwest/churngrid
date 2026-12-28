@@ -2,7 +2,7 @@
 import type { FactsPreview, Shown } from '@churngrid/contract';
 import { Inside, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
-import { COMPANIES_HOUSE_HOST, startCompaniesHouse, startEngine } from '@churngrid/testing';
+import { startCompaniesHouse, startEngine, startJev } from '@churngrid/testing';
 import { expect } from 'vitest';
 import { startMaps } from '../../maps/test/start.ts';
 import type { Started, Workspace } from '../../sources/test/start.ts';
@@ -11,18 +11,19 @@ import { allWork, queueUpdate, type RecipePage, Recipes } from '../src/index.ts'
 /** `work` is for a package that can do more. */
 export async function startRecipes(work = allWork) {
   const engines: Awaited<ReturnType<typeof startEngine>>[] = [];
-  const house = await startCompaniesHouse();
-  const outsideOf = ({ guard, tokens }: Started['parts']) => new Outside({ guard, tokens, ca: house.ca });
+  const [house, jev] = await Promise.all([startCompaniesHouse(), startJev()]);
+  const outsideOf = ({ guard, tokens }: Started['parts']) =>
+    new Outside({ guard, tokens, ca: `${house.ca}\n${jev.ca}` });
   const a = await startMaps(async ({ parts, publicKey, guard }) => {
-    guard.names[COMPANIES_HOUSE_HOST] = ['93.184.216.34'];
-    guard.open(house.port, 443);
+    guard.serve(house);
+    guard.serve(jev);
     const engine = await startEngine(publicKey);
     engines.push(engine);
     const all = work({ ...parts, engine: new Inside(engine.address), outside: outsideOf(parts) });
     return { all, saved: queueUpdate };
   });
-  const recipes = new Recipes(a.s.parts);
-  const enrich = new Enrich({ ...a.s.parts, outside: outsideOf(a.s.parts) });
+  const parts = { ...a.s.parts, outside: outsideOf(a.s.parts) };
+  const [recipes, enrich] = [new Recipes(parts), new Enrich(parts)];
 
   /** The page once the engine has said everything about it. */
   async function cooked(who: Workspace): Promise<RecipePage> {
@@ -58,6 +59,7 @@ export async function startRecipes(work = allWork) {
     recipes,
     enrich,
     house,
+    jev,
     cooked,
     show: (who: Workspace, goal: string, step: string): Promise<Shown> =>
       looked((again) => recipes.look(who, { goal, step, again })),
@@ -66,7 +68,7 @@ export async function startRecipes(work = allWork) {
     stop: async () => {
       await a.stop();
       for (const engine of engines) await engine.stop();
-      await house.stop();
+      await Promise.all([house.stop(), jev.stop()]);
     },
   };
 }

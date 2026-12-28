@@ -2520,6 +2520,33 @@
       ],
       "additionalProperties": false
     },
+    "JevAnswers": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "answers": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          }
+        }
+      },
+      "required": [
+        "step",
+        "answers"
+      ],
+      "additionalProperties": false
+    },
     "JobClaims": {
       "type": "object",
       "properties": {
@@ -3199,6 +3226,13 @@
             "$ref": "#/$defs/CompanyAnswer"
           }
         },
+        "jev": {
+          "maxItems": 300,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JevAnswers"
+          }
+        },
         "stored": {
           "type": "boolean"
         }
@@ -3457,6 +3491,13 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/CompanyAnswer"
+          }
+        },
+        "jev": {
+          "maxItems": 300,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JevAnswers"
           }
         }
       },

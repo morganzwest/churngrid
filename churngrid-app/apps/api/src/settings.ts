@@ -203,7 +203,7 @@ export function makeParts(s: Settings) {
     uploads: new Uploads({ db, store }),
     sources: new Sources({ db, store, vault }, copies),
     maps: new Maps({ db, store }, copies, queueUpdate),
-    recipes: new Recipes({ db }),
+    recipes: new Recipes({ db, store, vault, outside }),
     enrich: new Enrich({ db, vault, outside }),
     models: new Models({ db, store }),
     goingLive: new GoingLive({ db }, afterLive),

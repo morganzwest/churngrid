@@ -30,6 +30,7 @@ import {
   startEngine,
   startGuard,
   startHubSpot,
+  startJev,
   startObjects,
   startPostgres,
   startReader,
@@ -54,7 +55,7 @@ const bucket = await startBucket(async (id) => {
 const HOOKS = 'hooks.harbour.example';
 const there = await startHubSpot();
 there.fill(240);
-const [t, objects, reader, engine, guard, theirs, receiver, house] = await Promise.all([
+const [t, objects, reader, engine, guard, theirs, receiver, house, jev] = await Promise.all([
   startDatabase(),
   startObjects(),
   startReader(keys.publicKey, [bucket.certificate, there.ca].join('\n')),
@@ -63,12 +64,14 @@ const [t, objects, reader, engine, guard, theirs, receiver, house] = await Promi
   startPostgres(),
   startReceiver(HOOKS),
   startCompaniesHouse(),
+  startJev(),
 ]);
 guard.names[HOOKS] = guard.names[THEIR_HOST] ?? [];
 guard.open(receiver.port, 8443);
-/** Stands in for Companies House. Every company in it is made up, and in HubSpot too. */
+/** Stand-ins for Companies House and HubSpot, where every company is made up, and for Jev, which goes by a few words. */
 guard.serve(house);
 guard.serve(there);
+guard.serve(jev);
 receiver.answer = async ({ path }) => {
   if (!path.startsWith('/broken')) return 200;
   await new Promise((done) => setTimeout(done, 1500));
@@ -139,7 +142,7 @@ const parts = {
     credentials: { accessKeyId: 'made-up', secretAccessKey: 'made-up' },
     outside: { send: bucket.lend },
   }),
-  outside: new Outside({ guard: guard.address, tokens: new TokenMaker(keys.privateKey), ca: house.ca }),
+  outside: new Outside({ guard: guard.address, tokens: new TokenMaker(keys.privateKey), ca: `${house.ca}\n${jev.ca}` }),
 };
 const hooks = {
   db: t.db,
@@ -291,6 +294,7 @@ createServer(async (request, response) => {
   }
   // What somebody would copy from its site for developers
   if (pathname === '/companies-house') return void response.end(JSON.stringify({ key: house.key, asked: house.asked }));
+  if (pathname === '/jev') return void response.end(JSON.stringify({ key: jev.key, asked: jev.asked }));
   const to = searchParams.get('to');
   await auth.sendWaiting(async (mail) => void box.push(mail));
   if (reads) return void show(mailPage(box, to));

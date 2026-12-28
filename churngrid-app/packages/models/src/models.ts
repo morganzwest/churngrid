@@ -66,6 +66,8 @@ export interface TrainPage {
   problem: string | null;
   /** Whether what the recipe wants from Companies House is there. Null when it does not ask. */
   companies: Lookups | null;
+  /** The same for Jev. */
+  jev: Lookups | null;
   training: Training | null;
   /** Something on this page is still going on. */
   working: boolean;
@@ -115,6 +117,7 @@ export class Models {
         checking: check.working,
         problem: check.problem,
         companies: state.companies,
+        jev: state.jev,
         training: last ? await trainingOf(tx, last) : null,
         working: Boolean(fitting?.working) || check.working || (last !== undefined && isOpen(last.status)),
         versions: await rowsOf(tx, id, 4),
@@ -198,7 +201,7 @@ export class Models {
       if (note.length > 400) throw wrong('note', 'Use at most 400 characters.');
       if (!map || !recipe || state.behind) throw new Fault('not-allowed', 'Save the data map first.');
       if (asking(state))
-        throw new Fault('not-allowed', 'ChurnGrid is still asking Companies House. Wait until it is done.');
+        throw new Fault('not-allowed', `ChurnGrid is still asking ${asking(state)}. Wait until it is done.`);
       const { checks, fresh } = await lastCheck(tx, state);
       if (!checks || !fresh)
         throw new Fault(

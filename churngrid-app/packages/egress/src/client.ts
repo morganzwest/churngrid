@@ -12,9 +12,12 @@ export type EgressProblem =
 export class EgressError extends Error {
   override readonly name = 'EgressError';
   readonly problem: EgressProblem;
-  constructor(problem: EgressProblem) {
+  /** Whether the other side can have heard something all the same. */
+  readonly sent: boolean;
+  constructor(problem: EgressProblem, sent = false) {
     super(`The connection was not made: ${problem}`);
     this.problem = problem;
+    this.sent = sent;
   }
 }
 
@@ -101,8 +104,9 @@ export class Outside {
     const host = url.hostname.replace(/^\[|\]$/g, '');
     const socket = await this.connect(behalf, 'web', host, Number(url.port || 443));
     return new Promise((done, fail) => {
+      let sent = false;
       const stop = (problem: EgressProblem) => {
-        fail(new EgressError(problem));
+        fail(new EgressError(problem, sent));
         asked.destroy();
         socket.destroy();
       };
@@ -113,6 +117,10 @@ export class Outside {
         ...(isIP(host) ? { host } : { servername: host }),
         minVersion: 'TLSv1.2',
         ...(this.#ca ? { ca: this.#ca } : {}),
+      });
+      // Nothing of the request goes out before the two have agreed on how to keep it secret
+      tls.on('secureConnect', () => {
+        sent = true;
       });
       tls.on('error', () => stop('certificate-refused'));
       const asked = httpsRequest(url, { method: r.method ?? 'POST', headers: r.headers, createConnection: () => tls });

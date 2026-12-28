@@ -11,17 +11,17 @@ import { Button, Dialog, Dropdown, Field, KeyValues, Message, Table } from '@chu
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, Refused } from './ask.ts';
-import { lookupNews } from './companies.tsx';
 import { Moment } from './frame.tsx';
 import { useHere } from './inside.tsx';
+import { isAsking, lookupNews, SERVICES } from './outside.tsx';
 import type { RecipeChange, RecipePage, RecipeStep } from './recipe.ts';
 import { many, number } from './sources.ts';
 import { day } from './time.ts';
 
 /** Asks until the engine has worked it out, and again when the recipe has changed. What was there stays meanwhile. */
-function useLook<T>({ goal: { id: goal }, version, draft, fresh, companies }: RecipePage, step: string | null) {
+function useLook<T>({ goal: { id: goal }, version, draft, fresh, companies, jev }: RecipePage, step: string | null) {
   const about = `${version?.number} ${draft?.at}`;
-  const asking = companies !== 'off' && companies.asking;
+  const asking = `${isAsking(companies)} ${isAsking(jev)}`;
   const { me } = useHere();
   const at = useAt();
   const [found, setFound] = useState<{ about: string; shown: T }>();
@@ -82,8 +82,8 @@ export function StepLook(props: {
 }) {
   const { page, step, onClose } = props;
   const { found, about, problem, look } = useLook<Shown>(page, step.id);
-  const outside = step.kind === 'companies';
-  const news = outside && step.on ? lookupNews(page.companies) : undefined;
+  const outside = step.kind === 'companies' || step.kind === 'jev' ? step.kind : undefined;
+  const news = outside && step.on ? lookupNews(outside, page[outside]) : undefined;
   return (
     <Dialog
       open
@@ -96,7 +96,10 @@ export function StepLook(props: {
       <div className="stack">
         {!step.on && (
           <Message tone="info">
-            This step is off. {outside ? 'It asks about nobody until it is on.' : 'Here is what it would do.'}
+            This step is off.{' '}
+            {outside
+              ? `Nothing is sent to ${SERVICES[outside]} for it, unless the saved recipe or the version that is live still uses it.`
+              : 'Here is what it would do.'}
           </Message>
         )}
         {news && <Message tone={news.tone}>{news.text}</Message>}
@@ -106,7 +109,13 @@ export function StepLook(props: {
         <Problem problem={problem} look={look} />
         {!found && !problem && <Moment />}
         {found && <Effect {...props} shown={found} about={about} failed={problem !== ''} />}
-        {outside && found && (
+        {outside === 'jev' && found && (
+          <p className="muted small">
+            Unknown means that there is no note from that time, or no answer about it yet. Jev reads one note at a time
+            and can be wrong about any of them.
+          </p>
+        )}
+        {outside === 'companies' && found && (
           <p className="muted small">
             Unknown means that there is no usable number, or that Companies House could not say. Charities and some
             others file their accounts elsewhere.

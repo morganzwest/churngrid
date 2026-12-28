@@ -1,5 +1,5 @@
 import { schema } from '@churngrid/db';
-import { queueLookups } from '@churngrid/enrich';
+import { queueWork } from '@churngrid/enrich';
 import { read } from '@churngrid/ledger';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { csv } from '../../maps/test/start.ts';
@@ -114,7 +114,7 @@ it('asks about clients that are only in an older copy too, or "unknown" would sa
 
   // Nothing is asked twice
   a.house.asked.length = 0;
-  await a.s.t.db.withTenant(who, (tx) => queueLookups(tx, who));
+  await a.s.t.db.withTenant(who, (tx) => queueWork(tx, who, 'companies'));
   await quiet(who);
   expect(asked()).toEqual([]);
 });

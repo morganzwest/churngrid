@@ -13,7 +13,7 @@ import { append } from '@churngrid/ledger';
 import { hold, allWork as modelWork } from '@churngrid/models';
 import { over, tell } from '@churngrid/notifications';
 import { CannotDo, cancel, enqueue, type Handler, NotYet, type Refs as QueueRefs } from '@churngrid/queue';
-import { dayOf, gathered, type WithEngine } from '@churngrid/recipes';
+import { askOutside, dayOf, gathered, type WithEngine } from '@churngrid/recipes';
 import { type Goal, goal, live, version } from '@churngrid/settings';
 import { askService, Copies, type Workspace } from '@churngrid/sources';
 import { emit } from '@churngrid/webhooks';
@@ -79,8 +79,11 @@ export async function stopAll(tx: Tx, tenant: Workspace, store: WithEngine['stor
   if (stopped.length === 0) throw nobody();
 }
 /** What a version that goes live is followed by (FR-105). */
-export const afterLive = (tx: Tx, tenant: Workspace, now: { goal: string }): Promise<void> =>
-  scoreAll(tx, tenant, now.goal, 'live');
+export async function afterLive(tx: Tx, tenant: Workspace, now: { goal: string }): Promise<void> {
+  await scoreAll(tx, tenant, now.goal, 'live');
+  // It may ask what the recipe of today does not. Everyone is scored again once the answers are there
+  await askOutside(tx, tenant);
+}
 
 /** What a version was made with, and has to be asked with. */
 export async function liveVersion(tx: Tx, goalId: string) {

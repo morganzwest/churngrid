@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { DataMap, Recipe } from '@churngrid/contract';
 import type { Tx } from '@churngrid/db';
-import { companyMark } from '@churngrid/enrich';
+import { answersOf } from '@churngrid/enrich';
 import { newest } from '@churngrid/maps';
 import { type Draft, goal, live, readDraft, type Saved } from '@churngrid/settings';
-import { asksAbout, tablesOf } from './prepared.ts';
+
+import { asksAbout, asksJev, tablesOf } from './prepared.ts';
 
 export interface State {
   goal: string;
@@ -36,6 +37,10 @@ export async function stateOf(tx: Tx, goalId: string): Promise<State> {
     recipe,
     [question.horizon, copies.map((t) => [t.table.id, t.table.label, t.kept.fingerprint]).sort()],
   ]);
+  const answers = [
+    asksAbout(recipe) === undefined ? null : await answersOf(tx, 'companies'),
+    asksJev(recipe, saved?.body.map).length === 0 ? null : await answersOf(tx, 'jev'),
+  ];
   return {
     goal: id,
     map: saved && { number: saved.number, map: saved.body.map },
@@ -44,7 +49,7 @@ export async function stateOf(tx: Tx, goalId: string): Promise<State> {
     recipe,
     behind: saved !== null && version?.mapNumber !== saved.number,
     what,
-    seen: asksAbout(recipe) === undefined ? what : whatOf([what.toString('hex'), await companyMark(tx)]),
+    seen: whatOf([what.toString('hex'), answers]),
   };
 }
 const whatOf = (all: unknown[]) => createHash('sha256').update(JSON.stringify(all)).digest();

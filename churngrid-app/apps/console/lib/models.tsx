@@ -2,8 +2,8 @@ import type { Dataset, Fact, LeaveOut, Method, Quality, Question, Tested, TrainR
 import { Badge, Table, type Tone } from '@churngrid/ui';
 import { CircleCheck, CircleDot, Clock, History, type Icon } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import type { Lookups } from './companies.tsx';
 import { useHere } from './inside.tsx';
+import type { Lookups } from './outside.tsx';
 import { number } from './sources.ts';
 import { day } from './time.ts';
 import type { Training } from './told.ts';
@@ -37,6 +37,7 @@ export interface TrainPage {
   problem: string | null;
   /** Null when the recipe does not ask Companies House. */
   companies: Lookups | null;
+  jev: Lookups | null;
   training: Training | null;
   working: boolean;
   versions: VersionRow[];

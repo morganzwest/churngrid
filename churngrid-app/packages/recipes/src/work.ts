@@ -1,14 +1,15 @@
 import { Described, FactsPreview, type Recipe, Shown } from '@churngrid/contract';
 import { and, desc, eq, inArray, ne, schema, sql, type Tx } from '@churngrid/db';
-import type { Inside, Outside } from '@churngrid/egress';
-import { LOOKUPS, lookups, queueLookups } from '@churngrid/enrich';
+import { LOOKUPS, lookups, NOTES, notes, queueWork } from '@churngrid/enrich';
 import { matching, copied as recount } from '@churngrid/maps';
 import { CannotDo, enqueue, type Handler, type Work } from '@churngrid/queue';
-import { dropDraft, holdDraft, keepDraft, live, mapsOf, readDraft, save } from '@churngrid/settings';
-import { askService, type Parts, handlers as sourceWork, type Workspace } from '@churngrid/sources';
+import { dropDraft, holdDraft, keepDraft, mapsOf, save } from '@churngrid/settings';
+import { askService, handlers as sourceWork, type Workspace } from '@churngrid/sources';
 import { z } from 'zod';
+import { inUse } from './in-use.ts';
 import { merge } from './merge.ts';
-import { asksAbout, dayOf, numbersIn, prepared, tablesOf } from './prepared.ts';
+import { allAsks } from './notes.ts';
+import { asksAbout, asksJev, dayOf, numbersIn, prepared, tablesOf, type WithEngine } from './prepared.ts';
 import { type State, stateOf } from './state.ts';
 
 const { jobs, recipeAnswers } = schema;
@@ -18,7 +19,6 @@ const LOOKS = 2;
 const ITSELF = { kind: 'system', id: 'system', route: 'Schedule', address: null } as const;
 /** The answer about the steps, and the one about every fact. All others are about one step, by its number. */
 export const [STEPS, FACTS] = ['steps', 'facts'];
-export type WithEngine = Parts & { engine: Inside; outside: Outside };
 
 /** `what` is the state that somebody was looking at. Null brings the recipe up to date, whatever it is by then. */
 const Refs = z.object({ goal: z.string(), look: z.string(), what: z.string().nullable() });
@@ -193,25 +193,37 @@ async function update(o: WithEngine, work: Work, state: State) {
       }
       const now = next ? await stateOf(tx, state.goal) : today;
       await keep(tx, tenant, state.goal, { look: STEPS, what: now.what, day: data.today, result: described });
-      // A new copy, a new map or a switch: each can bring companies that nobody has asked about yet
-      if (asksAbout(now.recipe) !== undefined || asksAbout(now.version?.body) !== undefined)
-        await queueLookups(tx, tenant);
+      // A new copy, a new map or a switch: each can bring companies or notes that nobody has asked about yet
+      await askOutside(tx, tenant);
     },
   };
 }
 
-/** The company numbers that any recipe looks at, saved or a draft. */
+/** Queues the questions to services outside, if any recipe in use has some. */
+export async function askOutside(tx: Tx, tenant: Workspace): Promise<void> {
+  const { companies, jev } = await tablesAsked(tx);
+  if (companies.length > 0) await queueWork(tx, tenant, 'companies');
+  if (jev.length > 0) await queueWork(tx, tenant, 'jev');
+}
+/** The tables that they are about. */
+async function tablesAsked(tx: Tx) {
+  const uses = await inUse(tx);
+  return {
+    companies: uses.flatMap(({ map, recipe }) => (asksAbout(recipe) === undefined ? [] : [map.main])),
+    jev: uses.flatMap(({ map, recipe }) => asksJev(recipe, map).map((s) => s.table)),
+  };
+}
+
+/** The company numbers that any recipe looks at. */
 async function wanted(o: WithEngine, tenant: Workspace): Promise<Set<string>> {
-  const asked = await o.db.withTenant(tenant, async (tx) => {
-    const all = [];
-    for (const { goal, saved } of await mapsOf(tx)) {
-      const recipes = [(await live(tx, goal.id, 'recipe'))?.body, (await readDraft(tx, goal.id, 'recipe'))?.body];
-      for (const column of new Set(recipes.map(asksAbout))) if (saved && column) all.push({ map: saved, column });
-    }
-    return all;
+  const uses = await o.db.withTenant(tenant, inUse);
+  const asked = uses.flatMap(({ map, recipe }) => {
+    const column = asksAbout(recipe);
+    return column === undefined ? [] : [{ map, column }];
   });
   const found = new Set<string>();
-  for (const { map, column } of asked)
+  // A draft and what is saved mostly look at the same column of the same table
+  for (const { map, column } of new Map(asked.map((a) => [JSON.stringify(a), a])).values())
     try {
       for (const number of await numbersIn(o, tenant, map, column)) found.add(number);
     } catch (error) {
@@ -224,16 +236,27 @@ async function wanted(o: WithEngine, tenant: Workspace): Promise<Set<string>> {
 const askEngine = (o: WithEngine, work: Work, input: object) =>
   askService(o.engine, o.tokens, work, { for: 'engine', kind: 'prepare' }, input, () => {});
 
-/** What a part that builds on this one does with a new copy of these tables, in the same transaction. */
+/** What a part that builds on this one does when facts from these tables have changed, in the same transaction. */
 export type Copied = (tx: Tx, tenant: Workspace, tables: string[]) => Promise<void>;
 /** Everything the worker can do. What follows from a new copy goes from one part to the next. */
 export const allWork = (o: WithEngine, next: Copied = async () => {}): Record<string, Handler> => ({
   ...sourceWork(o, async (tx, tenant, tables) => {
     await recount(tx, tenant, tables);
     await copied(tx, tenant, tables);
+    // The version that is live may ask what the newest recipe does not
+    await askOutside(tx, tenant);
     await next(tx, tenant, tables);
   }),
   ...matching(o),
   [KIND]: recipe(o),
-  [LOOKUPS]: lookups(o, (tenant) => wanted(o, tenant)),
+  [LOOKUPS]: lookups(
+    o,
+    (tenant) => wanted(o, tenant),
+    async (tx, tenant) => next(tx, tenant, (await tablesAsked(tx)).companies),
+  ),
+  [NOTES]: notes(
+    o,
+    (tenant) => allAsks(o, tenant),
+    async (tx, tenant) => next(tx, tenant, (await tablesAsked(tx)).jev),
+  ),
 });

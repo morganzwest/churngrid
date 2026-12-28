@@ -4,27 +4,11 @@ import { eq, schema, sql, type Tenant } from '@churngrid/db';
 import { Outside } from '@churngrid/egress';
 import { read } from '@churngrid/ledger';
 import { enqueue, Worker } from '@churngrid/queue';
-import {
-  COMPANIES_HOUSE_HOST,
-  makeTenant,
-  startCompaniesHouse,
-  startDatabase,
-  startGuard,
-  type TestDatabase,
-} from '@churngrid/testing';
+import { makeTenant, startCompaniesHouse, startDatabase, startGuard, type TestDatabase } from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import {
-  companyFacts,
-  companyMark,
-  Enrich,
-  LOOKUPS,
-  lookupState,
-  lookups,
-  lookupsDue,
-  queueLookups,
-} from '../src/index.ts';
+import { answersOf, companyFacts, Enrich, LOOKUPS, lookupState, lookups, lookupsDue, queueWork } from '../src/index.ts';
 
 const tokens = makeTokenKeys();
 let t: TestDatabase;
@@ -39,8 +23,7 @@ let broken = false;
 const written = new Map<string, string[]>();
 beforeAll(async () => {
   [t, guard, house] = await Promise.all([startDatabase(), startGuard(tokens.publicKey), startCompaniesHouse()]);
-  guard.names[COMPANIES_HOUSE_HOST] = ['93.184.216.34'];
-  guard.open(house.port, 443);
+  guard.serve(house);
   const outside = new Outside({ guard: guard.address, tokens: new TokenMaker(tokens.privateKey), ca: house.ca });
   parts = { db: t.db, vault: new Vault(new LocalKey(randomBytes(32))), outside };
   enrich = new Enrich(parts);
@@ -48,10 +31,14 @@ beforeAll(async () => {
     db: t.db,
     pollMs: 20,
     handlers: {
-      [LOOKUPS]: lookups(parts, async (tenant) => {
-        if (broken) throw new Error('The store does not answer');
-        return written.get(tenant.workspaceId) ?? [];
-      }),
+      [LOOKUPS]: lookups(
+        parts,
+        async (tenant) => {
+          if (broken) throw new Error('The store does not answer');
+          return written.get(tenant.workspaceId) ?? [];
+        },
+        async () => {},
+      ),
     },
   }).start();
 });
@@ -72,7 +59,9 @@ const inside = <T>(work: Parameters<typeof t.db.withTenant<T>>[1], who = harbour
 const holds = (...numbers: string[]) => written.set(harbour.workspaceId, numbers);
 const switchOn = (key = house.key) => enrich.setCompanies(harbour, { key });
 const quiet = () =>
-  expect.poll(async () => (await inside((tx) => lookupState(tx)))?.asking, { timeout: 20_000 }).toBe(false);
+  expect
+    .poll(async () => (await inside((tx) => lookupState(tx, 'companies')))?.asking, { timeout: 20_000 })
+    .toBe(false);
 const facts = () => inside(async (tx) => (await companyFacts(tx, written.get(harbour.workspaceId) ?? [])) ?? null);
 const trail = async () => (await inside((tx) => read(tx))).map((e) => e.text);
 const fault = (work: Promise<unknown>) =>
@@ -102,9 +91,9 @@ const settled = () =>
 
 it('sends nothing before somebody has switched it on', async () => {
   holds('01234567');
-  await inside((tx) => queueLookups(tx, harbour));
+  await inside((tx) => queueWork(tx, harbour, 'companies'));
   expect(await inside((tx) => tx.$count(schema.jobs))).toBe(0);
-  expect([await facts(), await enrich.page(harbour), house.asked]).toEqual([null, { companies: null }, []]);
+  expect([await facts(), await enrich.page(harbour), house.asked]).toEqual([null, { companies: null, jev: null }, []]);
 });
 
 it('asks by number and nothing else, once for each company, and gives the answer to every way it is written', async () => {
@@ -150,14 +139,14 @@ it('asks by number and nothing else, once for each company, and gives the answer
   expect((await enrich.page(harbour)).companies).toMatchObject({ known: 2, left: 0, asking: false, problem: null });
 
   // Nothing is asked twice, nobody waits while there is nothing to ask, and nobody else sees any of it
-  const mark = await inside((tx) => companyMark(tx));
+  const mark = await inside((tx) => answersOf(tx, 'companies'));
   house.asked.length = 0;
-  await inside((tx) => queueLookups(tx, harbour));
+  await inside((tx) => queueWork(tx, harbour, 'companies'));
   await quiet();
   expect(house.asked).toEqual([]);
-  expect(await inside((tx) => companyMark(tx))).toBe(mark);
+  expect(await inside((tx) => answersOf(tx, 'companies'))).toBe(mark);
   const other = await makeTenant(t.db, 'Tidewell Payroll');
-  expect(await enrich.page(other)).toEqual({ companies: null });
+  expect(await enrich.page(other)).toEqual({ companies: null, jev: null });
 });
 
 it('keeps the key sealed, and tries it before it is kept', async () => {
@@ -166,7 +155,7 @@ it('keeps the key sealed, and tries it before it is kept', async () => {
   house.fault = 0;
   expect(await fault(switchOn())).toContain('does not answer');
   house.fault = undefined;
-  expect(await enrich.page(harbour)).toEqual({ companies: null });
+  expect(await enrich.page(harbour)).toEqual({ companies: null, jev: null });
   await switchOn();
   await switchOn();
   expect(await trail()).toEqual(['Companies House key replaced', 'Companies House connected']);
@@ -189,7 +178,7 @@ it('stops when it has asked too much, keeps what it has, and goes on later', asy
   await t.asAdmin((admin) => admin`delete from churngrid.company_answers where org_id = ${harbour.orgId}`);
   house.allows = 49;
   await waited();
-  await inside((tx) => queueLookups(tx, harbour, true));
+  await inside((tx) => queueWork(tx, harbour, 'companies', true));
   await expect
     .poll(async () => (await enrich.page(harbour)).companies, { timeout: 20_000 })
     .toMatchObject({
@@ -203,7 +192,7 @@ it('stops when it has asked too much, keeps what it has, and goes on later', asy
   expect((next?.runAfter.getTime() ?? 0) - Date.now()).toBeGreaterThan(290_000);
   // Whatever else asks for it meanwhile does not go before its time
   house.asked.length = 0;
-  await inside((tx) => queueLookups(tx, harbour, true));
+  await inside((tx) => queueWork(tx, harbour, 'companies', true));
   await settled();
   expect(house.asked).toEqual([]);
   house.allows = Number.POSITIVE_INFINITY;
@@ -221,9 +210,9 @@ it('says when the key is refused, and asks nothing more until there is another',
   await t.asAdmin((admin) => admin`delete from churngrid.company_answers where org_id = ${harbour.orgId}`);
   house.fault = 401;
   house.asked.length = 0;
-  await inside((tx) => queueLookups(tx, harbour));
+  await inside((tx) => queueWork(tx, harbour, 'companies'));
   await expect.poll(async () => (await enrich.page(harbour)).companies?.problem, { timeout: 20_000 }).toBe('refused');
-  await inside((tx) => queueLookups(tx, harbour));
+  await inside((tx) => queueWork(tx, harbour, 'companies'));
   await settled();
   expect(house.asked).toHaveLength(1);
   expect((await trail())[0]).toBe('Companies House refused the key');
@@ -239,7 +228,7 @@ it('leaves facts unknown while nobody answers, and tries again', async () => {
   await quiet();
   await t.asAdmin((admin) => admin`delete from churngrid.company_answers where org_id = ${harbour.orgId}`);
   house.fault = 503;
-  await inside((tx) => queueLookups(tx, harbour));
+  await inside((tx) => queueWork(tx, harbour, 'companies'));
   await expect.poll(async () => (await enrich.page(harbour)).companies?.problem, { timeout: 20_000 }).toBe('away');
   expect(await facts()).toEqual([]);
   house.fault = undefined;
@@ -282,7 +271,7 @@ it('tells several companies that it cannot read from a service that nobody can r
   await t.asAdmin((admin) => admin`delete from churngrid.company_answers where org_id = ${harbour.orgId}`);
   house.fault = 418;
   await waited();
-  await inside((tx) => queueLookups(tx, harbour));
+  await inside((tx) => queueWork(tx, harbour, 'companies'));
   await expect.poll(now, { timeout: 20_000 }).toMatchObject({ known: 0, left: 4, problem: 'away' });
 });
 
@@ -332,14 +321,14 @@ it('says that there are new answers when a job stopped before it could', async (
   holds('01234567');
   await switchOn();
   await quiet();
-  const mark = await inside((tx) => companyMark(tx));
+  const mark = await inside((tx) => answersOf(tx, 'companies'));
   await t.asAdmin(
     (admin) => admin`update churngrid.outside_services set answered_at = null where org_id = ${harbour.orgId}`,
   );
-  await inside((tx) => queueLookups(tx, harbour));
+  await inside((tx) => queueWork(tx, harbour, 'companies'));
   await quiet();
   expect(mark).not.toBeNull();
-  expect(await inside((tx) => companyMark(tx))).not.toBeNull();
+  expect(await inside((tx) => answersOf(tx, 'companies'))).not.toBeNull();
 });
 
 it('tries again later when something broke over here', async () => {
@@ -368,7 +357,7 @@ it('says that something broke over here after it had begun, too, and nobody wait
   await t.asAdmin((admin) => admin`delete from churngrid.company_answers where org_id = ${harbour.orgId}`);
   await waited();
   vi.spyOn(parts.vault, 'open').mockRejectedValue(new Error('No key'));
-  await inside((tx) => queueLookups(tx, harbour));
+  await inside((tx) => queueWork(tx, harbour, 'companies'));
   const now = async () => (await enrich.page(harbour)).companies;
   await expect.poll(now, { timeout: 20_000 }).toMatchObject({ problem: 'broken', asking: false, left: 1 });
   vi.restoreAllMocks();
@@ -417,13 +406,13 @@ it('takes the key and the answers away when it is switched off, and uses nothing
     .toBeGreaterThan(0);
   await enrich.dropCompanies(harbour);
   await settled();
-  expect(await enrich.page(harbour)).toEqual({ companies: null });
+  expect(await enrich.page(harbour)).toEqual({ companies: null, jev: null });
   expect(
     await inside(async (tx) => [await tx.$count(schema.companyAnswers), await tx.$count(schema.sealedValues)]),
   ).toEqual([0, 0]);
   expect((await trail())[0]).toBe('Companies House disconnected');
   house.asked.length = 0;
-  await inside((tx) => queueLookups(tx, harbour));
+  await inside((tx) => queueWork(tx, harbour, 'companies'));
   await settled();
   expect(house.asked).toEqual([]);
   expect(await inside((tx) => tx.execute(sql`select 1 from ${schema.outsideServices}`))).toHaveLength(0);

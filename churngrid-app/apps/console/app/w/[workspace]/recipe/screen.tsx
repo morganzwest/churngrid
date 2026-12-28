@@ -3,13 +3,14 @@ import { can, whoCan } from '@churngrid/contract';
 import { Button, Card, Dialog, Empty, Head, Message, Toggle, useToast } from '@churngrid/ui';
 import { Recipe } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused } from '../../../../lib/ask.ts';
-import { LookupStatus, lookupNews } from '../../../../lib/companies.tsx';
+import { AskJev } from '../../../../lib/ask-jev.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
+import { isAsking, LookupStatus, lookupNews, type Service } from '../../../../lib/outside.tsx';
 import { useQuestion } from '../../../../lib/question.tsx';
 import type { RecipeChange, RecipePage, RecipeStep } from '../../../../lib/recipe.ts';
 import { FactsLook, StepLook } from '../../../../lib/recipe-look.tsx';
@@ -26,12 +27,13 @@ export function Screen() {
   const [asking, setAsking] = useState<{ to: 'save' | 'discard'; seen: string | null }>();
   /** One step, or every fact. */
   const [look, setLook] = useState<{ step: string | null }>();
-  /** Somebody wants to ask Companies House, which nobody has connected. */
-  const [missing, setMissing] = useState(false);
+  /** Somebody wants to ask a service that nobody has connected. */
+  const [missing, setMissing] = useState<Service>();
+  const [adding, setAdding] = useState(false);
   const { consider, dialog: question } = useQuestion();
 
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
-  const { goal, version, draft, changed, steps, behind, fresh, working, companies } = page;
+  const { goal, version, draft, changed, steps, behind, fresh, working, companies, jev, texts } = page;
   const seen = draft?.at ?? null;
   const looking = can(organisation.role, 'build') ? undefined : whoCan('build');
   const closed = behind ? 'The steps are not fitted to the new data map yet' : undefined;
@@ -56,20 +58,53 @@ export function Screen() {
     if ('on' in what) setPage({ ...page, steps: steps.map((s) => (s.id === what.step ? { ...s, on: what.on } : s)) });
     return send('change', { change: what });
   };
-  /** The only step that sends something out asks first. */
+  /** Whatever sends something out asks first. */
   const flip = (step: RecipeStep, on: boolean) => {
-    if (step.kind !== 'companies' || !on) return change({ step: step.id, on });
-    if (companies === 'off') return setMissing(true);
+    const turn = async () => {
+      await change({ step: step.id, on });
+    };
+    if (!on) {
+      if (step.kind === 'jev' && jev !== 'off') say(STILL);
+      return turn();
+    }
+    const service = step.kind === 'companies' || step.kind === 'jev' ? step.kind : undefined;
+    if (service && page[service] === 'off') return setMissing(service);
+    if (service === 'companies')
+      return consider({
+        title: 'Send company numbers to Companies House?',
+        about: `Every number in the column “${step.column}” is looked up in the UK register of companies: those of all your ${goal.question.nouns}, also of those that have left, and of those that come later. This begins now, before you save the recipe. Only the numbers are sent, never names or amounts. Thousands of companies take hours, and training with this step waits for them.`,
+        yes: 'Switch on',
+        work: turn,
+      });
+    // Without its join a question waits, and nothing is sent for it. The join sets it going
+    const asked =
+      service === 'jev' ? [step] : steps.filter((s) => s.kind === 'jev' && s.on && s.without === step.title);
+    if (jev === 'off' || step.without || asked.length === 0) return turn();
     consider({
-      title: 'Send company numbers to Companies House?',
-      about: `Every number in the column “${step.column}” is looked up in the UK register of companies: those of all your ${goal.question.nouns}, also of those that have left, and of those that come later. This begins now, before you save the recipe. Only the numbers are sent, never names or amounts. Thousands of companies take hours, and training with this step waits for them.`,
+      title: 'Send notes to Jev?',
+      about: `Every note that Jev has not answered ${asked.map((s) => `“${s.title}”`).join(' or ')} about is sent to it, and new ones as they come. This begins now, before you save the recipe. Each counts towards the monthly limit. Names, emails and phone numbers are masked as far as ChurnGrid recognises them. A name can still slip through.`,
       yes: 'Switch on',
-      work: async () => {
-        await change({ step: step.id, on });
-      },
+      work: turn,
     });
   };
+  const remove = (step: RecipeStep) =>
+    consider({
+      title: `Remove “${step.title}”?`,
+      about: `The question leaves the draft recipe. ${STILL} The answers are kept, so asking it again later costs nothing for the same notes.`,
+      yes: 'Remove',
+      work: async () => {
+        await change({ step: step.id, remove: true });
+      },
+    });
   const outside = steps.find((s) => s.kind === 'companies');
+  const asks = steps.some((s) => s.kind === 'jev' && s.on && !s.without);
+  const jevNews = asks ? lookupNews('jev', jev) : undefined;
+  const sends = [
+    ...(outside?.on && companies !== 'off' && companies.problem !== 'refused'
+      ? ['Company numbers are already being sent to Companies House.']
+      : []),
+    ...(asks && isAsking(jev) ? ['Notes are already being sent to Jev.'] : []),
+  ];
   const shown = look && steps.find((s) => s.id === look.step);
   return (
     <>
@@ -158,30 +193,53 @@ export function Screen() {
           </Empty>
         </Card>
       )}
-      {version && draft && (
-        <Draft
-          {...{ version, draft, changed }}
-          sends={Boolean(outside?.on) && companies !== 'off' && companies.problem !== 'refused'}
-        />
-      )}
-      <LookupStatus state={outside?.on ? companies : undefined} />
+      {version && draft && <Draft {...{ version, draft, changed }} sends={sends.join(' ')} />}
+      <LookupStatus of="companies" state={outside?.on ? companies : undefined} />
+      <LookupStatus of="jev" state={asks ? jev : undefined} />
       {GROUPS.map(({ group, title, about }) => {
         const its = steps.filter((s) => s.group === group);
+        const mine = group === 'jev';
         return (
-          its.length > 0 && (
-            <Card key={group} title={title} about={about} flush>
-              {its.map((s) => (
-                <Step
-                  key={s.id}
-                  step={s}
-                  why={why}
-                  closed={closed}
-                  news={s.kind === 'companies' && s.on ? lookupNews(companies)?.text : undefined}
-                  flip={(on) => flip(s, on)}
-                  show={() => setLook({ step: s.id })}
-                />
-              ))}
-            </Card>
+          (its.length > 0 || (mine && steps.length > 0)) && (
+            <Fragment key={group}>
+              {mine && jevNews && <Message tone={jevNews.tone}>{jevNews.text}</Message>}
+              <Card
+                title={title}
+                about={
+                  mine
+                    ? [
+                        about,
+                        ...(its.length === 0 ? ['No question is asked yet.'] : []),
+                        ...(texts.length === 0 ? [NO_TEXT] : []),
+                      ].join(' ')
+                    : about
+                }
+                flush
+                actions={
+                  mine && (
+                    <Button
+                      why={why ?? (texts.length === 0 ? 'There is no text to read' : undefined)}
+                      onClick={() => (jev === 'off' ? setMissing('jev') : setAdding(true))}
+                    >
+                      Add a question
+                    </Button>
+                  )
+                }
+              >
+                {its.map((s) => (
+                  <Step
+                    key={s.id}
+                    step={s}
+                    why={why}
+                    closed={closed}
+                    news={s.kind === 'companies' && s.on ? lookupNews('companies', companies)?.text : undefined}
+                    flip={(on) => flip(s, on)}
+                    show={() => setLook({ step: s.id })}
+                    remove={mine ? () => remove(s) : undefined}
+                  />
+                ))}
+              </Card>
+            </Fragment>
           )
         );
       })}
@@ -193,11 +251,17 @@ export function Screen() {
           latest={version.number}
           why={why}
           draft={Boolean(draft)}
-          warning={(old) =>
-            companies !== 'off' && old.lines.some((l) => l.setting === outside?.title && l.value === 'On')
-              ? 'Restoring it sends company numbers to Companies House.'
-              : undefined
-          }
+          warning={({ lines }) => {
+            const on = (setting: string | undefined) =>
+              lines.some((l) => l.setting === setting && l.value?.startsWith('On'));
+            const what = [
+              ...(companies !== 'off' && on(outside?.title) ? ['company numbers to Companies House'] : []),
+              ...(jev !== 'off' && lines.some((l) => l.value?.startsWith('On: '))
+                ? ['notes to Jev, which counts towards the monthly limit']
+                : []),
+            ];
+            return what.length > 0 ? `Restoring it sends ${what.join(' and ')}.` : undefined;
+          }}
           restore={async (old) => {
             const { number } = await ask<{ number: number }>(
               `${at}/recipe/restore`,
@@ -211,13 +275,13 @@ export function Screen() {
       )}
       {question}
       <Dialog
-        open={missing}
-        onClose={() => setMissing(false)}
-        title="Connect Companies House first"
-        about={`ChurnGrid asks with a key that belongs to your organisation. ${can(organisation.role, 'keys') ? 'Add it under Connections, then switch this step on.' : 'Owners and Admins can add it under Connections. Ask one of them.'}`}
+        open={missing !== undefined}
+        onClose={() => setMissing(undefined)}
+        title={missing === 'jev' ? 'Allow Jev first' : 'Connect Companies House first'}
+        about={`${missing === 'jev' ? 'Jev reads notes outside ChurnGrid, with' : 'ChurnGrid asks with'} a key that belongs to your organisation. ${can(organisation.role, 'keys') ? 'Add it under Connections, then come back here.' : 'Owners and Admins can add it under Connections. Ask one of them.'}`}
         footer={
           <>
-            <Button onClick={() => setMissing(false)}>Close</Button>
+            <Button onClick={() => setMissing(undefined)}>Close</Button>
             {can(organisation.role, 'keys') && (
               <Link className="btn primary" href={`/w/${workspace.id}/connections`}>
                 Open Connections
@@ -226,6 +290,18 @@ export function Screen() {
           </>
         }
       />
+      {adding && (
+        <AskJev
+          page={page}
+          token={me.token}
+          onClose={() => setAdding(false)}
+          add={async (add) => {
+            await ask(`${at}/recipe/change`, { goal: goal.id, change: { add } }, me.token);
+            say('Added to the draft recipe');
+            await read();
+          }}
+        />
+      )}
       {look?.step === null && <FactsLook page={page} onClose={() => setLook(undefined)} />}
       {shown && <StepLook page={page} step={shown} why={why} change={change} onClose={() => setLook(undefined)} />}
       <SaveVersion
@@ -283,6 +359,10 @@ const GROUPS: { group: RecipeStep['group']; title: string; about: string }[] = [
   { group: 'jev', title: 'Read text with Jev', about: 'Turns notes and messages into facts the model can use.' },
 ];
 
+const NO_TEXT = 'None of the joined tables with dates has notes or messages to read.';
+const STILL =
+  'If the saved recipe asks this, new notes are still sent until you save it without the question. If the live version uses it, they are sent for as long as that version is live.';
+
 /** What is done with every table anyway. */
 const ALWAYS = ['dates', 'blanks'];
 
@@ -293,6 +373,7 @@ function Step({
   news,
   flip,
   show,
+  remove,
 }: {
   step: RecipeStep;
   why: string | undefined;
@@ -302,6 +383,8 @@ function Step({
   news: string | undefined;
   flip: (on: boolean) => void;
   show: () => void;
+  /** Only for what a person has added. */
+  remove: (() => void) | undefined;
 }) {
   return (
     <div className={step.on && !step.without ? 'step' : 'step off'}>
@@ -320,9 +403,16 @@ function Step({
         </p>
         {news && <p className="wrap">{news}</p>}
       </div>
-      <Button small why={closed} onClick={show}>
-        Show<span className="sr"> {step.title}</span>
-      </Button>
+      <div className="row">
+        <Button small why={closed} onClick={show}>
+          Show<span className="sr"> {step.title}</span>
+        </Button>
+        {remove && (
+          <Button small why={why} onClick={remove}>
+            Remove<span className="sr"> {step.title}</span>
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -333,8 +423,8 @@ function Draft({
   changed,
   sends,
 }: Pick<RecipePage, 'version' | 'draft' | 'changed'> & {
-  /** The one step that does something before it is saved. */
-  sends: boolean;
+  /** What is done before it is saved. */
+  sends: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -349,7 +439,7 @@ function Draft({
       >
         These changes are a draft by {draft?.person}.{' '}
         {sends
-          ? 'No version is trained with them until they are saved. Company numbers are already being sent to Companies House.'
+          ? `No version is trained with them until they are saved. ${sends}`
           : 'Nothing uses them until they are saved.'}
       </Message>
       {open && (
