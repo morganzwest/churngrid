@@ -1,5 +1,5 @@
 'use client';
-import { pounds } from '@churngrid/contract';
+import { pounds, short } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -35,7 +35,6 @@ import {
   NobodyActive,
   Risk,
   ScoringNow,
-  short,
 } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 import { ago, day } from '../../../../lib/time.ts';

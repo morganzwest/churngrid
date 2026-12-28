@@ -36,6 +36,7 @@ interface Found {
   actions: number;
   later: number;
   batches: number;
+  reports: string[];
   similar: { table: string; name: string; rows: number }[];
   versions: { goal: string; question: string; number: number; stage: Stage }[];
 }
@@ -206,6 +207,12 @@ function WhatGoes({ found, noun }: { found: Found; noun: string }) {
             <li>
               {many(found.batches, 'file or batch', 'files or batches')} scored in the last week, with the results of
               everybody else in {found.batches === 1 ? 'it' : 'them'}.
+            </li>
+          )}
+          {found.reports.length > 0 && (
+            <li>
+              Its lines in {many(found.reports.length, 'monthly report')}: {found.reports.join(', ')}. A PDF that
+              somebody has downloaded stays as it is.
             </li>
           )}
           <li>The name and the ID, wherever people wrote them in notes and reasons.</li>

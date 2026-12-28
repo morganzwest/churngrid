@@ -1,5 +1,5 @@
 'use client';
-import { type ActionKind, actionName, aOf, percent, type Question } from '@churngrid/contract';
+import { type ActionKind, actionName, aOf, percent, type Question, short } from '@churngrid/contract';
 import { Badge, Card, Empty, Figures, Head, KeyValues, Message, Pager, Pairs, Table, type Tone } from '@churngrid/ui';
 import { CircleAlert, CircleCheck, CircleDot, Clock, type Icon, Scales } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -8,7 +8,7 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
-import { ClientLink, capital, short } from '../../../../lib/scores.tsx';
+import { ClientLink, capital } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 import { day } from '../../../../lib/time.ts';
 import { type Effect, type Impact, type ImpactPage, LookState, NoVersion } from '../../../../lib/watching.tsx';

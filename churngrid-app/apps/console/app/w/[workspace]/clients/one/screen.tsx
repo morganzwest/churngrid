@@ -1,5 +1,5 @@
 'use client';
-import { can, chanceOf, factValue, percent, pounds } from '@churngrid/contract';
+import { can, chanceOf, factValue, percent, pounds, short } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -33,7 +33,6 @@ import {
   daysOf,
   listed,
   Pushes,
-  short,
 } from '../../../../../lib/scores.tsx';
 import { many, number } from '../../../../../lib/sources.ts';
 import { day, moment } from '../../../../../lib/time.ts';

@@ -7,7 +7,6 @@ import {
   type Fact,
   factValue,
   percent,
-  pounds,
   type Question,
   type Tested,
   type Value,
@@ -175,18 +174,6 @@ export interface Move extends Pick<Fact, 'label' | 'kind' | 'unit'>, Pick<SentCo
 }
 
 export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
-/**
- * "£1.2m", where the exact figure would only be in the way. With `figures` where amounts are near each other, because £1.25m and £1.3m are both "£1.3m".
- */
-export const short = (amount: number, figures?: number) =>
-  amount < 10_000
-    ? pounds(amount)
-    : `£${amount
-        .toLocaleString('en-GB', {
-          notation: 'compact',
-          ...(figures ? { maximumSignificantDigits: figures } : { maximumFractionDigits: 1 }),
-        })
-        .toLowerCase()}`;
 
 export function BandBadge({ band }: { band: Band }) {
   const [tone, icon] = LOOKS[band];

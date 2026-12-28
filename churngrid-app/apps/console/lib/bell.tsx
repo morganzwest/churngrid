@@ -7,6 +7,7 @@ import {
   Check,
   Chip,
   Database,
+  File,
   type Icon,
   Layers,
   Link,
@@ -31,6 +32,7 @@ const ICONS: Record<NoticeGroup, Icon> = {
   webhooks: Webhook,
   jev: Chip,
   privacy: Shield,
+  reports: File,
 };
 const EVERY = 60_000;
 

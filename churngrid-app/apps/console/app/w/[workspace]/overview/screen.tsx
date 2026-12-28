@@ -1,5 +1,5 @@
 'use client';
-import { can, chanceOf, percent, pounds, SETUP, whoCan } from '@churngrid/contract';
+import { can, chanceOf, percent, pounds, SETUP, short, whoCan } from '@churngrid/contract';
 import { Badge, Card, Empty, Figures, Head, LineChart, Message, Segmented, Squares, Table } from '@churngrid/ui';
 import { Branch, Calendar, CircleCheck, Database, Tasks, TriangleAlert } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -26,7 +26,6 @@ import {
   type OverviewPage,
   ScoreEveryone,
   ScoringNow,
-  short,
   useClientLink,
 } from '../../../../lib/scores.tsx';
 import { STEPS } from '../../../../lib/setup.tsx';

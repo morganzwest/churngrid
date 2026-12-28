@@ -1,10 +1,10 @@
-import { chanceOf } from '@churngrid/contract';
+import { chanceOf, short } from '@churngrid/contract';
 import { Card, Empty, KeyValues, Message } from '@churngrid/ui';
 import { Meter } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useHere } from '../../../../lib/inside.tsx';
-import { AllOrTop, BandBadge, type OneScore, Pushes, type ScoreOnePage, short } from '../../../../lib/scores.tsx';
+import { AllOrTop, BandBadge, type OneScore, Pushes, type ScoreOnePage } from '../../../../lib/scores.tsx';
 import { day } from '../../../../lib/time.ts';
 
 /** One answer with everything that belongs to it (FR-82). */
