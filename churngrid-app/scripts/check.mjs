@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { delimiter, resolve } from 'node:path';
+import { turn } from './turn.mjs';
 
 const fast = process.argv.includes('--fast');
 const uv = (project, ...args) => ['node', 'scripts/uv.mjs', 'run', '--project', `python/${project}`, ...args];
@@ -36,7 +37,7 @@ const checks = {
     'test',
   ],
 };
-// One after another, because they share a small database server
+// One after another, because they share a small database server. Other checkouts wait: some of these tests measure time
 const withDocker = fast
   ? {}
   : {
@@ -82,7 +83,13 @@ const next = async (from = waiting) => {
   }
 };
 const lanes = Math.max(3, Math.min(5, Math.floor(availableParallelism() / 2)));
-await Promise.all([next(Object.entries(withDocker)), ...Array.from({ length: lanes }, () => next())]);
+const databases = async () => {
+  if (fast) return;
+  const end = await turn('databases');
+  await next(Object.entries(withDocker));
+  end();
+};
+await Promise.all([databases(), ...Array.from({ length: lanes }, () => next())]);
 waiting.push([BROWSERS, browsers]);
 await next();
 const failed = results.filter((r) => !r.ok);
