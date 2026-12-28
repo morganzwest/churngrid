@@ -1,5 +1,8 @@
 """A wrong match would give one record the history of another (FR-114, FR-116, T-22)."""
 
+import json
+from pathlib import Path
+
 import polars as pl
 import pytest
 from churngrid_contract.models import Link
@@ -7,7 +10,18 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from churngrid_engine.facts import RECORD
-from churngrid_engine.prepare.matching import VALUE, Match, match_ids, match_names, tidy_id
+from churngrid_engine.prepare.matching import VALUE, Match, is_id, match_ids, match_names, tidy_id
+
+# The reader counts the matches that people look at, so it has to match in the same way
+AGREED = json.loads(
+    (Path(__file__).parents[2] / "churngrid-app/packages/contract/src/tidy.json").read_text(encoding="utf-8")
+)
+
+
+def test_ids_are_compared_as_the_reader_does() -> None:
+    assert [[given, tidy_id(given)] for given, _ in AGREED["ids"]] == AGREED["ids"]
+    given = pl.DataFrame({VALUE: AGREED["no_ids"] + AGREED["still_ids"]})
+    assert given.filter(is_id(pl.col(VALUE)))[VALUE].to_list() == AGREED["still_ids"]
 
 
 @pytest.mark.parametrize(
