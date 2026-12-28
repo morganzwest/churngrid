@@ -753,7 +753,7 @@ flowchart TB
 |---|---|---|---|
 | **Console** (Next.js, React) | Draws the screens. Calls only the API | No | No |
 | **API** (TypeScript) | Sign-in, permissions, tenancy, versions, audit, public API, HubSpot endpoint | Can unseal, for one job at a time | Only through the guard |
-| **Worker** (TypeScript) | Runs jobs from the queue, gives work to the engine, sends webhooks and email | As API | Only through the guard |
+| **Worker** (TypeScript) | Runs jobs from the queue, gives work to the engine, sends webhooks and email, asks Companies House | As API | Only through the guard |
 | **Reader** (Python) | Opens untrusted files, reads customer sources, asks Jev | Receives one credential for one job, in memory | Only through the guard |
 | **Engine** (Python) | Prepares, trains, scores, forecasts, explains, measures drift | No | Never |
 | **Outbound guard** | Checks every address, pins it, connects | No | Yes. It is the only part that can |
