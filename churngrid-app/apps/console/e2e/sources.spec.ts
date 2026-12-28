@@ -22,7 +22,8 @@ test('a spreadsheet export becomes a source with a dated copy', async ({ page })
   await page.getByRole('button', { name: 'Add your first source' }).click();
   await expect(dialog(page).getByRole('button', { name: /^PostgreSQL/ })).toBeFocused();
   await looksRight(page);
-  for (const next of ['MySQL or MariaDB', 'SQL Server', 'Amazon S3 or compatible', 'HubSpot', 'Upload a file']) {
+  const databases = ['MySQL or MariaDB', 'SQL Server', 'Amazon S3 or compatible'];
+  for (const next of [...databases, 'HubSpot', 'Xero', 'QuickBooks', 'Sage', 'Upload a file']) {
     await page.keyboard.press('Tab');
     await expect(dialog(page).getByRole('button', { name: next })).toBeFocused();
   }
