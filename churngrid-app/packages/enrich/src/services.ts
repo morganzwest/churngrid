@@ -1,6 +1,7 @@
 import { Fault } from '@churngrid/contract';
 import { eq, isNotNull, ne, schema, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
+import { over } from '@churngrid/notifications';
 import { CompaniesHouse } from './companies-house.ts';
 import { Jev } from './jev.ts';
 import { ANY } from './lookups.ts';
@@ -94,8 +95,10 @@ export class Enrich {
       const old = await service(tx, 'jev', true);
       if (!old) throw new Fault('not-found', 'Jev is switched off. Load the page again.');
       if (old.monthlyLimit === limit) return;
-      const waits = old.problem === 'limit';
+      // With less than before it would only stop again, and tell everybody a second time
+      const waits = old.problem === 'limit' && limit > (old.monthlyLimit ?? 0);
       await change(tx, 'jev', { monthlyLimit: limit, ...(waits ? { problem: null, restUntil: null } : {}) });
+      if (waits) await over(tx, 'jev', 'jev.stopped');
       await tell(tx, tenant, 'jev', `Jev may cost up to £${limit} a month, before £${old.monthlyLimit}`);
       if (waits) await queueWork(tx, tenant, 'jev', true);
     });
@@ -140,6 +143,7 @@ export class Enrich {
       if (old) await change(tx, kind, now);
       else await tx.insert(outsideServices).values({ orgId, workspaceId, kind, ...now });
       if (old) await this.#o.vault.discard(tx, old.key);
+      if (kind === 'jev') await over(tx, kind, 'jev.stopped');
       const most = more.monthlyLimit ? `, up to £${more.monthlyLimit} a month` : '';
       await tell(tx, tenant, kind, `${NAMES[kind]} ${old ? 'key replaced' : DONE[kind].on}${most}`);
       await queueWork(tx, tenant, kind, true);
@@ -152,6 +156,7 @@ export class Enrich {
       if (!old) return;
       await tx.delete(outsideServices).where(eq(outsideServices.kind, kind));
       await more(tx);
+      if (kind === 'jev') await over(tx, kind, 'jev.stopped');
       await this.#o.vault.discard(tx, old.key);
       await tell(tx, tenant, kind, `${NAMES[kind]} ${DONE[kind].off}`);
     });

@@ -449,6 +449,9 @@ importers:
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../ledger
+      '@churngrid/notifications':
+        specifier: workspace:*
+        version: link:../notifications
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../queue

@@ -3,8 +3,9 @@ import type { Fault } from '@churngrid/contract';
 import { schema, sql, type Tenant } from '@churngrid/db';
 import { Outside } from '@churngrid/egress';
 import { read } from '@churngrid/ledger';
+import { Notifications } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
-import { makeTenant, startDatabase, startGuard, startJev, type TestDatabase } from '@churngrid/testing';
+import { makeMember, makeTenant, startDatabase, startGuard, startJev, type TestDatabase } from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
@@ -99,9 +100,25 @@ beforeEach(async () => {
   jev.meanwhile = async () => {};
 });
 
+/** Somebody who may do something about it, and what they are told. */
+async function admin() {
+  const actor = { ...harbour.actor, id: await makeMember(t, harbour.orgId, 'admin') };
+  return () => new Notifications(t).list({ ...harbour, actor }, 'admin');
+}
 const inside = <T>(work: Parameters<typeof t.db.withTenant<T>>[1], who = harbour) => t.db.withTenant(who, work);
 const asks = (question: Question, ...notes: string[]) => written.set(harbour.workspaceId, [{ question, notes }]);
 const switchOn = (limit = 20, key = jev.key) => enrich.setJev(harbour, { key, limit });
+const SLOW = Array.from({ length: 40 }, (_, n) => `Note ${n} about a slow server`);
+/** As if so much had been spent this month. */
+const spend = (tokens: number) =>
+  inside((tx) =>
+    tx.insert(schema.jevSpend).values({
+      orgId: harbour.orgId,
+      workspaceId: harbour.workspaceId,
+      month: sql`date_trunc('month', now() at time zone 'UTC')::date`,
+      tokens,
+    }),
+  );
 const again = () => inside((tx) => queueWork(tx, harbour, 'jev', true));
 const state = () => inside((tx) => lookupState(tx, 'jev'));
 const quiet = () => expect.poll(async () => (await state())?.asking, { timeout: 20_000 }).toBe(false);
@@ -225,20 +242,15 @@ it('takes the likeliest choice or level, and nothing that was not asked for', as
 it('stops at the limit before anything more is sent, and goes on when it is raised', async () => {
   // Read as many tokens as a pound buys, but for a few
   const most = Math.floor(1 / (0.042e-6 / 1.25));
-  asks(UNHAPPY, ...Array.from({ length: 40 }, (_, n) => `Note ${n} about a slow server`));
-  await inside((tx) =>
-    tx.insert(schema.jevSpend).values({
-      orgId: harbour.orgId,
-      workspaceId: harbour.workspaceId,
-      month: sql`date_trunc('month', now() at time zone 'UTC')::date`,
-      tokens: most - 1500,
-    }),
-  );
-  await switchOn(1);
+  asks(UNHAPPY, ...SLOW);
+  await spend(2 * most - 1500);
+  const notices = await admin();
+  await switchOn(2);
   await expect.poll(async () => (await state())?.problem, { timeout: 20_000 }).toBe('limit');
+  expect(await notices()).toMatchObject({ unread: 1, notes: [{ kind: 'jev.stopped', page: 'connections' }] });
   expect(jev.asked.length).toBeGreaterThan(0);
   expect(jev.asked.length).toBeLessThan(20);
-  expect(await spent()).toBeLessThanOrEqual(most);
+  expect(await spent()).toBeLessThanOrEqual(2 * most + 1);
   expect((await state())?.left).toBe(40 - jev.asked.length);
   expect((await trail())[0]).toBe('Jev reached its monthly limit');
   // It rests until the next month begins
@@ -246,14 +258,42 @@ it('stops at the limit before anything more is sent, and goes on when it is rais
   expect(row?.restUntil?.getUTCDate()).toBe(1);
   expect(row?.restUntil?.getTime()).toBeGreaterThan(Date.now());
 
-  await enrich.limitJev(harbour, { limit: 2 });
-  expect((await trail())[0]).toBe('Jev may cost up to £2 a month, before £1');
+  // Less than before puts nothing right
+  await enrich.limitJev(harbour, { limit: 1 });
+  expect([(await state())?.problem, (await notices()).unread]).toEqual(['limit', 1]);
+  await enrich.limitJev(harbour, { limit: 3 });
+  expect((await notices()).unread).toBe(0);
+  expect((await trail())[0]).toBe('Jev may cost up to £3 a month, before £1');
   await quiet();
   expect(new Set(sent()).size).toBe(40);
   expect(jev.asked).toHaveLength(40);
   expect((await state())?.problem).toBeNull();
   // At the limit, and once all were there
   expect(told).toBe(2);
+});
+
+it('tells people of another reason to stop, and that nothing is left to ask', async () => {
+  const problem = () => expect.poll(async () => (await state())?.problem, { timeout: 20_000 });
+  asks(UNHAPPY, ...SLOW);
+  await spend(Math.floor(1 / (0.042e-6 / 1.25)));
+  const notices = await admin();
+  await switchOn(1);
+  await problem().toBe('limit');
+  asks(UNHAPPY);
+  await waited();
+  await problem().toBeNull();
+  expect((await notices()).unread).toBe(0);
+  asks(UNHAPPY, ...SLOW);
+  await again();
+  await problem().toBe('limit');
+  expect((await notices()).unread).toBe(1);
+
+  // A new month, and by then the key has gone
+  await t.asAdmin((admin) => admin`delete from churngrid.jev_spend where org_id = ${harbour.orgId}`);
+  jev.key = `${jev.key}-3`;
+  await waited();
+  await problem().toBe('refused');
+  expect(await notices()).toMatchObject({ unread: 1, notes: [{ read: false }, { read: true }, { read: true }] });
 });
 
 it('sends a note again only when it surely never arrived', async () => {
@@ -359,6 +399,7 @@ it('says when the key is refused, and asks nothing more until there is another',
   expect(await fault(switchOn(20, 'with a space in it'))).toMatch(/^Paste the whole key/);
   for (const limit of [0, 1.5, 1001, -1])
     expect(await fault(switchOn(limit))).toBe('Enter whole pounds, from 1 to 1,000.');
+  const notices = await admin();
   await switchOn();
   await settled();
   const old = jev.key;
@@ -368,11 +409,13 @@ it('says when the key is refused, and asks nothing more until there is another',
   await again();
   await expect.poll(async () => (await state())?.problem, { timeout: 20_000 }).toBe('refused');
   expect((await trail())[0]).toBe('Jev refused the key');
+  expect(await notices()).toMatchObject({ unread: 1, notes: [{ kind: 'jev.stopped' }] });
   expect([await kept(), await spent()]).toEqual([[], 0]);
   await again();
   await settled();
   expect(jev.asked).toHaveLength(0);
   await switchOn();
+  expect((await notices()).unread).toBe(0);
   await quiet();
   expect(jev.asked).toHaveLength(2);
   expect(await trail()).toContain('Jev key replaced, up to £20 a month');

@@ -7,6 +7,7 @@ export const NOTICE_GROUPS = {
   versions: 'Training ends, or a version needs approval or was decided on',
   scores: 'Scoring everyone does not finish',
   webhooks: 'ChurnGrid paused a webhook',
+  jev: 'Jev reached its monthly limit or refused the key',
 } as const;
 export type NoticeGroup = keyof typeof NOTICE_GROUPS;
 /** Everything that somebody can choose to get by email from an organisation or not. */
@@ -32,6 +33,8 @@ interface Notice {
 }
 const PAUSED =
   'Every call to it failed for 24 hours. What happens while it is paused is not sent later. Send a test, and resume it once that works.';
+const JEV_STOPPED =
+  'It reached its monthly limit, or refused the key. New notes count as unknown until it goes on. Connections says which it is.';
 /** Everything that people are told about (T9.5 in the plan). */
 export const NOTICES = {
   'source.failed': {
@@ -129,6 +132,15 @@ export const NOTICES = {
     text: () => PAUSED,
     email: ['A webhook was paused', PAUSED],
     page: () => 'developers?tab=webhooks',
+  },
+  'jev.stopped': {
+    group: 'jev',
+    needs: 'keys',
+    lasts: true,
+    title: () => 'Jev reads no more notes',
+    text: () => JEV_STOPPED,
+    email: ['Jev reads no more notes', JEV_STOPPED],
+    page: () => 'connections',
   },
 } as const satisfies Record<string, Notice>;
 export type NoticeKind = keyof typeof NOTICES;

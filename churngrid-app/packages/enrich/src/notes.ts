@@ -2,6 +2,7 @@ import { createHash, randomInt } from 'node:crypto';
 import type { JevAnswers, Step } from '@churngrid/contract';
 import { and, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
+import { over, tell } from '@churngrid/notifications';
 import type { Handler, Work } from '@churngrid/queue';
 import { Jev, LONGEST_NOTE, POUNDS_PER_TOKEN, type Question } from './jev.ts';
 import { masked, type Names } from './masking.ts';
@@ -93,6 +94,7 @@ async function readNotes(o: EnrichParts, work: Work, read: (tenant: Workspace) =
     await caughtUp(tx, 'jev', sql`(${newest})`);
     if (count === 0) {
       await change(tx, 'jev', { leftOver: 0, problem: null });
+      await over(tx, 'jev', 'jev.stopped');
       await announce(tx, tenant, 'jev', after);
       return undefined;
     }
@@ -169,6 +171,11 @@ async function readNotes(o: EnrichParts, work: Work, read: (tenant: Workspace) =
       const say = (text: string) =>
         append(tx, { ...tenant, actor: ITSELF }, { type: 'connection.changed', text, ref: 'jev' });
       if (left <= 0 || problem) await announce(tx, tenant, 'jev', after);
+      // Before the audit trail, which holds up everybody else's
+      const stopped = problem === 'refused' || problem === 'limit';
+      // Another reason needs something else from people, so they hear of it although they know the first
+      if (!problem || (stopped && problem !== now.problem)) await over(tx, 'jev', 'jev.stopped');
+      if (stopped) await tell(tx, tenant, { kind: 'jev.stopped', ref: 'jev' });
       if (problem === 'refused') return void (await say('Jev refused the key'));
       if (problem === 'limit' && now.problem !== 'limit') await say('Jev reached its monthly limit');
       if (left > 0) await later(tx, tenant, 'jev', next ?? new Date());

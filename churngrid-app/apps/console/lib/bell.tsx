@@ -5,6 +5,7 @@ import {
   Bell as BellIcon,
   Branch,
   Check,
+  Chip,
   Database,
   type Icon,
   Layers,
@@ -27,6 +28,7 @@ const ICONS: Record<NoticeGroup, Icon> = {
   versions: Branch,
   scores: Layers,
   webhooks: Webhook,
+  jev: Chip,
 };
 const EVERY = 60_000;
 
