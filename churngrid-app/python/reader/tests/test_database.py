@@ -401,18 +401,27 @@ def test_nonsense_from_mysql_has_a_name(meet_mysql, script, failed) -> None:
 
 
 def test_mysql_gets_none_of_our_files(meet_mysql, tmp_path) -> None:
-    file, heard = tmp_path / "ours.txt", []
+    file, heard, ended = tmp_path / "ours.txt", [], threading.Event()
     file.write_text("harbour lights")
 
     def script(tls: ssl.SSLSocket) -> None:
-        # It answers a question by asking for a file
-        for piece in (packet(3, OK), *[packet(1, OK)] * 3, packet(1, b"\xfb" + str(file).encode())):
-            tls.sendall(piece)
-        while said := tls.recv(1000):
-            heard.append(said)
+        try:
+            tls.sendall(packet(3, OK))
+            # It answers the fourth question by asking for a file
+            for answer in (OK, OK, OK, b"\xfb" + str(file).encode()):
+                heard.append(tls.recv(1000))
+                tls.sendall(packet(1, answer))
+            # A file would come at once
+            tls.settimeout(0.5)
+            while said := tls.recv(1000):
+                heard.append(said)
+        finally:
+            ended.set()
 
     assert problem(meet_mysql(script)) == "broken-off"
-    assert heard
+    # Only then has it heard everything that was said
+    assert ended.wait(10)
+    assert len(heard) >= 4
     assert b"harbour" not in b"".join(heard)
 
 
