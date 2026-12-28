@@ -621,18 +621,18 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 #### What revenue to expect
 
 - **FR-143** The forecast adds up monthly fees multiplied by the chance of still being there, for each of the next six months. It covers today's clients only. New sales, price changes and early renewals are not in it, and the page says so.
-- **FR-144** The likely range covers two things: luck in who leaves, and how far this version's past forecasts of the same window missed by more than luck, never taken as less than 10%. Test windows that overlap say the same thing twice, so with few that do not the range is wider. It should hold the truth 8 times in 10. The page lists the clients who move the forecast most, and shows how earlier forecasts compared with what happened. Without dates, a money column or learned windows, it says which is missing and where to fix it.
+- **FR-144** The likely range covers two things: luck in who leaves, and how far this version's past forecasts of the same window missed by more than luck, never taken as less than 10%. Test windows that overlap say the same thing twice, so with few that do not the range is wider. It should hold the truth 8 times in 10. The page lists the clients who move the forecast most, and shows how earlier forecasts compared with what happened. When one client brings in 30% of the money or more, no range is right for both outcomes: the page warns, names the client, and gives two figures, one if they stay and one if they leave. When another client brings in as much of the rest, it is named as well. Without dates, a money column or learned windows, it says which is missing and where to fix it.
 
 ### 9.4 Actions
 
-- **FR-93** An action has a client, a type (Call the client, Book a service review, Offer an early renewal, Fix open service issues, Review the price), a note, an owner and a due date. It remembers the chance and version when it was made.
-- **FR-94** Finishing one asks what happened: stayed, left, or too early to say. That answer is a note. "Did it work?" uses the client's own data instead, because people remember their successes.
+- **FR-93** An action has a client, a type (Call the client, Book a service review, Offer an early renewal, Fix open service issues, Review the price), a note, an owner and a due date. It remembers the chance and version when it was made. While it is open it can be changed, or removed when it was a mistake. Nobody can save over a change that they have not seen.
+- **FR-94** Finishing one asks what happened: stayed, left, or too early to say. It also asks for the day of the contact, which may be before the day somebody writes it down. That answer is a note. "Did it work?" uses the client's own data instead, because people remember their successes, and counts from the day of the contact. Finishing can be repeated to change either.
 - **FR-95** Someone being contacted because of a score changes what happens next, which could mislead the next training. Finished actions are recorded against the reference dates, and the version page notes when more than 10% of its training rows had an action.
 
 #### Did it work?
 
 - **FR-145** Each finished contact is compared with up to three similar clients: scored in the same run by the same version, with a close chance, and not contacted by then. Both sides are checked on the same day, 14 days after the contact, and followed for the question's window from there. Everyone compared was still a client on that day, and nobody can have known by then that they would leave. When a client first has a leaving day in one copy of the data, people may have known since the copy before, and a contact from before the oldest copy is not counted. Hardly anybody calls a client who has given notice, so beside those any contact would seem to help. Someone contacted later still counts as not contacted, because leaving them out would remove clients who had stayed and flatter the result. A similar client with a slightly smaller chance counts for a little more, or calling the riskiest first would look as if it made them leave. One client who stands beside many contacts still counts as one client when the likely range is worked out.
-- **FR-146** The page gives four answers and no others: contact is **linked to more staying**, **linked to more leaving**, **no clear difference**, or **too early to say**. The last is used under 30 contacts, or when under 10 are known to have left on the two sides together. The difference always has a likely range, and an answer is only given when the range does not cross zero. The ranges of the kinds of contact are wide enough for all of them to hold together. Looked at every month, luck gives an answer sooner or later, so emails and reports mention one only when two months in a row say the same. Contacts that could not be used are counted by reason. The words are "linked to", with one sentence on why this is not proof.
+- **FR-146** The page gives four answers and no others: contact is **linked to more staying**, **linked to more leaving**, **no clear difference**, or **too early to say**. The last is used under 30 contacts, or when under 10 are known to have left on the two sides together. The difference always has a likely range, and an answer is only given when the range does not cross zero. The ranges of the kinds of contact are wide enough for all of them to hold together. Looked at every month, luck gives an answer sooner or later, so emails and reports mention one only when two months in a row say the same. Contacts that could not be used are counted by reason. The words are "linked to", with one sentence on why this is not proof. When the main table is copied less than once a week, the page suggests copying more often, with a link to the source: between two copies nobody can tell when it became known that a client would leave, so a real difference is often missed. Nothing changes by itself.
 
 #### One client over time
 
@@ -642,7 +642,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 - **FR-96** **Did past scores come true?** Once a run is old enough for its window to have passed, its scores are compared with what happened: how many were expected, how many left, and how many marked high risk did.
 - **FR-97** **Has the data changed?** Today's facts are compared with the training data by population stability index. Under 0.1 is **Steady**, 0.1 to 0.25 is **Shifting**, 0.25 and over is **Changed**. Blanks count as a group of their own, but not those from before a table began. With few records, now or in training, a change that luck alone could make is **Steady** too.
-- **FR-98** Retraining rules: suggest a new version when a change score reaches 0.25, or when the live version is 90 days old. Both can be changed. ChurnGrid may train the suggestion itself, and tells someone it is ready.
+- **FR-98** Retraining rules: suggest a new version when a change score reaches 0.25, or when the live version is 90 days old. Both can be changed. A change score counts only once the live version is 30 days old: clients get older every month, and a version trained sooner would learn from nearly the same data. ChurnGrid may train the suggestion itself, and tells someone it is ready. It does so at most once in 30 days, with the methods of the live version, and never within a week of a training that failed, or within 30 days of one that somebody stopped. A suggestion is never put live by ChurnGrid. The checks run once a day after a scoring run, when another version goes live, and whenever someone asks.
 - **FR-99** Comparing two versions shows what would change for today's records, what each relies on, and how each did in its test. If they were tested on different months, the page warns that small differences mean little, and offers to test the older one again on the newer months.
 
 ### 9.6 Data health
@@ -875,7 +875,8 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `single_scores` | Scores asked for one at a time, with route and time taken, and whether its values were sent. Split by month |
 | `batches` | Files of records, and records sent together: how many, how it ended and when they are deleted. The records and their scores are in storage |
 | `retries` | Fingerprints of requests with an `Idempotency-Key`, and what each made. Kept for 24 hours |
-| `actions` | Follow-ups and what happened |
+| `actions` | Follow-ups, the score each was made for, the day of the contact and what happened |
+| `watches` | For each question the last forecast, change check, look at past scores and "Did it work?", with the run and version it was about |
 | `digests`, `digest_people`, `digest_sends` | Weekly digest settings, which person gets which manager's list, and what was sent to whom. No contents |
 | `reports` | Monthly reports: month, address, fingerprint, version, who made it, and when a record was erased from it |
 | `api_keys`, `webhooks`, `webhook_calls` | Outside access. Keys as hashes, secrets and addresses sealed |
@@ -1036,7 +1037,7 @@ Errors all have one shape (RFC 9457, `application/problem+json`):
 | `run.finished` | A scoring run finishes |
 | `model.live` | A version goes live |
 | `source.drift` | A source changes shape |
-| `model.suggested` | Monitoring suggests a new version |
+| `model.suggested` | A version that ChurnGrid suggests is trained |
 
 A webhook has one address and any of these events. A workspace can have 20.
 
@@ -1215,12 +1216,13 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | Uploaded files | 24 hours | Fixed | Only the resulting copy stays |
 | Records scored together, or from a file | 7 days | Fixed | Sooner when somebody deletes them |
 | Answers to HubSpot | 4 days | Fixed | For a repeat of the same request (FR-136) |
+| Actions, and what monitoring found last | As long as the question is there | Fixed | Needed for "Did it work?". Erasure covers both (FR-153) |
 | Backups | 35 days | Set for each installation | Erased records leave backups when they expire |
 
 - **FR-152** **Export.** Everything held about one record: rows, related rows, scores, reasons and actions, as JSON.
 - **FR-153** **Erasure.** Someone types the ID to confirm. ChurnGrid then:
   1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased";
-  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, names in actions, its links by name in every map version, kept Jev answers and lookups, kept answers to HubSpot, and what other systems sent about it since the last copy;
+  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, actions with their notes, what monitoring found last, its links by name in every map version, kept Jev answers and lookups, kept answers to HubSpot, and what other systems sent about it since the last copy;
   3. adds a keyed hash of its ID to a blocked list, so that neither the next sync nor another system brings it back;
   4. lists the versions that learned from it;
   5. records the request with a reference and counts, and no name.
