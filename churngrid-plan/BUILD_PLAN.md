@@ -898,10 +898,11 @@ Every object is encrypted by ChurnGrid with the organisation's own key before it
 
 ### 13.1 Public API
 
-Base address `https://api.churngrid.example`. A key goes in `Authorization: Bearer cg_…` and works in one workspace only.
+Base address: the installation's own address, which is `https://api.churngrid.example` when it is hosted. A key goes in `Authorization: Bearer cg_…` and works in one workspace only.
 
 | Method | Path | Does | Needs |
 |---|---|---|---|
+| GET | `/v1/key` | What this key can do, and when it ends | Any key |
 | POST | `/v1/goals/{goal}/scores` | Score one record now, with reasons | `scores:write` |
 | POST | `/v1/goals/{goal}/batches` | Score up to 100,000 records in the background | `scores:write` |
 | GET | `/v1/goals/{goal}/scores/{record_id}` | The latest score for a record | `scores:read` |
@@ -975,6 +976,7 @@ Errors all have one shape (RFC 9457, `application/problem+json`):
 | 403 | The key does not have this permission |
 | 404 | Not in this workspace. The same answer whether or not it exists elsewhere |
 | 409 | No live version, or a reused idempotency key |
+| 413 | Too much was sent at once |
 | 422 | A field is wrong. Each is listed |
 | 429 | Over 600 requests a minute. `Retry-After` says how long to wait |
 

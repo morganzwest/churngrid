@@ -1,6 +1,6 @@
 /* State, tenancy, versions, permissions, the audit chain, and the simulated history of each workspace. */
 'use strict';
-const DAY = 864e5, VERSION = 10;
+const DAY = 864e5, VERSION = 11;
 const ROLES = ['Owner', 'Admin', 'Analyst', 'Account manager', 'Viewer'];
 /* The same matrix as BUILD_PLAN section 5.2 */
 const PERMS = {
@@ -159,7 +159,7 @@ const SEEDS = {
     act(0, { play: 'Book a service review', due: now + 2, note: 'Three slow fixes in a row. Bring the service lead.' }); act(2, { owner: 'Marta Ilves', status: 'doing', due: now + 1 }); act(5, { owner: 'Tom Ashdown', due: now - 3, at: T(12) }); act(40, { status: 'done', outcome: 'stayed', due: now - 20, at: T(34), note: 'Renewed for 12 months.' }); act(52, { status: 'done', outcome: 'stayed', owner: 'Marta Ilves', due: now - 18, at: T(30) });
     for (const a of past) w.actions.push({ id: 'ACT-' + (101 + w.actions.length), ...a });
     const monday = now - (new Date(now * DAY).getUTCDay() + 6) % 7; Object.assign(w.digest, { on: true, sent: [21, 14, 7, 0].map(d => ({ at: (monday - d) * DAY + 8 * 36e5, n: 2, kind: 'Weekly' })).filter(x => x.at < Date.now()).reverse() }); audit('digest.on', 'Weekly digest switched on, Mondays at 08:00', { at: T(26), by: 'Alex Marlow' }, w);
-    w.keys.push({ id: uid('key'), name: 'CRM nightly job', prefix: 'cg_demo_7Kq2', scopes: ['scores:write', 'scores:read'], at: T(100), by: 'Alex Marlow', used: T(0.4), status: 'Active', expires: now + 265 }); w.hooks.push({ id: uid('wh'), url: 'https://crm.harbour.example/hooks/churngrid', event: 'score.high', status: 'Active', sent: 14 });
+    w.keys.push({ id: uid('key'), name: 'CRM nightly job', prefix: 'cg_demo_7Kq2', scopes: ['scores:write', 'scores:read'], at: T(100), by: 'Alex Marlow', used: T(0.4), status: 'Active', days: 365, expires: now + 265, from: '' }); w.hooks.push({ id: uid('wh'), url: 'https://crm.harbour.example/hooks/churngrid', events: ['score.high', 'run.finished'], status: 'Active', calls: [{ at: Date.now() - 5 * 36e5, type: 'run.finished', said: 'Answered 200' }, { at: Date.now() - 5 * 36e5, type: 'score.high', said: 'Answered 200', tries: 2 }, { at: T(1), type: 'score.high', said: 'Answered 200' }] });
     notify('source', 'Support desk export has stopped syncing', 'A column was renamed. Scores still use the last good copy.', 'source:' + s3.id, { at: T(0.3) }, w); notify('model', 'Version 3 is ready to check', 'Trained by Jon Feld. It reads ticket notes with Jev.', 'version:3', { at: T(3) }, w); notify('scores', 'Clients scored', `${last(w.runs).high} are high risk.`, 'overview', { at: Date.now() - 5 * 36e5, read: true }, w);
     w.hooks.length && await SEEDS.deals(w, say);
   },
