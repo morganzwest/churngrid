@@ -867,7 +867,8 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `promotions` | Each request, approval, refusal, go-live and rollback, with reasons |
 | `runs` | Scoring runs: version, data date, counts by band, value at risk, what each fact is called, and which files belong to it |
 | `scores` | One row for each record in each run, with chance, band, value and its strongest reasons. Split by month. Every reason is in the file of the run |
-| `single_scores` | Scores asked for one at a time, with route and time taken. Split by month |
+| `single_scores` | Scores asked for one at a time, with route and time taken, and whether its values were sent. Split by month |
+| `retries` | Fingerprints of requests with an `Idempotency-Key`, and what each made. Kept for 24 hours |
 | `actions` | Follow-ups and what happened |
 | `digests`, `digest_people`, `digest_sends` | Weekly digest settings, which person gets which manager's list, and what was sent to whom. No contents |
 | `reports` | Monthly reports: month, address, fingerprint, version, who made it, and when a record was erased from it |
@@ -939,6 +940,8 @@ Or send a record ChurnGrid has never seen:
 }
 ```
 
+A table that is left out of `related` has no rows. One that is sent as `null` could not be matched, so its facts are unknown (FR-119). A request can be up to 1 MB.
+
 The answer has the same shape either way:
 
 ```json
@@ -964,7 +967,7 @@ The answer has the same shape either way:
 }
 ```
 
-The latest score of a record has this shape too. When it comes from a scoring run, `run_id` names the run, `score_id` is null and `took_ms` is left out.
+The latest score of a record has this shape too. When it comes from a scoring run, `run_id` names the run, `score_id` is null and `took_ms` is left out. Values that somebody sent about a record are scored and kept, but they only count as its latest score while ChurnGrid knows nothing else about it.
 
 - **FR-120** The five strongest reasons are sent. `?reasons=all` sends every one, and together with `starting_point` they add up to `probability`, but for rounding. `chances` holds the chance within each window the version learned, and is left out if it learned none.
 - **FR-121** An `Idempotency-Key` makes a retry safe for 24 hours: the same key and request give the same answer, and the same key with a different request gives 409.
