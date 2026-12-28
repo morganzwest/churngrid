@@ -500,7 +500,7 @@
   const FEW = [[0, 1.28], [1 / 12, 1.356], [1 / 6, 1.44], [1 / 4, 1.533], [1 / 3, 1.638], [1 / 2, 1.886], [1, 3.078]];
   function missBy(cuts, days) {
     const c = cuts.filter(c => c.exp >= 3); if (!c.length) return { miss: 0.1, wide: 0.128 };
-    const miss = Math.sqrt(Math.max(0, mean(c.map(c => ((c.act - c.exp) ** 2 - c.exp) / c.exp ** 2)))), at = c.map(c => c.asOf), v = 1 / ((Math.max(...at) - Math.min(...at)) / days + 1), i = FEW.findIndex((p, i) => i && v <= p[0]), [x0, y0] = FEW[i - 1], [x1, y1] = FEW[i];
+    const miss = Math.sqrt(Math.max(0, mean(c.map(c => ((c.act - c.exp) ** 2 - c.exp) / c.exp ** 2)))), at = c.map(c => c.asOf), v = 1 / Math.min(c.length, (Math.max(...at) - Math.min(...at)) / days + 1), i = FEW.findIndex((p, i) => i && v <= p[0]), [x0, y0] = FEW[i - 1], [x1, y1] = FEW[i];
     return { miss: Math.max(0.1, miss), wide: Math.max(0.128, miss * (y0 + (y1 - y0) * (v - x0) / (x1 - x0))) };
   }
   /* list: [{money, ch}], timing: how each window did. The range covers luck and past misses, and holds 8 times in 10. A month alone is
@@ -514,10 +514,11 @@
   /* ---------- did contact help? each contacted record against similar ones nobody contacted ----------
      Both are checked on the same day, two weeks after the contact, and followed from there. Everyone compared was still a client on that day,
      and whoever had not been contacted by then counts as not contacted, even if somebody called them later. Leaving out the ones called later
-     would quietly remove clients who had stayed, and make the contact look better than it was. */
+     would quietly remove clients who had stayed, and make the contact look better than it was. The product also leaves out, on both sides,
+     whoever may already have been known to be leaving by the copies of that time. There is only one copy here, so `leaving` stays at none. */
   const IMPACT = { minContacted: 30, minLeft: 10, near: 0.35, each: 3, stale: 45, settle: 14 }, lg = p => Math.log(Math.max(1e-4, p) / (1 - Math.min(0.9999, p)));
   function impact(acts, hist, left, horizon, now) {
-    const skip = { early: 0, unscored: 0, gone: 0, alone: 0, repeat: 0 }, by = new Map(), runs = new Map(), used = {}, out = [];
+    const skip = { early: 0, unscored: 0, gone: 0, leaving: 0, alone: 0, repeat: 0 }, by = new Map(), runs = new Map(), used = {}, out = [];
     for (const a of acts) (by.get(a.id) || by.set(a.id, []).get(a.id)).push(a.at);
     for (const id in hist) for (const h of hist[id]) (runs.get(h.asOf) || runs.set(h.asOf, []).get(h.asOf)).push({ id, p: h.p, v: h.v });
     const dates = [...runs.keys()].sort((a, b) => b - a), gone = (id, d) => { const l = left.get(id); return l !== null && l !== undefined && l <= d; };
@@ -536,10 +537,10 @@
   function effect(rows, answers = 1) {
     const n = rows.length; if (!n) return { n: 0, verdict: 'few' };
     // A similar one with a slightly smaller chance counts for a little more, or calling the riskiest first would look as if it made them leave
-    const S = rows.flatMap(r => r.sim.map(x => ({ id: x.id, y: x.y, w: r.p / x.p / r.sim.length / n }))), sum = (l, f) => l.reduce((s, x) => s + f(x), 0), t = mean(rows.map(r => r.y)), c = sum(S, x => x.w * x.y), all = sum(S, x => x.w);
+    const S = rows.flatMap(r => r.sim.map(x => ({ id: x.id, y: x.y, w: Math.max(1e-4, r.p) / Math.max(1e-4, x.p) / r.sim.length / n }))), sum = (l, f) => l.reduce((s, x) => s + f(x), 0), t = mean(rows.map(r => r.y)), found = sum(S, x => x.w * x.y), c = Math.min(1, found), all = sum(S, x => x.w);
     // One client can stand beside many contacts, so what it adds is taken together. One more on each side, or nobody leaving would seem certain
-    const part = {}, add = (id, v) => { part[id] = (part[id] || 0) + v; }; rows.forEach(r => add(r.id, (t - r.y) / n)); S.forEach(x => add(x.id, (x.y - c / all) * x.w));
-    const wide = quantile(1 - 0.025 / answers) * Math.sqrt(sum(Object.values(part), v => v * v) + 1 / n ** 2 + sum(S, x => x.w ** 2) / n), lo = Math.max(-1, c - t - wide), hi = Math.min(1, c - t + wide), few = n < IMPACT.minContacted || (t + c) * n < IMPACT.minLeft; return { n, left: rows.reduce((s, r) => s + r.y, 0), t, c, before: mean(rows.map(r => r.p)), cBefore: mean(rows.map(r => r.cp)), diff: c - t, lo, hi, verdict: few ? 'few' : lo > 0 ? 'helped' : hi < 0 ? 'worse' : 'unclear' };
+    const part = {}, add = (id, v) => { part[id] = (part[id] || 0) + v; }; rows.forEach(r => add(r.id, (t - r.y) / n)); S.forEach(x => add(x.id, (x.y - found / all) * x.w));
+    const wide = quantile(1 - 0.025 / answers) * Math.sqrt(sum(Object.values(part), v => v * v) + 1 / n ** 2 + sum(S, x => x.w ** 2) / n), lo = Math.max(-1, c - t - wide), hi = Math.min(1, c - t + wide), few = n < IMPACT.minContacted || (t + c) * n < IMPACT.minLeft - 1e-9; return { n, left: rows.reduce((s, r) => s + r.y, 0), t, c, before: mean(rows.map(r => r.p)), cBefore: mean(rows.map(r => r.cp)), diff: c - t, lo, hi, verdict: few ? 'few' : lo > 0 ? 'helped' : hi < 0 ? 'worse' : 'unclear' };
   }
 
   const shift = (c, z, rate) => { let lo = -8, hi = 8; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; mean(z.map(v => sig(c.a * v + c.b + m))) > rate ? hi = m : lo = m; } return { a: c.a, b: c.b + Math.max(-1.5, Math.min(1.5, lo)) }; };
