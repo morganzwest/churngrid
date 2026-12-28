@@ -351,7 +351,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 
 - **FR-10** Only an Owner can make or remove another Owner. The last Owner cannot leave, be removed, suspended or given another role.
 - **FR-11** Invitations last 7 days, work once and are tied to the invited address.
-- **FR-12** Removing or suspending someone ends all their sessions at once.
+- **FR-12** Removing or suspending someone ends all their sessions at once. Where a directory does it to somebody who also belongs to another organisation, only the sessions that its own company sign-on made end, and the others open nothing of it any more.
 
 ### 5.3 Signing in
 
@@ -372,8 +372,8 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 - **FR-23** A test sign-in must succeed before sign-on can be switched on. It can then be made required. Before it is required, one Owner must be named who keeps other access in case the provider fails.
 - **FR-24** Someone signing on for the first time gets the role chosen in settings, or the role in a waiting invitation: Viewer, Account manager or Analyst. Never Admin or Owner. Someone invited as one of those opens the invitation first.
 - **FR-24a** A session made by company sign-on opens only that company's organisation, and cannot change the person's password, passkeys or second step. When it is asked to prove itself again (FR-18), it goes back to the provider, which must have asked the person to sign in within the last five minutes.
-- **FR-25** SCIM 2.0 at `/scim/v2/Users` and `/scim/v2/Groups`, following RFC 7643 and 7644, with filters on `userName` and `externalId`, paging and PATCH. Tokens begin `scim_`, are stored as hashes and at most two are active, so that they can be replaced without a gap.
-- **FR-26** Each directory group maps to a role, never Owner. `active: false` suspends the person and ends their sessions. SCIM can neither change nor remove an Owner, and answers 403.
+- **FR-25** SCIM 2.0 at `/scim/v2/Users` and `/scim/v2/Groups`, following RFC 7643 and 7644, with filters on `userName`, `externalId` and a group's name, paging and PATCH. No bulk changes, sorting or searches by POST, and it says so. The user name is the email address. A directory reaches only people whose address is in a domain its organisation has proved: anyone else is not there. Tokens begin `scim_`, are stored as hashes and at most two are active, so that they can be replaced without a gap.
+- **FR-26** Each directory group maps to a role, never Owner. Somebody in several gets the strongest, and somebody who leaves them all gets the role for a first sign-in. While a directory is connected, a role that a group gave is changed in the directory. `active: false` suspends the person and ends their sessions. SCIM can neither change nor remove an Owner, and answers 403. Its changes stay in its own organisation: it renames an account, or gives it another address, only when that account belongs to no other. A new address also needs a role that the directory could have given, and it ends every way in that the account had: password, passkeys, second step and links. So does removing somebody who belongs to no other organisation. Of somebody it added, a directory is told no name that it did not give. At most two of its requests are worked on at once, and after too many the answer is 429 with the time to wait.
 - **FR-27** Every one of these events is in the organisation's audit trail, with "Directory" or the person as the actor.
 
 ### 5.5 Workspaces and questions
@@ -846,7 +846,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `organisations`, `workspaces` | Names, region, sign-in rules, second-approval switch, retention |
 | `users`, `sign_ups`, `links`, `mails`, `tries`, `sessions`, `authenticators`, `recovery_codes`, `trusted_devices`, `passkeys`, `challenges` | Identity. Not tenant tables. Read only by `packages/auth` |
 | `members`, `invitations` | Who belongs, with which role, and where it came from (invited, SSO, SCIM) |
-| `sso_connections`, `domains`, `scim_tokens`, `scim_groups` | Company sign-on and directory |
+| `sso_connections`, `domains`, `scim_tokens`, `scim_groups`, `scim_group_members` | Company sign-on and directory |
 | `sign_ons` | Company sign-ins that have been sent to the provider and not come back: ten minutes, used once |
 | `sealed_values` | Encrypted credentials: ciphertext, nonce, tag, key version |
 | `org_keys` | Each organisation's data key, wrapped by the installation's key |
