@@ -75,7 +75,7 @@ if (missing) {
   process.exit(1);
 }
 
-const env = { ...process.env, NO_COLOR: '1' };
+const env = { ...process.env, NO_COLOR: '1', CHURNGRID_TURN: 'taken' };
 const path = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
 env[path] = `${resolve('node_modules/.bin')}${delimiter}${env[path]}`;
 const started = Date.now();
@@ -109,7 +109,7 @@ const next = async (from = waiting) => {
 const lanes = Math.max(3, Math.min(5, Math.floor(availableParallelism() / 2)));
 const databases = async () => {
   if (fast) return;
-  const end = await turn('databases');
+  const end = await turn();
   await next(Object.entries(withDocker));
   end();
 };

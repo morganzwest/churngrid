@@ -1,6 +1,6 @@
 /**
  * The few servers that tests cannot do without. There is at most one of each for a checkout, whatever runs at the same
- * time, and each has little memory and one processor. They go away by themselves a few minutes after the last test.
+ * time, and each has little memory and one processor. They go away by themselves a minute or so after the last test.
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -43,11 +43,11 @@ const dockerWith = (input: string, ...args: string[]) =>
   });
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** Ends the container once nobody has been connected to `port` for three minutes. */
+/** Ends the container once nobody has been connected to `port` for a minute. */
 const untilUnused = (command: string, port: number) => `${command} &
 server=$! idle=0
 trap 'kill $server; exit' TERM INT
-while kill -0 $server 2>/dev/null && [ $idle -lt 12 ]; do
+while kill -0 $server 2>/dev/null && [ $idle -lt 4 ]; do
   sleep 15 & wait $!
   if cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -q ':${port.toString(16).toUpperCase().padStart(4, '0')} [0-9A-F]*:[0-9A-F]* 01 '
   then idle=0; else idle=$((idle + 1)); fi
@@ -57,6 +57,8 @@ interface Wanted {
   name: string;
   image: string;
   memory: string;
+  /** How much of a processor, if not all of one. */
+  processor?: string;
   options: string[];
   command: string;
   /** Whose connections keep it alive. */
@@ -78,7 +80,7 @@ async function shared(w: Wanted): Promise<number> {
       continue;
     }
     // Somebody else may start it at the same moment. The name is only free for one of them
-    const limits = ['--memory', w.memory, '--memory-swap', w.memory, '--cpus', '1'];
+    const limits = ['--memory', w.memory, '--memory-swap', w.memory, '--cpus', w.processor ?? '1'];
     const started = await docker(
       ...['run', '--detach', '--rm', '--name', w.name, ...limits, ...w.options],
       ...['--entrypoint', 'sh', w.image, '-c', untilUnused(w.command, w.watch)],
@@ -228,6 +230,8 @@ export async function objectServer(): Promise<number> {
     name: named('objects'),
     image: OBJECTS,
     memory: '224m',
+    // It is busy with itself even when nobody asks it anything
+    processor: '0.5',
     options: [
       '--network',
       `container:${DATABASE}`,

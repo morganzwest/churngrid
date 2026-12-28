@@ -7,7 +7,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: true,
-  workers: process.env.CI ? 2 : 6,
+  workers: process.env.CI ? 2 : 4,
   reporter: 'line',
   forbidOnly: Boolean(process.env.CI),
   use: {

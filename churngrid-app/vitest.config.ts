@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     // They share one small database server, so more at once would only wait for each other
     maxWorkers: 3,
+    globalSetup: 'scripts/test-turn.mjs',
     // Its server needs 2 GB, so it has a command of its own: `pnpm check:sqlserver`
     exclude: [...configDefaults.exclude, ...(process.env.SQL_SERVER ? [] : ['**/sqlserver.test.ts'])],
     // SPEED=on measures against the limits of the plan instead, on a quiet machine

@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { turn } from './turn.mjs';
 
-await turn('databases');
-const env = { ...process.env, SQL_SERVER: '1' };
+await turn();
+const env = { ...process.env, SQL_SERVER: '1', CHURNGRID_TURN: 'taken' };
 const child = spawn('pnpm vitest run packages/sources/test/sqlserver.test.ts', { shell: true, stdio: 'inherit', env });
 child.on('close', (status) => process.exit(status ?? 1));

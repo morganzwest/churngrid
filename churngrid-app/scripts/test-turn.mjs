@@ -1,0 +1,12 @@
+// Tests that use Docker wait for their turn before they begin, and give it back after the last one
+import { turn } from './turn.mjs';
+
+const WITHOUT_DOCKER = /^(\.\/)?packages\/(contract|tokens|egress|ui|testing)\b/;
+
+export default async () => {
+  // `pnpm check` holds the turn for all the suites it runs
+  if (process.env.CHURNGRID_TURN) return;
+  const asked = process.argv.slice(2).filter((word) => /^(\.\/)?(packages|apps)\//.test(word.replaceAll('\\', '/')));
+  if (asked.length > 0 && asked.every((word) => WITHOUT_DOCKER.test(word.replaceAll('\\', '/')))) return;
+  return turn();
+};
