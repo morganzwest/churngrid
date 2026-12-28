@@ -22,5 +22,14 @@ export const momentHere = (at: string) =>
     minute: '2-digit',
     timeZone: 'Europe/London',
   });
+/** A date without a time is the same day for every reader. */
 export const day = (at: string) =>
-  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  new Date(at).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    ...(at.length === 10 ? { timeZone: 'UTC' } : {}),
+  });
+/** "June 2026", for a day with no time. */
+export const month = (at: string) =>
+  new Date(at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });

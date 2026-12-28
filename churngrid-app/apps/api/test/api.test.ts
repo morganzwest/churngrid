@@ -5,6 +5,7 @@ import { can, newId, ROLES } from '@churngrid/contract';
 import type { Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
+import { GoingLive, Models } from '@churngrid/models';
 import { Recipes } from '@churngrid/recipes';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
@@ -45,6 +46,8 @@ const services = () => {
     recipes: new Recipes(parts),
     // Nothing here gets as far as the way out
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
+    models: new Models(parts),
+    goingLive: new GoingLive(parts, async () => {}),
   };
 };
 let n = 0;
@@ -354,6 +357,20 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/recipe/versions': 'read',
       'GET /workspaces/:workspace/recipe/versions/one': 'read',
       'POST /workspaces/:workspace/recipe/restore': 'build',
+      'GET /workspaces/:workspace/train': 'read',
+      'POST /workspaces/:workspace/train/check': 'read',
+      'POST /workspaces/:workspace/train/check-again': 'build',
+      'POST /workspaces/:workspace/train/leave-out': 'build',
+      'POST /workspaces/:workspace/train': 'build',
+      'POST /workspaces/:workspace/train/cancel': 'build',
+      'GET /workspaces/:workspace/training': 'read',
+      'GET /workspaces/:workspace/versions': 'read',
+      'GET /workspaces/:workspace/versions/one': 'read',
+      'POST /workspaces/:workspace/versions/live': 'promote',
+      'POST /workspaces/:workspace/versions/approve': 'promote',
+      'POST /workspaces/:workspace/versions/refuse': 'promote',
+      'POST /workspaces/:workspace/versions/withdraw': 'promote',
+      'POST /workspaces/:workspace/versions/approval': 'config',
       'GET /workspaces/:workspace/sources': 'read',
       'GET /workspaces/:workspace/sources/one': 'read',
       'POST /workspaces/:workspace/sources': 'build',
@@ -418,6 +435,15 @@ describe('every route in an organisation', () => {
     const route = 'GET /workspaces/:workspace/audit';
     expect((await call(route, mine.org, mine.headers, {}, mine.workspace)).status).toBe(200);
     expect((await call(route, theirs.org, theirs.headers, {}, mine.workspace)).status).toBe(404);
+  });
+  it('asks again before versions go live without a second person', async () => {
+    const { headers, org, workspace } = await person();
+    const at = `/api/organisations/${org}/workspaces/${workspace}/versions/approval`;
+    await t.asAdmin((admin) => admin`update churngrid.sessions set proved_at = now() - interval '11 minutes'`);
+    expect((await post(at, { on: true }, headers)).status).toBe(200);
+    const answer = await post(at, { on: false }, headers);
+    expect(answer.status).toBe(403);
+    expect((await json(answer)).type).toMatch(/confirm-it-is-you$/);
   });
   it('asks again before a key is made or replaced', async () => {
     const { headers, org, workspace } = await person();

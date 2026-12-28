@@ -350,6 +350,31 @@ describe('sharing', () => {
     await expect.poll(() => order.length, { timeout: 10_000 }).toBe(13);
     expect(most).toBe(2);
   });
+  it('one organisation trains one version at a time, and does its other work meanwhile', async () => {
+    let now = 0;
+    let most = 0;
+    let beside = false;
+    const train: Handler = {
+      async run() {
+        most = Math.max(most, ++now);
+        await wait(150);
+        now--;
+        return {};
+      },
+    };
+    const check: Handler = {
+      async run() {
+        beside ||= now > 0;
+        return {};
+      },
+    };
+    const trainings = [await add('train'), await add('train'), await add('train')];
+    await add('check');
+    work({ train, check }, { atOnce: 4, share: 2 });
+    for (const id of trainings) await ends(id, 'done');
+    expect(most).toBe(1);
+    expect(beside).toBe(true);
+  });
 });
 
 describe('schedules', () => {

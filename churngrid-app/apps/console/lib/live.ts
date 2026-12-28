@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ask, Refused } from './ask.ts';
 
 /** A page that is read again while work goes on, and after each change that somebody makes on it. */
-export function useLive<T extends { working: unknown }>(path: string) {
+export function useLive<T extends object>(path: string) {
   const [page, setPage] = useState<T>();
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState('');
@@ -29,7 +29,7 @@ export function useLive<T extends { working: unknown }>(path: string) {
   useEffect(() => {
     read();
   }, [read]);
-  const working = Boolean(page?.working);
+  const working = Boolean(page && 'working' in page && page.working);
   useEffect(() => {
     if (!working) return;
     const again = setInterval(read, 1500);

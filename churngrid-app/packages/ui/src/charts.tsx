@@ -319,3 +319,21 @@ export function Reasons(props: {
     </div>
   );
 }
+
+/** Amounts of the same kind, the largest first, each with its name in full. */
+export function Bars(props: { items: readonly { name: string; value: number }[]; write: (value: number) => string }) {
+  const most = Math.max(...props.items.map((i) => i.value)) || 1;
+  return (
+    <ul className="hbars">
+      {props.items.map((i) => (
+        <li key={i.name}>
+          <span className="wrap">{i.name}</span>
+          <span className="b" aria-hidden="true">
+            <i style={{ width: `${(100 * i.value) / most}%` }} />
+          </span>
+          <span className="v">{props.write(i.value)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}

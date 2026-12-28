@@ -38,6 +38,24 @@ describe('a tenant', () => {
     expect(mine.map((rows) => rows.length)).toEqual([1, 1]);
     expect(mine[0]?.[0]?.name).toBe('Harbour IT Support');
   });
+  it('sees one moment when it asks for that, and changes nothing', async () => {
+    const rename = (name: string) => t.db.withTenant(harbour, (tx) => tx.update(schema.workspaces).set({ name }));
+    const names = (oneMoment: boolean, name: string) =>
+      t.db.withTenant(
+        harbour,
+        async (tx) => {
+          const [first] = await tx.select().from(schema.workspaces);
+          await rename(name);
+          const [second] = await tx.select().from(schema.workspaces);
+          return first?.name === second?.name;
+        },
+        { oneMoment },
+      );
+    expect(await names(true, 'Ireland')).toBe(true);
+    expect(await names(false, 'Wales')).toBe(false);
+    const change = t.db.withTenant(harbour, (tx) => tx.delete(schema.workspaces), { oneMoment: true });
+    expect(await code(change)).toBe('25006');
+  });
   it('cannot read, change, delete or add another’s, even when asking by ID', async () => {
     await t.db.withTenant(harbour, async (tx) => {
       expect(await tx.select().from(schema.workspaces).where(eq(schema.workspaces.id, tidewell.workspaceId))).toEqual(

@@ -187,6 +187,8 @@ def test_a_job_does_not_see_our_settings(serve) -> None:
     [event] = ask(serve(app("environment")))
     assert "A_SECRET" not in event["result"]
     assert "POLARS_MAX_THREADS" in event["result"]
+    # Windows does not always have time to say which processor it runs on, and Polars has to know
+    assert ("PROCESSOR_ARCHITECTURE" in event["result"]) == (sys.platform == "win32")
 
 
 def test_says_what_a_job_is_busy_with(serve) -> None:

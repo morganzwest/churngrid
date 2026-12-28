@@ -36,12 +36,22 @@ export function spread(copies: Copy[]): Copy[] {
 /** Tables that a map takes rows from, the main one first. */
 export const tablesOf = (map: DataMap) => [map.main, ...map.joins.filter((j) => j.on).map((j) => j.table)];
 
+interface Form {
+  goal: string;
+  map: DataMap;
+  mapNumber: number;
+  recipe: Recipe;
+}
 /** Everything the engine needs to prepare facts: for training, for everyone and for a preview (FR-60). */
-export async function prepared(
+export const prepared = async (o: Pick<Parts, 'db' | 'store'>, tenant: Workspace, form: Form): Promise<Prepared> =>
+  (await gathered(o, tenant, form)).data;
+
+/** The same, and which copies it is made of, for whoever has to say so later (FR-63). */
+export async function gathered(
   o: Pick<Parts, 'db' | 'store'>,
   tenant: Workspace,
-  form: { goal: string; map: DataMap; mapNumber: number; recipe: Recipe },
-): Promise<Prepared> {
+  form: Form,
+): Promise<{ data: Prepared; copies: { table: string; copies: Copy[] }[] }> {
   const { map, recipe } = form;
   const { horizon, tables, names } = await o.db.withTenant(tenant, async (tx) => ({
     horizon: (await goal(tx, form.goal)).question.horizon,
@@ -56,7 +66,7 @@ export async function prepared(
     passes.set(place, known);
     return known;
   };
-  return {
+  const data = {
     today: dayOf(new Date()),
     horizon,
     map,
@@ -74,6 +84,7 @@ export async function prepared(
       })),
     ),
   };
+  return { data, copies: tables.map(({ table, copies }) => ({ table, copies })) };
 }
 
 async function copiesFor(tx: Tx, map: DataMap) {

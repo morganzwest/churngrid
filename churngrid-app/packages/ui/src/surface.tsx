@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { CircleAlert, CircleCheck, type Icon, Info, TriangleAlert } from './icons.tsx';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'acc';
@@ -44,12 +44,18 @@ export function Card(props: {
 }
 
 /** Colour never stands alone: a badge always has words, and usually an icon. */
-export function Badge(props: { tone?: Tone; icon?: Icon; children: ReactNode }) {
+export function Badge(props: {
+  tone?: Tone;
+  icon?: Icon;
+  /** Shows only the icon, whose shape then has to say it. The words are still read out. */
+  only?: boolean;
+  children: ReactNode;
+}) {
   const Icon = props.icon;
   return (
-    <span className={props.tone ? `badge ${props.tone}` : 'badge'}>
+    <span className={['badge', props.tone, props.only && 'only'].filter(Boolean).join(' ')}>
       {Icon && <Icon className="ic" />}
-      {props.children}
+      {props.only ? <span className="sr">{props.children}</span> : props.children}
     </span>
   );
 }
@@ -138,5 +144,31 @@ export function Progress(props: { percent: number; label: string }) {
     >
       <i style={{ width: `${percent}%` }} />
     </div>
+  );
+}
+
+/** What something was made from, one step after another. The last is what the page is about. */
+export function Flow(props: {
+  link: ComponentType<{ href: string; children: ReactNode }>;
+  steps: readonly { name: string; what: string; note: string; href?: string }[];
+}) {
+  const Link = props.link;
+  return (
+    <ol className="flow">
+      {props.steps.map((s, i) => {
+        const inside = (
+          <>
+            <small>{s.name}</small>
+            <strong>{s.what}</strong>
+            <small>{s.note}</small>
+          </>
+        );
+        return (
+          <li key={s.name} aria-current={i === props.steps.length - 1 ? 'step' : undefined}>
+            {s.href ? <Link href={s.href}>{inside}</Link> : <div>{inside}</div>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }

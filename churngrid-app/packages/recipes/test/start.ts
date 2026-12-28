@@ -7,12 +7,13 @@ import { startMaps } from '../../maps/test/start.ts';
 import type { Workspace } from '../../sources/test/start.ts';
 import { allWork, queueUpdate, type RecipePage, Recipes } from '../src/index.ts';
 
-export async function startRecipes() {
+/** `work` is for a package that can do more. */
+export async function startRecipes(work = allWork) {
   const engines: Awaited<ReturnType<typeof startEngine>>[] = [];
   const a = await startMaps(async ({ parts, publicKey }) => {
     const engine = await startEngine(publicKey);
     engines.push(engine);
-    return { all: allWork({ ...parts, engine: new Inside(engine.address) }), saved: queueUpdate };
+    return { all: work({ ...parts, engine: new Inside(engine.address) }), saved: queueUpdate };
   });
   const recipes = new Recipes(a.s.parts);
 

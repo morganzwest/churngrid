@@ -42,6 +42,7 @@ export const AUDIT_TYPES = [
   'model.started',
   'model.trained',
   'model.cancelled',
+  'model.failed',
   'model.requested',
   'model.approved',
   'model.refused',

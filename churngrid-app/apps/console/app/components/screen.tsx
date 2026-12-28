@@ -2,6 +2,7 @@
 import {
   addDays,
   Badge,
+  Bars,
   Button,
   Card,
   Checkbox,
@@ -18,6 +19,7 @@ import {
   Figures,
   FileDrop,
   Filters,
+  Flow,
   Head,
   KeyValues,
   LineChart,
@@ -402,6 +404,34 @@ export function Screen() {
                   valueName="Left"
                   write={(v) => String(v)}
                   data={MONTHS.map((name, i) => ({ name, value: [6, 9, 4, 11, 7, 5][i] ?? 0 }))}
+                />
+              ),
+            },
+            {
+              id: 'bars',
+              title: 'Largest first',
+              content: (
+                <Bars
+                  write={(v) => v.toFixed(1)}
+                  items={[
+                    { name: 'Months since last order', value: 6.2 },
+                    { name: 'Tickets in the last 90 days', value: 4.8 },
+                    { name: 'Late invoices', value: 1.4 },
+                  ]}
+                />
+              ),
+            },
+            {
+              id: 'flow',
+              title: 'What it came from',
+              content: (
+                <Flow
+                  link={Link}
+                  steps={[
+                    { name: 'Data map', what: 'Version 2', note: 'With the tickets', href: '/components#map' },
+                    { name: 'Recipe', what: 'Version 3', note: '14 steps on', href: '/components#recipe' },
+                    { name: 'Model', what: 'Version 4', note: 'Random forest' },
+                  ]}
                 />
               ),
             },

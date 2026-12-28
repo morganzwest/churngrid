@@ -7,14 +7,17 @@ const from = process.argv[2];
 // Ours on the left, Carbon's on the right
 const NAMES = {
   Box: 'cube',
+  Branch: 'branch',
   Calendar: 'calendar',
   Check: 'checkmark',
   ChevronDown: 'chevron--down',
   ChevronLeft: 'chevron--left',
   ChevronRight: 'chevron--right',
   ChevronsUpDown: 'chevron--sort',
+  Chip: 'chip',
   CircleAlert: 'warning',
   CircleCheck: 'checkmark--outline',
+  CircleDot: 'radio-button--checked',
   Clock: 'time',
   Code: 'code',
   Company: 'enterprise',
@@ -27,6 +30,7 @@ const NAMES = {
   FileUp: 'document--import',
   Filter: 'filter',
   Fingerprint: 'fingerprint-recognition',
+  History: 'recently-viewed',
   Info: 'information',
   Key: 'password',
   Layers: 'layers',
@@ -67,11 +71,11 @@ const path = (name) => {
   const svg = readFileSync(`${from}/${name}.svg`, 'utf8').replace(/<[^>]*fill="none"[^>]*>/g, '');
   const value = (tag, key) => Number(new RegExp(`\\b${key}="([^"]*)"`).exec(tag)?.[1] ?? 0);
   return [...svg.matchAll(/<(path|circle|rect|polygon)\b[^>]*>/g)]
-    .map(([tag, kind]) => {
+    .map(([tag, kind], i) => {
       const d = /\bd="([^"]*)"/.exec(tag)?.[1];
       if (/transform=/.test(tag)) return turned(tag, d);
       // It would start where the path before it ended
-      if (d?.startsWith('m')) throw new Error(`${name} has to be drawn by hand`);
+      if (i > 0 && d?.startsWith('m')) throw new Error(`${name} has to be drawn by hand`);
       if (kind === 'path') return d;
       if (kind === 'polygon') return `M${/points="([^"]*)"/.exec(tag)[1].trim().split(/\s+/).join(' ')}z`;
       if (kind === 'rect')

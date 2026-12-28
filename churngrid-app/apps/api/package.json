@@ -13,6 +13,7 @@
     "@churngrid/mail": "workspace:*",
     "@churngrid/maps": "workspace:*",
     "@churngrid/queue": "workspace:*",
+    "@churngrid/models": "workspace:*",
     "@churngrid/recipes": "workspace:*",
     "@churngrid/sources": "workspace:*",
     "@churngrid/storage": "workspace:*",

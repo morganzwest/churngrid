@@ -130,7 +130,7 @@ export const questionsOf = (tables: SourceTable[], column?: string) => [
   ),
 ];
 export const number = (n: number) => n.toLocaleString('en-GB');
-export const many = (n: number, word: string) => `${number(n)} ${word}${n === 1 ? '' : 's'}`;
+export const many = (n: number, word: string, words = `${word}s`) => `${number(n)} ${n === 1 ? word : words}`;
 /** A share for people. Never "0%" for something that is there, or "100%" for something that is not quite all. */
 export function share(part: number, whole: number): string {
   if (!whole || !part) return 'None';

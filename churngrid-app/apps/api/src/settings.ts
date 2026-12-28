@@ -5,6 +5,7 @@ import { Inside, isAddress, Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
 import { Maps } from '@churngrid/maps';
+import { GoingLive, Models } from '@churngrid/models';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
@@ -159,6 +160,9 @@ export function makeParts(s: Settings) {
     sources: new Sources({ db, store, vault }, copies),
     maps: new Maps({ db, store }, copies, queueUpdate),
     recipes: new Recipes({ db }),
+    models: new Models({ db, store }),
+    // Scoring everyone starts here, once there is something that does it (FR-105)
+    goingLive: new GoingLive({ db }, async () => {}),
     anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),
     reader: new Inside(s.CHURNGRID_READER),

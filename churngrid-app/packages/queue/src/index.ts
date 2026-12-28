@@ -89,7 +89,8 @@ export interface Work {
    * not repeated. `save` runs in the same transaction that marks the part as done.
    */
   stage<T extends Json>(name: string, run: () => Promise<T>, save?: (tx: Tx, value: T) => Promise<void>): Promise<T>;
-  progress(percent: number): void;
+  /** `doing` is what it is busy with, in words, for whoever waits. */
+  progress(percent: number, doing?: string): void;
 }
 export interface Handler {
   /** `save` runs in the same transaction that marks the job as done, so either both happen or neither does. */
@@ -221,11 +222,12 @@ export class Worker {
     };
 
     let percent = row.progress;
+    let doing = row.doing;
     let cancelled = false;
     const beat = setInterval(
       () => {
         db.withTenant(tenant, (tx) =>
-          change(tx, { leaseUntil: sql`now() + make_interval(secs => ${leaseSeconds})`, progress: percent }),
+          change(tx, { leaseUntil: sql`now() + make_interval(secs => ${leaseSeconds})`, progress: percent, doing }),
         ).then(
           ({ cancelAsked }) => {
             if (!cancelAsked) return;
@@ -247,8 +249,9 @@ export class Worker {
       tenant,
       refs: row.refs as Refs,
       signal,
-      progress(value) {
+      progress(value, words) {
         percent = Math.round(Math.min(100, Math.max(0, value)));
+        doing = words?.slice(0, 200) ?? doing;
       },
       async stage(name, run, save) {
         if (name in stages) return stages[name] as Awaited<ReturnType<typeof run>>;

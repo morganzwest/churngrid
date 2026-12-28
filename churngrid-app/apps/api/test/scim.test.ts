@@ -8,6 +8,7 @@ import { codeAt, stepAt } from '@churngrid/auth/totp';
 import type { Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
+import { GoingLive, Models } from '@churngrid/models';
 import { Recipes } from '@churngrid/recipes';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
@@ -54,6 +55,8 @@ beforeAll(async () => {
     recipes: new Recipes(parts),
     keys: new Keys(t.db),
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
+    models: new Models(parts),
+    goingLive: new GoingLive(parts, async () => {}),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });
   const from = { address: '203.0.113.7' };

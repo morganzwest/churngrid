@@ -1,6 +1,6 @@
 # Trying ChurnGrid
 
-This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, turning it into facts about each client, API keys and the audit trail. It takes about an hour. **ChurnGrid does not predict anything yet.** That comes next, with the same firm and the same data.
+This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, turning it into facts about each client, training a version that learns who leaves, putting it live, API keys and the audit trail. It takes about an hour and a quarter. **ChurnGrid does not score your clients yet.** It learns from those who left and shows how good it would have been. Scores come next, with the same firm and the same data.
 
 You play Marta Ellis, who runs Harbour IT Support, a made-up firm that looks after computers for about 460 small companies in the south of England.
 
@@ -97,7 +97,26 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 3. Switch a step off. Without "Join Contracts", the steps that need the contracts say that they are not used. That is a draft, like a changed data map. Save it with a note, and open "Suggested steps" at the bottom to compare or go back.
 4. Change something in the data map and save it. The recipe is made again for the new map, and keeps what you switched off and which spellings you kept apart.
 
-## 7. Files with something wrong
+## 7. Train a version
+
+1. Open **Train**. It checks the data by itself, which takes some seconds. There are 578 clients with history, 134 of whom left, and nothing gives the answer away. It also notes that the invoices and the support tickets stop in November, because step 4 brought in newer clients and not those. That does not stop you, and replacing both files with the newer ones settles it. Numbers differ a little with the names you approved in the survey.
+2. Leave the three methods ticked, write what is new, such as "First try", and press "Train". It says which method and which pass it is at. It takes about half a minute on a fast computer. Go to another page meanwhile: you are told when it is done.
+3. Open the version and read "How good is it?". Check that:
+   - Of its riskiest tenth, about 26 of 272 really left, against 6 by chance. That is 26 of the 65 there were to find. A simple rule finds about 10.
+   - Each client is counted once for every month of the test, and the page says how many different clients that was.
+   - The slider under "What can your team handle?" changes both numbers.
+4. "What drives it" should name the days since the last contract, slow first replies, late payment and a change in support tickets. **Leaving Reason** and **Status** must not be there. "Where it came from" goes back to every copy, and "Technical detail" has the measures a data scientist would ask for.
+
+**Try to break it:** use **Leaving Reason** as a fact in the data map, save, and open Train again. It says that this gives the answer away, stops training, and offers "Leave it out". Or press "Cancel" in the middle: nothing is saved but a line in the audit trail.
+
+## 8. Put it live, and go back
+
+1. Press "Put live" on version 1. It says what it replaces and asks why. A few words are enough, and they are kept with the version for everyone to read.
+2. Switch a step of the recipe off, save it, and train version 2. Put it live: before you agree, it shows how both did in their tests. Then open version 1 and press "Go back to this".
+3. In **Versions**, everything that was live is under "Going live", with who, when and why. Switch on "A second person has to approve each version", and ask to put version 2 live. It waits, and you cannot approve it yourself. Step 11 invites somebody who can.
+4. Switch that off again. It asks for a code from your authenticator app, unless you gave one a moment ago, so that nobody at an open screen can do it.
+
+## 9. Files with something wrong
 
 Use the third folder. ChurnGrid should say what is wrong in words you would send to a colleague.
 
@@ -109,7 +128,7 @@ Use the third folder. ChurnGrid should say what is wrong in words you would send
 
 Then try files of your own making: a photo renamed to `.csv`, an empty file, a workbook with ten sheets. Closing the page in the middle of a large upload should also be harmless: choose the same file again and it carries on.
 
-## 8. Connect a database
+## 10. Connect a database
 
 1. Open the firm's database page. In ChurnGrid, "Add a source", then "PostgreSQL". Copy the host, port, database, user and password across, and press "Test and list tables".
 2. It refuses, because nobody it knows has signed the certificate. Copy the certificate into the field that has opened, and test again.
@@ -124,33 +143,33 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 "MySQL or MariaDB" is there too, but the made-up firm has no such database. To try it, use one of your own that has an address on the internet and TLS.
 
-## 9. Invite somebody
+## 11. Invite somebody
 
 1. In Team, invite `Tom Ashdown`, `tom@harbour.example`, as a Viewer. The email appears on the emails page.
 2. Open its link in a **private window**, or you will still be Marta. Choose a password and add a second entry to your authenticator app.
-3. Tom can look at things and change nothing, the data map included. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once.
+3. Tom can look at things and change nothing, the data map included. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once. As an Analyst, Tom can approve the version you asked for in step 8, or refuse it with a reason.
 4. Try to leave as Marta. An organisation always keeps one Owner.
 
-## 10. Connect another system
+## 12. Connect another system
 
 1. In Developers, create a key called `CRM nightly job` that can score a record. Copy the command it shows into a terminal (Git Bash on Windows). The answer says what the key can do. The Guide tab has the same call in Python and JavaScript, and "Try it" sends it from the page.
 2. Point at the key and press "Replace". Both keys work now, and the old one says when it ends. Revoke the old one, and the command from step 1 is refused at once.
 3. In the Webhooks tab, add `https://hooks.harbour.example:8443/churngrid` for "A source changes shape". It stands for the firm's own system, on your computer. Copy the secret, then point at the webhook and press "Send a test": you see all of what was sent, and what came back.
-4. Rename a column of the database as in 8, sync, and open "Calls". The change is there a few seconds later.
+4. Rename a column of the database as in step 10, sync, and open "Calls". The change is there a few seconds later.
 
 **Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address (the answer names the address it came from), or a webhook to `https://192.168.1.20/`, which is in a private network.
 
-## 11. Read the audit trail
+## 13. Read the audit trail
 
 Everything above is in it. Search, use the Filter button, and open an entry. "Check the chain" works out every fingerprint again, and "Download" gives you the same entries as a file. The second tab has sign-ins and team changes.
 
-## 12. Your account and the look of it
+## 14. Your account and the look of it
 
 Click the person at the top right. Change the colours, see where you are signed in, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
 
 ## What is not there yet
 
-- **Predictions**, and everything around them: risk scores, reasons, reports, actions, versions. The prototype, in the `churngrid` repository, shows how they will look.
+- **Scores**, and everything around them: the risk of each client, reasons, reports, actions, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
 - **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
 - **Your own time zone.** "02:00" is UK time for everybody.
 - **HubSpot**, scores for other systems, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
@@ -165,7 +184,7 @@ The most useful things to write down are a sentence you had to read twice, a mom
 
 ## What is hidden in the data
 
-_Leave this until predictions work, if you would like to judge them fairly._
+_Leave this until you have trained a version, if you would like to judge it fairly._
 
 Each client was simulated month by month. Something happened to them first, and only afterwards did it show in the tickets, invoices or surveys. By 27 November 2026, 154 clients had left:
 
@@ -180,4 +199,4 @@ Each client was simulated month by month. Something happened to them first, and 
 
 People mostly leave when a contract is about to end, and small clients leave more readily than large ones. Two things are traps. **Leaving Reason** and **Status** are only filled in once somebody has gone, so a model that uses them is cheating, and ChurnGrid has to notice. **How They Found Us** and **Payment Method** mean nothing at all.
 
-A simple model that learns from the first two years and is tested on the months after puts just over half of those who then left into its riskiest tenth. ChurnGrid should do at least as well.
+A simple model that learns from the first two years and is tested on the months after puts just over half of those who then left into its riskiest tenth. The page of a version counts in another way, each client once for every month of the test, and finds about four in ten there. The two cannot be compared directly.

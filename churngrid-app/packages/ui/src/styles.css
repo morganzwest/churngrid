@@ -1030,6 +1030,9 @@ input[type="range"]:disabled {
   flex-wrap: wrap;
   align-items: center;
 }
+.card.flush > footer {
+  margin: 0;
+}
 .cols {
   display: grid;
   gap: var(--gap);
@@ -1293,6 +1296,10 @@ td .link:hover {
 .kv dd {
   overflow-wrap: anywhere;
 }
+ul.list {
+  list-style: none;
+  padding: 0;
+}
 .list > * {
   display: flex;
   align-items: center;
@@ -1507,10 +1514,12 @@ pre.code {
   transition: width 0.2s;
 }
 .hbars {
+  list-style: none;
+  padding: 0;
   display: grid;
   gap: 5px;
 }
-.hbars > div {
+.hbars > li {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 64px;
   gap: 12px;
@@ -1587,40 +1596,44 @@ details.more > * + * {
 }
 /* lineage */
 .flow {
-  display: flex;
-  gap: 0;
-  align-items: stretch;
-  overflow-x: auto;
-  padding: 4px 2px;
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 8px 22px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
-.flow > button,
-.flow > div.n {
-  flex: 1 0 140px;
-  text-align: left;
+.flow > li {
+  position: relative;
+  display: grid;
+}
+.flow > li > * {
+  color: inherit;
+  text-decoration: none;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--rc);
   padding: 7px 10px;
-  cursor: pointer;
+  overflow-wrap: anywhere;
 }
-.flow > div.n {
-  cursor: default;
+.flow > li[aria-current] > * {
   border-color: var(--ink);
 }
-.flow > button:hover {
+.flow > li > a:hover {
   border-color: var(--field);
   background: var(--bg);
+}
+.flow > li + li::before {
+  content: "→" / "";
+  position: absolute;
+  left: -18px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--muted);
 }
 .flow small {
   display: block;
   color: var(--muted);
   font-size: 13px;
-}
-.flow .ar {
-  align-self: center;
-  flex: 0 0 22px;
-  text-align: center;
-  color: var(--muted);
 }
 /* wizard + auth */
 .auth {

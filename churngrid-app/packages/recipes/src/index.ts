@@ -1,3 +1,5 @@
 export { Change } from './merge.ts';
+export { dayOf, gathered, prepared, tablesOf } from './prepared.ts';
 export { type RecipePage, Recipes } from './recipes.ts';
-export { allWork, queueUpdate, type WithEngine } from './work.ts';
+export { titleOf } from './words.ts';
+export { allWork, queueUpdate, updating, type WithEngine } from './work.ts';

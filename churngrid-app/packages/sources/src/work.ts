@@ -42,7 +42,7 @@ export async function askService(
   { id, tenant, signal }: Work,
   what: Pick<JobClaims, 'for' | 'kind'>,
   input: object,
-  progress: (percent: number) => void,
+  progress: (percent: number, doing?: string) => void,
 ): Promise<unknown> {
   const token = tokens.job({ ...what, job: id, org: tenant.orgId, workspace: tenant.workspaceId }, HOUR);
   const event = await service.job(token, input, { signal, progress }).catch((error) => {

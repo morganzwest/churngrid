@@ -16,8 +16,11 @@ export interface Tenant {
 }
 
 export interface Db {
-  /** The only way to reach a tenant table (SEC-2). Everything inside is one transaction. */
-  withTenant<T>(tenant: Tenant, work: (tx: Tx) => Promise<T>): Promise<T>;
+  /**
+   * The only way to reach a tenant table (SEC-2). Everything inside is one transaction. With `oneMoment` it only reads,
+   * and sees everything as it was at the start, although a job ends between two of its queries.
+   */
+  withTenant<T>(tenant: Tenant, work: (tx: Tx) => Promise<T>, how?: { oneMoment: boolean }): Promise<T>;
   /** For work that belongs to nobody, such as anchoring. Every tenant table looks empty in here. */
   withoutTenant<T>(work: (tx: Tx) => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -44,19 +47,22 @@ export async function enterWorkspace(tx: Tx, workspaceId: string): Promise<void>
 /** Kept apart so that a test can look at the same connection afterwards. Not exported from the package. */
 export function overClient(client: postgres.Sql): Db {
   const db = make(client);
-  const bound = <T>(orgId: string, workspaceId: string, work: (tx: Tx) => Promise<T>) =>
-    db.transaction(async (tx) => {
-      // The third argument limits each setting to this transaction, so a pooled connection cannot leak it
-      await tx.execute(
-        sql`select set_config('app.org_id', ${orgId}, true), set_config('app.workspace_id', ${workspaceId}, true)`,
-      );
-      return work(tx);
-    });
+  const bound = <T>(orgId: string, workspaceId: string, work: (tx: Tx) => Promise<T>, oneMoment = false) =>
+    db.transaction(
+      async (tx) => {
+        // The third argument limits each setting to this transaction, so a pooled connection cannot leak it
+        await tx.execute(
+          sql`select set_config('app.org_id', ${orgId}, true), set_config('app.workspace_id', ${workspaceId}, true)`,
+        );
+        return work(tx);
+      },
+      oneMoment ? { isolationLevel: 'repeatable read', accessMode: 'read only' } : undefined,
+    );
   return {
-    withTenant(tenant, work) {
+    withTenant(tenant, work, how) {
       const orgId = idOf('organisation').parse(tenant.orgId);
       const workspaceId = tenant.workspaceId === undefined ? '' : idOf('workspace').parse(tenant.workspaceId);
-      return bound(orgId, workspaceId, work);
+      return bound(orgId, workspaceId, work, how?.oneMoment);
     },
     withoutTenant: (work) => bound('', '', work),
     close: () => client.end({ timeout: 5 }),

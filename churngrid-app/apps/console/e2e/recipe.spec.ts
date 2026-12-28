@@ -25,8 +25,7 @@ test('steps are suggested for a data map, looked at on real rows, changed, saved
   await save(page, 'Save data map');
   await expect(page.getByText('Version 1, saved')).toBeVisible();
 
-  await page.goto(`${base}/overview`);
-  await page.getByRole('link', { name: 'Open the recipe' }).click();
+  await page.goto(`${base}/recipe`);
   await expect(title(page)).toHaveText('Recipe');
   await expect(page.getByText('Version 1, for data map v1')).toBeVisible(slow);
   const merge = page.getByRole('switch', { name: /^Tidy spellings/ }).first();

@@ -33,6 +33,7 @@ export const workspaces = churngrid.table('workspaces', {
   name: text('name').notNull(),
   createdAt: when('created_at').defaultNow(),
   about: text('about').notNull().default(''),
+  secondApproval: boolean('second_approval').notNull().default(false),
 });
 
 export const memberships = churngrid.table('memberships', {
@@ -178,6 +179,7 @@ export const jobs = churngrid.table('jobs', {
   createdAt: when('created_at').defaultNow(),
   startedAt: timestamp('started_at', { withTimezone: true }),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
+  doing: text('doing'),
 });
 
 export const schedules = churngrid.table('schedules', {
@@ -442,4 +444,52 @@ export const webhookCalls = churngrid.table('webhook_calls', {
   triedAt: timestamp('tried_at', { withTimezone: true }),
   answer: smallint('answer'),
   problem: text('problem'),
+});
+
+export const dataChecks = churngrid.table('data_checks', {
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  what: bytes('what').notNull(),
+  day: text('day').notNull(),
+  result: jsonb('result').notNull(),
+});
+export const datasets = churngrid.table('datasets', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  questionNumber: integer('question_number').notNull(),
+  mapNumber: integer('map_number').notNull(),
+  recipeNumber: integer('recipe_number').notNull(),
+  /** Of each table, the copies that were looked at. */
+  copies: jsonb('copies').$type<{ table: string; copies: { taken: string; at: string }[] }[]>().notNull(),
+  result: jsonb('result').notNull(),
+  createdAt: when('created_at').defaultNow(),
+});
+export const STAGES = ['candidate', 'waiting', 'live', 'retired'] as const;
+export const modelVersions = churngrid.table('model_versions', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  datasetId: text('dataset_id').notNull(),
+  number: integer('number').notNull(),
+  stage: text('stage', { enum: STAGES }).notNull().default('candidate'),
+  note: text('note').notNull(),
+  result: jsonb('result').notNull(),
+  person: text('person').notNull(),
+  createdAt: when('created_at').defaultNow(),
+});
+export const promotions = churngrid.table('promotions', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  versionId: text('version_id').notNull(),
+  state: text('state', { enum: ['waiting', 'live', 'refused', 'withdrawn'] }).notNull(),
+  reason: text('reason').notNull(),
+  requestedBy: text('requested_by').notNull(),
+  requestedAt: when('requested_at').defaultNow(),
+  /** The stage before, which it gets back when it is refused or withdrawn. */
+  was: text('was', { enum: ['candidate', 'retired'] }).notNull(),
+  decidedBy: text('decided_by'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  refusal: text('refusal'),
 });

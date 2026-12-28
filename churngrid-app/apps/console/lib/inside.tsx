@@ -3,7 +3,9 @@ import { can } from '@churngrid/contract';
 import { Card, Empty, Head, Menu, Message, Shell, Switcher, useToast } from '@churngrid/ui';
 import {
   Box,
+  Branch,
   Check,
+  Chip,
   Code,
   Compass,
   Dashboard,
@@ -23,6 +25,7 @@ import { createContext, type ReactNode, useContext, useState } from 'react';
 import { Frame, Moment, useSignOut } from './frame.tsx';
 import { type Me, useMe } from './me.ts';
 import { NewWorkspace, type Organisation, useOrganisations, type Workspace } from './organisations.tsx';
+import { useTold } from './told.ts';
 
 interface Here {
   me: Me;
@@ -30,6 +33,8 @@ interface Here {
   workspace: Workspace;
   /** After something that changes who may do what. */
   read: () => Promise<void>;
+  /** After somebody has started a training, so that they are told on any page when it ends. */
+  watch: () => void;
 }
 const HereContext = createContext<Here | undefined>(undefined);
 export function useHere(): Here {
@@ -51,6 +56,7 @@ export function Inside({ children }: { children: ReactNode }) {
   const organisation = organisations?.find((o) => o.workspaces.some((w) => w.id === id));
   const workspace = organisation?.workspaces.find((w) => w.id === id);
   const closed = organisations?.find((o) => o.company);
+  const watch = useTold(organisation && workspace && `/organisations/${organisation.id}/workspaces/${workspace.id}`);
   if (!me || !organisation || !workspace)
     return (
       <Frame me={me} fault={fault || problem} link={['Workspaces', '/workspaces']}>
@@ -79,7 +85,7 @@ export function Inside({ children }: { children: ReactNode }) {
     );
   const at = `/w/${workspace.id}`;
   return (
-    <HereContext value={{ me, organisation, workspace, read }}>
+    <HereContext value={{ me, organisation, workspace, read, watch }}>
       <Shell
         link={Link}
         current={path}
@@ -91,6 +97,13 @@ export function Inside({ children }: { children: ReactNode }) {
               { title: 'Sources', href: `${at}/sources`, icon: Database },
               { title: 'Data map', href: `${at}/map`, icon: LinkIcon },
               { title: 'Recipe', href: `${at}/recipe`, icon: Recipe },
+            ],
+          },
+          {
+            title: 'Models',
+            places: [
+              { title: 'Train', href: `${at}/train`, icon: Chip },
+              { title: 'Versions', href: `${at}/versions`, icon: Branch },
             ],
           },
           { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: Ledger }] },

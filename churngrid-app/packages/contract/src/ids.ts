@@ -12,6 +12,7 @@ export const ID_PREFIX = {
   snapshot: 'snap',
   dataset: 'ds',
   modelVersion: 'mv',
+  promotion: 'pro',
   run: 'run',
   score: 'scr',
   report: 'rep',

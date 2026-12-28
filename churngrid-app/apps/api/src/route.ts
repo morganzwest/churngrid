@@ -2,6 +2,7 @@ import type { Auth, Place } from '@churngrid/auth';
 import type { Permission } from '@churngrid/contract';
 import type { Keys } from '@churngrid/keys';
 import type { Maps } from '@churngrid/maps';
+import type { GoingLive, Models } from '@churngrid/models';
 import type { Recipes } from '@churngrid/recipes';
 import type { Connections, Sources, Uploads } from '@churngrid/sources';
 import type { Webhooks } from '@churngrid/webhooks';
@@ -13,6 +14,8 @@ export interface Services {
   connections: Connections;
   keys: Keys;
   maps: Maps;
+  goingLive: GoingLive;
+  models: Models;
   recipes: Recipes;
   sources: Sources;
   uploads: Uploads;

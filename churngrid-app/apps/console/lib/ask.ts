@@ -87,6 +87,14 @@ export function goTo(control: Element | null | undefined): void {
   requestAnimationFrame(() => control?.closest('.f')?.scrollIntoView({ block: 'nearest' }));
 }
 
+/** After a change that took away the button that was pressed, the page itself has the focus and not nothing. */
+export function keepFocus(): void {
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body)
+      document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
+  });
+}
+
 /** Runs one form: busy while it waits, each fault beside its field, and the focus on the first of them. */
 export function useForm(form: RefObject<HTMLFormElement | null>) {
   const [busy, setBusy] = useState(false);

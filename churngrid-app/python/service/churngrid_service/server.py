@@ -22,8 +22,9 @@ from .tokens import TokenChecker, TokenRefusedError
 from .work import where
 
 LARGEST_BODY = 32 * 1024 * 1024
-# Without these Windows writes its own files into the working folder
-WINDOWS_NEEDS = ("SYSTEMROOT", "SYSTEMDRIVE")
+# Without the first two Windows writes its own files into the working folder. The last is how Python knows the
+# processor when Windows is too busy to say, and Polars does not start without it
+WINDOWS_NEEDS = ("SYSTEMROOT", "SYSTEMDRIVE", "PROCESSOR_ARCHITECTURE")
 # How many threads they use can only be said before they start
 COUNTING = ("POLARS_MAX_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS")
 LARGEST_LINE = 8 * 1024 * 1024

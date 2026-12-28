@@ -1,5 +1,5 @@
 export { Button, type ButtonProps, LinkButton } from './button.tsx';
-export { ColumnChart, LineChart, Reasons, type Series } from './charts.tsx';
+export { Bars, ColumnChart, LineChart, Reasons, type Series } from './charts.tsx';
 export { Code, CopyText } from './code.tsx';
 export { CodeBoxes } from './code-boxes.tsx';
 export { DateField } from './date.tsx';
@@ -14,6 +14,6 @@ export { Pick } from './pick.tsx';
 export type { Option } from './search.ts';
 export { Logo, type Place, Shell, Switcher, THEME_SCRIPT, type Theme, ThemeButton, useTheme } from './shell.tsx';
 export { Suggest } from './suggest.tsx';
-export { Badge, Card, Empty, Figures, Head, KeyValues, Message, Progress, Strip, type Tone } from './surface.tsx';
+export { Badge, Card, Empty, Figures, Flow, Head, KeyValues, Message, Progress, Strip, type Tone } from './surface.tsx';
 export { type Column, Pager, type Sorting, Table } from './table.tsx';
 export { Tabs } from './tabs.tsx';

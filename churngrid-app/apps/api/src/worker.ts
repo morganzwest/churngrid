@@ -1,7 +1,7 @@
 /** Runs what waits in the queue, and what the installation does by the clock. */
 import { anchorAll } from '@churngrid/ledger';
+import { allWork } from '@churngrid/models';
 import { Worker } from '@churngrid/queue';
-import { allWork } from '@churngrid/recipes';
 import { syncDue, tidy } from '@churngrid/sources';
 import { sendDue, tidy as tidyWebhooks } from '@churngrid/webhooks';
 import { makeParts, readSettings } from './settings.ts';
