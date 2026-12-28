@@ -211,6 +211,9 @@ importers:
       '@churngrid/egress':
         specifier: workspace:*
         version: link:../../packages/egress
+      '@churngrid/enrich':
+        specifier: workspace:*
+        version: link:../../packages/enrich
       '@churngrid/keys':
         specifier: workspace:*
         version: link:../../packages/keys
@@ -392,6 +395,37 @@ importers:
         specifier: ^5.4.0
         version: 5.5.0
 
+  packages/enrich:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/egress':
+        specifier: workspace:*
+        version: link:../egress
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+      '@churngrid/queue':
+        specifier: workspace:*
+        version: link:../queue
+      '@churngrid/vault':
+        specifier: workspace:*
+        version: link:../vault
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@churngrid/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+
   packages/keys:
     dependencies:
       '@churngrid/contract':
@@ -488,6 +522,9 @@ importers:
       '@churngrid/db':
         specifier: workspace:*
         version: link:../db
+      '@churngrid/enrich':
+        specifier: workspace:*
+        version: link:../enrich
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../ledger
@@ -547,6 +584,9 @@ importers:
       '@churngrid/egress':
         specifier: workspace:*
         version: link:../egress
+      '@churngrid/enrich':
+        specifier: workspace:*
+        version: link:../enrich
       '@churngrid/maps':
         specifier: workspace:*
         version: link:../maps

@@ -67,9 +67,19 @@ export class Copies {
     return [];
   }
 
-  /** Two or three columns of every row, such as each ID with its name. A part at a time, so that no table is too large. */
-  async *each(tenant: Required<Tenant>, place: Place, columns: string[]): AsyncGenerator<Row> {
-    for (const part of place.parts.keys()) yield* await this.#read(tenant, place, part, Infinity, columns);
+  /**
+   * Two or three columns of every row, such as each ID with its name. A part at a time, so that no table is too large. Of
+   * several copies of a table, a part that did not change between them comes once.
+   */
+  async *each(tenant: Required<Tenant>, places: Place | Place[], columns: string[]): AsyncGenerator<Row> {
+    const seen = new Set<string>();
+    for (const place of [places].flat())
+      for (const [part, { snapshot }] of place.parts.entries()) {
+        const name = `${snapshot} ${place.table} ${part}`;
+        if (seen.has(name)) continue;
+        seen.add(name);
+        yield* await this.#read(tenant, place, part, Infinity, columns);
+      }
   }
 
   /** What a scoring run wrote about one record: its answer, or with a table the rows that belong to it. */

@@ -18,6 +18,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, keepFocus, Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
+import { lookupNews } from '../../../../lib/companies.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
@@ -37,7 +38,10 @@ export function Screen() {
     if (working) setSeen(working.id);
   }, [working]);
   // Nobody has to ask for the checks. A page that is only looked at gets them too
-  const due = Boolean(page?.map && page.recipe && !page.fitting && !page.fresh && !page.checking && !page.problem);
+  const waits = page?.companies != null && page.companies !== 'off' && page.companies.asking;
+  const due = Boolean(
+    page?.map && page.recipe && !page.fitting && !page.fresh && !page.checking && !page.problem && !waits,
+  );
   useEffect(() => {
     if (!due || !goal) return;
     ask(`${at}/train/check`, { goal: goal.id }, me.token).then(read, (e) => {
@@ -93,6 +97,7 @@ export function Screen() {
         </Card>
       </>
     );
+  const news = page.companies && lookupNews(page.companies);
   const stopped = checks?.some((c) => c.level === 'stop') ?? false;
   const ready = fresh && !stopped;
   return (
@@ -123,6 +128,19 @@ export function Screen() {
             : `The steps could not be fitted to data map v${map}.`}
         </Message>
       )}
+      {news && (
+        <Message
+          tone={news.tone}
+          actions={
+            <Link className="btn sm" href={`${places}/${waits ? 'recipe' : 'connections'}`}>
+              {waits ? 'Open the recipe' : 'Open Connections'}
+            </Link>
+          }
+        >
+          {news.text}
+          {waits && ' The data is checked after that. To train without it, switch the step off in the recipe.'}
+        </Message>
+      )}
       {training && !working && <Ended {...{ training, seen: seen === training.id, places }} />}
       <div className="cols">
         <Ready
@@ -130,6 +148,7 @@ export function Screen() {
           stopped={stopped}
           why={looking}
           stuck={Boolean(fitting && !fitting.working)}
+          waits={waits}
           busy={busy}
           again={() => send('check-again', { goal: page.goal.id })}
           leaveOut={(what) =>
@@ -173,9 +192,11 @@ export function Screen() {
                   ? 'Settle what stops training first'
                   : fitting && !fitting.working
                     ? 'The recipe does not fit the data map yet'
-                    : page.problem
-                      ? 'The data could not be checked'
-                      : 'The data is being checked')
+                    : waits
+                      ? 'Companies House is still being asked'
+                      : page.problem
+                        ? 'The data could not be checked'
+                        : 'The data is being checked')
             }
             start={async (form) => {
               try {
@@ -244,12 +265,14 @@ function Ready(props: {
   why: string | undefined;
   /** Nothing is checked until somebody has put the recipe right. */
   stuck: boolean;
+  /** Nor while answers from Companies House are on their way. */
+  waits: boolean;
   busy: string;
   again: () => void;
   leaveOut: (what: LeaveOut) => void;
   sources: string;
 }) {
-  const { page, stopped, why, stuck, busy } = props;
+  const { page, stopped, why, stuck, waits, busy } = props;
   const { checks, fresh, problem } = page;
   const title = 'Is the data good enough?';
   if (problem)
@@ -275,6 +298,10 @@ function Ready(props: {
           {stuck ? (
             <Empty icon={Chip} title="Not checked yet">
               It is checked once the recipe fits the data map.
+            </Empty>
+          ) : waits ? (
+            <Empty icon={Turning} title="Waiting for Companies House">
+              Every record is checked once its answers are there.
             </Empty>
           ) : (
             <Empty icon={Turning} title="Checking every record">
@@ -308,7 +335,9 @@ function Ready(props: {
           <span role="status">
             {stuck
               ? 'This is what was found before something changed.'
-              : 'Something has changed, so the data is being checked again.'}
+              : waits
+                ? 'This is what was found before. It is checked again once Companies House has answered.'
+                : 'Something has changed, so the data is being checked again.'}
           </span>
         ) : stopped ? (
           'Not yet. Settle what stops training first, because the result would mislead you.'

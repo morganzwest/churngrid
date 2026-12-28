@@ -1,4 +1,5 @@
 /** Runs what waits in the queue, and what the installation does by the clock. */
+import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
 import { Worker } from '@churngrid/queue';
 import { allWork, scoreDue } from '@churngrid/scores';
@@ -23,6 +24,7 @@ const worker = new Worker({
     },
     'tidy-people': { everySeconds: 3600, run: () => auth.tidy() },
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
+    'ask-companies-again': { everySeconds: 3600, run: (signal) => lookupsDue(db, signal) },
     'tidy-sources': { everySeconds: 300, run: (signal) => tidy(parts, signal) },
     ...(mailer
       ? {

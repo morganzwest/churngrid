@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { Auth, breachedList } from '@churngrid/auth';
 import { connect } from '@churngrid/db';
 import { Inside, isAddress, Outside } from '@churngrid/egress';
+import { Enrich } from '@churngrid/enrich';
 import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
 import { Maps } from '@churngrid/maps';
@@ -178,6 +179,7 @@ export function makeParts(s: Settings) {
     sources: new Sources({ db, store, vault }, copies),
     maps: new Maps({ db, store }, copies, queueUpdate),
     recipes: new Recipes({ db }),
+    enrich: new Enrich({ db, vault, outside }),
     models: new Models({ db, store }),
     goingLive: new GoingLive({ db }, afterLive),
     scores: new Scores({ db, store }, copies),

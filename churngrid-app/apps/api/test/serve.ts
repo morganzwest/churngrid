@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
 import { Inside, Outside } from '@churngrid/egress';
+import { Enrich } from '@churngrid/enrich';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
@@ -15,10 +16,12 @@ import { afterLive, allWork, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
+  COMPANIES_HOUSE_HOST,
   fillTheirs,
   QUICK,
   ROLES,
   startBucket,
+  startCompaniesHouse,
   startDatabase,
   startEngine,
   startGuard,
@@ -44,7 +47,7 @@ const bucket = await startBucket(async (id) => {
 });
 /** Another system of the customer's, for webhooks to call. The guard here knows no other either. */
 const HOOKS = 'hooks.harbour.example';
-const [t, objects, reader, engine, guard, theirs, receiver] = await Promise.all([
+const [t, objects, reader, engine, guard, theirs, receiver, house] = await Promise.all([
   startDatabase(),
   startObjects(),
   startReader(keys.publicKey, bucket.certificate),
@@ -52,9 +55,13 @@ const [t, objects, reader, engine, guard, theirs, receiver] = await Promise.all(
   startGuard(keys.publicKey),
   startPostgres(),
   startReceiver(HOOKS),
+  startCompaniesHouse(),
 ]);
 guard.names[HOOKS] = guard.names[THEIR_HOST] ?? [];
 guard.open(receiver.port, 8443);
+/** Stands in for Companies House. Every company in it is made up. */
+guard.names[COMPANIES_HOUSE_HOST] = guard.names[THEIR_HOST] ?? [];
+guard.open(house.port, 443);
 receiver.answer = async ({ path }) => {
   if (!path.startsWith('/broken')) return 200;
   await new Promise((done) => setTimeout(done, 1500));
@@ -114,6 +121,7 @@ const parts = {
     credentials: { accessKeyId: 'made-up', secretAccessKey: 'made-up' },
     outside: { send: bucket.lend },
   }),
+  outside: new Outside({ guard: guard.address, tokens: new TokenMaker(keys.privateKey), ca: house.ca }),
 };
 const hooks = {
   db: t.db,
@@ -142,6 +150,7 @@ const services = {
   sources: new Sources(parts, copies),
   maps: new Maps(parts, copies, queueUpdate),
   recipes: new Recipes(parts),
+  enrich: new Enrich(parts),
   webhooks: new Webhooks(hooks),
   models: new Models(parts),
   goingLive: new GoingLive(parts, afterLive),
@@ -188,6 +197,8 @@ createServer(async (request, response) => {
     if (change && request.headers['x-churngrid-test']) await theirs.run((sql) => sql.unsafe(change));
     return void response.end(JSON.stringify(customer));
   }
+  // What somebody would copy from its site for developers
+  if (pathname === '/companies-house') return void response.end(JSON.stringify({ key: house.key, asked: house.asked }));
   const to = searchParams.get('to');
   await auth.sendWaiting(async (mail) => void box.push(mail));
   if (reads) return void show(mailPage(box, to));

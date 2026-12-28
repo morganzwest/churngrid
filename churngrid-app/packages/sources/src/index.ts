@@ -4,7 +4,7 @@ export type { Decision, TableChange } from './changes.ts';
 export { type ConnectionState, Connections, type SignIn } from './connections.ts';
 export { Copies, type Place, partOf } from './copies.ts';
 export { guessKeys } from './keys.ts';
-export { readManifest } from './manifest.ts';
+export { placeOf, readManifest } from './manifest.ts';
 export type { Parts, Workspace } from './parts.ts';
 export { Roles } from './roles.ts';
 export { syncDue } from './schedule.ts';

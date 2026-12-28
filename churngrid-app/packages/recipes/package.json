@@ -10,6 +10,7 @@
     "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",
     "@churngrid/egress": "workspace:*",
+    "@churngrid/enrich": "workspace:*",
     "@churngrid/maps": "workspace:*",
     "@churngrid/queue": "workspace:*",
     "@churngrid/settings": "workspace:*",

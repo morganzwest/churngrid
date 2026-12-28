@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { PerMinute } from './answers.ts';
 import { maps } from './maps.ts';
 import { models } from './models.ts';
+import { outside } from './outside.ts';
 import { recipes } from './recipes.ts';
 import { inside, nothing, type Route, route, text } from './route.ts';
 import { scores } from './scores.ts';
@@ -405,4 +406,5 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(recipes),
   ...inWorkspace(models),
   ...inWorkspace(scores),
+  ...inWorkspace(outside),
 };

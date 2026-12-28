@@ -167,6 +167,25 @@ export const NameLinks = z
   .meta({ id: 'NameLinks' });
 export type NameLinks = z.infer<typeof NameLinks>;
 
+/**
+ * What the register says about one company, as days (FR-57), so that it can be judged as of any of them. Nothing in it
+ * is from the customer's own tables but the number.
+ */
+export const CompanyAnswer = z
+  .strictObject({
+    // As the table writes it, without the spaces around it
+    number: z.string().min(1).max(40),
+    created: Day.nullable(),
+    closed: Day.nullable(),
+    // The days on which it can be told whether accounts were overdue, both included. No first day: it never can
+    from: Day.nullable(),
+    until: Day.nullable(),
+    // When they were, both days included. No last day: they still are
+    late: z.array(z.strictObject({ from: Day, until: Day.nullable() })).max(50),
+  })
+  .meta({ id: 'CompanyAnswer' });
+export type CompanyAnswer = z.infer<typeof CompanyAnswer>;
+
 /** Everything that `prepare` needs. The same for training, for everyone and for a preview (FR-60). */
 export const Prepared = z
   .strictObject({
@@ -178,6 +197,8 @@ export const Prepared = z
     recipe: Recipe,
     tables: z.array(TableCopies).min(1).max(51),
     names: z.array(NameLinks).max(50),
+    // For a step that asks Companies House. A number without an answer is unknown
+    companies: z.array(CompanyAnswer).max(100_000).optional(),
   })
   .meta({ id: 'Prepared' });
 export type Prepared = z.infer<typeof Prepared>;
@@ -203,6 +224,8 @@ export const OneRecord = z
     // Tables whose rows cannot be told for this record, such as when another record has the same ID (FR-118). Facts about them
     // are unknown. A table that is in neither list has no rows
     unmatched: z.array(TableId).max(50).optional(),
+    // For a step that asks Companies House
+    companies: z.array(CompanyAnswer).max(1).optional(),
     // It was read out of the copies. What is odd about it, such as a fee below zero, is then no reason to refuse it
     stored: z.boolean().optional(),
   })

@@ -1,5 +1,6 @@
 import {
   type ColumnPlan,
+  type CompanyAnswer,
   type Fact,
   FIRST_ROLES,
   type FileChoices,
@@ -558,4 +559,23 @@ export const scores = churngrid.table('scores', {
   term: doublePrecision('term'),
   value: doublePrecision('value'),
   reasons: jsonb('reasons').$type<ShortReason[]>().notNull(),
+});
+export const outsideServices = churngrid.table('outside_services', {
+  ...inWorkspace,
+  kind: text('kind', { enum: ['companies'] }).notNull(),
+  key: text('key').notNull(),
+  person: text('person').notNull(),
+  createdAt: when('created_at').defaultNow(),
+  problem: text('problem', { enum: ['refused', 'away'] }),
+  /** How many are still to be asked about, as the last job left it. */
+  leftOver: integer('left_over').notNull().default(0),
+  restUntil: timestamp('rest_until', { withTimezone: true }),
+  answeredAt: timestamp('answered_at', { withTimezone: true }),
+});
+export const companyAnswers = churngrid.table('company_answers', {
+  ...inWorkspace,
+  number: text('number').notNull(),
+  answer: jsonb('answer').$type<Omit<CompanyAnswer, 'number'>>().notNull(),
+  askedAt: when('asked_at').defaultNow(),
+  againAt: when('again_at'),
 });

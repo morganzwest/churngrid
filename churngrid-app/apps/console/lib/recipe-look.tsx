@@ -4,6 +4,7 @@ import { Button, Dialog, Dropdown, Field, KeyValues, Message, Table } from '@chu
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, Refused } from './ask.ts';
+import { lookupNews } from './companies.ts';
 import { Moment } from './frame.tsx';
 import { useHere } from './inside.tsx';
 import { factValue, type RecipeChange, type RecipePage, type RecipeStep } from './recipe.ts';
@@ -11,8 +12,9 @@ import { many, number } from './sources.ts';
 import { day } from './time.ts';
 
 /** Asks until the engine has worked it out, and again when the recipe has changed. What was there stays meanwhile. */
-function useLook<T>({ goal: { id: goal }, version, draft, fresh }: RecipePage, step: string | null) {
+function useLook<T>({ goal: { id: goal }, version, draft, fresh, companies }: RecipePage, step: string | null) {
   const about = `${version?.number} ${draft?.at}`;
+  const asking = companies !== 'off' && companies.asking;
   const { me } = useHere();
   const at = useAt();
   const [found, setFound] = useState<{ about: string; shown: T }>();
@@ -44,7 +46,7 @@ function useLook<T>({ goal: { id: goal }, version, draft, fresh }: RecipePage, s
       gone = true;
       clearTimeout(timer);
     };
-  }, [at, goal, step, me.token, turn, about, fresh]);
+  }, [at, goal, step, me.token, turn, about, fresh, asking]);
   const look = useCallback((again: boolean) => setTurn({ again }), []);
   return { found: found?.shown, about: found?.about, problem, look };
 }
@@ -73,6 +75,8 @@ export function StepLook(props: {
 }) {
   const { page, step, onClose } = props;
   const { found, about, problem, look } = useLook<Shown>(page, step.id);
+  const outside = step.kind === 'companies';
+  const news = outside && step.on ? lookupNews(page.companies) : undefined;
   return (
     <Dialog
       open
@@ -83,7 +87,12 @@ export function StepLook(props: {
       footer={<Button onClick={onClose}>Close</Button>}
     >
       <div className="stack">
-        {!step.on && <Message tone="info">This step is off. Here is what it would do.</Message>}
+        {!step.on && (
+          <Message tone="info">
+            This step is off. {outside ? 'It asks about nobody until it is on.' : 'Here is what it would do.'}
+          </Message>
+        )}
+        {news && <Message tone={news.tone}>{news.text}</Message>}
         {step.on && step.without && (
           <Message tone="info">Not used, because “{step.without}” is off. Here is what it would do.</Message>
         )}

@@ -47,7 +47,14 @@ const withDocker = fast
       'API and email tests': ['vitest', 'run', 'apps/api', 'packages/mail'],
       'Queue tests': ['vitest', 'run', 'packages/queue'],
       'Reader, shut in on Linux': ['node', 'scripts/reader-test.mjs'],
-      'Storage, key and webhook tests': ['vitest', 'run', 'packages/storage', 'packages/keys', 'packages/webhooks'],
+      'Storage, key, webhook and outside service tests': [
+        'vitest',
+        'run',
+        'packages/storage',
+        'packages/keys',
+        'packages/webhooks',
+        'packages/enrich',
+      ],
       'Sources tests': ['vitest', 'run', 'packages/sources'],
       'Settings, data map and recipe tests': [
         'vitest',

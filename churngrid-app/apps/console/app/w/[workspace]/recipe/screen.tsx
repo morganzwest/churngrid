@@ -6,9 +6,11 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused } from '../../../../lib/ask.ts';
+import { lookupNews } from '../../../../lib/companies.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
+import { useQuestion } from '../../../../lib/question.tsx';
 import type { RecipeChange, RecipePage, RecipeStep } from '../../../../lib/recipe.ts';
 import { FactsLook, StepLook } from '../../../../lib/recipe-look.tsx';
 import { many } from '../../../../lib/sources.ts';
@@ -24,9 +26,12 @@ export function Screen() {
   const [asking, setAsking] = useState<{ to: 'save' | 'discard'; seen: string | null }>();
   /** One step, or every fact. */
   const [look, setLook] = useState<{ step: string | null }>();
+  /** Somebody wants to ask Companies House, which nobody has connected. */
+  const [missing, setMissing] = useState(false);
+  const { consider, dialog: question } = useQuestion();
 
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
-  const { goal, version, draft, changed, steps, behind, fresh, working } = page;
+  const { goal, version, draft, changed, steps, behind, fresh, working, companies } = page;
   const seen = draft?.at ?? null;
   const looking = can(organisation.role, 'build') ? undefined : whoCan('build');
   const closed = behind ? 'The steps are not fitted to the new data map yet' : undefined;
@@ -50,6 +55,20 @@ export function Screen() {
     // A switch moves at once. The answer brings everything that follows from it
     if ('on' in what) setPage({ ...page, steps: steps.map((s) => (s.id === what.step ? { ...s, on: what.on } : s)) });
     return send('change', { change: what });
+  };
+  /** The only step that sends something out asks first. */
+  const flip = (step: RecipeStep, on: boolean) => {
+    if (step.kind !== 'companies' || !on) return change({ step: step.id, on });
+    if (companies === 'off') return setMissing(true);
+    consider({
+      title: 'Send company numbers to Companies House?',
+      about:
+        'ChurnGrid looks up each company number in the UK register of companies, from now on and also for clients that come later. Only the number is sent, never names or amounts.',
+      yes: 'Switch on',
+      work: async () => {
+        await change({ step: step.id, on });
+      },
+    });
   };
   const shown = look && steps.find((s) => s.id === look.step);
   return (
@@ -151,7 +170,8 @@ export function Screen() {
                   step={s}
                   why={why}
                   closed={closed}
-                  change={change}
+                  news={s.kind === 'companies' && s.on ? lookupNews(companies)?.text : undefined}
+                  flip={(on) => flip(s, on)}
                   show={() => setLook({ step: s.id })}
                 />
               ))}
@@ -178,6 +198,23 @@ export function Screen() {
           }}
         />
       )}
+      {question}
+      <Dialog
+        open={missing}
+        onClose={() => setMissing(false)}
+        title="Connect Companies House first"
+        about={`ChurnGrid asks with a key of your own. ${can(organisation.role, 'keys') ? 'Add it under Connections, then switch this step on.' : `${whoCan('keys')} Ask one of them to add it under Connections.`}`}
+        footer={
+          <>
+            <Button onClick={() => setMissing(false)}>Close</Button>
+            {can(organisation.role, 'keys') && (
+              <Link className="btn primary" href={`/w/${workspace.id}/connections`}>
+                Open Connections
+              </Link>
+            )}
+          </>
+        }
+      />
       {look?.step === null && <FactsLook page={page} onClose={() => setLook(undefined)} />}
       {shown && <StepLook page={page} step={shown} why={why} change={change} onClose={() => setLook(undefined)} />}
       <SaveVersion
@@ -242,24 +279,25 @@ function Step({
   step,
   why,
   closed,
-  change,
+  news,
+  flip,
   show,
 }: {
   step: RecipeStep;
   why: string | undefined;
   /** Why it cannot be looked at. */
   closed: string | undefined;
-  change: (change: RecipeChange) => void;
+  /** How the answers from outside are coming along. */
+  news: string | undefined;
+  flip: (on: boolean) => void;
   show: () => void;
 }) {
-  // T8.7 builds it. Until then nothing can be sent there
-  const later = step.kind === 'companies' && !step.on;
   return (
     <div className={step.on && !step.without ? 'step' : 'step off'}>
       {ALWAYS.includes(step.kind) ? (
         <span className="muted small">Always</span>
       ) : (
-        <Toggle hideLabel checked={step.on} disabled={later} why={why} onChange={(on) => change({ step: step.id, on })}>
+        <Toggle hideLabel checked={step.on} why={why} onChange={flip}>
           {step.title}
         </Toggle>
       )}
@@ -268,14 +306,16 @@ function Step({
         <p className="wrap">
           {step.without && step.on && `Not used, because “${step.without}” is off. `}
           {step.why}
-          {later && ' ChurnGrid cannot ask Companies House yet, so it stays off for now.'}
         </p>
+        {news && (
+          <p className="wrap" role="status">
+            {news}
+          </p>
+        )}
       </div>
-      {step.group !== 'outside' && (
-        <Button small why={closed} onClick={show}>
-          Show<span className="sr"> {step.title}</span>
-        </Button>
-      )}
+      <Button small why={closed} onClick={show}>
+        Show<span className="sr"> {step.title}</span>
+      </Button>
     </div>
   );
 }

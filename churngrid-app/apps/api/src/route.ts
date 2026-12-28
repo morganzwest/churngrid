@@ -1,5 +1,6 @@
 import type { Auth, Place } from '@churngrid/auth';
 import type { Permission } from '@churngrid/contract';
+import type { Enrich } from '@churngrid/enrich';
 import type { Keys } from '@churngrid/keys';
 import type { Maps } from '@churngrid/maps';
 import type { GoingLive, Models } from '@churngrid/models';
@@ -13,6 +14,7 @@ import { z } from 'zod';
 export interface Services {
   auth: Auth;
   connections: Connections;
+  enrich: Enrich;
   keys: Keys;
   maps: Maps;
   goingLive: GoingLive;

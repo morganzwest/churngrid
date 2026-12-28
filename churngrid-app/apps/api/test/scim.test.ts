@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { Auth, type Mail, type Place } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import type { Outside } from '@churngrid/egress';
+import { Enrich } from '@churngrid/enrich';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
@@ -56,6 +57,7 @@ beforeAll(async () => {
     recipes: new Recipes(parts),
     keys: new Keys(t.db),
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
+    enrich: new Enrich({ ...parts, outside: {} as Outside }),
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),

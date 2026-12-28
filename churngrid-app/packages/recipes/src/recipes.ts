@@ -1,5 +1,6 @@
 import { type FactsPreview, Fault, type Recipe, type Shown, type Step } from '@churngrid/contract';
 import type { Db, Tx } from '@churngrid/db';
+import { type Lookups, lookupState } from '@churngrid/enrich';
 import { type Difference, differences, type Line, tableNames } from '@churngrid/maps';
 import {
   dropDraft,
@@ -57,6 +58,8 @@ export interface RecipePage {
   working: boolean;
   /** What went wrong the last time, while something is still missing. */
   problem: string | null;
+  /** Whether Companies House is there to be asked, and how far it is. */
+  companies: Lookups;
 }
 export type Looked<T> = { found: T | null; working: boolean; problem: string | null };
 
@@ -112,6 +115,7 @@ export class Recipes {
           !job.working && (behind || !fresh) && map
             ? (job.problem ?? 'ChurnGrid has not worked them out for this data map yet.')
             : null,
+        companies: (await lookupState(tx)) ?? 'off',
       };
     };
     // If the work ended half way through, the page would say that nothing is there and nothing is coming
@@ -140,8 +144,8 @@ export class Recipes {
     await this.#edit(tenant, form, async (tx, state) => {
       const { change } = form;
       const step = state.recipe.steps.find((s) => s.id === change.step);
-      if (step?.kind === 'companies' && 'on' in change && change.on)
-        throw new Fault('not-allowed', 'ChurnGrid cannot ask Companies House yet.');
+      if (step?.kind === 'companies' && 'on' in change && change.on && !(await lookupState(tx)))
+        throw new Fault('not-allowed', 'Connect Companies House first, under Connections.');
       const recipe = apply(state.recipe, change);
       if (!recipe) throw nothing();
       if (recipe.steps.some((s) => s.kind === 'spellings' && s.fix.length > MOST))

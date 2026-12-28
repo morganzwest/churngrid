@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { schema, sql, type Tx } from '@churngrid/db';
+import { companyMark, type Lookups, lookupState } from '@churngrid/enrich';
 import { newest } from '@churngrid/maps';
-import { dayOf, tablesOf } from '@churngrid/recipes';
+import { asksAbout, dayOf, tablesOf } from '@churngrid/recipes';
 import { type Goal, goal, live, type Saved } from '@churngrid/settings';
 
 const { modelVersions } = schema;
@@ -19,7 +20,11 @@ export interface State {
   what: Buffer;
   /** What the facts are worked out as of. */
   day: string;
+  /** Null when the recipe does not ask Companies House. */
+  companies: Lookups | null;
 }
+/** Half of the answers are there. A version that learned from those would have to be trained again. */
+export const asking = ({ companies }: State) => companies !== null && companies !== 'off' && companies.asking;
 export async function stateOf(tx: Tx, goalId?: string): Promise<State> {
   const found = await goal(tx, goalId);
   const [question, map, recipe] = [
@@ -29,11 +34,13 @@ export async function stateOf(tx: Tx, goalId?: string): Promise<State> {
   ];
   const tables = map ? tablesOf(map.body.map) : [];
   const copies = (await newest(tx)).filter((t) => tables.includes(t.table.id));
+  const asks = asksAbout(recipe?.body) !== undefined;
   const what = [
     found.question.horizon,
     map?.number,
     recipe?.number,
     copies.map((t) => [t.table.id, t.table.label, t.kept.fingerprint]).sort(),
+    ...(asks ? [await companyMark(tx)] : []),
   ];
   return {
     goal: found,
@@ -43,6 +50,7 @@ export async function stateOf(tx: Tx, goalId?: string): Promise<State> {
     behind: map !== null && recipe?.mapNumber !== map.number,
     what: createHash('sha256').update(JSON.stringify(what)).digest(),
     day: dayOf(new Date()),
+    companies: asks ? ((await lookupState(tx)) ?? 'off') : null,
   };
 }
 

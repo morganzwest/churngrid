@@ -3,6 +3,7 @@ import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
 import type { Outside } from '@churngrid/egress';
+import { Enrich } from '@churngrid/enrich';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
@@ -47,6 +48,7 @@ const services = () => {
     recipes: new Recipes(parts),
     // Nothing here gets as far as the way out
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
+    enrich: new Enrich({ ...parts, outside: {} as Outside }),
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
@@ -326,6 +328,9 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/webhooks/pause': 'keys',
       'POST /workspaces/:workspace/webhooks/resume': 'keys',
       'POST /workspaces/:workspace/webhooks/remove': 'keys',
+      'GET /workspaces/:workspace/outside': 'read',
+      'POST /workspaces/:workspace/outside/companies': 'keys',
+      'POST /workspaces/:workspace/outside/companies/off': 'keys',
       'GET /workspaces/:workspace/connections': 'build',
       'POST /workspaces/:workspace/connections': 'build',
       'GET /workspaces/:workspace/connections/one': 'build',

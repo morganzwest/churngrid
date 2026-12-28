@@ -1,4 +1,5 @@
 import type { Fact, Question, Value } from '@churngrid/contract';
+import type { Lookups } from './companies.ts';
 import type { Difference } from './map.ts';
 import { number } from './sources.ts';
 
@@ -19,6 +20,8 @@ export interface RecipePage {
   fresh: boolean;
   working: boolean;
   problem: string | null;
+  /** Whether Companies House can be asked, and how far that is. */
+  companies: Lookups;
 }
 export interface RecipeStep {
   id: string;

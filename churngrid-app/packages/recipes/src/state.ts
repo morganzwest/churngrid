@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { DataMap, Recipe, Setting } from '@churngrid/contract';
+import type { DataMap, Recipe } from '@churngrid/contract';
 import type { Tx } from '@churngrid/db';
+import { companyMark } from '@churngrid/enrich';
 import { newest } from '@churngrid/maps';
 import { type Draft, goal, live, readDraft, type Saved } from '@churngrid/settings';
-import { tablesOf } from './prepared.ts';
+import { asksAbout, tablesOf } from './prepared.ts';
 
 export interface State {
   goal: string;
@@ -17,6 +18,8 @@ export interface State {
   behind: boolean;
   /** Changes whenever the engine would have something else to say about the steps. */
   what: Buffer;
+  /** Changes also with every other answer from outside, which only what it says about real rows depends on. */
+  seen: Buffer;
 }
 export async function stateOf(tx: Tx, goalId: string): Promise<State> {
   const { id, question } = await goal(tx, goalId);
@@ -28,6 +31,11 @@ export async function stateOf(tx: Tx, goalId: string): Promise<State> {
   const recipe = draft?.body ?? version?.body ?? null;
   const tables = saved ? tablesOf(saved.body.map) : [];
   const copies = (await newest(tx)).filter((t) => tables.includes(t.table.id));
+  const what = whatOf([
+    saved?.body ?? null,
+    recipe,
+    [question.horizon, copies.map((t) => [t.table.id, t.table.label, t.kept.fingerprint]).sort()],
+  ]);
   return {
     goal: id,
     map: saved && { number: saved.number, map: saved.body.map },
@@ -35,13 +43,8 @@ export async function stateOf(tx: Tx, goalId: string): Promise<State> {
     draft,
     recipe,
     behind: saved !== null && version?.mapNumber !== saved.number,
-    what: whatOf(saved?.body ?? null, recipe, [
-      question.horizon,
-      copies.map((t) => [t.table.id, t.table.label, t.kept.fingerprint]).sort(),
-    ]),
+    what,
+    seen: asksAbout(recipe) === undefined ? what : whatOf([what.toString('hex'), await companyMark(tx)]),
   };
 }
-const whatOf = (map: Setting<'map'> | null, recipe: Recipe | null, copies: unknown[]) =>
-  createHash('sha256')
-    .update(JSON.stringify([map, recipe, copies]))
-    .digest();
+const whatOf = (all: unknown[]) => createHash('sha256').update(JSON.stringify(all)).digest();

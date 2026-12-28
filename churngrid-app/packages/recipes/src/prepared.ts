@@ -1,9 +1,10 @@
 import type { DataMap, FilePass, NameLinks, Prepared, Recipe } from '@churngrid/contract';
 import { asc, inArray, schema, type Tx } from '@churngrid/db';
+import { companyFacts } from '@churngrid/enrich';
 import { linksIn, newest, tableNames } from '@churngrid/maps';
 import { CannotDo } from '@churngrid/queue';
 import { goal, usedOf } from '@churngrid/settings';
-import { type Parts, readManifest, type Workspace } from '@churngrid/sources';
+import { Copies, type Parts, placeOf, readManifest, type Workspace } from '@churngrid/sources';
 
 const { snapshots } = schema;
 const HOUR = 3600;
@@ -41,6 +42,32 @@ function nextDate(day: string): number {
 /** Tables that a map takes rows from, the main one first. */
 export const tablesOf = (map: DataMap) => [map.main, ...map.joins.filter((j) => j.on).map((j) => j.table)];
 
+/** The column with the company numbers, while a recipe asks Companies House about them (FR-140). */
+export const asksAbout = (recipe: Recipe | null | undefined): string | undefined =>
+  recipe?.steps.flatMap((s) => (s.kind === 'companies' && s.on ? [s.column] : []))[0];
+
+/**
+ * Every company number that a recipe looks at, as the table writes it. From each copy that facts are worked out from:
+ * clients that have left may only be in the older ones, and "unknown" for all of those would give away who left.
+ */
+export async function numbersIn(
+  o: Pick<Parts, 'db' | 'store'>,
+  tenant: Workspace,
+  map: DataMap,
+  column: string,
+): Promise<Set<string>> {
+  const main = (await o.db.withTenant(tenant, (tx) => copiesFor(tx, map))).find((t) => t.table === map.main);
+  const manifests = (main?.copies ?? []).map((c) => readManifest(o.store, tenant, map.main, c.at));
+  // A column can be younger than the first copies
+  const places = (await Promise.all(manifests)).filter((m) => m.columns.some((c) => c.name === column)).map(placeOf);
+  const found = new Set<string>();
+  for await (const row of new Copies(o.store).each(tenant, places, [column])) {
+    const value = row[column];
+    if (value !== null && value !== undefined) found.add(String(value));
+  }
+  return found;
+}
+
 interface Form {
   goal: string;
   map: DataMap;
@@ -71,12 +98,16 @@ export async function gathered(
     passes.set(place, known);
     return known;
   };
+  const column = asksAbout(recipe);
+  const written = column === undefined ? undefined : await numbersIn(o, tenant, map, column);
+  const companies = written && (await o.db.withTenant(tenant, (tx) => companyFacts(tx, written)));
   const data = {
     today: dayOf(new Date()),
     horizon,
     map,
     recipe,
     names: names satisfies NameLinks[],
+    ...(companies ? { companies } : {}),
     tables: await Promise.all(
       tables.map(async ({ copies, ...table }) => ({
         ...table,

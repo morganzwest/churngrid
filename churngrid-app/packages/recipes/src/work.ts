@@ -1,13 +1,14 @@
 import { Described, FactsPreview, type Recipe, Shown } from '@churngrid/contract';
 import { and, desc, eq, inArray, ne, schema, sql, type Tx } from '@churngrid/db';
-import type { Inside } from '@churngrid/egress';
+import type { Inside, Outside } from '@churngrid/egress';
+import { LOOKUPS, lookUp, queueLookups } from '@churngrid/enrich';
 import { matching, copied as recount } from '@churngrid/maps';
 import { CannotDo, enqueue, type Handler, type Work } from '@churngrid/queue';
-import { dropDraft, holdDraft, keepDraft, mapsOf, save } from '@churngrid/settings';
+import { dropDraft, holdDraft, keepDraft, live, mapsOf, readDraft, save } from '@churngrid/settings';
 import { askService, type Parts, handlers as sourceWork, type Workspace } from '@churngrid/sources';
 import { z } from 'zod';
 import { merge } from './merge.ts';
-import { dayOf, prepared, tablesOf } from './prepared.ts';
+import { asksAbout, dayOf, numbersIn, prepared, tablesOf } from './prepared.ts';
 import { type State, stateOf } from './state.ts';
 
 const { jobs, recipeAnswers } = schema;
@@ -17,7 +18,7 @@ const LOOKS = 2;
 const ITSELF = { kind: 'system', id: 'system', route: 'Schedule', address: null } as const;
 /** The answer about the steps, and the one about every fact. All others are about one step, by its number. */
 export const [STEPS, FACTS] = ['steps', 'facts'];
-export type WithEngine = Parts & { engine: Inside };
+export type WithEngine = Parts & { engine: Inside; outside: Outside };
 
 /** `what` is the state that somebody was looking at. Null brings the recipe up to date, whatever it is by then. */
 const Refs = z.object({ goal: z.string(), look: z.string(), what: z.string().nullable() });
@@ -75,7 +76,7 @@ export async function lastDescribed(tx: Tx, { goal, what }: State) {
 }
 
 /** A look can say something else tomorrow, because its facts are as of today. */
-const whatNow = ({ what }: State) => `${what.toString('hex')} ${dayOf(new Date())}`;
+const whatNow = ({ seen }: State) => `${seen.toString('hex')} ${dayOf(new Date())}`;
 export interface Look {
   found: unknown;
   working: boolean;
@@ -91,7 +92,7 @@ export async function lookAt(tx: Tx, tenant: Workspace, state: State, look: stri
       and(
         eq(recipeAnswers.goalId, state.goal),
         eq(recipeAnswers.look, look),
-        eq(recipeAnswers.what, state.what),
+        eq(recipeAnswers.what, state.seen),
         eq(recipeAnswers.day, dayOf(new Date())),
       ),
     );
@@ -112,8 +113,8 @@ export async function lookAt(tx: Tx, tenant: Workspace, state: State, look: stri
 async function keep(
   tx: Tx,
   { orgId, workspaceId }: Workspace,
-  { goal: goalId, what }: State,
-  { look, day, result }: { look: string; day: string; result: object },
+  goalId: string,
+  { look, what, day, result }: { look: string; what: Buffer; day: string; result: object },
 ) {
   const now = { what, day, result };
   await tx
@@ -142,8 +143,8 @@ const recipe = (o: WithEngine): Handler => ({
     return {
       save: async (tx) => {
         await holdDraft(tx, state.goal, 'recipe');
-        if ((await stateOf(tx, state.goal)).what.equals(state.what))
-          await keep(tx, tenant, state, { look: refs.look, day: data.today, result });
+        if ((await stateOf(tx, state.goal)).seen.equals(state.seen))
+          await keep(tx, tenant, state.goal, { look: refs.look, what: state.seen, day: data.today, result });
       },
     };
   },
@@ -191,9 +192,33 @@ async function update(o: WithEngine, work: Work, state: State) {
         else await dropDraft(tx, state.goal, 'recipe');
       }
       const now = next ? await stateOf(tx, state.goal) : today;
-      await keep(tx, tenant, now, { look: STEPS, day: data.today, result: described });
+      await keep(tx, tenant, state.goal, { look: STEPS, what: now.what, day: data.today, result: described });
+      // A new copy, a new map or a switch: each can bring companies that nobody has asked about yet
+      if (asksAbout(now.recipe) !== undefined || asksAbout(now.version?.body) !== undefined)
+        await queueLookups(tx, tenant);
     },
   };
+}
+
+/** The company numbers that any recipe looks at, saved or a draft. */
+async function wanted(o: WithEngine, tenant: Workspace): Promise<Set<string>> {
+  const asked = await o.db.withTenant(tenant, async (tx) => {
+    const all = [];
+    for (const { goal, saved } of await mapsOf(tx)) {
+      const recipes = [(await live(tx, goal.id, 'recipe'))?.body, (await readDraft(tx, goal.id, 'recipe'))?.body];
+      for (const column of new Set(recipes.map(asksAbout))) if (saved && column) all.push({ map: saved, column });
+    }
+    return all;
+  });
+  const found = new Set<string>();
+  for (const { map, column } of asked)
+    try {
+      for (const number of await numbersIn(o, tenant, map, column)) found.add(number);
+    } catch (error) {
+      // The map does not fit its tables any more. It is asked again once somebody has saved another
+      if (!(error instanceof CannotDo)) throw error;
+    }
+  return found;
 }
 
 const askEngine = (o: WithEngine, work: Work, input: object) =>
@@ -210,4 +235,5 @@ export const allWork = (o: WithEngine, next: Copied = async () => {}): Record<st
   }),
   ...matching(o),
   [KIND]: recipe(o),
+  [LOOKUPS]: { run: (work) => lookUp(o, work, () => wanted(o, work.tenant)) },
 });

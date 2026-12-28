@@ -116,7 +116,13 @@ export function Inside({ children }: { children: ReactNode }) {
             ],
           },
           { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: Ledger }] },
-          { title: 'Manage', places: [{ title: 'Developers', href: `${at}/developers`, icon: Code }] },
+          {
+            title: 'Manage',
+            places: [
+              { title: 'Connections', href: `${at}/connections`, icon: Company },
+              { title: 'Developers', href: `${at}/developers`, icon: Code },
+            ],
+          },
           {
             title: 'Organisation',
             places: [

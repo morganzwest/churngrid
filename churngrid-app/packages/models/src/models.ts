@@ -10,6 +10,7 @@ import {
   TrainResult,
 } from '@churngrid/contract';
 import { and, type Db, desc, eq, gt, schema, sql, type Tx } from '@churngrid/db';
+import type { Lookups } from '@churngrid/enrich';
 import { append } from '@churngrid/ledger';
 import { tableNames } from '@churngrid/maps';
 import { cancel } from '@churngrid/queue';
@@ -17,7 +18,7 @@ import { queueUpdate, titleOf, updating } from '@churngrid/recipes';
 import { type Goal, goal, holdDraft, keepDraft, live, readDraft, save, version } from '@churngrid/settings';
 import type { Parts, Workspace } from '@churngrid/sources';
 import { type Change, changesOf, secondApproval } from './live.ts';
-import { hold, lastNumber, type State, stateOf } from './state.ts';
+import { asking, hold, lastNumber, type State, stateOf } from './state.ts';
 import { type CheckLine, inWords, METHODS } from './words.ts';
 import { askCheck, clear, forgetNote, isOpen, lastCheck, lastJob, startTraining, TrainRefs } from './work.ts';
 
@@ -63,6 +64,8 @@ export interface TrainPage {
   fresh: boolean;
   checking: boolean;
   problem: string | null;
+  /** Whether what the recipe wants from Companies House is there. Null when it does not ask. */
+  companies: Lookups | null;
   training: Training | null;
   /** Something on this page is still going on. */
   working: boolean;
@@ -111,6 +114,7 @@ export class Models {
         fresh: check.fresh,
         checking: check.working,
         problem: check.problem,
+        companies: state.companies,
         training: last ? await trainingOf(tx, last) : null,
         working: Boolean(fitting?.working) || check.working || (last !== undefined && isOpen(last.status)),
         versions: await rowsOf(tx, id, 4),
@@ -123,7 +127,8 @@ export class Models {
       const state = await stateOf(tx, form.goal);
       await hold(tx, state.goal.id);
       const { fresh, working, problem } = await lastCheck(tx, state);
-      if (!state.map || !state.recipe || state.behind || fresh || working || (problem && !form.again)) return;
+      if (!state.map || !state.recipe || state.behind || asking(state) || fresh || working || (problem && !form.again))
+        return;
       await askCheck(tx, tenant, state);
     });
   }
@@ -192,6 +197,8 @@ export class Models {
       if (methods.length === 0) throw wrong('methods', 'Choose at least one method.');
       if (note.length > 400) throw wrong('note', 'Use at most 400 characters.');
       if (!map || !recipe || state.behind) throw new Fault('not-allowed', 'Save the data map first.');
+      if (asking(state))
+        throw new Fault('not-allowed', 'ChurnGrid is still asking Companies House. Wait until it is done.');
       const { checks, fresh } = await lastCheck(tx, state);
       if (!checks || !fresh)
         throw new Fault(

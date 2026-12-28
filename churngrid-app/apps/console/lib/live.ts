@@ -30,11 +30,14 @@ export function useLive<T extends object>(path: string) {
     read();
   }, [read]);
   const working = Boolean(page && 'working' in page && page.working);
+  // Companies House can take hours, so that is asked about less often
+  const outside = Boolean(page && 'companies' in page && (page.companies as { asking?: boolean } | null)?.asking);
+  const every = working ? 1500 : outside ? 5000 : 0;
   useEffect(() => {
-    if (!working) return;
-    const again = setInterval(read, 1500);
+    if (!every) return;
+    const again = setInterval(read, every);
     return () => clearInterval(again);
-  }, [working, read]);
+  }, [every, read]);
 
   /** Does it and reads the page again. Busy until the last of several is there. */
   const doing = async (what: string, work?: () => Promise<void>) => {

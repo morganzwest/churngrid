@@ -142,6 +142,26 @@ class ColumnType(
     root: Literal["number", "date", "yes_no", "category", "id", "text", "long_text", "empty"]
 
 
+class LateItem(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    from_: Annotated[date_aliased, Field(alias="from")]
+    until: date_aliased | None
+
+
+class CompanyAnswer(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    number: Annotated[str, Field(max_length=40, min_length=1)]
+    created: date_aliased | None
+    closed: date_aliased | None
+    from_: Annotated[date_aliased | None, Field(alias="from")]
+    until: date_aliased | None
+    late: Annotated[list[LateItem], Field(max_length=50)]
+
+
 class Fit(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -634,6 +654,7 @@ class OneRecord(Message):
     record: dict[str, float | str | bool | None]
     related: Annotated[list[RelatedItem], Field(max_length=50)]
     unmatched: Annotated[list[UnmatchedItem] | None, Field(max_length=50)] = None
+    companies: Annotated[list[CompanyAnswer] | None, Field(max_length=1)] = None
     stored: bool | None = None
 
 
@@ -1831,6 +1852,7 @@ class Prepared(Message):
     recipe: Recipe
     tables: Annotated[list[TableCopies], Field(max_length=51, min_length=1)]
     names: Annotated[list[NameLinks], Field(max_length=50)]
+    companies: Annotated[list[CompanyAnswer] | None, Field(max_length=100000)] = None
 
 
 class PreviewRequest(Message):
