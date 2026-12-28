@@ -271,7 +271,7 @@ The prototype really does the cleaning, joining, point-in-time facts, training, 
 | Actions and later training | Actions are recorded | Also notes when many training rows had an action (FR-95) |
 | Xero, QuickBooks and Sage | Simulated approval. Made-up invoices arrive | Real connections, section 6.1 |
 | Whether a version is as good for everyone | The same sums, on the prototype's own data. In one company the builders pay late for a reason that no column knows | The same, by the engine (FR-172) |
-| Weekly digest | Shown on the page. Nothing is sent | Sent by email, with bounces and opt-outs handled (FR-149) |
+| Weekly digest | Shown on the page. Nothing is sent | Sent by email, with refused addresses and opt-outs handled (FR-149, FR-171) |
 | Monthly report | The PDF is really made, in the browser | Made by the worker, and kept in encrypted storage |
 | Past contacts in "Did it work?" | Made up, with a known effect built in | Your own finished actions |
 | Scoring a file | At once, up to 2,000 rows, and gone when the window closes | In the background, up to 100,000 rows, and there for 7 days (FR-91) |
@@ -361,7 +361,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 - **FR-13** Email and password, or a passkey. Passwords are at least 12 characters, checked against known breached passwords by partial hash, and stored with Argon2id.
 - **FR-14** A second step is required for everyone and cannot be switched off. It is a six-digit code from an authenticator app (RFC 6238, 30 seconds, one step of clock drift allowed), set up by QR code or typed key. A code works once: the last accepted time step is stored and an earlier or equal one is refused. A passkey that checks a fingerprint, face or PIN counts as both steps.
 - **FR-15** Eight recovery codes, shown once, stored only as hashes, each usable once. Making new ones cancels the old set.
-- **FR-16** "Trust this device" lasts 30 days by default (never, 7 or 30). Sessions last 12 hours by default (4, 8, 12 or 24). Owners and Admins set both for the organisation.
+- **FR-16** "Trust this device" lasts 30 days by default (never, 7 or 30). Sessions last 12 hours by default (4, 8, 12 or 24). Owners and Admins set both for the organisation. A session belongs to the browser that signed in. When its cookie comes from another browser or system, somebody has copied it, so the session ends for both and the audit trail says why. A new version of the same browser changes nothing.
 - **FR-17** Five wrong passwords or codes lock the account for 15 minutes, and its owner is told by email. An address that tries many accounts is slowed down too. The answer never says whether the email exists.
 - **FR-18** Asked again for a code or a passkey, unless one was given in the last 10 minutes: making an API key, showing a SCIM token, changing SSO, erasing a record, deleting a workspace, changing someone's role or inviting an Owner or an Admin, moving to a new phone, making new recovery codes, adding a passkey.
 - **FR-19** Your account lists passkeys, trusted devices and current sessions, and can end each one.
@@ -661,7 +661,7 @@ A version can be good on the whole and poor for a part: one sector, new clients,
 
 ### 9.7 The digest and the report
 
-- **FR-171** **Notifications.** People are told when a source stops, new spellings of names wait, training ends, a version waits for them or was decided on, scoring everyone did not finish, ChurnGrid paused a webhook, or Jev reached its monthly limit or refused the key. Only those whose role can do something about it are told, once until it is put right. The bell on every page of a workspace holds them for 90 days. About two minutes later they also go by email, all that waits for a person in a workspace in one, unless it was read or put right by then. An email says in general what happened, names nobody and nothing, and links to the page. Everyone chooses in Your account which kinds they get by email, for each organisation.
+- **FR-171** **Notifications.** People are told when a source stops, new spellings of names wait, training ends, a version waits for them or was decided on, scoring everyone did not finish, ChurnGrid paused a webhook, or Jev reached its monthly limit or refused the key. When a mail server refuses somebody's address for good, the page Team and their own account say so. An email that comes back later goes to the sender's mailbox, and ChurnGrid does not see it. Only those whose role can do something about it are told, once until it is put right. The bell on every page of a workspace holds them for 90 days. About two minutes later they also go by email, all that waits for a person in a workspace in one, unless it was read or put right by then. An email says in general what happened, names nobody and nothing, and links to the page. Everyone chooses in Your account which kinds they get by email, for each organisation.
 - **FR-149** **Weekly digest.** Off until someone switches it on. Each manager gets their own riskiest clients, with the chance, the value at risk, what changed and two reasons. Managers are matched to people by name, and anyone unmatched is listed as getting nothing until someone chooses. Whoever gets the lists of two managers gets one email with both. It goes only to active members of the organisation, on a chosen day and time, and can be skipped when there is nothing to say. Everyone can stop theirs in Your account.
 - **FR-159** The digest can show IDs instead of names. Its link needs a sign-in. ChurnGrid records who it was sent to and how many clients it listed, and does not keep the contents.
 - **FR-160** **Monthly report.** Two pages: a summary in plain sentences, four headline figures, how the month went, who left and what their last score said, the ten highest values at risk, the forecast, whether contact worked and whether past scores came true. Made by hand for any month with a scoring run near its end, or on the 2nd of each month. The people chosen get a link, never the file. The PDF is for board members without an account.
@@ -1148,7 +1148,7 @@ The action's definition, as in the prototype. An app has one for every account, 
 
 - **SEC-15** TLS 1.2 or newer, HSTS, a content policy with nonces and no inline script, `frame-ancestors 'none'`, cookies that are `Secure`, `HttpOnly` and `SameSite=Lax` (`None` only for a company sign-on that is under way), and CSRF tokens on every change.
 - **SEC-16** Permissions are checked on the server from the matrix in 5.2 for every action. A test calls every route as every role and compares the results with the matrix.
-- **SEC-17** Rate limits by account, key and address. Size limits on every request body.
+- **SEC-17** Rate limits by account, key and address. Size limits on every request body. The address is what the front door saw itself. It believes what another proxy says about a visitor only if the installation names that proxy, and it names none unless somebody sets it.
 
 **The way out**
 
@@ -1270,8 +1270,9 @@ These are targets to be proved, not results.
 
 ### 15.3 Running it
 
-- **Installing.** One compose file for a single machine, with the same images for larger installations. A first-run command makes keys, the database roles and the first Owner, and refuses to start with default secrets.
-- **Backups.** Continuous database backup to separate storage, versioned object storage, and the wrapping key kept apart from both. A restore drill runs each month and its result is recorded.
+- **Installing.** One compose file for a single machine, with the same images for larger installations. A first command makes every key and password, and never replaces them. The database roles are made when it starts, and it refuses to start with a default or easy secret. A second command makes the first Owner and prints the link where they choose a password, because email may not work yet. It works until the first person has come in.
+- **Behind a firm's own proxy.** A setting names the trusted proxies, and is off unless set. The visitor's address is believed only from those.
+- **Backups.** Every two minutes ChurnGrid marks a moment and copies everything up to there to a folder on another disk: the database's log, encrypted with a key of its own, and each new file as it is. The whole database is copied once a day. A deleted file stays in the backups until they expire. The wrapping key is never among them. Going back leads to one of those moments, so the database and the files always fit together. A restore drill runs each month by itself, builds the database on the side, compares the audit trails with their fingerprints and writes down the result.
 - **Seeing what is happening.** OpenTelemetry for traces, measures and logs. Alerts on: failed logins rising, audit chain mismatch, bundle fingerprint mismatch, refused addresses, queue age, scoring speed, sync failures, backup age.
 - **Runbooks.** Lost key, suspected break-in, restore, stuck queue, provider sign-on failure, a wrong version live, a request from a regulator.
 - **Upgrades.** Database changes work with the old and new code at once, so that either can be rolled back. A new engine version must give the same answers for every live version on the shared test set, or those versions stay on the old engine until replaced.
