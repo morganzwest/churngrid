@@ -521,7 +521,7 @@
     const ref = {}, known = v => v !== null && v !== undefined && !Number.isNaN(v), since = f => { const from = Math.min(...set.rows.filter(r => known(r.x[f.key])).map(r => r.asOf)); return set.rows.filter(r => !(r.asOf < from)); }; // Blank for everybody before its table began, which is no change
     for (const f of feats) if (f.kind !== 'cat') { const c = final.cols.find(c => c.f === f.key); ref[f.key] = { cuts: c ? c.cuts : [], h: hist(c, since(f).map(r => r.x[f.key])) }; } else { const g = {}; set.rows.forEach(r => g[r.x[f.key]] = (g[r.x[f.key]] || 0) + 1 / set.rows.length); ref[f.key] = { cat: g }; }
     for (const f of feats) ref[f.key].who = new Set(since(f).map(r => r.id)).size;
-    return { algo: best, model: final, timing, eval: w.eval, all: algos.map(a => ({ algo: a, auc: results[a].eval.auc, ap: results[a].eval.ap, brier: results[a].eval.brier, lift: results[a].eval.lift, topHit: results[a].eval.topHit })), rule, split: { kind: split.kind, from: split.from, to: split.to, train: split.train.length, test: split.test.length, gap: split.gap }, importance: Object.entries(imp).map(([key, v]) => ({ key, v })).sort((a, b) => b.v - a.v), ref, feats, rows: set.rows.length, outcomes: new Set(set.rows.filter(r => r.y).map(r => r.id)).size, records: new Set(set.rows.map(r => r.id)).size };
+    return { algo: best, model: final, timing, groups: byGroup(feats, split.train, split.test, split.test.map(r => score(w.model, r.x))), eval: w.eval, all: algos.map(a => ({ algo: a, auc: results[a].eval.auc, ap: results[a].eval.ap, brier: results[a].eval.brier, lift: results[a].eval.lift, topHit: results[a].eval.topHit })), rule, split: { kind: split.kind, from: split.from, to: split.to, train: split.train.length, test: split.test.length, gap: split.gap }, importance: Object.entries(imp).map(([key, v]) => ({ key, v })).sort((a, b) => b.v - a.v), ref, feats, rows: set.rows.length, outcomes: new Set(set.rows.filter(r => r.y).map(r => r.id)).size, records: new Set(set.rows.map(r => r.id)).size };
   }
   /* ---------- when: the same method asked about other windows, each tested on later months of its own ---------- */
   const TIMES = [30, 60, 90, 180];
@@ -601,6 +601,47 @@
     const tenth = l => new Set(l.map((_, i) => i).sort((a, b) => l[b] - l[a]).slice(0, e.top)), a = tenth(e.p), b = tenth(score), by = {}; test.forEach((r, i) => { if (r.y) by[r.id] = (by[r.id] || 0) + a.has(i) - b.has(i); }); const d = Object.values(by);
     return e.auc < 0.58 || d.reduce((s, v) => s + v, 0) <= 1.28 * Math.sqrt(d.reduce((s, v) => s + v * v, 0));
   }
+  /* ---------- for whom is it less good (FR-172)? Every group of a few facts, on the test rows ----------
+     Does it rank a pair as well there as in the other groups of the fact, and did as many leave as it said, once what is
+     wrong for everybody alike is taken off? A record is in the test for many dates, so its rows are added up first. */
+  const GROUPS = { facts: 12, each: 10, records: 10, luck: 0.05, worse: 0.1, off: 1.25 };
+  function groupsOf(feats, train, test) {
+    const out = [], timeOrSize = f => f.key === 'tenure' || (f.unit === 'gbp' && f.col), who = L => new Set(L.map(r => r.id)).size, blank = v => v === null || v === undefined || Number.isNaN(v);
+    for (const f of [...feats].sort((a, b) => !!timeOrSize(b) - !!timeOrSize(a))) {
+      const L = []; let cuts;
+      if (timeOrSize(f)) { const seen = train.map(r => r.x[f.key]).filter(v => !blank(v)).sort((a, b) => a - b); cuts = f.key === 'tenure' ? [12, 36] : [...new Set([0.2, 0.8].map(q => +seen[Math.floor(q * (seen.length - 1))]?.toPrecision(2)))]; [null, ...cuts].forEach((low, i) => { const high = cuts[i] ?? null; L.push({ value: null, low, high, in: v => !blank(v) && (low === null || v >= low) && (high === null || v < high) }); }); }
+      else if (f.kind === 'cat') { const by = {}; train.forEach(r => { const v = r.x[f.key]; if (!blank(v)) (by[v] = by[v] || new Set()).add(r.id); }); Object.entries(by).filter(([, s]) => s.size >= GROUPS.records).sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1)).slice(0, GROUPS.each).forEach(([value]) => L.push({ value, low: null, high: null, in: v => String(v) === value })); }
+      else if (f.kind === 'yes') [['Yes', 1], ['No', 0]].forEach(([value, n]) => L.push({ value, low: null, high: null, in: v => !blank(v) && +v === n }));
+      else continue;
+      L.push({ value: null, low: null, high: null, in: blank });
+      const kept = L.map(g => ({ ...g, key: f.key, label: f.label, unit: f.unit, at: test.flatMap((r, i) => g.in(r.x[f.key]) ? [i] : []) })).filter(g => who(g.at.map(i => test[i])) >= GROUPS.records); if (kept.length > 1) out.push(kept);
+    }
+    return out.slice(0, GROUPS.facts);
+  }
+  const tail = z => { const x = Math.abs(z) / Math.SQRT2, t = 1 / (1 + x / 2), e = t * Math.exp(-x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))) / 2; return z >= 0 ? e : 1 - e; }; // of the normal distribution
+  const byLuck = (gap, doubt, n) => { if (!doubt) return 1; const t = gap / doubt, d = n - 1; return tail(Math.sign(t) * (8 * d + 1) / (8 * d + 3) * Math.sqrt(d * Math.log1p(t * t / d))); }; // Student's distribution, by Wallace's formula
+  const squares = m => { let s = 0; for (const v of m.values()) s += v * v; return s; }, addTo = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+  function byGroup(feats, train, test, p) {
+    const y = test.map(r => r.y), who = L => new Set(L.map(i => test[i].id)).size, all = y.map((_, i) => i), order = [...all].sort((a, b) => p[b] - p[a]), top = Math.max(1, Math.round(p.length * 0.1)), first = new Set(order.slice(0, top)), leavers = all.filter(i => y[i]), per = who(leavers) / Math.max(1, leavers.length);
+    // Chances put right for everybody together: a shift, and whether high ones are too high
+    const x = p.map(v => { const h = Math.min(1 - 1e-6, Math.max(1e-6, v)); return Math.log(h / (1 - h)); }), solve = (w, g0, g1) => { let a = 1e-9, b = 0, c = 1e-9; w.forEach((v, i) => { a += v; b += v * x[i]; c += v * x[i] * x[i]; }); const d = a * c - b * b; return [(c * g0 - b * g1) / d, (a * g1 - b * g0) / d]; }, both = v => v.reduce((s, q, i) => [s[0] + q, s[1] + q * x[i]], [0, 0]);
+    let b0 = 0, b1 = 1, over, w; const put = () => { const q = x.map(v => sig(b0 + b1 * v)); over = q.map((v, i) => y[i] - v); w = q.map(v => v * (1 - v)); }; for (let k = 0; k < 50; k++) { put(); const [d0, d1] = solve(w, ...both(over)), lim = v => Math.max(-1, Math.min(1, v)); b0 += lim(d0); b1 += lim(d1); if (Math.max(Math.abs(d0), Math.abs(d1)) < 1e-9) break; } put();
+    const total = new Map(); over.forEach((v, i) => addTo(total, test[i].id, v)); const moreLuck = squares(total) / w.reduce((a, b) => a + b, 0);
+    const ranked = L => { const yes = L.filter(i => y[i]), no = L.filter(i => !y[i]), left = who(yes); if (Math.min(left, who(no)) < LIMITS.minTestOutcomes) return null; const below = (v, S) => { const at = up => { let lo = 0, hi = S.length; while (lo < hi) { const m = (lo + hi) >> 1; (up ? S[m] <= v : S[m] < v) ? lo = m + 1 : hi = m; } return lo; }; return (at(0) + at(1)) / 2 / S.length; }, sorted = l => l.map(i => p[i]).sort((a, b) => a - b), Y = sorted(yes), N = sorted(no), up = yes.map(i => below(p[i], N)), auc = mean(up), m = new Map(); yes.forEach((i, k) => addTo(m, test[i].id, (up[k] - auc) / yes.length)); no.forEach(i => addTo(m, test[i].id, (1 - below(p[i], Y) - auc) / no.length)); return { auc, yes: yes.length, left, m, doubt: squares(m) }; };
+    const out = [], looks = [];
+    for (const G of groupsOf(feats, train, test)) {
+      const R = G.map(g => ranked(g.at));
+      G.forEach((g, k) => {
+        const { at, in: _, ...said } = g, o = R[k], others = R.filter((r, j) => r && j !== k), yes = at.filter(i => y[i]).length, left = who(at.filter(i => y[i])), exp = at.reduce((s, i) => s + p[i], 0), likely = Math.max(left, exp * per), n = looks.length, me = out.length;
+        if (o && others.length) { const sum = others.reduce((s, r) => s + r.yes, 0), gap = others.reduce((s, r) => s + r.auc * r.yes / sum, 0) - o.auc, m = new Map(); o.m.forEach((v, id) => addTo(m, id, -v)); others.forEach(r => r.m.forEach((v, id) => addTo(m, id, v * r.yes / sum))); const every = [o, ...others], usual = every.reduce((s, r) => s + r.doubt * r.left ** 2, 0) / every.reduce((s, r) => s + r.left, 0); looks.push({ me, what: 'order', luck: byLuck(gap, Math.sqrt(squares(m) + Math.max(0, usual / o.left - o.doubt)), o.left), matters: gap >= GROUPS.worse }); }
+        if (likely >= LIMITS.minTestOutcomes) { const here = new Array(p.length).fill(0); at.forEach(i => here[i] = 1); const [c0, c1] = solve(w, ...both(here.map((h, i) => h * w[i]))), own = here.map((h, i) => h - c0 - c1 * x[i]), m = new Map(); own.forEach((v, i) => addTo(m, test[i].id, v * over[i])); const more = at.reduce((s, i) => s + over[i], 0), doubt = Math.max(squares(m), moreLuck * own.reduce((s, v, i) => s + w[i] * v * v, 0)); looks.push({ me, what: more > 0 ? 'more' : 'fewer', luck: 2 * byLuck(Math.abs(more), Math.sqrt(doubt), likely), matters: more > 0 ? yes >= GROUPS.off * exp : GROUPS.off * yes <= exp }); }
+        out.push({ ...said, n: at.length, who: who(at), pos: yes, left, exp, found: at.filter(i => y[i] && first.has(i)).length, auc: o && o.auc, enough: looks.length > n, finds: [] });
+      });
+    }
+    // Many groups are looked at together, so the more there are, the clearer each has to be (Holm's rule)
+    looks.sort((a, b) => a.luck - b.luck); let place = 0; for (let i = 0; i < looks.length && looks[i].luck <= GROUPS.luck / (looks.length - i); i++) if (looks[i].matters) { const g = out[looks[i].me]; g.finds.push(looks[i].what); g.place = g.place || ++place; }
+    return out;
+  }
   function bestRule(feats, split) { // the best "sort by one column" rule, chosen on training rows, judged on test rows
     let b = null; for (const f of feats) { for (const v of f.kind === 'cat' ? [...new Set(split.train.map(r => r.x[f.key]))].filter(v => v) : [null]) { const g = r => v ? +(r.x[f.key] === v) : Number.isNaN(r.x[f.key]) ? -1e6 : r.x[f.key]; let a = auc(split.train.map(g), split.train.map(r => r.y)), s = 1; if (a < 0.5) { a = 1 - a; s = -1; } if (!b || a > b.a) b = { a, f, s, g, v }; } }
     if (!b) return null; const e = evaluate(split.test.map(r => b.s * b.g(r)), split.test.map(r => r.y), null, split.test.map(r => r.id)); return { key: b.f.key, label: b.f.label, value: b.v, score: split.test.map(r => b.s * b.g(r)), dir: b.s > 0 ? 'highest' : 'lowest', topHit: e.topHit, auc: e.auc, gains: e.gains };
@@ -623,5 +664,5 @@
     return H.map(v => (v >>> 0).toString(16).padStart(8, '0')).join('');
   }
 
-  root.E = { isBlank, hash32, rng, sig, mean, median, toDay, iso, addMonths, monthStart, today, toNum, toYes, profile, suggestMap, suggestUse, suggestRecipe, suggestJoin, bestId, bestName, joinStats, linker, mainKeys, nameMatches, tidyId, tidyName, rawId, spellings, label, JEV_VERSION, JEV_GBP_PER_TOKEN, JEV_TEMPLATES, jevAnswer, jevTokens, indexTables, featureList, factsFor, buildRows, ALGOS, train, score, raw, explain, evaluate, atThreshold, TIMES, chances, by, byDate, missBy, forecast, IMPACT, impact, effect, readiness, findLeaks, splitRows, drift, LIMITS, sha256, auc, tick };
+  root.E = { byGroup, isBlank, hash32, rng, sig, mean, median, toDay, iso, addMonths, monthStart, today, toNum, toYes, profile, suggestMap, suggestUse, suggestRecipe, suggestJoin, bestId, bestName, joinStats, linker, mainKeys, nameMatches, tidyId, tidyName, rawId, spellings, label, JEV_VERSION, JEV_GBP_PER_TOKEN, JEV_TEMPLATES, jevAnswer, jevTokens, indexTables, featureList, factsFor, buildRows, ALGOS, train, score, raw, explain, evaluate, atThreshold, TIMES, chances, by, byDate, missBy, forecast, IMPACT, impact, effect, readiness, findLeaks, splitRows, drift, LIMITS, sha256, auc, tick };
 })(typeof window === 'undefined' ? globalThis : window);

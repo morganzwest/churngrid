@@ -270,6 +270,7 @@ The prototype really does the cleaning, joining, point-in-time facts, training, 
 | Comparing versions tested on different months | Warns | Also offers to test the older one again on the newer months (FR-99) |
 | Actions and later training | Actions are recorded | Also notes when many training rows had an action (FR-95) |
 | Xero, QuickBooks and Sage | Simulated approval. Made-up invoices arrive | Real connections, section 6.1 |
+| Whether a version is as good for everyone | The same sums, on the prototype's own data. In one company the builders pay late for a reason that no column knows | The same, by the engine (FR-172) |
 | Weekly digest | Shown on the page. Nothing is sent | Sent by email, with bounces and opt-outs handled (FR-149) |
 | Monthly report | The PDF is really made, in the browser | Made by the worker, and kept in encrypted storage |
 | Past contacts in "Did it work?" | Made up, with a known effect built in | Your own finished actions |
@@ -554,6 +555,14 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 - **FR-73** The winner is then refitted on all months. The published results always come from the test before the refit, and the page says so.
 - **FR-74** Every version is compared with two plain alternatives: picking at random, and sorting by the single best column, where being one value of a category counts as a column too. If it does not clearly beat the simple rule, the page says so and suggests using the rule until there is more data. A version that is no better than guessing never beats it.
 
+#### Is it as good for everyone?
+
+A version can be good on the whole and poor for a part: one sector, new clients, the largest. Whoever acts on its scores has to know for whom they cannot rely on them, before they call anybody or offer a discount.
+
+- **FR-172** For every version, ChurnGrid looks at the groups that the data has, on the months of the test: the time since the start (under one year, one to three, and longer), the size by money (the smallest and the largest fifth, and those between), and the values of facts with few of them, such as a sector, up to 10 for each of at most 12 facts. Those of whom a fact is not known are a group too. Where a group ends is decided on the training months alone. A group of fewer than 10 records is not shown.
+- **FR-173** Each group says how many records it has, how many left, how many of those were in the riskiest tenth, how often a pair is ranked correctly, and how many were expected to leave. There are three findings and no others: it is **harder to tell apart** who will leave there than in the other groups of the same fact, by at least 10 pairs in 100; or **more left**, or **fewer left**, **than it said**, by at least a quarter. What is wrong for everybody alike, such as all chances being too low, is no finding about a group. A group in which fewer than 10 left, and fewer than 10 were expected to, reads **too few to tell**. All others read **no clear difference**, which is not the same as none.
+- **FR-174** Luck is not a finding. One record counts once, however many months it was in the test for, and the more groups are looked at, the clearer each has to be, so that luck names any group at all in at most 1 version of 20. The version page shows the one or two clearest findings first, in plain words and with the numbers behind them, and all groups behind "Show all". A version that is no better than guessing, or too few to judge, has none of this, because it is no use to anybody.
+
 #### When, as well as whether
 
 - **FR-141** With dated outcomes, the winning method also learns the outcome within 30, 60, 90 and 180 days. Each window is trained and tested on its own months by FR-69, and is left out if it has fewer than 30 past "yes" records to learn from or 10 to be tested on, or as few that stayed. The version page shows how each window did: how many were expected, and how many left.
@@ -567,6 +576,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 | "Puts a client who left above one who stayed 83 times in 100" | Brier score and its baseline |
 | A chart of how many are found as you work down the list, against chance and the simple rule | Calibration by eighths |
 | What drives it: average push of each fact, in points | Settings, seeds, library versions |
+| Is it as good for everyone? The one or two groups for which it is not, and all groups behind a control | – |
 | At a chosen risk line: how many flagged, how many right, how many missed | Counts for the split and the gap |
 
 - **FR-75** Quality words: **Good** from 80 in 100, **Useful** from 68, **Weak** from 58, otherwise **No better than guessing**. The number is the share of pairs ranked correctly. It also reads "No better than guessing" when luck alone would rank as well one time in 100, counting each record once. The numbers on this page count a record once for each test month, and the page says how many different records those are. A version that is "No better than guessing" can be kept but not put live.
@@ -1760,6 +1770,11 @@ Tests: end to end. Deps: T4.4.
 Goal: FR-141, FR-142.
 Accept: windows with too few outcomes are left out. Chances never fall as the window grows. The main score does not change by a single digit when timing is on.
 Tests: made-up leavers with a known pace, property tests. Deps: T4.5.
+
+**T4.7 · Is it as good for everyone? · M**
+Goal: FR-172 to FR-174.
+Accept: a planted sector in which leaving changes, or cannot be foreseen, comes first. Among made-up companies in which no group differs, at most 1 in 20 has a finding.
+Tests: repeated simulation of both kinds, counts by hand. Deps: T4.5.
 
 ### Phase 5: Live scores
 
