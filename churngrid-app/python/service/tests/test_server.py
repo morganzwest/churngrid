@@ -1,5 +1,6 @@
 """The server over real HTTP, because hanging up is how a job is cancelled."""
 
+import asyncio
 import json
 import os
 import sys
@@ -15,7 +16,7 @@ import uvicorn
 from test_tokens import CLAIMS, PUBLIC, make
 
 from churngrid_service.errors import AlteredError, CannotDoError
-from churngrid_service.server import FOR_ONE_ORGANISATION, QUESTIONS_AT_ONCE, Limits, make_app
+from churngrid_service.server import FOR_ONE_ORGANISATION, QUESTIONS_AT_ONCE, Limits, Next, make_app
 
 SMALL = Limits(memory=512 * 1024**2, seconds=20)
 
@@ -60,6 +61,56 @@ def test_runs_a_job_in_a_new_process_each_time(serve) -> None:
     assert first[0] == {"type": "progress", "percent": 50}
     assert (first[1]["type"], first[1]["result"]["sum"]) == ("done", 3)
     assert first[1]["result"]["pid"] != second[1]["result"]["pid"]
+
+
+def test_the_next_process_is_loaded_before_there_is_a_job(serve) -> None:
+    url, seen = serve(app("add")), set()
+    ask(url, {"a": 1, "b": 2})
+    for _ in range(3):
+        time.sleep(3)
+        asked = time.time()
+        done = ask(url, {"a": 1, "b": 2})[-1]["result"]
+        assert done["loaded"] < asked
+        seen.add(done["pid"])
+    assert len(seen) == 3
+
+
+def test_a_process_that_waits_is_used_once_and_only_for_its_own_kind_of_job(monkeypatch) -> None:
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parent))
+
+    async def given() -> Next:
+        ready = Next()
+        await ready.prepare("sample_work:add", SMALL)
+        return ready
+
+    async def all_of_it() -> None:
+        ready = await given()
+        child = ready.take("sample_work:add", SMALL)
+        assert child
+        assert ready.take("sample_work:add", SMALL) is None
+        # Without a job it ends by itself, and says nothing
+        assert await child.communicate() == (b"", None)
+        assert child.returncode == 0
+        for other in (("sample_work:crash", SMALL), ("sample_work:add", Limits(seconds=7))):
+            ready = await given()
+            waiting = ready._waiting
+            assert ready.take(*other) is None
+            assert waiting and await waiting[1].wait() != 0
+        # It was killed while it waited
+        ready = await given()
+        assert ready._waiting
+        ready._waiting[1].kill()
+        await ready._waiting[1].wait()
+        assert ready.take("sample_work:add", SMALL) is None
+        # The server stops, also while one is still starting
+        ready = await given()
+        waiting = ready._waiting
+        await ready.close()
+        assert waiting and waiting[1].returncode
+        await ready.prepare("sample_work:add", SMALL)
+        assert ready._waiting is None
+
+    asyncio.run(all_of_it())
 
 
 def test_needs_the_right_token(serve) -> None:

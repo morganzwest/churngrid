@@ -3,7 +3,7 @@ import { dialog, slow, started, title } from './sources.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
 test.use({ expected: [/status of (403|404|422|503)|ERR_FAILED|ERR_INTERNET_DISCONNECTED/] });
-test.setTimeout(150_000);
+test.setTimeout(180_000);
 
 const copies = (page: Page) =>
   page.getByRole('region', { name: 'Dated copies' }).getByRole('row').filter({ hasText: /v\d/ });

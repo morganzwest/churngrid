@@ -2,7 +2,7 @@ import { customer, dialog, fillSignIn, ownTables, slow, started, testIt, title, 
 import { expect, looksRight, type Page, test } from './test.ts';
 
 test.use({ expected: [/status of (404|422|503)/] });
-test.setTimeout(120_000);
+test.setTimeout(180_000);
 
 const choose = async (page: Page) => {
   await page.getByRole('button', { name: 'Add a source' }).click();

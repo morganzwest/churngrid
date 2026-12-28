@@ -12,12 +12,13 @@ from churngrid_service.errors import AlteredError, CannotDoError
 from churngrid_service.sealed import DamagedFileError
 
 type Report = Callable[[int], None]
+LOADED = time.time()
 
 
 def add(body: dict[str, Any], report: Report) -> dict[str, Any]:
     print("this must not reach the app")
     report(50)
-    return {"sum": body["a"] + body["b"], "pid": os.getpid()}
+    return {"sum": body["a"] + body["b"], "pid": os.getpid(), "loaded": LOADED}
 
 
 def talkative(_: dict[str, Any], report: Any) -> None:

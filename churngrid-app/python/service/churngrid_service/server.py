@@ -5,8 +5,9 @@ import json
 import os
 import sys
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -67,6 +68,66 @@ def _read(body: bytes) -> dict[str, Any] | None:
     return asked if isinstance(asked, dict) else None
 
 
+async def _start(target: str, limits: Limits) -> asyncio.subprocess.Process:
+    # The child gets what Python needs to start and nothing else from our own settings
+    keep = ("PATH", "PYTHONPATH", "VIRTUAL_ENV", "LANG", "HOME", "TEMP", "TMP", "TMPDIR", *WINDOWS_NEEDS)
+    return await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "churngrid_service.work",
+        target,
+        str(limits.memory),
+        str(limits.seconds),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        limit=LARGEST_LINE,
+        env={name: os.environ[name] for name in keep if name in os.environ}
+        | {name: str(limits.threads) for name in COUNTING},
+    )
+
+
+class Next:
+    """The process for the next job, started early, because loading the libraries takes longer than most jobs do.
+
+    Each process still does one job and ends. This one has been given nothing yet. There is never more than one."""
+
+    def __init__(self) -> None:
+        self._waiting: tuple[tuple[str, Limits], asyncio.subprocess.Process] | None = None
+        self._busy = self._closed = False
+
+    async def prepare(self, target: str, limits: Limits) -> None:
+        if self._waiting or self._busy or self._closed:
+            return
+        self._busy = True
+        try:
+            child = await _start(target, limits)
+        except OSError:
+            # The job that needs it starts its own, and says what is wrong
+            return
+        finally:
+            self._busy = False
+        self._waiting = ((target, limits), child)
+        if self._closed:
+            await self.close()
+
+    def take(self, target: str, limits: Limits) -> asyncio.subprocess.Process | None:
+        """At most once each. Nothing if there is none, if it is for something else, or if it has ended by itself."""
+        waiting, self._waiting = self._waiting, None
+        if waiting is None or waiting[1].returncode is not None:
+            return None
+        if waiting[0] == (target, limits):
+            return waiting[1]
+        waiting[1].kill()
+        return None
+
+    async def close(self) -> None:
+        self._closed = True
+        waiting, self._waiting = self._waiting, None
+        if waiting and waiting[1].returncode is None:
+            waiting[1].kill()
+            await waiting[1].wait()
+
+
 def make_app(
     service: str,
     public_key: str,
@@ -81,9 +142,17 @@ def make_app(
     `now` maps a kind to a function that answers inside this process, within `patience` seconds."""
     checker = TokenChecker(public_key, service)
     places = asyncio.Semaphore(at_once or int(os.environ.get("CHURNGRID_AT_ONCE", "2")))
-    endings: set[asyncio.Task[None]] = set()
+    ready = Next()
+    # With several, the one that waits would mostly be of the wrong kind, and only get in the way of the job
+    one_kind = len(handlers) == 1
+    behind: set[asyncio.Task[None]] = set()
     asking: Counter[str] = Counter()
     threads = ThreadPoolExecutor(QUESTIONS_AT_ONCE)
+
+    def in_background(work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(work)
+        behind.add(task)
+        task.add_done_callback(behind.discard)
 
     async def health(_: Request) -> Response:
         return JSONResponse({"service": service})
@@ -171,25 +240,13 @@ def make_app(
         return StreamingResponse(_run(body, *handlers[claims.kind]), media_type="application/x-ndjson")
 
     async def _run(body: bytes, target: str, limits: Limits) -> AsyncIterator[bytes]:
-        # The child gets what Python needs to start and nothing else from our own settings
-        keep = ("PATH", "PYTHONPATH", "VIRTUAL_ENV", "LANG", "HOME", "TEMP", "TMP", "TMPDIR", *WINDOWS_NEEDS)
         child = line = feeding = None
         try:
-            child = await asyncio.create_subprocess_exec(
-                sys.executable,
-                "-m",
-                "churngrid_service.work",
-                target,
-                str(limits.memory),
-                str(limits.seconds),
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                limit=LARGEST_LINE,
-                env={name: os.environ[name] for name in keep if name in os.environ}
-                | {name: str(limits.threads) for name in COUNTING},
-            )
+            child = ready.take(target, limits) or await _start(target, limits)
             assert child.stdin and child.stdout  # noqa: S101
             feeding = asyncio.create_task(_feed(child.stdin, body))
+            if one_kind:
+                in_background(ready.prepare(target, limits))
             ended = False
             async with asyncio.timeout(limits.seconds):
                 line = asyncio.create_task(child.stdout.readline())
@@ -218,17 +275,22 @@ def make_app(
                 if waiting:
                     waiting.cancel()
             # In a task of its own. When the app hangs up, waiting here would be cut short and the place lost
-            tidying = asyncio.create_task(_end(child, places))
-            endings.add(tidying)
-            tidying.add_done_callback(endings.discard)
+            in_background(_end(child, places))
+
+    @asynccontextmanager
+    async def running(_: Starlette) -> AsyncIterator[None]:
+        yield
+        await ready.close()
+        await asyncio.gather(*behind, return_exceptions=True)
 
     return Starlette(
+        lifespan=running,
         routes=[
             Route("/health", health),
             Route("/about", said),
             Route("/jobs", jobs, methods=["POST"]),
             Route("/now", answer, methods=["POST"]),
-        ]
+        ],
     )
 
 

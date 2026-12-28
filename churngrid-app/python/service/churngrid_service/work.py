@@ -1,4 +1,4 @@
-"""One job in a process of its own: a fresh start every time, with limits, and nothing left behind.
+"""One job in a process of its own: a new one every time, with limits, and nothing left behind.
 
 `python -m churngrid_service.work package.module:function` reads the input as JSON on stdin and writes events on
 stdout, one JSON object on each line. Started by the server, never by a person.
@@ -63,7 +63,11 @@ def main() -> None:
     module, _, name = sys.argv[1].partition(":")
     try:
         handler: Handler = getattr(importlib.import_module(module), name)
-        result = handler(json.load(sys.stdin), progress)
+        # It may have waited here since before there was a job, with everything loaded
+        body = sys.stdin.buffer.read()
+        if not body:
+            return
+        result = handler(json.loads(body), progress)
         say(type="done", result=result)
     except CannotDoError as error:
         say(**told(error))
