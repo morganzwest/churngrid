@@ -166,6 +166,29 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
           </p>
         </div>
       </Card>
+      <Card
+        title="Say what has changed"
+        about="For what cannot wait until the next copy, such as a new client or a new fee."
+      >
+        <div className="stack">
+          <Code language="json" name="a changed record">
+            {json(PUBLIC_CALLS['PUT /tables/{table}/records/{id}'].send)}
+          </Code>
+          <p className="hint">
+            Send only the columns that have changed. The others stay as they are, and <code>null</code> says that a
+            value is not known. An ID that is not known adds a new record.
+          </p>
+          <p className="hint">
+            A known record counts with the changes at once when you score it by its <code>record_id</code>. The lists
+            show them, and new records are scored, after the next scoring run.
+          </p>
+          <p className="hint">
+            Change the source as well. Its next copy replaces everything you sent before it, even if nobody was scored
+            in between. A file is copied again only when somebody uploads a newer one. Up to 5,000 records can wait for
+            the next copy.
+          </p>
+        </div>
+      </Card>
       <Card title="What to put in a call">
         <KeyValues
           items={[
@@ -174,8 +197,12 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
               'The question, by its name in small letters with hyphens, such as clients-who-may-leave. The name can change. Its ID never does, and is in every webhook call about it.',
             ],
             [
-              '{record_id}',
+              '{record_id} or {id}',
               'The ID of a record, as it is in your data. Encode it if it holds more than letters and digits.',
+            ],
+            [
+              '{table}',
+              'The main table of a question, by its name under Data map, such as Clients. Rows of other tables, such as calls, cannot be sent this way. Encode it if it holds more than letters and digits.',
             ],
             ['{run}', 'The run_id of a scoring run, or latest.'],
             ['{batch}', 'The batch_id that you got when you sent many records at once.'],
@@ -320,7 +347,9 @@ export function TryIt({ mayMakeKeys }: { mayMakeKeys: boolean }) {
               hint={
                 lines
                   ? 'One record on each line. The records and their scores are deleted after 7 days.'
-                  : 'The answer is kept, as every score is.'
+                  : method === 'PUT'
+                    ? 'This changes the record for everyone in this workspace, until its source is copied again.'
+                    : 'The answer is kept, as every score is.'
               }
             >
               <TextArea

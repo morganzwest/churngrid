@@ -166,6 +166,7 @@ export const score = (o: WithAddress): Handler => {
         map: map.body.map,
         mapNumber: map.number,
         recipe,
+        later: true,
       }).catch((error) => {
         throw error instanceof CannotDo ? new CannotDo(CHANGED) : error;
       });

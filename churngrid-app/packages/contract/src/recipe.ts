@@ -139,6 +139,18 @@ export const Fact = z
   .meta({ id: 'Fact' });
 export type Fact = z.infer<typeof Fact>;
 
+/** What other systems sent about the records of a table since it was copied. */
+export const Later = z
+  .strictObject({
+    // The column with the ID of the record
+    key: Column,
+    // Only what was sent. The rest is as it was
+    rows: z
+      .array(z.strictObject({ record: z.string().min(1).max(200), values: z.record(z.string(), Value) }))
+      .max(5000),
+  })
+  .meta({ id: 'Later' });
+export type Later = z.infer<typeof Later>;
 /** One table as it is on some days. A part may be in several copies, and then its pass is given each time. */
 export const TableCopies = z
   .strictObject({
@@ -154,6 +166,8 @@ export const TableCopies = z
       .array(z.strictObject({ taken: Day, parts: z.array(FilePass).min(1).max(256) }))
       .min(1)
       .max(36),
+    // What other systems sent since the newest copy, which it stands over. A record that is not there is a new one
+    later: Later.optional(),
   })
   .meta({ id: 'TableCopies' });
 export type TableCopies = z.infer<typeof TableCopies>;

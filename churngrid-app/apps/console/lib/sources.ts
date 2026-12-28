@@ -35,6 +35,7 @@ export interface SourceTable {
   added: { name: string; type: ColumnType; personal: boolean }[];
   skipped: number;
   shortened: number;
+  later: number;
   /** The questions whose saved data map uses this table, and what of it. */
   usedBy: { question: string; columns: string[] }[];
 }

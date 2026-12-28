@@ -8,7 +8,7 @@ import { Enrich } from '@churngrid/enrich';
 import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
-import { Maps } from '@churngrid/maps';
+import { Maps, Records } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
@@ -64,6 +64,7 @@ const services = () => {
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
     lists: new Lists(parts),
+    records: new Records(parts, async () => {}),
     health: new Health(parts, copies),
     digests: new Digests({ ...parts, address: HOME, people: (tenant) => auth.everyone(tenant), mail: true }),
     notifications: new Notifications(parts),

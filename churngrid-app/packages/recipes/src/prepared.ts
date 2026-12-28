@@ -5,7 +5,7 @@ import { companyFacts, companyNumber, noteFacts } from '@churngrid/enrich';
 import { linksIn, newest, tableNames } from '@churngrid/maps';
 import { CannotDo } from '@churngrid/queue';
 import { goal, usedOf } from '@churngrid/settings';
-import { Copies, type Parts, placeOf, readManifest, type Workspace } from '@churngrid/sources';
+import { Copies, type Parts, placeOf, readManifest, sentLater, type Workspace } from '@churngrid/sources';
 
 export type WithOutside = Pick<Parts, 'db' | 'store' | 'vault'> & { outside: Outside };
 export type WithEngine = Parts & WithOutside & { engine: Inside };
@@ -89,6 +89,12 @@ export async function* everIn(
  */
 export async function numbersIn(...of: Parameters<typeof everIn>): Promise<Set<string>> {
   const found = new Set<string>();
+  const [o, tenant, map, column] = of;
+  const later = await o.db.withTenant(tenant, (tx) => sentLater(tx, map.main, map.id));
+  for (const { values } of later?.rows ?? []) {
+    const value = String(values[column] ?? '');
+    if (value.length <= 40 && companyNumber(value)) found.add(value);
+  }
   for await (const value of everIn(...of)) {
     if (value.length > 40 || !companyNumber(value)) continue;
     found.add(value);
@@ -102,6 +108,8 @@ interface Form {
   map: DataMap;
   mapNumber: number;
   recipe: Recipe;
+  /** With what other systems sent since the last copy. A version never learns from that, because no copy has it. */
+  later?: boolean;
 }
 /** Everything the engine needs to prepare facts: for training, for everyone and for a preview (FR-60). */
 export const prepared = async (o: Pick<Parts, 'db' | 'store'>, tenant: Workspace, form: Form): Promise<Prepared> =>
@@ -114,10 +122,11 @@ export async function gathered(
   form: Form,
 ): Promise<{ data: Prepared; copies: { table: string; copies: Copy[] }[] }> {
   const { map, recipe } = form;
-  const { horizon, tables, names } = await o.db.withTenant(tenant, async (tx) => ({
+  const { horizon, tables, names, later } = await o.db.withTenant(tenant, async (tx) => ({
     horizon: (await goal(tx, form.goal)).question.horizon,
     tables: await copiesFor(tx, map),
     names: await linksIn(tx, form.goal, map, form.mapNumber),
+    later: form.later ? await sentLater(tx, map.main, map.id) : undefined,
   }));
   // The same part can be in many copies
   const passes = new Map<string, Promise<FilePass>>();
@@ -142,6 +151,7 @@ export async function gathered(
     tables: await Promise.all(
       tables.map(async ({ copies, ...table }) => ({
         ...table,
+        ...(later && table.table === map.main ? { later } : {}),
         copies: await Promise.all(
           copies.map(async ({ taken, at }) => {
             const { parts } = await readManifest(o.store, tenant, table.table, at);

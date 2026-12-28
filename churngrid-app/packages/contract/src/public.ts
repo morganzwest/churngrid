@@ -333,6 +333,34 @@ export const PUBLIC_CALLS = {
       next_cursor: `${RUN}_1`,
     },
   },
+  'PUT /tables/{table}/records/{id}': {
+    does: 'Add or change one record, until its table is copied again',
+    needs: 'records:write',
+    path: z.strictObject({
+      table: z
+        .string()
+        .min(1, 'Enter the name of a table.')
+        .max(300, 'This name is too long.')
+        .describe('The main table of a question: its name, encoded for an address, or its ID'),
+      id: RECORD.refine((id) => id === id.trim(), 'Leave out the spaces around the ID.').describe(
+        'The ID of the record, encoded for an address',
+      ),
+    }),
+    body: z.strictObject({
+      record: Row.describe(
+        'By the names of its columns. Those that are left out stay as they are, and null says that a value is not known',
+      ),
+    }),
+    send: { record: { 'Monthly Fee': 1450, 'Support Plan': 'Premium' } },
+    sample: { table: 'Clients', id: 'C-1002' },
+    answer: z.strictObject({
+      table: z.string().describe('The name of the table'),
+      record_id: z.string(),
+      at: z.iso.datetime().describe('When it was kept. A copy that is started after this replaces it'),
+      new: z.boolean().describe('True when nobody with this ID was in the last scoring run'),
+    }),
+    example: { table: 'Clients', record_id: 'C-1002', at: '2026-12-28T09:12:03.518Z', new: false },
+  },
   'GET /goals/{goal}/models': {
     does: 'Versions and how each did in its test, newest first',
     needs: 'models:read',
@@ -394,7 +422,7 @@ export const RETRY =
 /** What each status means and what to do about it. */
 export const PUBLIC_REFUSALS: Readonly<Record<string, string>> = {
   401: 'The key is missing or wrong, or it was revoked or has ended.',
-  403: 'The key does not have the permission that this needs, or may not be used from this address.',
+  403: 'The key does not have the permission that this needs, or may not be used from this address. Or something else has to be done first, and “detail” says what.',
   404: 'There is nothing at this address, or not in the workspace of this key.',
   409: 'No version is ready to answer yet, or the Idempotency-Key was used for another request. “detail” says which, and whether to ask again.',
   413: 'Too much was sent at once.',
@@ -509,7 +537,8 @@ export const samplesOf = (address: string, name: PublicCallName) => {
   const json = JSON.stringify(send);
   const many = Array.isArray(send);
   return {
-    curl: `curl --fail-with-body --max-time 10 "${url}" \\
+    // With something to send, curl takes POST by itself
+    curl: `curl ${method === 'PUT' ? '-X PUT ' : ''}--fail-with-body --max-time 10 "${url}" \\
   -H "Authorization: Bearer $CHURNGRID_KEY"${
     send
       ? ` \\

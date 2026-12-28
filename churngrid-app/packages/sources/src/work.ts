@@ -31,6 +31,7 @@ import { many } from './catalogue.ts';
 import { changeOf, noted, retyped, type TableChange } from './changes.ts';
 import { type Connection, countTry, leftAlone, passFor, removeConnection } from './connections.ts';
 import { gather, INVOICES } from './invoices.ts';
+import { dropLater } from './later.ts';
 import { type Manifest, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
 import { problemOf } from './problems.ts';
@@ -452,12 +453,10 @@ const copy = (o: Parts, copied: Copied): Handler => ({
           ref: id,
           detail: { copy: number, rows },
         });
+        const [own] = await tx.select({ at: jobs.createdAt }).from(jobs).where(eq(jobs.id, work.id));
+        const without = own ? await dropLater(tx, id, own.at) : [];
         const other = Object.entries(tables).filter(([t, d]) => last?.tables[t]?.fingerprint !== d.fingerprint);
-        await copied(
-          tx,
-          tenant,
-          other.map(([t]) => t),
-        );
+        await copied(tx, tenant, [...new Set([...other.map(([t]) => t), ...without])]);
       },
     };
   },
@@ -742,6 +741,7 @@ export async function tidy(o: Pick<Parts, 'db' | 'store' | 'vault' | 'approvals'
           text: `${many(copies.length, 'copy').replace('copys', 'copies')} deleted, 30 days after the source was removed`,
           ref: id,
         });
+        await dropLater(tx, id, new Date());
       });
     }
   }

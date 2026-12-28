@@ -26,8 +26,16 @@ beforeEach(() => {
 let n = 0;
 const make = (can: KeyPermission[], more = {}) =>
   keys.make(harbour, { name: `Key ${++n}`, can, days: 30, addresses: [], ...more });
-const { single, batches, asked, sent } = standIn();
-const parts = () => ({ keys, lists: new Lists(t), batches, single, address: 'https://churngrid.example', proxies: 1 });
+const { single, batches, records, asked, sent } = standIn();
+const parts = () => ({
+  keys,
+  lists: new Lists(t),
+  batches,
+  records,
+  single,
+  address: 'https://churngrid.example',
+  proxies: 1,
+});
 const open = (options = {}) => makePublic({ ...parts(), log: (entry) => log.push(entry), ...options });
 const ask = (app: ReturnType<typeof open>, path: string, authorization: string, address = '203.0.113.7') =>
   app.request(path, { headers: { authorization, 'x-forwarded-for': address } });
@@ -91,6 +99,7 @@ describe('the public API', () => {
       ['GET /goals/{goal}/batches/{batch}', 'scores:read'],
       ['GET /goals/{goal}/runs', 'scores:read'],
       ['GET /goals/{goal}/runs/{run}/scores', 'scores:read'],
+      ['PUT /tables/{table}/records/{id}', 'records:write'],
       ['GET /goals/{goal}/models', 'models:read'],
     ]);
   });

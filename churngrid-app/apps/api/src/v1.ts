@@ -19,7 +19,7 @@ import { addressOf, PerMinute, refuse, tooLarge, waiting } from './answers.ts';
 import type { Services } from './route.ts';
 
 /** What the calls are answered from. */
-type PublicServices = Pick<Services, 'batches' | 'lists' | 'single'>;
+type PublicServices = Pick<Services, 'batches' | 'lists' | 'records' | 'single'>;
 export interface PublicOptions extends PublicServices {
   keys: Keys;
   proxies: number;
@@ -79,6 +79,8 @@ const RUNS: {
   'GET /goals/{goal}/runs': ({ tenant }, { path, query }, { lists }) => lists.runs(tenant, { ...path, ...query }),
   'GET /goals/{goal}/runs/{run}/scores': ({ tenant }, { path, query }, { lists }) =>
     lists.scores(tenant, { ...path, ...query }),
+  'PUT /tables/{table}/records/{id}': ({ tenant }, { path, body }, { records }) =>
+    records.put(tenant, { ...path, ...body }),
   'GET /goals/{goal}/models': ({ tenant }, { path, query }, { lists }) => lists.models(tenant, { ...path, ...query }),
 };
 export const V1_ROUTES: Record<string, PublicRoute> = Object.fromEntries(

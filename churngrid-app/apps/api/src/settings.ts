@@ -9,10 +9,10 @@ import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
-import { Maps } from '@churngrid/maps';
+import { Maps, Records } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
-import { queueUpdate, Recipes } from '@churngrid/recipes';
+import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, Batches, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Approvals, Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
@@ -221,6 +221,7 @@ export function makeParts(s: Settings) {
     scores: new Scores({ db, store }, copies),
     batches: new Batches({ db, store }, copies),
     lists: new Lists({ db }),
+    records: new Records({ db }, askOutside),
     health: new Health({ db, store }, copies),
     notifications: new Notifications({ db }),
     single: new SingleScores({ db, store, engine, tokens }, copies),

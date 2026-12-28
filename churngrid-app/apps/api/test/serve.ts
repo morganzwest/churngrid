@@ -11,11 +11,11 @@ import { Enrich } from '@churngrid/enrich';
 import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
-import { Maps } from '@churngrid/maps';
+import { Maps, Records } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
-import { queueUpdate, Recipes } from '@churngrid/recipes';
+import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, allWork, Batches, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Approvals, Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
@@ -228,6 +228,7 @@ const services = {
   goingLive: new GoingLive(parts, afterLive),
   scores: new Scores(parts, copies),
   lists: new Lists(parts),
+  records: new Records(parts, askOutside),
   health: new Health(parts, copies),
   digests: new Digests({ ...letters, mail: true }),
   notifications: new Notifications(parts),

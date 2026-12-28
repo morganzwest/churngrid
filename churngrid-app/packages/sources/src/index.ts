@@ -5,6 +5,7 @@ export type { Decision, TableChange } from './changes.ts';
 export { type ConnectionState, Connections, type SignIn } from './connections.ts';
 export { Copies, type Place, partOf, type Row } from './copies.ts';
 export { guessKeys } from './keys.ts';
+export { howMuchLater, sendLater, sentLater } from './later.ts';
 export { placeOf, readManifest } from './manifest.ts';
 export type { HubSpotAccount, Parts, Workspace } from './parts.ts';
 export { Roles } from './roles.ts';

@@ -1,6 +1,7 @@
 /** Runs that no engine made, for what only reads them. */
 import { newId, PUBLIC_CALLS } from '@churngrid/contract';
 import { type Db, schema } from '@churngrid/db';
+import type { Records } from '@churngrid/maps';
 import { question } from '../../models/test/question.ts';
 import type { Batches, OneScore, Retry, SingleScores } from '../src/index.ts';
 
@@ -93,5 +94,11 @@ export function standIn() {
     },
     read: async () => PUBLIC_CALLS['GET /goals/{goal}/batches/{batch}'].example,
   } as unknown as Batches;
-  return { single, asked, batches, sent };
+  const records = {
+    put: async (_: unknown, { table, id }: Parameters<Records['put']>[1]) => ({
+      ...PUBLIC_CALLS['PUT /tables/{table}/records/{id}'].example,
+      ...{ table, record_id: id },
+    }),
+  } as unknown as Records;
+  return { single, asked, batches, records, sent };
 }

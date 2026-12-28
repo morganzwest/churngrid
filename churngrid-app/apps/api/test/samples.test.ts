@@ -42,7 +42,7 @@ beforeAll(async () => {
   const { who: harbour } = await twoRuns(t.db);
   ({ key } = await keys.make(harbour, {
     ...{ name: 'Guide', days: 30, addresses: [] },
-    can: ['scores:write', 'scores:read', 'models:read'],
+    can: ['scores:write', 'scores:read', 'records:write', 'models:read'],
   }));
   const app = new Hono().route(
     '/v1',
@@ -67,6 +67,7 @@ const SAYS: Record<PublicCallName, string> = {
   'GET /goals/{goal}/batches/{batch}': 'NEW-2',
   'GET /goals/{goal}/runs': 'data_up_to',
   'GET /goals/{goal}/runs/{run}/scores': 'Support plan',
+  'PUT /tables/{table}/records/{id}': 'Clients',
   'GET /goals/{goal}/models': 'riskiest_tenth',
 };
 const languages = Object.keys(RUN) as (keyof typeof RUN)[];

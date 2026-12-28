@@ -25,7 +25,7 @@ import { append } from '@churngrid/ledger';
 import { apart, newest } from '@churngrid/maps';
 import { asksAbout, asksJev, dayOf, type WithEngine } from '@churngrid/recipes';
 import { type Goal, goal, goalCalled, live } from '@churngrid/settings';
-import type { Copies, Workspace } from '@churngrid/sources';
+import { type Copies, sentLater, type Workspace } from '@churngrid/sources';
 import { NoSuchFile } from '@churngrid/storage';
 import { emit } from '@churngrid/webhooks';
 import { Hourly } from './hourly.ts';
@@ -368,7 +368,8 @@ export class SingleScores {
     if (!run || !main) throw new Error('A run without its rows');
     const nobody = () => new Fault('not-found', `No active ${question.noun} with this ID is in the data.`);
     const read = (table: string, most?: number) => this.#copies.ofRun(tenant, { run: run.id, table }, id, most);
-    const [[own], ...related] = await Promise.all([
+    const [later, [own], ...related] = await Promise.all([
+      this.#o.db.withTenant(tenant, (tx) => sentLater(tx, map.main, map.id, id)),
       read(main.table),
       ...others.map(({ table }) => read(table, MOST_ROWS + 1)),
     ]).catch((error) => {
@@ -377,7 +378,20 @@ export class SingleScores {
         throw new Fault('too-many-requests', 'Everyone is being scored. Ask again in a moment.', { wait: 2 });
       throw error;
     });
+    if (!own && later)
+      throw new Fault(
+        'not-found',
+        `This ${question.noun} was not in the last scoring run. If it is new, ask again after the next one, or send it as record. Nobody who has left is scored.`,
+      );
     if (!own) throw nobody();
+    const known = run.tables.find((t) => t.table === map.main)?.columns.map((c) => c.name);
+    // A column can have come or gone since
+    const sent = Object.fromEntries(Object.entries(later?.rows[0]?.values ?? {}).filter(([c]) => known?.includes(c)));
+    const before = (column: string) => own[`c${main.columns.indexOf(column)}`] ?? null;
+    // Rows that were found by another ID than the one of now are not theirs, and which ones are is not known yet
+    const moved = map.joins.flatMap((j) =>
+      j.by === 'id' && j.main in sent && j.main !== map.id && sent[j.main] !== before(j.main) ? [j.table] : [],
+    );
     if (related.reduce((sum, rows) => sum + rows.length, 0) > MOST_ROWS)
       throw new Fault(
         'the-record-has-problems',
@@ -395,8 +409,9 @@ export class SingleScores {
       tables: run.tables,
       one: {
         record_id: id,
-        record: { ...named(main.columns, own), [map.id]: id },
+        record: { ...named(main.columns, own), ...sent, [map.id]: id },
         related: others.map(({ table, columns, first, until }, i) => {
+          if (moved.includes(table)) return { table, rows: [] };
           // A long text that no fact looks at would only take up room. Without a date the engine wants the whole row, for
           // it takes the one with the fewest gaps
           const join = map.joins.find((j) => j.table === table);
@@ -409,7 +424,9 @@ export class SingleScores {
             ...(first && until ? { first, until } : {}),
           };
         }),
-        unmatched: others.flatMap(({ table }, i) => (own[`told_${i}`] === false ? [table] : [])),
+        unmatched: others.flatMap(({ table }, i) =>
+          own[`told_${i}`] === false || moved.includes(table) ? [table] : [],
+        ),
         stored: true,
       } satisfies OneRecord,
     };

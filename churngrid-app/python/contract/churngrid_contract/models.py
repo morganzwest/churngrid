@@ -523,6 +523,22 @@ class Join(Message):
     on: bool
 
 
+class Row(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    record: Annotated[str, Field(max_length=200, min_length=1)]
+    values: dict[str, float | str | bool | None]
+
+
+class Later(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    key: Annotated[str, Field(max_length=80, min_length=1)]
+    rows: Annotated[list[Row], Field(max_length=5000)]
+
+
 class LeaveOut(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -843,7 +859,7 @@ class MoveItem(Message):
     value: float | str | bool | None
 
 
-class Row(RootModel[int]):
+class Row1(RootModel[int]):
     root: Annotated[int, Field(ge=1, le=9007199254740991)]
 
 
@@ -1121,6 +1137,7 @@ class TableCopies(Message):
     name: Annotated[str, Field(max_length=200, min_length=1)]
     columns: Annotated[list[Column3], Field(max_length=200, min_length=1)]
     copies: Annotated[list[Copy], Field(max_length=36, min_length=1)]
+    later: Later | None = None
 
 
 class Since(Message):
@@ -1597,7 +1614,7 @@ class Besides(Message):
         extra="forbid",
     )
     said: Warning
-    rows: Annotated[list[Row], Field(max_length=100000)]
+    rows: Annotated[list[Row1], Field(max_length=100000)]
 
 
 class SentLine(Message):

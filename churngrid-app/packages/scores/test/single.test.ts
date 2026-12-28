@@ -2,15 +2,19 @@ import { createHash } from 'node:crypto';
 import { Fault, type ScoreRequest, type Value } from '@churngrid/contract';
 import { eq, schema, sql } from '@churngrid/db';
 import { type Outside, Refused } from '@churngrid/egress';
+import { Records } from '@churngrid/maps';
 import { save } from '@churngrid/settings';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { csv } from '../../maps/test/start.ts';
-import { fault, somebody, type Workspace } from '../../sources/test/start.ts';
+import { clients, HEAD } from '../../models/test/clients.ts';
+import { fault, looked, send as sendFile, settled, somebody, type Workspace } from '../../sources/test/start.ts';
 import { type Sent, SingleScores } from '../src/index.ts';
+import { CALLS, COUNT, calls } from './calls.ts';
 import { startScores } from './start.ts';
 
-const { companyAnswers, ledgerEntries, modelVersions, settingVersions, singleScores, webhookCalls } = schema;
+const { companyAnswers, ledgerEntries, modelVersions, recordChanges, settingVersions, singleScores, webhookCalls } =
+  schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let made: Awaited<ReturnType<typeof a.live>>;
 let single: SingleScores;
@@ -391,6 +395,111 @@ it('knows nobody of another workspace', async () => {
   expect(await fault(single.score(newcomer.who, { id }))).toBe('Put a version live before asking for scores.');
   expect(await fault(single.find(newcomer.who, { search: id }))).toMatch(/^Put a version live/);
   expect(await single.page(newcomer.who)).toMatchObject({ live: null, columns: [], moves: [], recent: [] });
+});
+
+it('takes what another system sends about a record, until its table is copied again', async () => {
+  const { who, goal, page } = made;
+  const told: string[] = [];
+  const records = new Records(a.s.t, async (_, { workspaceId }) => void told.push(workspaceId));
+  const [known, other] = page.first.map((c) => c.id);
+  const put = (id = '', record: Record<string, Value> = {}, table = 'clients', by = who) =>
+    records.put(by, { table, id, record });
+  const [before, same] = [await single.score(who, { id: known }), await single.score(who, { id: other })];
+  expect(await put(known, { 'Monthly Fee': 1 })).toMatchObject({ table: 'Clients', record_id: known, new: false });
+  // A second client would take the calls of the first
+  expect(await refused(put(known?.toLowerCase().replace('-', ''), { Seats: 3 }))).toHaveProperty('id');
+  await put(known, { 'Monthly Fee': 77_000, 'Support Plan': null });
+  const after = await single.score(who, { id: known });
+  // What was not sent is as it was
+  expect(after).toMatchObject({ name: before.name, record: known });
+  expect(after.value).toBeGreaterThan(before.value ?? 0);
+  expect(after.reasons.find((r) => r.label === 'Monthly fee')?.value).toBe(77_000);
+  expect((await single.score(who, { id: other })).chance).toBe(same.chance);
+  const { 'Client ID': _, ...rest } = GOOD;
+  expect(await put('NEW-9', rest)).toMatchObject({ new: true });
+  // Known by now, although nobody has been scored since
+  expect(await refused(put('new 009', rest))).toHaveProperty('id');
+  // Whoever looks companies up hears of each that was kept
+  expect(told).toEqual([who, who, who].map((w) => w.workspaceId));
+  expect(await fault(single.score(who, { id: 'NEW-9' }))).toMatch(
+    /^This client was not in the last scoring run\. If it is new/,
+  );
+  expect(await refused(put(known, { 'Monthly Fee': 'much', Colour: 'red' }))).toEqual({
+    'Monthly Fee': 'Enter a number.',
+    Colour: expect.stringMatching(/^No column of this name is copied/),
+  });
+  // Rows of another table are no records, and other workspaces have no such table
+  for (const work of [put(known, {}, 'Calls'), put(known, {}, 'clients', await somebody(a.s.t.db))])
+    expect(await fault(work)).toMatch(/^No question has a main table of this name/);
+  const written = await entries(who, 'record.sent');
+  expect(written.map((e) => [e.text, e.ref])).toEqual(
+    [known, known, 'NEW-9'].map((id) => ['One client sent by another system', id]),
+  );
+
+  await a.scores.scoreEveryone(who, { goal });
+  const now = await a.scored(who);
+  expect(now.run?.records).toBe((page.run?.records ?? 0) + 1);
+  expect((await a.scores.client(who, { record: known ?? '' })).client.chance).toBeCloseTo(after.chance, 4);
+  const added = await single.score(who, { id: 'NEW-9' });
+  expect((await a.scores.client(who, { record: 'NEW-9' })).client.chance).toBeCloseTo(added.chance, 4);
+  expect(added.name).toBe(GOOD['Company Name']);
+
+  const waiting = () => inside(who, (tx) => tx.$count(recordChanges));
+  expect(await waiting()).toBe(2);
+  const main = (await a.s.sources.list(who)).sources.find((s) => s.name === 'Clients');
+  expect((await a.s.sources.one(who, main?.id ?? '')).tables[0]?.later).toBe(2);
+  const { sources } = await a.s.sources.list(who);
+  const copyAgain = async (name: string, head: string[], rows: unknown[][], meanwhile = async () => {}) => {
+    const source = sources.find((s) => s.name === name)?.id ?? '';
+    const upload = await sendFile(a.s, who, `${name}.csv`, csv(head, rows));
+    await looked(a.s, who, upload);
+    await a.s.sources.replace(who, { id: source, upload });
+    await meanwhile();
+    expect((await settled(a.s, who, source)).status).toBe('ok');
+  };
+  // Another source says nothing about these
+  await copyAgain('Calls', CALLS, calls());
+  expect(await waiting()).toBe(2);
+  const rows = clients({ count: COUNT }).map((row) => row.slice(0, -1));
+  // What comes while it is copied may not be in it, but what the same record was sent before is
+  await put(other, { 'Monthly Fee': 77_000 });
+  await copyAgain('Clients', HEAD.slice(0, -1), rows, async () => void (await put(other, { Seats: 3 })));
+  // The source has the last word, so everyone is scored again without what is gone
+  await expect.poll(async () => (await a.scored(who)).run?.records, { timeout: 120_000 }).toBe(page.run?.records);
+  const left = () => inside(who, (tx) => tx.select().from(recordChanges).orderBy(recordChanges.recordId));
+  expect((await left()).map((r) => [r.recordId, r.given])).toEqual([[other, { 'Client ID': other, Seats: 3 }]]);
+
+  // One client that is sent in two ways at the same moment is still one
+  let second: Promise<unknown> | undefined;
+  const waits = () => a.s.t.asAdmin((sql) => sql`select 1 from pg_locks where locktype = 'advisory' and not granted`);
+  const first = new Records(a.s.t, async () => {
+    second = refused(put('n 30', rest));
+    await expect.poll(async () => (await waits()).length, { timeout: 20_000, interval: 20 }).toBeGreaterThan(0);
+  });
+  await first.put(who, { table: 'clients', id: 'N-30', record: rest });
+  expect(await second).toHaveProperty('id');
+  // It would be somebody of whom nothing is known
+  expect(await fault(put('N-31', { 'Client ID': 'N-31' }))).toBe('Send at least one column besides the ID.');
+  expect(await fault(put(other, { 'Company Name': 'x'.repeat(40_000) }))).toMatch(
+    /^Too much was sent about this client/,
+  );
+  const [{ tableId = '' } = {}] = await left();
+  const fill = (many: number, name: string) =>
+    a.s.t.asAdmin(
+      (sql) => sql`insert into churngrid.record_changes (org_id, workspace_id, table_id, record_id, key, given, times)
+        select ${who.orgId}, ${who.workspaceId}, ${tableId}, 'FILL-' || n, 'Client ID',
+               jsonb_build_object('Company Name', ${name}::text), '{}' from generate_series(1, ${many}::int) n`,
+    );
+  const empty = () => a.s.t.asAdmin((sql) => sql`delete from churngrid.record_changes where record_id like 'FILL-%'`);
+  await fill(4998, 'x');
+  expect(await fault(put('N-31', rest))).toMatch(/^There is no room for more until “Clients” is copied again/);
+  // One that is there already takes no more room
+  await put(other, { Seats: 4 });
+  await empty();
+  await fill(270, 'x'.repeat(30_000));
+  expect(await fault(put('N-31', rest))).toMatch(/^There is no room for more/);
+  await empty();
+  expect(await left()).toHaveLength(2);
 });
 
 it('goes on answering while a version goes live, and never for one that was replaced (FR-105)', async () => {

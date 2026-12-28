@@ -8,7 +8,7 @@ import {
   PORTS,
   type Refusal,
 } from '@churngrid/contract';
-import { and, asc, desc, eq, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
+import { and, asc, count, desc, eq, inArray, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { over } from '@churngrid/notifications';
 import { cancel, hurry, job } from '@churngrid/queue';
@@ -25,7 +25,7 @@ import { problemOf } from './problems.ts';
 import { lookOf, mine, useUpload } from './uploads.ts';
 import { gone, wrong } from './wrong.ts';
 
-const { connections, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
+const { connections, recordChanges, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
 type Source = typeof sources.$inferSelect;
 type Table = typeof sourceTables.$inferSelect;
 type Changed = NonNullable<Source['changed']>;
@@ -68,6 +68,8 @@ export interface SourceTable {
   added: { name: string; type: ColumnType; personal: boolean }[];
   skipped: number;
   shortened: number;
+  /** Records that other systems sent since it was copied last. */
+  later: number;
   /** Which questions use it in their data map, and which columns they cannot do without (6.4). */
   usedBy: { question: string; columns: string[] }[];
 }
@@ -131,7 +133,17 @@ export class Sources {
         .orderBy(desc(snapshots.number))
         .limit(COPIES_SHOWN);
       const uses = await usesIn(tx, tables);
-      return { source, base: await row(tx, source, copies[0]), tables, shapes, copies, uses };
+      const later = await tx
+        .select({ table: recordChanges.tableId, records: count() })
+        .from(recordChanges)
+        .where(
+          inArray(
+            recordChanges.tableId,
+            tables.map((t) => t.id),
+          ),
+        )
+        .groupBy(recordChanges.tableId);
+      return { source, base: await row(tx, source, copies[0]), tables, shapes, copies, uses, later };
     });
     const { kind, every, dueAt, changed } = found.source;
     const last = found.copies[0];
@@ -142,7 +154,11 @@ export class Sources {
         const kept = last?.tables[t.id];
         const manifest = kept && (await readManifest(this.#o.store, tenant, t.id, kept.at));
         const some = manifest ? await this.#copies.some(tenant, placeOf(manifest), 50) : [];
-        return { ...table(t, shape?.tables[t.id] ?? [], manifest, some), usedBy: found.uses.get(t.id) ?? [] };
+        return {
+          ...table(t, shape?.tables[t.id] ?? [], manifest, some),
+          later: found.later.find((l) => l.table === t.id)?.records ?? 0,
+          usedBy: found.uses.get(t.id) ?? [],
+        };
       }),
     );
     return {
@@ -620,7 +636,7 @@ function table(
   columns: ColumnPlan[],
   manifest: Manifest | undefined,
   some: Row[],
-): Omit<SourceTable, 'usedBy'> {
+): Omit<SourceTable, 'later' | 'usedBy'> {
   return {
     id: t.id,
     label: t.label,

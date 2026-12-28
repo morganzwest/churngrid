@@ -5,7 +5,7 @@ import type { Enrich } from '@churngrid/enrich';
 import type { Health } from '@churngrid/health';
 import type { Evaluations, HubSpot } from '@churngrid/hubspot';
 import type { Keys } from '@churngrid/keys';
-import type { Maps } from '@churngrid/maps';
+import type { Maps, Records } from '@churngrid/maps';
 import type { GoingLive, Models } from '@churngrid/models';
 import type { Notifications } from '@churngrid/notifications';
 import type { Recipes } from '@churngrid/recipes';
@@ -28,6 +28,7 @@ export interface Services {
   evaluations: Evaluations;
   keys: Keys;
   lists: Lists;
+  records: Records;
   maps: Maps;
   goingLive: GoingLive;
   models: Models;

@@ -55,6 +55,7 @@ export const AUDIT_TYPES = [
   'scores.copied',
   'score.single',
   'record.viewed',
+  'record.sent',
   'data.copied',
   'action.created',
   'action.changed',
