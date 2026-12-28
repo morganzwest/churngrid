@@ -751,6 +751,19 @@ importers:
         specifier: workspace:*
         version: link:../testing
 
+  packages/privacy:
+    dependencies:
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/storage':
+        specifier: workspace:*
+        version: link:../storage
+    devDependencies:
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(postgres@4.3.0)
+
   packages/queue:
     dependencies:
       '@churngrid/contract':

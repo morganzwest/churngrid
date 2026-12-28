@@ -1,8 +1,9 @@
 // Tests that use Docker wait for their turn before they begin, and give it back after the last one
 import { turn } from './turn.mjs';
 
+/** Whole packages, some files, and in any other package the folder with tests of plain functions. */
 const WITHOUT_DOCKER =
-  /^(\.\/)?(packages\/((contract|tokens|egress|books|ui|testing)\b|((digest|health|settings)\/test\/rules|scores\/test\/(hourly|rules|together)|models\/test\/words|maps\/test\/(change|records|suggest))\.test\.ts$)|apps\/(backup\b|api\/test\/(settings|first-run|post)\.test\.ts$))/;
+  /^(\.\/)?(packages\/((contract|tokens|egress|books|ui|testing)\b|[a-z-]+\/test\/plain\b|((digest|health|settings)\/test\/rules|scores\/test\/(hourly|rules|together)|models\/test\/words|maps\/test\/(change|records|suggest))\.test\.ts$)|apps\/(backup\b|api\/test\/(settings|first-run|post)\.test\.ts$))/;
 
 export default async () => {
   // `pnpm check` holds the turn for all the suites it runs

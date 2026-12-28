@@ -40,6 +40,7 @@ const checks = {
     'packages/books',
   ],
   'Interface and sample tests': ['vitest', 'run', 'packages/ui', 'packages/testing'],
+  'Privacy rules': ['vitest', 'run', 'packages/privacy/test/plain'],
   'Console in a browser': [
     'node',
     'scripts/turn.mjs',
@@ -86,6 +87,7 @@ const withDocker = fast
         'packages/scores',
         'packages/health',
         'packages/digest',
+        'packages/privacy',
       ],
       'Forecast, monitoring and “Did it work?” tests': ['vitest', 'run', 'packages/watching'],
     };
