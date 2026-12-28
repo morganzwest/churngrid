@@ -136,7 +136,6 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **An ID that only an older copy has still belongs to the record it had,** so that it never passes to another one that looks like it.
 - **Leaks are looked for in more ways than the plan had:** record by record as the first copy holds them, one value that only those with a "yes" have, and rows whose values were taken out. The months since the start and to the renewal are judged by the dates behind them, because leaving at the end of a contract is what there is to learn.
 - **A yes-or-no outcome without a day uses no table with dates,** because nobody can say which of its rows came before.
-- **Reference dates are always the first of a month.** A firm that sends every bill on that day is scored in the middle of the month with fewer days since the last bill than it learned from.
 - **A record is scored from its first day,** although only those at least 30 days old are learned from.
 - **A key can be asked what it can do** at `GET /v1/key`, which was added to the plan. It is a way to see that a key works before anything is built on it.
 - **A refused API key is written in the trail once an hour for each reason,** not at every request. A forgotten script would otherwise fill the trail.

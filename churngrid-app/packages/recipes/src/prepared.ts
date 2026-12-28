@@ -19,18 +19,23 @@ export interface Copy {
   at: string;
 }
 /**
- * The first copy, which stands in for everything before it, the last of each month and the one in use. That is as
- * close as monthly reference dates can look (FR-61, FR-62).
+ * The first copy, which stands in for everything before it, the last before each reference date and the one in use.
+ * No other can be asked for, unless each record has a day of its own (FR-61, FR-62).
  */
 export function spread(copies: Copy[]): Copy[] {
   const [first, ...rest] = copies;
   if (!first) return [];
-  const months = [...new Map(rest.map((c) => [c.taken.slice(0, 7), c])).values()].filter(
-    (c) => c.taken !== first.taken,
-  );
+  const last = [...new Map(rest.map((c) => [nextDate(c.taken), c])).values()].filter((c) => c.taken !== first.taken);
   // Two on one day: the later one
   const start = rest.findLast((c) => c.taken === first.taken) ?? first;
-  return [start, ...months.slice(1 - MOST_COPIES)];
+  return [start, ...last.slice(1 - MOST_COPIES)];
+}
+
+/** The month of the first reference date after a day. As in the engine: one in each month, on a day that only the month decides. */
+function nextDate(day: string): number {
+  const [year = 0, month = 0, inside = 0] = day.split('-').map(Number);
+  const months = (year - 1970) * 12 + month - 1;
+  return inside < ((months * 22) % 27) + 1 ? months : months + 1;
 }
 
 /** Tables that a map takes rows from, the main one first. */
