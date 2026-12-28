@@ -178,6 +178,7 @@ it('says that contact works only once two months in a row say so', async () => {
 it('makes one on the 2nd of each month, once, and says so when it cannot', async () => {
   const { who, goal } = made;
   const next = monthsFrom(month, 1);
+  const analyst = await makeMember(a.s.t, who.orgId, 'analyst');
   await reports.set(who, { goal, auto: true });
   const { settings, next: day, reports: before } = await reports.page(who);
   expect(settings).toEqual({ auto: true, names: false });
@@ -204,7 +205,8 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
     why: expect.stringMatching(/^Nobody was scored near the end of/),
   });
   const failed = await inside((tx) => tx.select().from(notifications).where(eq(notifications.kind, 'report.failed')));
-  expect(failed.length).toBeGreaterThan(0);
+  // Once, however often it fails before they have read it, and not whoever can do nothing about it
+  expect(failed.map((n) => n.userId)).toEqual([analyst]);
 });
 
 it('can be stopped, and leaves nothing of an earlier try behind', async () => {

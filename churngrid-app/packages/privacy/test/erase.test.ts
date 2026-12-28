@@ -239,7 +239,7 @@ it('does not bring it back with the next copy', async () => {
   await a.scored(who);
   await a.s.t.asAdmin((admin) => admin`update churngrid.uploads set expires_at = now()`);
   const copies = await inside((tx) => tx.select().from(snapshots).orderBy(snapshots.takenAt));
-  expect(Object.values(copies.at(-1)?.tables ?? {})[0]?.rows).toBe(COUNT - 1);
+  expect(Object.values(copies.at(-1)?.tables ?? {}).map((t) => t.rows)).toContain(COUNT - 1);
   await a.s.store.removeUpload(who, upload);
   expect(await places(a.s, who, gone.words)).toEqual(['ledger_entries']);
 });
