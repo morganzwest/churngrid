@@ -104,7 +104,14 @@ export const TableCopyRequest = z
     table: z.string().min(1).max(200),
     plan: TablePlan,
     // The last copy, when only the rows that changed since then need to be asked for
-    since: z.strictObject({ mark: Mark, parts: z.array(FilePass).min(1).max(256) }).nullable(),
+    since: z
+      .strictObject({
+        mark: Mark,
+        parts: z.array(FilePass).min(1).max(256),
+        // Rows of erased records that the last copy left out. The table still has them
+        blocked: z.int().min(0).optional(),
+      })
+      .nullable(),
   })
   .meta({ id: 'TableCopyRequest' });
 export type TableCopyRequest = z.infer<typeof TableCopyRequest>;

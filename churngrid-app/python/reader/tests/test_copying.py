@@ -41,6 +41,7 @@ class Made:
         name: str,
         last: list[str] | None = None,
         table: str | None = None,
+        blocked: dict[str, Any] | None = None,
     ) -> None:
         self.files, url = place
         self.files["/in"] = b"".join(encrypt([contents], KEY, START))
@@ -62,7 +63,13 @@ class Made:
                 "file": {"url": f"{url}/in", "key": lock, "size": len(contents), "headers": {}},
                 "choices": {},
                 "table": table,
-                "plan": {"columns": columns, "key": key, "last": last or [], "parts": parts},
+                "plan": {
+                    "columns": columns,
+                    "key": key,
+                    "last": last or [],
+                    "parts": parts,
+                    **({"blocked": blocked} if blocked else {}),
+                },
             },
             self.steps.append,
         )

@@ -9,6 +9,8 @@ from churngrid_contract.models import (
     CompareResult,
     CopyRequest,
     CopyResult,
+    EraseRequest,
+    EraseResult,
     FileChoices,
     FilePass,
     LookRequest,
@@ -17,6 +19,8 @@ from churngrid_contract.models import (
     MatchResult,
     RecordsRequest,
     RecordsResult,
+    TraceRequest,
+    TraceResult,
 )
 from churngrid_service.errors import CannotDoError
 from churngrid_service.files import fetch_sealed
@@ -24,6 +28,7 @@ from churngrid_service.files import fetch_sealed
 from .comparing import Comparing
 from .copying import Copy, source_name
 from .database import compare_table, connect, copy_table
+from .erasing import erase, trace
 from .matching import match
 from .parse import LARGEST
 from .profile import Profile
@@ -95,7 +100,7 @@ def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:
     found = Profile()
     notes: dict[str, Any] = {}
     with fetch_sealed(given, LARGEST) as file, tempfile.TemporaryFile() as scratch:
-        made = Copy(plan.columns, key, scratch)
+        made = Copy(plan.columns, key, scratch, plan.blocked)
         # Reading is most of the work, and writing the parts is the rest
         for part, batch in read(file, given.key, given.size or 0, choices, lambda p: report(p * 8 // 10)):
             notes = part.notes
@@ -163,5 +168,9 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
             return as_records(body, report)
         case "match":
             return MatchResult.model_validate(match(MatchRequest.model_validate(body), report)).model_dump()
+        case "trace":
+            return TraceResult.model_validate(trace(TraceRequest.model_validate(body), report)).model_dump()
+        case "erase":
+            return EraseResult.model_validate(erase(EraseRequest.model_validate(body), report)).model_dump()
         case _:
             raise CannotDoError("The reader does not know how to do this.")

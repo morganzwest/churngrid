@@ -30,7 +30,7 @@ export const Writing = z
 export type Writing = z.infer<typeof Writing>;
 
 const count = z.int().min(0);
-const ColumnName = z.string().min(1).max(80);
+export const ColumnName = z.string().min(1).max(80);
 
 export const ColumnProfile = z
   .strictObject({
@@ -137,6 +137,29 @@ export const ColumnPlan = z
 export type ColumnPlan = z.infer<typeof ColumnPlan>;
 
 /** What to copy out of one table, and where to (FR-44). */
+/**
+ * Records that were erased and may not come back (FR-153). Only as keyed hashes, so that the list names nobody. In each
+ * column, a row goes when its value has one of these, as it is written or once it is tidied.
+ */
+export const Blocked = z
+  .strictObject({
+    key: z.base64().length(44),
+    columns: z
+      .array(
+        z
+          .strictObject({
+            column: ColumnName,
+            exact: z.array(Fingerprint).max(100_000),
+            tidy: z.array(Fingerprint).max(100_000),
+          })
+          .meta({ id: 'BlockedColumn' }),
+      )
+      .min(1)
+      .max(200),
+  })
+  .meta({ id: 'Blocked' });
+export type Blocked = z.infer<typeof Blocked>;
+
 export const TablePlan = z
   .strictObject({
     columns: z.array(ColumnPlan).min(1).max(200),
@@ -146,6 +169,7 @@ export const TablePlan = z
     last: z.array(Fingerprint).max(MOST_PARTS),
     // Where each part goes. All of them, because how many are needed is only known at the end
     parts: z.array(FilePass).length(MOST_PARTS),
+    blocked: Blocked.optional(),
   })
   .meta({ id: 'TablePlan' });
 export type TablePlan = z.infer<typeof TablePlan>;
@@ -197,6 +221,8 @@ export const Copied = z
     shortened: count,
     // Values that did not fit the type of their column and are blank in the copy
     misfits: z.array(z.strictObject({ column: ColumnName, count: z.int().min(1) })).max(200),
+    // Rows of records that were erased, which are left out
+    blocked: count.optional(),
     // One, two, four and so on up to ${MOST_PARTS}
     parts: z.array(CopiedPart).min(1).max(MOST_PARTS),
   })

@@ -14,6 +14,14 @@ import {
   TableCopyResult,
 } from './src/database.ts';
 import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims } from './src/engine.ts';
+import {
+  DatasetEraseRequest,
+  DatasetEraseResult,
+  EraseRequest,
+  EraseResult,
+  TraceRequest,
+  TraceResult,
+} from './src/erasing.ts';
 import { MatchRequest, MatchResult, NameGuess } from './src/matching.ts';
 import {
   DriftRequest,
@@ -72,12 +80,16 @@ const all = {
   ConnectResult,
   CopyRequest,
   CopyResult,
+  DatasetEraseRequest,
+  DatasetEraseResult,
   DatasetRequest,
   DatasetResult,
   Described,
   DriftRequest,
   DriftResult,
   EngineAbout,
+  EraseRequest,
+  EraseResult,
   Fact,
   FactsPreview,
   FileChoices,
@@ -117,6 +129,8 @@ const all = {
   TableCompareResult,
   TableCopyRequest,
   TableCopyResult,
+  TraceRequest,
+  TraceResult,
   TrainRequest,
   TrainResult,
 };

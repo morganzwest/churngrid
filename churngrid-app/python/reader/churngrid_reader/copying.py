@@ -17,11 +17,12 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from churngrid_contract.models import ColumnPlan, FilePass
+from churngrid_contract.models import Blocked, ColumnPlan, FilePass
 from churngrid_service.files import fetch_sealed, send
 from churngrid_service.sealed import Sealed
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .blocking import Block
 from .parse import LARGEST
 from .profile import COUNTED
 from .refusal import RefusedError
@@ -94,7 +95,7 @@ def fingerprint(table: pa.Table) -> str:
         whole = one(column)
         seen.update(f"{name}\0{whole.type}\0{len(whole)}\0".encode())
         seen.update(np.packbits(whole.is_valid().to_numpy(zero_copy_only=False)).tobytes())
-        if pa.types.is_string(whole.type):
+        if pa.types.is_string(whole.type) or pa.types.is_large_string(whole.type):
             text = pc.fill_null(whole, "")
             seen.update(pc.binary_length(text).to_numpy(zero_copy_only=False).astype("<i4").tobytes())
             seen.update("".join(text.to_pylist()).encode())
@@ -139,6 +140,8 @@ class _Scratch:
 class Counts:
     rows: int = 0
     no_key: int = 0
+    # Rows of records that were erased
+    blocked: int = 0
     misfits: dict[str, int] = field(default_factory=dict)
 
 
@@ -165,8 +168,11 @@ class _Stats:
 
 
 class Copy:
-    def __init__(self, columns: Sequence[ColumnPlan], key: str | None, scratch: IO[bytes]) -> None:
+    def __init__(
+        self, columns: Sequence[ColumnPlan], key: str | None, scratch: IO[bytes], blocked: Blocked | None = None
+    ) -> None:
         self.counts = Counts()
+        self._block = Block(blocked) if blocked else None
         self._plans = [column for column in columns if column.keep]
         self._key = key if any(column.name == key for column in self._plans) else None
         self._scratch = _Scratch(scratch)
@@ -181,7 +187,8 @@ class Copy:
         self.put(self.typed(batch))
 
     def typed(self, batch: pa.RecordBatch) -> pa.Table:
-        """Rows of text as they are kept. Whatever does not fit is blank, and counted."""
+        """Rows of text as they are kept, without those of anybody who was erased. Whatever does not fit is blank, and
+        counted."""
         columns = []
         for plan, field_ in zip(self._plans, self.schema, strict=True):
             at = batch.schema.get_field_index(source_name(plan))
@@ -195,7 +202,12 @@ class Copy:
             if lost:
                 self.counts.misfits[plan.name] = self.counts.misfits.get(plan.name, 0) + lost
             columns.append(made)
-        return pa.Table.from_arrays(columns, schema=self.schema)
+        table = pa.Table.from_arrays(columns, schema=self.schema)
+        if self._block is None:
+            return table
+        gone = self._block.rows(table)
+        self.counts.blocked += int(gone.sum())
+        return table.filter(pa.array(~gone))
 
     def put(self, table: pa.Table) -> None:
         """Rows that have their types already."""
@@ -240,6 +252,7 @@ class Copy:
             "rows": counts.rows,
             "columns": self.columns(),
             "no_key": counts.no_key,
+            "blocked": counts.blocked,
             "skipped": skipped,
             "shortened": shortened,
             "misfits": [{"column": name, "count": count} for name, count in counts.misfits.items()],
@@ -275,7 +288,7 @@ class Copy:
             found = fingerprint(table)
             size = None
             if parts != len(last) or found != last[part]:
-                size = send(passes[part], _file(table, self._key))["size"]
+                size = send(passes[part], parquet(table, self._key))["size"]
             out.append({"rows": table.num_rows, "fingerprint": found, "size": size})
             progress(100 * (part + 1) // parts)
         return out
@@ -289,13 +302,13 @@ class Copy:
         return table.take(pc.sort_indices(table, sort_keys=[(name, "ascending") for name in names]))
 
 
-def _file(table: pa.Table, key: str | None) -> Iterable[bytes]:
+def parquet(table: pa.Table, key: str | None, group: int = 0) -> Iterable[bytes]:
     held = io.BytesIO()
     pq.write_table(
         table,
         held,
         compression="zstd",
-        row_group_size=ROWS_IN_GROUP,
+        row_group_size=group or ROWS_IN_GROUP,
         # Only the record is ever looked up by, and the first and last of long texts would fill the end of the file
         write_statistics=[key] if key is not None else False,
         store_schema=False,

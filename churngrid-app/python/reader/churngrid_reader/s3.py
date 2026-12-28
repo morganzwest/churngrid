@@ -358,7 +358,7 @@ def copy(asked: TableCopyRequest, report: Any) -> dict[str, Any]:
         fresh = [f for f in files if f.changed > since.mark.column]
     parts = since.parts if since and len(fresh) < len(files) else []
     with tempfile.TemporaryFile() as scratch:
-        made = Copy(plan.columns, key, scratch)
+        made = Copy(plan.columns, key, scratch, plan.blocked)
         for part in map(read_part, parts):
             if part.schema.remove_metadata() != made.schema:
                 raise NoConnectionError("broken-off")

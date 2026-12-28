@@ -38,6 +38,23 @@ class FieldSchema0(
     ]
 
 
+class ExactItem(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+
+
+class TidyItem(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+
+
+class BlockedColumn(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    exact: Annotated[list[ExactItem], Field(max_length=100000)]
+    tidy: Annotated[list[TidyItem], Field(max_length=100000)]
+
+
 class Chances(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -232,6 +249,22 @@ class Column(Message):
     use: Literal["use", "show", "after", "overwritten", "role"]
 
 
+class Id(RootModel[str]):
+    root: Annotated[str, Field(max_length=4000, min_length=1)]
+
+
+class DatasetEraseResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    erased: Annotated[int, Field(ge=0, le=9007199254740991)]
+    fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+    size: Annotated[int, Field(ge=0, le=9007199254740991)]
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    outcomes: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
 class Contact(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -281,6 +314,10 @@ class EngineAbout(Message):
     name: Annotated[str, Field(max_length=60, min_length=1)]
     version: Annotated[str, Field(max_length=60, min_length=1)]
     can: list[Literal["windows", "forecast", "compare_methods", "impact", "drift"]]
+
+
+class TellItem(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
 
 
 class Fact(Message):
@@ -640,7 +677,7 @@ class Main(Message):
     happened: Annotated[int | None, Field(ge=0, le=9007199254740991)]
 
 
-class Id(RootModel[str]):
+class Id1(RootModel[str]):
     root: Annotated[str, Field(max_length=80, min_length=1)]
 
 
@@ -654,9 +691,26 @@ class MatchTable(Message):
     )
     table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
     parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
-    ids: Annotated[list[Id], Field(max_length=200)]
+    ids: Annotated[list[Id1], Field(max_length=200)]
     names: Annotated[list[Name], Field(max_length=200)]
     guesses: FilePass | None
+
+
+class ExactItem1(RootModel[str]):
+    root: Annotated[str, Field(max_length=4000, min_length=1)]
+
+
+class TidyItem1(RootModel[str]):
+    root: Annotated[str, Field(max_length=4000, min_length=1)]
+
+
+class Meant(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    exact: Annotated[list[ExactItem1], Field(max_length=20000)]
+    tidy: Annotated[list[TidyItem1], Field(max_length=20000)]
 
 
 class MonthTested(Message):
@@ -971,6 +1025,14 @@ class Join1(Message):
     examples: Annotated[list[Example1], Field(max_length=40)]
 
 
+class ShownRow(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    file: Annotated[int, Field(ge=0, le=9007199254740991)]
+    row: dict[str, float | str | bool | None]
+
+
 class StepBlanks(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1198,6 +1260,7 @@ class Since(Message):
     )
     mark: Mark
     parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
+    blocked: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
 
 
 class LastItem(RootModel[str]):
@@ -1251,6 +1314,39 @@ class Tested(Message):
     brier: Annotated[float, Field(ge=0.0, le=1.0)]
     brier_average: Annotated[float, Field(ge=0.0, le=1.0)]
     tenth: Tenth
+
+
+class ToldColumn(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    values: Annotated[list[str], Field(max_length=20000)]
+
+
+class Column5(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class TraceRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["trace"]
+    parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
+    id: Annotated[str, Field(max_length=80, min_length=1)]
+    record: Annotated[str, Field(max_length=4000, min_length=1)]
+    columns: Annotated[list[Column5], Field(max_length=200)]
+    known: Annotated[list[Meant], Field(max_length=200)]
+
+
+class TraceResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    own: Annotated[list[Meant], Field(max_length=200)]
+    shared: Annotated[list[Meant], Field(max_length=200)]
 
 
 class Dataset1(Message):
@@ -1387,6 +1483,30 @@ class Writing(Message):
     serial: bool | None = None
 
 
+class WrittenFile(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+    size: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Blocked(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    key: Annotated[
+        str,
+        Field(
+            json_schema_extra={"contentEncoding": "base64"},
+            max_length=44,
+            min_length=44,
+            pattern="^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+        ),
+    ]
+    columns: Annotated[list[BlockedColumn], Field(max_length=200, min_length=1)]
+
+
 class Bundle(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1513,6 +1633,7 @@ class Copied(Message):
     skipped: Annotated[int, Field(ge=0, le=9007199254740991)]
     shortened: Annotated[int, Field(ge=0, le=9007199254740991)]
     misfits: Annotated[list[Misfit], Field(max_length=200)]
+    blocked: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
     parts: Annotated[list[CopiedPart], Field(max_length=256, min_length=1)]
 
 
@@ -1548,6 +1669,16 @@ class Dataset(Message):
     contacted: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
 
 
+class DatasetEraseRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["erase"]
+    file: FilePass
+    into: FilePass
+    ids: Annotated[list[Id], Field(max_length=20000, min_length=1)]
+
+
 class DatasetResult(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1565,6 +1696,46 @@ class DriftResult(Message):
     )
     records: Annotated[int, Field(ge=0, le=9007199254740991)]
     facts: Annotated[list[FactChange], Field(max_length=1000)]
+
+
+class ErasedFile(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    erased: Annotated[int, Field(ge=0, le=9007199254740991)]
+    fingerprint: Annotated[str | None, Field(pattern="^[0-9a-f]{64}$")]
+    written: WrittenFile | None
+
+
+class EraseFile(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    file: FilePass
+    into: FilePass | None
+    rows: Annotated[int | None, Field(ge=0, le=9007199254740991)]
+
+
+class EraseRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["erase"]
+    files: Annotated[list[EraseFile], Field(max_length=256, min_length=1)]
+    key: Annotated[str | None, Field(max_length=200)]
+    meant: Annotated[list[Meant], Field(max_length=200)]
+    tell: Annotated[list[TellItem], Field(max_length=200)]
+    show: Annotated[int, Field(ge=0, le=10000)]
+
+
+class EraseResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    files: Annotated[list[ErasedFile], Field(max_length=256)]
+    told: Annotated[list[ToldColumn], Field(max_length=200)]
+    shown: Annotated[list[ShownRow], Field(max_length=10000)]
 
 
 class FactsPreview(Message):
@@ -1774,6 +1945,7 @@ class TablePlan(Message):
     key: Annotated[str | None, Field(max_length=80, min_length=1)]
     last: Annotated[list[LastItem], Field(max_length=256)]
     parts: Annotated[list[FilePass], Field(max_length=256, min_length=256)]
+    blocked: Blocked | None = None
 
 
 class TableProfile(Message):

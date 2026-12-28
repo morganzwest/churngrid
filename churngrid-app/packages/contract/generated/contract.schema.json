@@ -33,6 +33,64 @@
         }
       ]
     },
+    "Blocked": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 44,
+          "maxLength": 44,
+          "format": "base64",
+          "contentEncoding": "base64",
+          "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+        },
+        "columns": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlockedColumn"
+          }
+        }
+      },
+      "required": [
+        "key",
+        "columns"
+      ],
+      "additionalProperties": false
+    },
+    "BlockedColumn": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "exact": {
+          "maxItems": 100000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "tidy": {
+          "maxItems": 100000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "required": [
+        "column",
+        "exact",
+        "tidy"
+      ],
+      "additionalProperties": false
+    },
     "Bundle": {
       "type": "object",
       "properties": {
@@ -988,6 +1046,11 @@
             "additionalProperties": false
           }
         },
+        "blocked": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "parts": {
           "minItems": 1,
           "maxItems": 256,
@@ -1344,6 +1407,81 @@
         "to",
         "prepare",
         "facts"
+      ],
+      "additionalProperties": false
+    },
+    "DatasetEraseRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "erase"
+        },
+        "file": {
+          "$ref": "#/$defs/FilePass"
+        },
+        "into": {
+          "$ref": "#/$defs/FilePass"
+        },
+        "ids": {
+          "minItems": 1,
+          "maxItems": 20000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        }
+      },
+      "required": [
+        "do",
+        "file",
+        "into",
+        "ids"
+      ],
+      "additionalProperties": false
+    },
+    "DatasetEraseResult": {
+      "type": "object",
+      "properties": {
+        "erased": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "outcomes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "erased",
+        "fingerprint",
+        "size",
+        "rows",
+        "records",
+        "outcomes"
       ],
       "additionalProperties": false
     },
@@ -1719,6 +1857,163 @@
         "name",
         "version",
         "can"
+      ],
+      "additionalProperties": false
+    },
+    "ErasedFile": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "erased": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "written": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WrittenFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "rows",
+        "erased",
+        "fingerprint",
+        "written"
+      ],
+      "additionalProperties": false
+    },
+    "EraseFile": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/FilePass"
+        },
+        "into": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilePass"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rows": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "file",
+        "into",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "EraseRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "erase"
+        },
+        "files": {
+          "minItems": 1,
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EraseFile"
+          }
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "meant": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Meant"
+          }
+        },
+        "tell": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "show": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      },
+      "required": [
+        "do",
+        "files",
+        "key",
+        "meant",
+        "tell",
+        "show"
+      ],
+      "additionalProperties": false
+    },
+    "EraseResult": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ErasedFile"
+          }
+        },
+        "told": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToldColumn"
+          }
+        },
+        "shown": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ShownRow"
+          }
+        }
+      },
+      "required": [
+        "files",
+        "told",
+        "shown"
       ],
       "additionalProperties": false
     },
@@ -3242,6 +3537,40 @@
         "ids",
         "names",
         "guesses"
+      ],
+      "additionalProperties": false
+    },
+    "Meant": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "exact": {
+          "maxItems": 20000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "tidy": {
+          "maxItems": 20000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        }
+      },
+      "required": [
+        "column",
+        "exact",
+        "tidy"
       ],
       "additionalProperties": false
     },
@@ -4840,6 +5169,35 @@
       ],
       "additionalProperties": false
     },
+    "ShownRow": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "row": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": [
+              "number",
+              "string",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "required": [
+        "file",
+        "row"
+      ],
+      "additionalProperties": false
+    },
     "ShowRequest": {
       "type": "object",
       "properties": {
@@ -5692,6 +6050,11 @@
                   "items": {
                     "$ref": "#/$defs/FilePass"
                   }
+                },
+                "blocked": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -5785,6 +6148,9 @@
           "items": {
             "$ref": "#/$defs/FilePass"
           }
+        },
+        "blocked": {
+          "$ref": "#/$defs/Blocked"
         }
       },
       "required": [
@@ -6026,6 +6392,110 @@
         "brier",
         "brier_average",
         "tenth"
+      ],
+      "additionalProperties": false
+    },
+    "ToldColumn": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "values": {
+          "maxItems": 20000,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "column",
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "TraceRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "trace"
+        },
+        "parts": {
+          "minItems": 1,
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FilePass"
+          }
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "record": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "columns": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "known": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Meant"
+          }
+        }
+      },
+      "required": [
+        "do",
+        "parts",
+        "id",
+        "record",
+        "columns",
+        "known"
+      ],
+      "additionalProperties": false
+    },
+    "TraceResult": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "own": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Meant"
+          }
+        },
+        "shared": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Meant"
+          }
+        }
+      },
+      "required": [
+        "rows",
+        "own",
+        "shared"
       ],
       "additionalProperties": false
     },
@@ -6571,6 +7041,25 @@
           "type": "boolean"
         }
       },
+      "additionalProperties": false
+    },
+    "WrittenFile": {
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "fingerprint",
+        "size"
+      ],
       "additionalProperties": false
     }
   }

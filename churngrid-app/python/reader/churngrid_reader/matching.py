@@ -16,7 +16,8 @@ import pyarrow.compute as pc
 from churngrid_contract.models import FilePass, MatchMain, MatchRequest, MatchTable
 from churngrid_service.files import send
 
-from .copying import one, read_part
+from .blocking import as_text
+from .copying import read_part
 from .tidying import is_id, tidy_id, tidy_name
 
 # Which column fits best is found on some rows, and then every row is counted
@@ -66,21 +67,13 @@ def _columns(parts: Sequence[FilePass], names: Iterable[str]) -> Iterator[pa.Tab
         yield read_part(given, wanted)
 
 
-def _text(column: pa.ChunkedArray) -> pa.Array:
-    """As it is written. A whole number loses the .0 that comes from how it is kept."""
-    if pa.types.is_floating(column.type):
-        plain = [None if v is None else f"{v:.0f}" if v == int(v) else repr(v) for v in column.to_pylist()]
-        return pa.array(plain, pa.string())
-    return one(column).cast(pa.string())
-
-
 def _count(parts: Sequence[FilePass], column: str) -> tuple[int, Counter[str]]:
     """How many rows there are, and how often each value is in them."""
     rows = 0
     counts: Counter[str] = Counter()
     for table in _columns(parts, [column]):
         rows += table.num_rows
-        for found in pc.value_counts(_text(table[column])).to_pylist():
+        for found in pc.value_counts(as_text(table[column])).to_pylist():
             if found["values"]:
                 counts[found["values"]] += found["counts"]
     return rows, counts
@@ -131,7 +124,7 @@ class Main:
         for table in _columns(asked.parts, [*told, *([outcome] if outcome else [])]):
             self._rows += table.num_rows
             for name in told:
-                self._values[name] += _text(table[name]).to_pylist()
+                self._values[name] += as_text(table[name]).to_pylist()
             if outcome and pa.types.is_boolean(table[outcome].type):
                 happened += pc.sum(table[outcome]).as_py() or 0
         self._happened = happened if outcome else None
@@ -239,7 +232,7 @@ def _some(parts: Sequence[FilePass], columns: Sequence[str]) -> dict[str, Counte
         rows += table.num_rows // step
         chosen = table.take(pa.array(np.arange(0, table.num_rows, step)))
         for column in columns:
-            found[column].update(v for v in _text(chosen[column]).to_pylist() if v)
+            found[column].update(v for v in as_text(chosen[column]).to_pylist() if v)
         if rows >= SOME:
             break
     return found

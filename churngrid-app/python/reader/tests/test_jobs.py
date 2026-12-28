@@ -27,8 +27,9 @@ def storage() -> Iterator[tuple[dict[str, bytes], str]]:
             self.wfile.write(files[self.path])
 
         def do_PUT(self) -> None:
-            assert self.headers["if-none-match"] == "*"
-            fresh = self.path not in files
+            # Only erasing somebody puts a file in the place of another
+            fresh = self.headers["if-none-match"] is None or self.path not in files
+            assert self.headers["if-none-match"] in (None, "*")
             body = self.rfile.read(int(self.headers["content-length"]))
             if fresh:
                 files[self.path] = body

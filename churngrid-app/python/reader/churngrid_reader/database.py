@@ -135,12 +135,12 @@ def _copy(db: Connector, asked: TableCopyRequest, report: Report) -> dict[str, A
     made = notes = None
     with tempfile.TemporaryFile() as first, tempfile.TemporaryFile() as second:
         if until and not silent and moved <= rows // 4:
-            made, notes = Copy(plan.columns, key, first), Notes()
+            made, notes = Copy(plan.columns, key, first, plan.blocked), Notes()
             if not _changes(db, made, notes, table, kept, asked, until, rows):
                 made = None
         whole = made is None
         if made is None or notes is None:
-            made, notes = Copy(plan.columns, key, second), Notes()
+            made, notes = Copy(plan.columns, key, second, plan.blocked), Notes()
 
             def add(batch: pa.RecordBatch, into: Copy = made) -> None:
                 into.add(batch)
@@ -213,7 +213,9 @@ def _changes(
     # Two that differ only in a way that is not kept, such as a space at the end, would both make way for one
     if not (_all_differ(ids) and _all_differ(pa.concat_tables(gone))):
         return False
-    return made.counts.rows == rows
+    # The table still has the rows of whoever was erased. Were there more of them now, or fewer, all would be read again
+    made.counts.blocked = asked.since.model_dump(include={"blocked"}).get("blocked") or 0
+    return made.counts.rows + made.counts.blocked == rows
 
 
 def _all_differ(rows: pa.Table) -> bool:
