@@ -31,8 +31,9 @@ YEARS = (1, 3)
 FIFTHS = (0.2, 0.8)
 # Luck alone names any group at all in at most this share of versions
 LUCK = 0.05
-# Smaller differences are real at best, and change nothing for anybody. The first is one word of `QUALITY`
-WORSE, OFF = 0.10, 1.25
+# Smaller differences are real at best, and change nothing for anybody. The first is one word of `QUALITY`,
+# the second a share of how many were expected
+WORSE, OFF = 0.10, 0.25
 
 
 @dataclass(frozen=True)
@@ -68,8 +69,9 @@ def _shared(group: Group, test: pl.DataFrame) -> bool:
 def _groups(fact: Fact, train: pl.DataFrame, test: pl.DataFrame) -> Iterator[Group]:
     column = test[fact.key]
     if _size_or_time(fact):
-        numbers = column.to_numpy()
-        for low, high in pairwise([None, *_cuts(fact, train), None]):
+        numbers, cuts = column.to_numpy(), _cuts(fact, train)
+        # Without a cut, as when nobody had one in training, there is nothing to tell apart
+        for low, high in pairwise([None, *cuts, None] if cuts else []):
             # Unknown is in none of them
             here = (numbers >= (-math.inf if low is None else low)) & (
                 numbers < (math.inf if high is None else high)
@@ -90,7 +92,7 @@ def _cuts(fact: Fact, train: pl.DataFrame) -> list[float]:
     if fact.key == "tenure":
         return [12.0 * years for years in YEARS]
     fifths = [train[fact.key].quantile(share) for share in FIFTHS]
-    # Two digits, so that it is nobody's own number
+    # Two digits, so that it says little about anybody's own number
     return sorted({float(f"{value:.1e}") for value in fifths if value is not None})
 
 
@@ -122,7 +124,10 @@ def by_group(
         for at, group in enumerate(groups):
             here, order = group.here, orders[at]
             others = [other for i, other in enumerate(orders) if i != at and other]
-            asked = [_worse(len(shown), order, others)] if order and others else []
+            asked, beside = [], None
+            if order and others:
+                look, beside = _worse(len(shown), order, others)
+                asked.append(look)
             expected, left = float(chance[here].sum()), many(here & y)
             # As many different records as would have left, had it been right
             likely = max(left, expected * many(y) / y.sum())
@@ -141,9 +146,11 @@ def by_group(
                     "records": many(here),
                     "yes": int(y[here].sum()),
                     "yes_records": left,
-                    "expected": expected,
+                    # Whole, as a chance to the last digit can be one person's
+                    "expected": round(expected),
                     "found": round(float((top * y)[here].sum())),
                     "ranking": order.ranking if order else None,
+                    "others": beside,
                     "enough": bool(asked),
                     "findings": [],
                     "place": None,
@@ -213,17 +220,24 @@ def _share_below(values: np.ndarray, others: np.ndarray) -> np.ndarray:
     return (lower + not_higher) / (2 * len(others))
 
 
-def _worse(group: int, order: _Order, others: Sequence[_Order]) -> _Look:
-    """Beside the other groups, each by itself. In one list with all of them, a version would do well by only
-    knowing which group leaves more often."""
-    share = np.array([other.yes for other in others]) / sum(other.yes for other in others)
-    gap = float(share @ [other.ranking for other in others]) - order.ranking
-    moves = share @ np.array([other.moves for other in others]) - order.moves
-    # A few can look surer than they are by luck, so the doubt is never less than is usual for so many
+def _worse(group: int, order: _Order, others: Sequence[_Order]) -> tuple[_Look, float]:
+    """Beside the other groups, each by itself, and how those do. In one list with all of them, a version
+    would do well by only knowing which group leaves more often."""
     every = [order, *others]
-    usual = sum(each.doubt * each.yes_records**2 for each in every) / sum(each.yes_records for each in every)
-    doubt = float((moves**2).sum()) + max(0.0, usual / order.yes_records - order.doubt)
-    return _Look(group, "harder_to_tell", _luck(gap, math.sqrt(doubt), order.yes_records), gap >= WORSE)
+    left = np.array([each.yes_records for each in every])
+    doubts = np.array([each.doubt for each in every])
+    share = np.array([other.yes for other in others]) / sum(other.yes for other in others)
+    beside = float(share @ [other.ranking for other in others])
+    gap, share = beside - order.ranking, np.array([-1.0, *share])
+    # A few can look surer than they are by luck, so the doubt is never less than is usual for so many
+    usual = np.maximum(doubts, (doubts * left**2).sum() / left.sum() / left)
+    doubt = float(
+        ((share @ np.array([each.moves for each in every])) ** 2).sum() + share**2 @ (usual - doubts)
+    )
+    # Most of the doubt can come from a small group on either side, so all count (Welch, Satterthwaite)
+    parts = share**2 * usual
+    records = float(parts.sum() ** 2 / (parts**2 / (left - 1)).sum()) + 1 if doubt else 2.0
+    return _Look(group, "harder_to_tell", _luck(gap, math.sqrt(doubt), records), gap >= WORSE), beside
 
 
 class _Chances:
@@ -234,16 +248,25 @@ class _Chances:
         self._chance, self._y, self._record = chance, y, record
         held = np.clip(chance, 1e-6, 1 - 1e-6)
         self._x = np.column_stack([np.ones(len(y)), np.log(held / (1 - held))])
+
+        def loss(b: np.ndarray) -> float:
+            s = self._x @ b
+            return float((np.logaddexp(0, s) - y * s).sum())
+
         b = np.array([0.0, 1.0])
+        now = loss(b)
         for _round in range(50):
             self._put(b)
             step = self._fitted(self._over)
-            b += np.clip(step, -1, 1)
-            if np.abs(step).max() < 1e-9:
+            while (then := loss(b + step)) > now and np.abs(step).max() > 1e-9:
+                step /= 2
+            b, before, now = b + step, now, then
+            if before - now < 1e-10 * abs(before):
                 break
         self._put(b)
-        # How much more luck there is in it than if each row were a record of its own
-        self._more_luck = (np.bincount(record, self._over) ** 2).sum() / self._spread.sum()
+        # How much more luck there is in it than if each row were a record of its own. None, when it was
+        # certain of everybody and right
+        self._more_luck = (np.bincount(record, self._over) ** 2).sum() / (self._spread.sum() + 1e-9)
 
     def _put(self, b: np.ndarray) -> None:
         right = sigmoid(self._x @ b)
@@ -261,8 +284,7 @@ class _Chances:
         doubt = max((moves**2).sum(), self._more_luck * (self._spread * own**2).sum())
         more = float(self._over[here].sum())
         luck = 2 * _luck(abs(more), math.sqrt(doubt), likely)
-        # Off by itself as well, and not only beside others that are off the other way
-        said, left = self._chance[here].sum(), self._y[here].sum()
-        if more > 0:
-            return _Look(group, "more_left", luck, bool(left >= OFF * said))
-        return _Look(group, "fewer_left", luck, bool(OFF * left <= said))
+        # By enough, both as it was said and beside everybody
+        said, left = float(self._chance[here].sum()), float(self._y[here].sum())
+        matters = all(math.copysign(1, more) * (left - each) >= OFF * each for each in (said, left - more))
+        return _Look(group, "more_left" if more > 0 else "fewer_left", luck, matters)

@@ -58,6 +58,18 @@ def test_luck_is_hardly_ever_a_finding() -> None:
     assert alarms <= 7
 
 
+def test_a_rare_value_does_not_make_the_others_look_bad() -> None:
+    """Few in a group can be ranked well by luck, and then the many beside them look worse than they are."""
+    alarms = 0
+    for seed in range(60):
+        r = np.random.default_rng(seed)
+        chance = 1 / (1 + np.exp(0.5 - r.normal(0, 1.5, 600)))
+        rare = {f"rare_{i}": (r.random(600) < 0.06).astype(float) for i in range(12)}
+        rows = pl.DataFrame({RECORD: np.arange(600).astype(str), OUTCOME: r.random(600) < chance, **rare})
+        alarms += bool(standing_out(looked(rows, chance, [fact(key, key, "yes_no") for key in rare])))
+    assert alarms <= 3
+
+
 @pytest.mark.parametrize(("off", "finding"), [(2.5, "more_left"), (0.25, "fewer_left")])
 def test_finds_the_sector_whose_chances_do_not_come_true(off: float, finding: str) -> None:
     found = []
@@ -86,10 +98,31 @@ def test_what_is_wrong_for_everybody_is_not_about_a_group() -> None:
     for seed in range(8):
         rows, chance = firm(seed, 1500)
         assert not standing_out(looked(rows, chance / 3))
+        # Nor are chances that hardly differ from one another
+        flat = 1 / (1 + 13 * ((1 / chance - 1) / 13) ** 0.1)
+        assert not {"more_left", "fewer_left"} & {f for each in looked(rows, flat) for f in each["findings"]}
         # And a sector that leaves more often is not one that is ranked less well
         retail = np.where(rows["sector"] == "Retail", 0.3, 0.05)
         y = np.random.default_rng(seed).random(len(retail)) < retail
         assert not standing_out(looked(rows.with_columns(pl.Series(OUTCOME, y)), retail, (SECTOR,)))
+
+
+def test_a_real_difference_that_is_small_is_no_finding() -> None:
+    """With so many records that luck explains neither."""
+    r = np.random.default_rng(2)
+    law, chance = r.random(60_000) < 0.3, r.uniform(0.05, 0.55, 60_000)
+    rows = pl.DataFrame({RECORD: np.arange(60_000).astype(str), "sector": np.where(law, "Law", "Care")})
+
+    def found(times: float, mixed: float, everybody: float = 1) -> list[tuple]:
+        left = rows.with_columns(pl.Series(OUTCOME, r.random(60_000) < chance * np.where(law, times, 1)))
+        said = np.where(law & (r.random(60_000) < mixed), chance[law].mean(), chance) * everybody
+        return standing_out(looked(left, said, (SECTOR,)))
+
+    assert not found(1.15, 0) and not found(1, 0.3)
+    # More than a quarter off, but nearly all of it is off for everybody
+    assert not found(1.1, 0, 0.6)
+    assert found(1.6, 0)[0][:3] == ("sector", "Law", "more_left")
+    assert ("sector", "Law", "harder_to_tell") in found(1, 0.8)
 
 
 def test_nobody_left_where_many_should_have() -> None:
@@ -127,9 +160,10 @@ def test_counts_by_hand() -> None:
         10,
         10,
     )
-    assert care["expected"] == pytest.approx(6.8) and law["expected"] == pytest.approx(4.0)
+    # Of 6.8 and 4
+    assert (care["expected"], law["expected"]) == (7, 4)
     assert (care["found"], law["found"]) == (2, 0)
-    assert care["ranking"] == pytest.approx(0.5)
+    assert (care["ranking"], care["others"], law["others"]) == pytest.approx((0.5, 0.5, 0.5))
 
 
 def test_which_groups_there_are() -> None:
@@ -158,13 +192,44 @@ def test_which_groups_there_are() -> None:
         assert (np.sum([g.here for g in groups], axis=0) == 1).all()
 
 
+def test_the_groups_are_decided_on_the_training_months() -> None:
+    train, _ = firm(5, 600)
+    test = train.with_columns(pl.col("fee") * 3, pl.lit("New").alias("sector"), pl.col("tenure") + 60)
+    names = {(g.fact.key, g.value, g.low, g.high) for groups in groups_of(ALL, train, test) for g in groups}
+    known = {(g.fact.key, g.value, g.low, g.high) for groups in groups_of(ALL, train, train) for g in groups}
+    # Nobody is in a sector that it has never seen, nor new any more, and the fee has no other limits
+    assert names <= known and not {"sector", "tenure"} & {name[0] for name in names}
+    # Nobody's fee was known in training, so there are no sizes
+    blank = train.with_columns(pl.lit(None, pl.Float64).alias("fee"))
+    half = train.with_columns(pl.when(pl.col("direct_debit") == 1).then("fee").alias("fee"))
+    assert "fee" not in {groups[0].fact.key for groups in groups_of(ALL, blank, half)}
+
+
+def test_no_more_facts_and_values_than_anybody_reads() -> None:
+    r = np.random.default_rng(1)
+    many = {f"many_{i}": r.choice([f"v{j}" for j in range(14)], 2000) for i in range(15)}
+    rows = pl.DataFrame({RECORD: np.arange(2000).astype(str), "fee": r.random(2000), **many})
+    kinds = groups_of([*(fact(key, key, "category") for key in many), FEE], rows, rows)
+    assert len(kinds) == 12 and kinds[0][0].fact == FEE
+    assert {len(groups) for groups in kinds[1:]} == {10}
+
+
+def test_certain_and_right_about_everybody() -> None:
+    rows, _ = firm(6)
+    assert not standing_out(looked(rows, rows[OUTCOME].to_numpy().astype(float)))
+
+
 def test_the_order_of_the_rows_means_nothing() -> None:
     rows, chance = firm(6)
     mixed = np.random.default_rng(1).permutation(rows.height)
     one, other = looked(rows, chance), looked(rows[mixed], chance[mixed])
     for each, again in zip(one, other, strict=True):
-        assert {**again, "expected": 0, "ranking": 0} == {**each, "expected": 0, "ranking": 0}
-        assert again["expected"] == pytest.approx(each["expected"])
+        rounded = [
+            {key: v if key != "ranking" and key != "others" else None for key, v in g.items()}
+            for g in (each, again)
+        ]
+        assert rounded[0] == rounded[1]
+        assert (again["ranking"], again["others"]) == pytest.approx((each["ranking"], each["others"]))
 
 
 def test_a_version_says_for_whom_it_is_less_good() -> None:
