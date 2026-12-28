@@ -71,7 +71,9 @@ create policy lookup on churngrid.report_settings for select to churngrid_lookup
 grant select (org_id, workspace_id, goal_id, done) on churngrid.report_settings to churngrid_lookup;
 create function churngrid.reports_due(p_month text) returns table (org_id text, workspace_id text, goal_id text)
 language sql stable security definer set search_path = pg_catalog as $$
-  select s.org_id, s.workspace_id, s.goal_id from churngrid.report_settings s where s.done < p_month limit 1000
+  -- Some wait for a copy of their data for days, and must not keep the others from their turn
+  select s.org_id, s.workspace_id, s.goal_id from churngrid.report_settings s
+   where s.done < p_month order by random() limit 1000
 $$;
 grant create on schema churngrid to churngrid_lookup;
 alter function churngrid.reports_due(text) owner to churngrid_lookup;

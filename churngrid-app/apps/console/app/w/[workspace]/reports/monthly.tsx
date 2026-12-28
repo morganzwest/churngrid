@@ -70,13 +70,14 @@ export function Monthly() {
   const [chosen, setChosen] = useState('');
   const [turned, setTurned] = useState(0);
   const download = useDownload();
-  const working = useRef('');
+  const was = useRef({ month: '', newest: '' });
   useEffect(() => {
     if (!page) return;
-    const { current: was } = working;
-    if (was && !page.working && page.reports[0]?.month === was && !page.problem)
-      say(`The ${monthName(was)} report is ready`);
-    working.current = page.working?.month ?? '';
+    const { month, newest } = was.current;
+    const now = { month: page.working?.month ?? '', newest: page.reports[0]?.id ?? '' };
+    if (month && !now.month && !page.problem)
+      say(`The ${monthName(month)} report ${now.newest === newest ? 'was stopped' : 'is ready'}`);
+    was.current = now;
   }, [page, say]);
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { goal, settings, months, reports } = page;

@@ -85,6 +85,15 @@ it('takes a record out of the lists, and what it added to the figures', () => {
   expect(ReportData.parse(now)).toEqual(now);
   expect(JSON.stringify(now)).not.toMatch(/C-17|C-05|Larkfield|Bright/);
   expect(withoutRecords(november(), new Set(['C-1']), '2027-01-09')).toBeUndefined();
+  // Whoever left was there before, and whoever is at medium risk now may not have been then
+  for (const id of ['C-17', 'C-31'])
+    expect(withoutRecords(november(), new Set([id]), '2027-01-09')?.earlier).toBeNull();
+});
+
+it('does not say £0 of somebody whose amount nobody knows', () => {
+  const left = { records: 1, money: 0 };
+  const data = november({ flow: { ...november().flow, left } });
+  expect(reportWords(data).figures[2]).toEqual({ name: 'Left', value: '1', note: 'In November' });
 });
 
 it('drops a forecast that was about the erased record', () => {
@@ -98,7 +107,7 @@ it('takes somebody who came and left in the same month from the new ones, and st
     ...{ before: { records: 120, money: 96_000 }, after: { records: 118, money: 95_200 } },
     ...{ joined: { records: 1, money: 1_100 }, left: { records: 3, money: 1_900 } },
   });
-  // Nobody of the first list has gone, so its figures can still be compared
+  // They were not there before the month, so the count of that day is still about the same clients
   expect(now?.earlier).toEqual(november().earlier);
 });
 
@@ -113,15 +122,17 @@ it('says it rightly for one, for nobody, and for what nobody knows', () => {
     { scored: 1, marked: 0 },
   ];
   expect(one({ warned: none })).toBe(
-    '1 client left in November, who paid £600 a month. It had not been scored before.',
+    '1 client left in November, who paid £600 a month. They had not been scored before.',
   );
-  expect(one({ warned: scored }, 0)).toBe('1 client left in November. It had not been marked as medium or high risk.');
+  expect(one({ warned: scored }, 0)).toBe(
+    '1 client left in November. They had not been marked as medium or high risk.',
+  );
   const nobody = { flow: { ...november().flow, left: { records: 0, money: 0 } }, left: [] };
   expect(reportWords(november(nobody)).summary[1]).toBe('No clients left in November.');
   // There was one, and nobody may know any more who it was
   const { summary, left } = reportWords(november({ ...nobody, changed: '2027-01-09' }));
   expect(summary[1]).toBe('No clients are listed as having left in November.');
-  expect(left).toBe('Nobody is listed here any more.');
+  expect(left).toBe('No clients are listed here.');
   const { run, forecast } = november();
   expect(reportWords(november({ run: { ...run, unvalued: 3 } })).summary[0]).toContain(
     'value at risk, without the 3 whose amount is not known.',

@@ -1,5 +1,5 @@
 import { Fault, monthName, ReportData, type ReportSettings, reportName } from '@churngrid/contract';
-import { and, type Db, desc, eq, inArray, schema, type Tenant, type Tx } from '@churngrid/db';
+import { and, type Db, desc, eq, schema, type Tenant, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { cancel } from '@churngrid/queue';
 import { dayOf } from '@churngrid/recipes';
@@ -8,7 +8,7 @@ import type { Workspace } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { ready } from '@churngrid/watching';
 import { dueMonth, monthsFrom, monthsWith, nextDay } from './months.ts';
-import { ask, fingerprintOf, jobsOf, runsOf } from './work.ts';
+import { ask, clear, fingerprintOf, jobsOf, open, Refs, runsOf } from './work.ts';
 
 const { jobs, reportPeople, reports, reportSettings } = schema;
 /** The page has the newest ones. Eight years are about a hundred. */
@@ -36,7 +36,7 @@ export interface ReportsPage {
   /** Months with a run near their end, the newest first. */
   months: string[];
   settings: ReportSettings;
-  /** The next one that is made by the clock, and on which day. That day is over when it waits for a copy of the data. */
+  /** The next one that is made by the clock, and on which day. It waits when it is due and the data is not copied yet. */
   next: { month: string; day: string; waits: boolean } | null;
   people: { id: string; name: string; email: string; told: boolean }[];
   reports: ReportRow[];
@@ -92,7 +92,7 @@ export class Reports {
           dated: now?.dated ?? true,
           months: monthsWith(await runsOf(tx, asked.id), today),
           settings: { auto: Boolean(settings?.done), names: settings?.names ?? true },
-          next: next && { ...next, waits: next.day < today },
+          next: next && { ...next, waits: next.month <= dueMonth(new Date()) },
           people: people
             .filter((p) => p.active)
             .map(({ id, name, email }) => ({ id, name, email, told: told.has(id) })),
@@ -114,7 +114,7 @@ export class Reports {
       const months = monthsWith(await runsOf(tx, id), dayOf(new Date()));
       if (!months.includes(form.month))
         throw new Fault('not-allowed', 'Nobody was scored near the end of this month. Choose another one.');
-      if (await tx.$count(jobs, and(jobsOf(id), inArray(jobs.status, ['waiting', 'running']))))
+      if (await tx.$count(jobs, and(jobsOf(id), open)))
         throw new Fault('not-allowed', 'A report is being made already. Wait until it is done.');
       await ask(tx, tenant, id, form.month);
       await append(tx, tenant, {
@@ -126,9 +126,16 @@ export class Reports {
   async stop(tenant: Workspace, form: { goal: string }): Promise<void> {
     await this.#o.db.withTenant(tenant, async (tx) => {
       const { id: goalId } = await goal(tx, form.goal);
-      const [last] = await tx.select().from(jobs).where(jobsOf(goalId)).orderBy(desc(jobs.createdAt)).limit(1);
-      if (!last || !(await cancel(tx, last.id))) throw new Fault('not-allowed', 'No report is being made now.');
+      const mine = and(jobsOf(goalId), open);
+      const [found] = await tx.select().from(jobs).where(mine);
+      if (found?.cancelAsked) return;
+      // The trail before the job, in the same order as whoever saves a report
       await append(tx, tenant, { type: 'report.made', text: 'Making a monthly report was stopped', goal: goalId });
+      const [now] = await tx.select().from(jobs).where(mine).for('update');
+      if (!now) throw new Fault('not-allowed', 'No report is being made now.');
+      await cancel(tx, now.id);
+      // Nobody is at work on one that waits, so nobody else would clear what an earlier try has left
+      if (now.status === 'waiting') await clear(this.#o, tenant, Refs.parse(now.refs).report);
     });
   }
 

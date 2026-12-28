@@ -194,7 +194,7 @@ export function reportWords(data: ReportData): ReportWords {
   const marked = warned.marked > 0 ? 'had been marked' : 'had not been marked';
   const known =
     left.records === 1
-      ? ` It ${warned.scored === 0 ? 'had not been scored before' : `${marked} as medium or high risk`}.`
+      ? ` They ${warned.scored === 0 ? 'had not been scored before' : `${marked} as medium or high risk`}.`
       : warned.scored === 0
         ? ' None of them had been scored before.'
         : warned.scored === 1
@@ -250,7 +250,11 @@ export function reportWords(data: ReportData): ReportWords {
       {
         name: capital(gone),
         value: number(left.records),
-        note: left.money === null ? `In ${inMonth}` : `${pounds(left.money)} a month`,
+        // Those whose amount nobody knows add up to nothing
+        note:
+          left.money === null || (left.money === 0 && left.records > 0)
+            ? `In ${inMonth}`
+            : `${pounds(left.money)} a month`,
       },
       {
         name: 'Monthly revenue',
@@ -296,7 +300,7 @@ export function reportWords(data: ReportData): ReportWords {
       data.left.length === 0
         ? left.records === 0 && !data.changed
           ? `No ${nouns} ${gone} in the month.`
-          : 'Nobody is listed here any more.'
+          : `No ${nouns} are listed here.`
         : `The chance is from the last score before that day.${left.records > data.left.length ? ` ${left.money === null ? 'Not everybody is listed.' : 'These are the ones who paid the most.'} ${number(left.records - data.left.length)} more ${gone}.` : ''}`,
     forecast: forecast && {
       title: `What the ${nouns} of ${dayName(forecast.day)} are likely to pay`,
@@ -381,8 +385,8 @@ export function withoutRecords(data: ReportData, ids: ReadonlySet<string>, day: 
         risky.map((r) => ({ money: r.value })),
       ),
     },
-    // Nobody knows whether they were at high risk before as well, so there is nothing to compare any more
-    earlier: high > 0 ? null : data.earlier,
+    // They may have been at high risk before as well, and nobody knows, so there is nothing to compare any more
+    earlier: risky.length + gone.length > came.length ? null : data.earlier,
     flow: {
       ...flow,
       before: fewer(

@@ -287,7 +287,7 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
         },
         { title: 'Risk', x: 434, width: 65, number: true, cell: (r) => (r.band === null ? '–' : capital(r.band)) },
       ],
-      data.flow.left.money !== null,
+      data.left.some((r) => r.money !== null),
       data.left,
     );
   for (const { title, text } of words.notes) {

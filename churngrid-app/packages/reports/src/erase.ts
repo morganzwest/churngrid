@@ -7,6 +7,11 @@ import { cut, fingerprintOf, write } from './work.ts';
 
 const { reports } = schema;
 type Ids = ReadonlyMap<string, readonly string[]>;
+/** Everybody whom a report names. */
+const listed = ({ top, left, forecast }: ReportData) => {
+  const { large } = forecast ?? {};
+  return [...top, ...left, ...(large ? [large] : []), ...(large?.second ? [large.second] : [])];
+};
 /** Every report with the file of its figures. */
 async function* kept(o: Pick<WithEngine, 'db' | 'store'>, tenant: Workspace) {
   const all = await o.db.withTenant(tenant, (tx) => tx.select().from(reports).orderBy(asc(reports.number)));
@@ -32,11 +37,20 @@ export async function namedInReports(
 ): Promise<string[]> {
   const name = cut(asked.name.trim());
   const found = new Set<string>();
-  for await (const { report, data } of kept(o, tenant)) {
-    const { large } = data.forecast ?? {};
-    if (report.goalId === asked.goal)
-      for (const one of [...data.top, ...data.left, large, large?.second]) if (one?.name === name) found.add(one.id);
-  }
+  for await (const { report, data } of kept(o, tenant))
+    if (report.goalId === asked.goal) for (const one of listed(data)) if (one.name === name) found.add(one.id);
+  return [...found];
+}
+
+/** What these records of each question are called in reports, for as long as those are kept. */
+export async function namesInReports(
+  o: Pick<WithEngine, 'db' | 'store'>,
+  tenant: Workspace,
+  ids: Ids,
+): Promise<string[]> {
+  const found = new Set<string>();
+  for await (const { report, data } of kept(o, tenant))
+    for (const { id, name } of listed(data)) if (name !== null && ids.get(report.goalId)?.includes(id)) found.add(name);
   return [...found];
 }
 

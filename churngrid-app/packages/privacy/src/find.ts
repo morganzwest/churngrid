@@ -4,7 +4,7 @@ import { noteKey } from '@churngrid/enrich';
 import { aboutOf, meansOne, tableNames } from '@churngrid/maps';
 import { CannotDo, type Work } from '@churngrid/queue';
 import type { WithEngine } from '@churngrid/recipes';
-import { namedInReports, reportsWith } from '@churngrid/reports';
+import { namedInReports, namesInReports, reportsWith } from '@churngrid/reports';
 import { goals, version } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { copiesOf, heldOf, partsOf, rowsIn, trace } from './files.ts';
@@ -222,10 +222,13 @@ export async function findRecord(
   const said = (table: string, columns: string[]) =>
     later.flatMap(({ table: of, given }) => (of === table ? columns.flatMap((c) => given[c] ?? []) : [])).map(String);
   for (const name of [...told(namesOf(main)), ...said(main, namesOf(main))]) words.add(name);
+  const ids = idsOf(owners);
+  // Reports still have its name when no copy does
+  for (const name of await namesInReports(o, tenant, ids)) words.add(name);
   return {
     ...{ main, id, record, tables: new Map(order), gone: once(gone), later },
     owners,
-    ids: idsOf(owners),
+    ids,
     words: [...words],
     identifying: new Set([
       ...[...tables].flatMap(([table, meant]) => meant.map((m) => placeOf(table, m.column))),

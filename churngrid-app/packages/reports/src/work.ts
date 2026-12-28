@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { idOf, Month, MonthResult, monthName, newId, REPORT_LISTED, ReportData, reportName } from '@churngrid/contract';
-import { and, type Db, desc, eq, gte, lt, schema, sql, type Tx } from '@churngrid/db';
+import { and, type Db, desc, eq, gte, inArray, lt, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { tell } from '@churngrid/notifications';
 import { CannotDo, enqueue, type Handler } from '@churngrid/queue';
@@ -15,9 +15,10 @@ import { reportPdf } from './pdf.ts';
 
 const { jobs, modelVersions, reportPeople, reports, reportSettings, runs, scores, workspaces } = schema;
 export const REPORT = 'report';
-const Refs = z.object({ report: idOf('report'), goal: idOf('goal'), month: Month });
+export const Refs = z.object({ report: idOf('report'), goal: idOf('goal'), month: Month });
 
 export const jobsOf = (goalId: string) => and(eq(jobs.kind, REPORT), sql`${jobs.refs} ->> 'goal' = ${goalId}`);
+export const open = inArray(jobs.status, ['waiting', 'running']);
 export const ask = (tx: Tx, tenant: Workspace, goalId: string, month: string) =>
   enqueue(tx, tenant, { kind: REPORT, refs: { report: newId('report'), goal: goalId, month } });
 
@@ -34,13 +35,13 @@ export async function makeDue(db: Db, now = new Date()): Promise<void> {
     await db.withTenant(tenant, async (tx) => {
       const main = (await ready(tx, goalId))?.settings.map.body.map.main;
       if (main && !isReady(month, await copiedOf(tx, main), dayOf(now))) return;
-      // Another worker may have been first
-      const mine = await tx
-        .update(reportSettings)
-        .set({ done: month })
-        .where(and(eq(reportSettings.goalId, goalId), lt(reportSettings.done, month)))
-        .returning({ goal: reportSettings.goalId });
-      if (mine.length > 0) await ask(tx, tenant, goalId, month);
+      // Another worker may have been first, or somebody asks for one at this moment
+      const mine = and(eq(reportSettings.goalId, goalId), lt(reportSettings.done, month));
+      const [found] = await tx.select().from(reportSettings).where(mine).for('update');
+      // One at a time. This is looked at again in a minute
+      if (!found || (await tx.$count(jobs, and(jobsOf(goalId), open))) > 0) return;
+      await tx.update(reportSettings).set({ done: month }).where(mine);
+      await ask(tx, tenant, goalId, month);
     });
   }
 }
@@ -54,14 +55,23 @@ export async function write(
   tenant: Workspace,
   report: { id: string; number: number },
   data: ReportData,
+  signal?: AbortSignal,
 ): Promise<string> {
   const file = Buffer.from(JSON.stringify(ReportData.parse(data)));
   const fingerprint = fingerprintOf(file);
   const pdf = await reportPdf(data, { number: report.number, fingerprint });
+  // Whoever has lost the job must not write over what another worker has made of it since
+  signal?.throwIfAborted();
   const how = { replace: true };
   await o.store.write(tenant, { kind: 'report', report: report.id, file: 'report.pdf' }, pdf, how);
   await o.store.write(tenant, { kind: 'report', report: report.id, file: 'report.json' }, file, how);
   return fingerprint;
+}
+
+/** Whatever a report that was never finished has left behind. */
+export async function clear(o: Pick<WithEngine, 'store'>, tenant: Workspace, report: string): Promise<void> {
+  for (const file of ['report.json', 'report.pdf'] as const)
+    await o.store.remove(tenant, { kind: 'report', report, file });
 }
 
 /** Every run of a question, the newest first. */
@@ -193,9 +203,7 @@ export const make = (o: WithEngine): Handler => ({
       contact,
       past: known ?? null,
     };
-    // Whoever has lost the job must not write over what another worker has made of it since
-    work.signal.throwIfAborted();
-    const fingerprint = await write(o, tenant, { id, number }, data);
+    const fingerprint = await write(o, tenant, { id, number }, data, work.signal);
     return {
       save: async (tx) => {
         const { orgId, workspaceId, actor } = tenant;
@@ -218,8 +226,7 @@ export const make = (o: WithEngine): Handler => ({
     const { report: id } = Refs.parse(refs);
     // Another worker has finished it since
     if ((await tx.$count(reports, eq(reports.id, id))) > 0) return;
-    for (const file of ['report.json', 'report.pdf'] as const)
-      await o.store.remove(tenant, { kind: 'report', report: id, file });
+    await clear(o, tenant, id);
     // Nobody waits in front of the page for one that the clock began
     if (how === 'failed' && tenant.actor.kind === 'system')
       await tell(tx, tenant, { kind: 'report.failed', ref: Refs.parse(refs).goal });

@@ -49,7 +49,7 @@ export function Screen() {
   const { data } = page;
   const { noun, nouns, past } = data.question;
   // Dashes alone say nothing
-  const [knowsValue, knowsPaid] = [data.run.value !== null, data.flow.left.money !== null];
+  const [knowsValue, knowsPaid] = [data.run.value !== null, data.left.some((r) => r.money !== null)];
   const words = reportWords(data);
   // Whoever was never scored has no page
   const who = ({ id, name }: { id: string; name: string | null }, scored = true) => {

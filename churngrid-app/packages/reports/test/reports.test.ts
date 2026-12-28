@@ -7,11 +7,12 @@ import { clients } from '../../models/test/clients.ts';
 import { COUNT } from '../../scores/test/calls.ts';
 import { startScores } from '../../scores/test/start.ts';
 import { fault, somebody } from '../../sources/test/start.ts';
-import { makeDue, namedInReports, Reports, reportWork } from '../src/index.ts';
+import { makeDue, namedInReports, namesInReports, Reports, reportWork } from '../src/index.ts';
 import { firstOf, lastOf, monthsFrom } from '../src/months.ts';
+import { ask, Refs } from '../src/work.ts';
 import { readPdf } from './plain/read.ts';
 
-const { ledgerEntries, notifications, reportSettings, watches } = schema;
+const { jobs, ledgerEntries, notifications, reportSettings, watches } = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let made: Awaited<ReturnType<typeof a.live>>;
 let reports: Reports;
@@ -114,6 +115,7 @@ it('has the figures of the pages that they come from, and counts who came and we
   const [one] = data.left;
   expect(await namedInReports(a.s.parts, who, { goal: made.goal, name: one?.name ?? '' })).toEqual([one?.id]);
   expect(await namedInReports(a.s.parts, who, { goal: made.goal, name: 'Nobody Ltd' })).toEqual([]);
+  expect(await namesInReports(a.s.parts, who, new Map([[made.goal, [one?.id ?? '']]]))).toEqual([one?.name]);
 
   const pdf = await readPdf(await reports.download(who, report.id));
   expect(pdf).toMatchObject({ pages: 2, loose: [] });
@@ -194,10 +196,7 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
   await makeDue(a.s.t.db, new Date(`${later}-03T12:00:00Z`));
   expect((await reports.page(who)).working).toBeNull();
   await makeDue(a.s.t.db, new Date(`${later}-10T12:00:00Z`));
-  expect((await reports.page(who)).working).toMatchObject({ month: next, stopping: false });
-  await reports.stop(who, { goal });
-  expect(await ended()).toMatchObject({ problem: null, reports: { length: after.length } });
-  expect(await fault(reports.stop(who, { goal }))).toBeDefined();
+  expect((await ended()).problem).toMatchObject({ month: next });
   // Nobody was scored near the end of a month that is two years ahead
   await makeDue(a.s.t.db, new Date(`${monthsFrom(month, 24)}-03T12:00:00Z`));
   expect((await ended()).problem).toMatchObject({
@@ -206,6 +205,39 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
   });
   const failed = await inside((tx) => tx.select().from(notifications).where(eq(notifications.kind, 'report.failed')));
   expect(failed.length).toBeGreaterThan(0);
+});
+
+it('can be stopped, and leaves nothing of an earlier try behind', async () => {
+  const { who, goal } = made;
+  const { reports: before } = await reports.page(who);
+  // One that waits for its next try, and has written its files in the first
+  const id = await inside(async (tx) => {
+    const job = await ask(tx, who, goal, month);
+    const [row] = await tx
+      .update(jobs)
+      .set({ runAfter: new Date(Date.now() + 3_600_000) })
+      .where(eq(jobs.id, job))
+      .returning();
+    return Refs.parse(row?.refs).report;
+  });
+  const file = { kind: 'report', report: id, file: 'report.json' } as const;
+  await a.s.parts.store.write(who, file, Buffer.from('{}'));
+  expect((await reports.page(who)).working).toMatchObject({ month, stopping: false });
+  // The clock waits for its turn as well
+  await inside((tx) => tx.update(reportSettings).set({ done: monthsFrom(month, -1) }));
+  await makeDue(a.s.t.db, new Date(`${monthsFrom(month, 1)}-03T12:00:00Z`));
+  expect(await inside((tx) => tx.$count(jobs, eq(jobs.status, 'waiting')))).toBe(1);
+  await reports.stop(who, { goal });
+  expect(await reports.page(who)).toMatchObject({ working: null, problem: null, reports: { length: before.length } });
+  await expect(a.s.parts.store.readAll(who, file)).rejects.toThrow();
+  expect(await fault(reports.stop(who, { goal }))).toBeDefined();
+
+  // Whoever lost the job to another worker that has finished it leaves that one alone
+  const [newest] = before;
+  const refs = { report: newest?.id ?? '', goal, month };
+  const work = reportWork(a.s.parts as never).report;
+  await inside(async (tx) => work?.stopped?.(tx, who, 'cancelled', null, refs));
+  expect((await reports.report(who, refs.report)).id).toBe(refs.report);
 });
 
 it('is not shown once somebody has changed it, and never to another workspace', async () => {
