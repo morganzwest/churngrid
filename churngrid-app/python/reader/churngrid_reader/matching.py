@@ -17,7 +17,7 @@ from churngrid_contract.models import FilePass, MatchMain, MatchRequest, MatchTa
 from churngrid_service.files import send
 
 from .copying import one, read_part
-from .tidying import tidy_id, tidy_name
+from .tidying import is_id, tidy_id, tidy_name
 
 # Which column fits best is found on some rows, and then every row is counted
 SOME = 20_000
@@ -93,7 +93,7 @@ class Linker:
         self._exact: dict[str, str | None] = {}
         self._loose: dict[str, str | None] = {}
         for key, record in pairs:
-            if not key or not record:
+            if not key or not record or not is_id(key):
                 continue
             if self._exact.setdefault(key, record) != record:
                 self._exact[key] = None
@@ -115,7 +115,7 @@ class Linker:
         """Exactly as written comes first. An ID that is there and shared does not go on to look for another."""
         if key in self._exact:
             return self._exact[key]
-        return self._loose.get(tidy_id(key))
+        return self._loose.get(tidy_id(key)) if is_id(key) else None
 
 
 class Main:

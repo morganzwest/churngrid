@@ -13,11 +13,19 @@ _LEGAL = re.compile(
 )
 _THE = re.compile(r"^ *the ")
 _DIGITS = frozenset("0123456789")
+# Longer than any ID in the contract. It is some text that got into the column
+_LONGEST_ID = 200
+# Written where there is no ID. Whoever had one of these as their own would get the rows of all without one
+_NO_ID = frozenset(("n/a", "#n/a", "na", "n.a.", "n/k", "none", "nil", "null", "unknown", "not known", "tbc", "tba"))
+
+
+def is_id(given: str) -> bool:
+    return any(c.isalnum() for c in given) and given.lower() not in _NO_ID
 
 
 def tidy_id(given: str) -> str:
     """Without capitals, leading zeros, spaces and punctuation. A gap between two digits stays: 1-23 is not 12-3."""
-    if _CASED.fullmatch(given):
+    if len(given) > _LONGEST_ID or _CASED.fullmatch(given):
         return given
     text = unicodedata.normalize("NFKC", given).lower()
 

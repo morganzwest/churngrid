@@ -30,6 +30,8 @@
     ["007-007", "7-7"],
     ["no.12", "no12"]
   ],
+  "no_ids": ["", "-", "?", "N/A", "n/a", "#N/A", "None", "NULL", "unknown", "TBC"],
+  "still_ids": ["0", "00", "not applicable", "N-1", "nabc", "é", "株"],
   "names": [
     ["Aldermere Dental", "aldermere dental"],
     ["ALDERMERE DENTAL LTD.", "aldermere dental"],
