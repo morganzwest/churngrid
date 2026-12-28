@@ -956,7 +956,7 @@ The answer has the same shape either way:
 - **FR-121** An `Idempotency-Key` makes a retry safe for 24 hours: the same key and body give the same answer, and the same key with a different body gives 409.
 - **FR-122** Lists use a cursor and return at most 200 at a time.
 - **FR-123** Everything within `/v1` only gains fields. A breaking change gets a new version, and the old one runs for 12 months.
-- **FR-124** The OpenAPI description is generated from the contract, and the Guide and Try it pages are built from it.
+- **FR-124** The OpenAPI description is generated from the contract, and the Guide and Try it pages are built from it. It is at `/v1/openapi.json`, which needs no key.
 
 Errors all have one shape (RFC 9457, `application/problem+json`):
 
