@@ -126,6 +126,15 @@ describe('the way out', () => {
   it('does not wait for ever for a server that changes to another protocol', async () => {
     expect(await problem(outside().send(me, { url: 'https://hooks.example/upgrade' }))).toBe('connection-failed');
   });
+  it('refuses a header that nobody can send, and is still there afterwards', async () => {
+    // As when a provider gives out a token with such a character in it
+    const headers = { authorization: 'Bearer a\u0001b' };
+    const asked = outside({ wait: 50 }).send(me, { url: 'https://hooks.example/', headers });
+    expect(await problem(asked)).toBe('connection-failed');
+    // Longer than it waits for an answer
+    await new Promise((done) => setTimeout(done, 100));
+  });
+
   it('stops an answer that is too large or never comes', async () => {
     expect(await problem(outside().send(me, { url: 'https://hooks.example/large' }, 1000))).toBe('answer-too-large');
     expect(await problem(outside({ wait: 200 }).send(me, { url: 'https://hooks.example/never' }))).toBe('timed-out');

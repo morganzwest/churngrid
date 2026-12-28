@@ -1,4 +1,4 @@
-import { request as httpRequest } from 'node:http';
+import { request as httpRequest, validateHeaderValue } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
@@ -102,6 +102,12 @@ export class Outside {
     const url = URL.canParse(r.url) ? new URL(r.url) : undefined;
     if (url?.protocol !== 'https:' || url.username || url.password) throw new EgressError('address-not-valid');
     const host = url.hostname.replace(/^\[|\]$/g, '');
+    try {
+      // Often something that another service gave out, such as a token. Further down it would throw half way
+      for (const [name, value] of Object.entries(r.headers ?? {})) validateHeaderValue(name, value);
+    } catch {
+      throw new EgressError('connection-failed');
+    }
     const socket = await this.connect(behalf, 'web', host, Number(url.port || 443));
     return new Promise((done, fail) => {
       let sent = false;
