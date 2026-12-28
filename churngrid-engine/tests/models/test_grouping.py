@@ -98,9 +98,11 @@ def test_what_is_wrong_for_everybody_is_not_about_a_group() -> None:
     for seed in range(8):
         rows, chance = firm(seed, 1500)
         assert not standing_out(looked(rows, chance / 3))
-        # Nor are chances that hardly differ from one another
-        flat = 1 / (1 + 13 * ((1 / chance - 1) / 13) ** 0.1)
-        assert not {"more_left", "fewer_left"} & {f for each in looked(rows, flat) for f in each["findings"]}
+        # Nor are chances that hardly differ from one another, or that differ far too much
+        for spread in (0.1, 3):
+            said = 1 / (1 + 13 * ((1 / chance - 1) / 13) ** spread)
+            found = {f for each in looked(rows, said) for f in each["findings"]}
+            assert not {"more_left", "fewer_left"} & found
         # And a sector that leaves more often is not one that is ranked less well
         retail = np.where(rows["sector"] == "Retail", 0.3, 0.05)
         y = np.random.default_rng(seed).random(len(retail)) < retail
@@ -118,9 +120,11 @@ def test_a_real_difference_that_is_small_is_no_finding() -> None:
         said = np.where(law & (r.random(60_000) < mixed), chance[law].mean(), chance) * everybody
         return standing_out(looked(left, said, (SECTOR,)))
 
-    assert not found(1.15, 0) and not found(1, 0.3)
+    assert not found(1.2, 0) and not found(0.78, 0) and not found(1, 0.4)
     # More than a quarter off, but nearly all of it is off for everybody
     assert not found(1.1, 0, 0.6)
+    # Off beside the others, but what it said came true
+    assert not found(1.6, 0, 1.5)
     assert found(1.6, 0)[0][:3] == ("sector", "Law", "more_left")
     assert ("sector", "Law", "harder_to_tell") in found(1, 0.8)
 
@@ -140,6 +144,31 @@ def test_too_few_to_tell() -> None:
     few = [each for each in groups if not each["enough"]]
     assert few and all(each["yes_records"] < 10 for each in few)
     assert all(each["records"] >= 10 for each in groups)
+
+
+def test_ten_are_the_fewest_that_say_anything() -> None:
+    def one(records: int, left: int, chance: float) -> list[dict]:
+        """Beside a hundred others, of whom half left."""
+        ids = [f"C-{i}" for i in range(records + 100)]
+        y = [i < left for i in range(records)] + [i % 2 == 0 for i in range(100)]
+        sector = ["Care"] * records + ["Law"] * 100
+        rows = pl.DataFrame({RECORD: ids, OUTCOME: y, "sector": sector})
+        said = np.array([chance] * records + [0.5] * 100)
+        train = pl.concat([rows, rows.with_columns(pl.col(RECORD) + "-too")])
+        return [each for each in by_group((SECTOR,), train, rows, said) if each["value"] == "Care"]
+
+    assert not one(9, 4, 0.5)
+    assert [each["records"] for each in one(10, 4, 0.5)] == [10]
+    assert not one(40, 9, 0.2)[0]["enough"]
+    assert one(40, 10, 0.2)[0]["enough"] and one(40, 9, 0.3)[0]["enough"]
+    # It put every client who left first in one group, and none in the other
+    y = np.array([True, False] * 20)
+    right = np.where(np.arange(40) < 20, np.where(y, 0.9, 0.1), np.where(y, 0.1, 0.9))
+    rows = pl.DataFrame(
+        {RECORD: [f"C-{i}" for i in range(40)], OUTCOME: y, "sector": ["Care"] * 20 + ["Law"] * 20}
+    )
+    care, law = looked(rows, right, (SECTOR,))
+    assert (care["ranking"], care["others"], law["ranking"], law["others"]) == (1, 0, 0, 1)
 
 
 def test_counts_by_hand() -> None:
