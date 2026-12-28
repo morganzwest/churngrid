@@ -100,8 +100,8 @@ const databases = async () => {
   end();
 };
 await Promise.all([databases(), ...Array.from({ length: lanes }, () => next())]);
-waiting.push([BROWSERS, browsers]);
-await next();
+// They use the whole product, with its databases
+if (!fast) await next([[BROWSERS, browsers]]);
 const failed = results.filter((r) => !r.ok);
 if (failed.length) mkdirSync('test-results', { recursive: true });
 for (const r of failed) {

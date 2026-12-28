@@ -27,11 +27,11 @@ Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matchin
 
 |                                      |                                                                                       |
 | ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `pnpm check`                         | Every check. Needs Docker. About a minute                                             |
+| `pnpm check`                         | Every check. Needs Docker. About fifteen minutes                                      |
 | `pnpm try`                           | The console and API to look at, on a throwaway database                               |
 | `pnpm check:network`                 | Starts a whole installation and tries to break out of it. Needs `../churngrid-engine` |
 | `pnpm check:browser <names>`         | The console's browser tests, some or all, one checkout at a time                      |
-| `pnpm check:fast`                    | The same without Docker or the network                                                |
+| `pnpm check:fast`                    | Only what needs no Docker or network, so no database or browser tests                 |
 | `node scripts/check-the-checks.mjs`  | Plants faults and makes sure they are caught                                          |
 | `pnpm dev:up` then `pnpm db:migrate` | Local database, storage and traces                                                    |
 | `pnpm format`                        | Tidies everything                                                                     |
