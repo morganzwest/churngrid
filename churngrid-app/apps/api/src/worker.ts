@@ -7,12 +7,13 @@ import { syncDue, tidy } from '@churngrid/sources';
 import { sendDue, tidy as tidyWebhooks } from '@churngrid/webhooks';
 import { makeParts, readSettings } from './settings.ts';
 
-const parts = makeParts(readSettings());
+const settings = readSettings();
+const parts = makeParts(settings);
 const { db, vault, anchors, auth, mailer } = parts;
 const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
 const worker = new Worker({
   db,
-  handlers: allWork(parts),
+  handlers: allWork({ ...parts, address: settings.CHURNGRID_ADDRESS }),
   schedules: {
     'anchor-audit': {
       everySeconds: 3600,

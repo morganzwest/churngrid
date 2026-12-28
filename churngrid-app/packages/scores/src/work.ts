@@ -25,8 +25,6 @@ export const KIND = 'score';
 const HOUR = 3600;
 /** Rows go into the database this many at a time. */
 const BATCH = 2_000;
-/** One run tells about this many records that became high risk. What it finds beyond that is only in its total. */
-const TOLD = 100;
 
 const Refs = z.object({ goal: idOf('goal'), why: z.enum(WHY), run: idOf('run') });
 
@@ -138,7 +136,9 @@ export async function scoreDue(db: Db, now = new Date()): Promise<void> {
   if (failed.length > 0) throw failed[0];
 }
 
-const score = (o: WithEngine): Handler => {
+/** `address` is where this installation is, for whoever is told about a run. */
+type WithAddress = WithEngine & { address: string };
+const score = (o: WithAddress): Handler => {
   const copies = new Copies(o.store);
   return {
     async run(work) {
@@ -234,7 +234,15 @@ const score = (o: WithEngine): Handler => {
             })
             .returning();
           if (!run) throw new Error('The run was not added');
-          await fill(tx, { copies, tenant, run, before: same, ranks: list.ranks, months: asked.question.value_months });
+          const newly = await fill(tx, {
+            copies,
+            tenant,
+            run,
+            before: same,
+            last,
+            ranks: list.ranks,
+            months: asked.question.value_months,
+          });
           // Whoever puts a version live waits for this, or has done so by now. So does another run of this question
           await hold(tx, refs.goal);
           const now = await liveVersion(tx, refs.goal);
@@ -246,7 +254,18 @@ const score = (o: WithEngine): Handler => {
             )
             .limit(1);
           if (now?.version.id !== model.id || newer) throw new NotYet();
-          await tellHigh(tx, tenant, run, last, model.number);
+          // One call for all of them. A large workspace has thousands, and an address takes only a few calls at a time
+          if (newly > 0)
+            await emit(tx, tenant, {
+              type: 'score.high',
+              goal: refs.goal,
+              data: {
+                run_id: run.id,
+                became_high: newly,
+                model_version: model.number,
+                list: new URL(`/v1/goals/${refs.goal}/runs/${run.id}/scores?became_high=true`, o.address).href,
+              },
+            });
           await emit(tx, tenant, {
             type: 'run.finished',
             goal: refs.goal,
@@ -342,14 +361,26 @@ async function ranked(copies: Copies, tenant: Workspace, run: string, months: nu
 }
 const number = (value: Value | undefined) => (typeof value === 'number' ? value : null);
 
+/** Gives back how many were not at high risk in the run before, and are now. */
 async function fill(
   tx: Tx,
-  o: { copies: Copies; tenant: Workspace; run: Run; before: Run | undefined; ranks: Uint32Array; months: number },
-) {
-  const { tenant, run, before, ranks, months } = o;
+  o: {
+    copies: Copies;
+    tenant: Workspace;
+    run: Run;
+    /** What the chances are compared with. */
+    before: Run | undefined;
+    /** The run before this one, whatever version made it. */
+    last: Run | undefined;
+    ranks: Uint32Array;
+    months: number;
+  },
+): Promise<number> {
+  const { tenant, run, before, last, ranks, months } = o;
   const facts: Fact[] = run.facts;
   const soonest = Math.min(...run.windows);
   let at = 0;
+  let newly = 0;
   for await (const rows of o.copies.allOfRun(tenant, run.id)) {
     const made = rows.map((row) => {
       const chance = Number(row.probability);
@@ -367,50 +398,29 @@ async function fill(
         reasons: shortReasons(reasonsIn(facts, row)),
       };
     });
-    for (let from = 0; from < made.length; from += BATCH)
-      await tx.execute(sql`
-        insert into ${scores} (org_id, workspace_id, goal_id, run_id, at, record_id, name, owner, rank, chance, soon,
-                               was, money, term, value, reasons)
+    // High risk may begin elsewhere since the run before. Moving that alone makes nobody newly high
+    const was = last?.high ?? run.high;
+    for (let from = 0; from < made.length; from += BATCH) {
+      const [added] = await tx.execute<{ newly: number }>(sql`
+        with added as (insert into ${scores} (org_id, workspace_id, goal_id, run_id, at, record_id, name, owner, rank, chance, soon,
+                               was, money, term, value, reasons, newly_high)
         select ${tenant.orgId}, ${tenant.workspaceId}, ${run.goalId}, ${run.id}, ${run.at.toISOString()}::timestamptz,
-               n.record_id, n.name, n.owner, n.rank, n.chance, n.soon, w.chance, n.money, n.term, n.value, n.reasons
+               n.record_id, n.name, n.owner, n.rank, n.chance, n.soon, w.chance, n.money, n.term, n.value, n.reasons,
+               n.chance >= ${run.high} and coalesce(l.chance, 0) < ${was}
+               and (coalesce(l.chance, 0) < ${run.high} or n.chance >= ${was})
           from jsonb_to_recordset(${JSON.stringify(made.slice(from, from + BATCH))}::jsonb)
                as n(record_id text, name text, owner text, rank integer, chance double precision, soon double precision,
                     money double precision, term double precision, value double precision, reasons jsonb)
           left join ${scores} w on w.run_id = ${before?.id ?? ''} and w.record_id = n.record_id
-               and w.at = ${(before?.at ?? run.at).toISOString()}::timestamptz`);
+               and w.at = ${(before?.at ?? run.at).toISOString()}::timestamptz
+          left join ${scores} l on l.run_id = ${last?.id ?? ''} and l.record_id = n.record_id
+               and l.at = ${(last?.at ?? run.at).toISOString()}::timestamptz
+        returning newly_high)
+        select (count(*) filter (where newly_high))::integer as newly from added`);
+      newly += added?.newly ?? 0;
+    }
   }
-}
-
-/** Whoever was not at high risk in the run before, whatever version that was. The most to lose come first (13.3). */
-async function tellHigh(tx: Tx, tenant: Workspace, run: Run, last: Run | undefined, model: number): Promise<void> {
-  const now = scores;
-  const newly = await tx
-    .select({ recordId: now.recordId, chance: now.chance, reasons: now.reasons })
-    .from(now)
-    .where(
-      and(
-        eq(now.at, run.at),
-        eq(now.runId, run.id),
-        sql`${now.chance} >= ${run.high}`,
-        last &&
-          sql`not exists (select 1 from ${scores} l where l.at = ${last.at.toISOString()}::timestamptz
-                and l.run_id = ${last.id} and l.record_id = ${now.recordId} and l.chance >= ${run.high})`,
-      ),
-    )
-    .orderBy(now.rank)
-    .limit(TOLD);
-  for (const { recordId, chance, reasons } of newly)
-    await emit(tx, tenant, {
-      type: 'score.high',
-      goal: run.goalId,
-      data: {
-        record_id: recordId,
-        probability: Math.round(chance * 10_000) / 10_000,
-        band: 'high',
-        main_reason: run.facts[reasons.find(([, , points]) => points > 0)?.[0] ?? -1]?.label ?? '',
-        model_version: model,
-      },
-    });
+  return newly;
 }
 
 /** The rows beside older runs are not needed once newer ones are there. The answers of every run stay. */
@@ -426,7 +436,7 @@ async function forgetRows(tx: Tx, o: Pick<WithEngine, 'store'>, tenant: Workspac
 }
 
 /** Everything the worker can do. */
-export const allWork = (o: WithEngine): Record<string, Handler> => ({
+export const allWork = (o: WithAddress): Record<string, Handler> => ({
   ...modelWork(o, copied),
   [KIND]: score(o),
 });

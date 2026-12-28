@@ -4,6 +4,8 @@ import {
   openApi,
   PUBLIC_CALLS,
   type PublicAnswer,
+  type PublicAsked,
+  type PublicCall,
   type PublicCallName,
   REQUESTS_A_MINUTE,
 } from '@churngrid/contract';
@@ -11,8 +13,11 @@ import { badKey, type Entered, type Keys, printOf } from '@churngrid/keys';
 import { Hono } from 'hono';
 import { routePath } from 'hono/route';
 import { addressOf, PerMinute, refuse } from './answers.ts';
+import type { Services } from './route.ts';
 
-export interface PublicOptions {
+/** What the calls are answered from. */
+type PublicServices = Pick<Services, 'lists'>;
+export interface PublicOptions extends PublicServices {
   keys: Keys;
   proxies: number;
   /** Where this installation is, for the description of itself. */
@@ -22,10 +27,19 @@ export interface PublicOptions {
 interface PublicRoute {
   /** What the key must be allowed to do. Null for any key. */
   needs: KeyPermission | null;
-  run: (key: Entered) => Promise<object> | object;
+  path?: PublicCall['path'];
+  query?: PublicCall['query'];
+  // biome-ignore lint/suspicious/noExplicitAny: what is asked has been checked against `path` and `query`
+  run: (key: Entered, asked: any, services: PublicServices) => Promise<object> | object;
 }
 /** How each call is answered. What it is, and the shape of the answer, are in the contract. */
-const RUNS: { [N in PublicCallName]: (key: Entered) => PublicAnswer<N> | Promise<PublicAnswer<N>> } = {
+const RUNS: {
+  [N in PublicCallName]: (
+    key: Entered,
+    asked: PublicAsked<N>,
+    services: PublicServices,
+  ) => PublicAnswer<N> | Promise<PublicAnswer<N>>;
+} = {
   'GET /key': ({ id, name, tenant, workspace, can, expiresAt }) => ({
     id,
     name,
@@ -33,16 +47,22 @@ const RUNS: { [N in PublicCallName]: (key: Entered) => PublicAnswer<N> | Promise
     permissions: can,
     expires_at: expiresAt.toISOString(),
   }),
+  'GET /goals/{goal}/runs': ({ tenant }, { path, query }, { lists }) => lists.runs(tenant, { ...path, ...query }),
+  'GET /goals/{goal}/runs/{run}/scores': ({ tenant }, { path, query }, { lists }) =>
+    lists.scores(tenant, { ...path, ...query }),
 };
 export const V1_ROUTES: Record<string, PublicRoute> = Object.fromEntries(
-  Object.entries(RUNS).map(([name, run]) => [name, { needs: PUBLIC_CALLS[name as PublicCallName].needs, run }]),
+  Object.entries(RUNS).map(([name, run]) => {
+    const { needs, path, query }: PublicCall = PUBLIC_CALLS[name as PublicCallName];
+    return [name, { needs, path, query, run }];
+  }),
 );
 
 /**
  * What other systems call, with a key and nothing else. A cookie means nothing here and no other site is let in by a
  * browser, so the checks that protect somebody who is signed in are not needed.
  */
-export function makePublic({ keys, proxies, log, address }: PublicOptions, routes = V1_ROUTES) {
+export function makePublic({ keys, proxies, log, address, ...services }: PublicOptions, routes = V1_ROUTES) {
   const app = new Hono<{ Variables: { key: Entered } }>();
   const requests = new PerMinute(REQUESTS_A_MINUTE);
   /** Wrong keys, by the address they came from. */
@@ -90,14 +110,28 @@ export function makePublic({ keys, proxies, log, address }: PublicOptions, route
     c.set('key', key);
     return next();
   });
-  for (const [name, { needs, run }] of Object.entries(routes)) {
+  for (const [name, { needs, run, ...given }] of Object.entries(routes)) {
     const [method = '', path = ''] = name.split(' ');
-    app.on(method, path, async (c) => {
+    app.on(method, path.replaceAll(/\{(\w+)\}/g, ':$1'), async (c) => {
       const key = c.get('key');
       if (needs) await keys.needs(key, needs);
-      return c.json(await run(key));
+      const asked = { path: checked(given.path, c.req.param()), query: checked(given.query, c.req.query()) };
+      return c.json(await run(key, asked, services));
     });
   }
   app.all('*', (c) => refuse(c, 'not-found', 'There is nothing at this address.'));
   return app;
+}
+/** Every field that is wrong is said, and not only the first. */
+function checked(shape: PublicCall['path'], given: object) {
+  if (!shape) return;
+  const { data, error } = shape.safeParse(given);
+  if (!error) return data;
+  throw new Fault('the-form-has-problems', 'Fix what is listed and ask again.', {
+    errors: error.issues.flatMap((issue) =>
+      issue.code === 'unrecognized_keys'
+        ? issue.keys.map((field) => ({ field, message: 'There is nothing of this name here.' }))
+        : [{ field: issue.path.join('.'), message: issue.message }],
+    ),
+  });
 }

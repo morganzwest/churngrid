@@ -9,7 +9,7 @@ import { Mailer } from '@churngrid/mail';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, lastScore, Scores } from '@churngrid/scores';
+import { afterLive, Lists, lastScore, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
@@ -202,6 +202,7 @@ export function makeParts(s: Settings) {
     models: new Models({ db, store }),
     goingLive: new GoingLive({ db }, afterLive),
     scores: new Scores({ db, store }, copies),
+    lists: new Lists({ db }),
     anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),
     reader: new Inside(s.CHURNGRID_READER),

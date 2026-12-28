@@ -1,0 +1,61 @@
+/** Runs that no engine made, for what only reads them. */
+import { newId } from '@churngrid/contract';
+import { type Db, schema } from '@churngrid/db';
+import { question } from '../../models/test/question.ts';
+
+const FACT = { table: null, step: null, known_from: null } as const;
+const FACTS = [
+  {
+    ...FACT,
+    key: 'column:Support Plan',
+    label: 'Support plan',
+    kind: 'category',
+    unit: 'none',
+    column: 'Support Plan',
+  },
+  { ...FACT, key: 'tenure', label: 'Years as a client', kind: 'number', unit: 'years', column: null },
+] as const;
+const HIGH = 0.25;
+
+/** Two runs of one version, a day apart. The first `newly` of the second were not at high risk in the first. */
+export async function twoRuns(db: Db, { records = 5, high = 3, newly = 2 } = {}) {
+  const { who, ours, add, move } = await question(db);
+  const versionId = await add('good');
+  await move(versionId, 'live');
+  const made = [];
+  for (const day of ['2026-12-27', '2026-12-28']) {
+    const id = newId('run');
+    // Scores are split by month, and there is a part for this one
+    const at = new Date(Date.now() - (day === '2026-12-27' ? 2000 : 1000));
+    const zeros = { fingerprint: '0'.repeat(64), size: 1 };
+    await db.withTenant(who, async (tx) => {
+      await tx.insert(schema.runs).values({
+        ...{ id, ...ours, versionId, at, why: 'schedule', person: 'system', day, copied: day, horizon: 90, high: HIGH },
+        ...{
+          medium: 0.1,
+          records,
+          highRecords: day === '2026-12-27' ? high - newly : high,
+          mediumRecords: 0,
+          value: 5000,
+          unvalued: 0,
+          startingPoint: 0.05,
+        },
+        ...{ facts: [...FACTS], windows: [90], results: zeros, tables: [] },
+      });
+      await tx.insert(schema.scores).values(
+        Array.from({ length: records }, (_, n) => ({
+          ...{ ...ours, runId: id, at, recordId: `C-${n}`, name: `Client ${n} Ltd`, rank: n + 1 },
+          ...{
+            chance: n < high && (n >= newly || day === '2026-12-28') ? 0.43216 : 0.02,
+            money: 100,
+            value: n === 1 ? null : 518.4 - n,
+          },
+          reasons: [[0, 'None', 14.216] as [number, string, number], [1, 2.5, -1.2] as [number, number, number]],
+          newlyHigh: day === '2026-12-28' && n < newly,
+        })),
+      );
+    });
+    made.push(id);
+  }
+  return { who, goal: ours.goalId, first: made[0] ?? '', last: made[1] ?? '' };
+}

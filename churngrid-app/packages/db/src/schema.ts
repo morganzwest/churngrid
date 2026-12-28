@@ -561,6 +561,7 @@ export const scores = churngrid.table('scores', {
   term: doublePrecision('term'),
   value: doublePrecision('value'),
   reasons: jsonb('reasons').$type<ShortReason[]>().notNull(),
+  newlyHigh: boolean('newly_high').notNull(),
 });
 export const outsideServices = churngrid.table('outside_services', {
   ...inWorkspace,

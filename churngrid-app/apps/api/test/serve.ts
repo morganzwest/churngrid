@@ -13,7 +13,7 @@ import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Worker } from '@churngrid/queue';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, allWork, lastScore, Scores } from '@churngrid/scores';
+import { afterLive, allWork, Lists, lastScore, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
@@ -146,7 +146,7 @@ const evaluations = new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastS
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
-  handlers: allWork(parts),
+  handlers: allWork({ ...parts, address }),
   schedules: {
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
     'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
@@ -174,6 +174,7 @@ const services = {
   models: new Models(parts),
   goingLive: new GoingLive(parts, afterLive),
   scores: new Scores(parts, copies),
+  lists: new Lists(parts),
 };
 const api = makeApi({ ...services, address, log: say });
 serve({

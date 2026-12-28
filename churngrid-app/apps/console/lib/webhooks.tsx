@@ -472,9 +472,7 @@ function Add(props: { open: boolean; onClose: () => void; add: (form: object) =>
               {when} <code className="muted">{value}</code>
             </Checkbox>
           ))}
-          <p className="hint">
-            For now only “{WEBHOOK_EVENTS['source.drift'].when}” is sent. The others come with scoring and monitoring.
-          </p>
+          <p className="hint">“{WEBHOOK_EVENTS['model.suggested'].when}” is not sent yet. It comes with monitoring.</p>
         </fieldset>
       </form>
     </Dialog>

@@ -122,7 +122,7 @@ export const Check = z
     // Records left out because their outcome has no day, records that older copies have and the newest one lacks, and
     // records of which nobody knows when they began, so that they are learned from for all of the time
     z.strictObject({ code: z.enum(['no_day', 'gone', 'no_start']), level: z.literal('warn'), found: count }),
-    // Every record has an outcome already, so there would be none to score
+    // For every record the outcome has happened already, so there would be none to score
     z.strictObject({ code: z.literal('nobody'), level: z.literal('warn') }),
     // The rows of a joined table stop some time before its newest copy was made. Later days are not learned from
     z.strictObject({

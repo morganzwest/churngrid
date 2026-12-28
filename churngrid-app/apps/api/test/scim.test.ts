@@ -12,7 +12,7 @@ import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Recipes } from '@churngrid/recipes';
-import { Scores } from '@churngrid/scores';
+import { Lists, Scores } from '@churngrid/scores';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -66,6 +66,7 @@ beforeAll(async () => {
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
+    lists: new Lists(parts),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });
   const from = { address: '203.0.113.7' };

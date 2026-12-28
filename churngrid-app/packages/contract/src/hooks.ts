@@ -1,4 +1,5 @@
 const GOAL = 'goal_01JG0V7Q5M8X2B4D6F8H0K2M4P';
+const RUN = 'run_01JG0V7Q5M8X2B4D6F8H0K2M4P';
 /**
  * What ChurnGrid can tell another system about (13.3 in the plan), with an example of what each one sends, for a test
  * call. Later versions only add fields.
@@ -6,7 +7,18 @@ const GOAL = 'goal_01JG0V7Q5M8X2B4D6F8H0K2M4P';
 export const WEBHOOK_EVENTS = {
   'score.high': {
     when: 'A record becomes high risk',
+    // One call for all that a scoring run found, with where to ask for them
     example: {
+      goal: GOAL,
+      data: {
+        run_id: RUN,
+        became_high: 12,
+        model_version: 2,
+        list: `https://churngrid.example/v1/goals/${GOAL}/runs/${RUN}/scores?became_high=true`,
+      },
+    },
+    /** What a record that is scored by itself sends. */
+    ofOne: {
       goal: GOAL,
       data: {
         record_id: 'C-1002',
@@ -21,7 +33,7 @@ export const WEBHOOK_EVENTS = {
     when: 'A scoring run finishes',
     example: {
       goal: GOAL,
-      data: { run_id: 'run_01JG0V7Q5M8X2B4D6F8H0K2M4P', records: 620, high: 31, model_version: 2 },
+      data: { run_id: RUN, records: 620, high: 31, model_version: 2 },
     },
   },
   'model.live': { when: 'A version goes live', example: { goal: GOAL, data: { model_version: 2 } } },
@@ -44,4 +56,6 @@ export const CALL_PROBLEMS: Readonly<Record<string, string>> = {
 export type WebhookEvent = keyof typeof WEBHOOK_EVENTS;
 type Plain<T> = { [K in keyof T]: T[K] extends number ? number : string };
 /** What belongs under `data` for each kind. */
-export type WebhookData<E extends WebhookEvent> = Plain<(typeof WEBHOOK_EVENTS)[E]['example']['data']>;
+export type WebhookData<E extends WebhookEvent> =
+  | Plain<(typeof WEBHOOK_EVENTS)[E]['example']['data']>
+  | (E extends 'score.high' ? Plain<(typeof WEBHOOK_EVENTS)['score.high']['ofOne']['data']> : never);

@@ -164,7 +164,6 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **A webhook that ChurnGrid paused is shown on the Developers page and in the audit trail.** The email comes with notifications (T9.5).
 - **The address of a webhook is kept as it is, not sealed.** Only its secret is sealed. Whoever can read the database could see an address that is a secret of its own.
 - **Sending webhooks takes one of the worker's four places** while there is something to send.
-- **Decide how `score.high` is sent for a large batch before anything emits it.** One webhook gets two calls at a time, so 100,000 of them would not arrive within a day.
 - **A webhook may only use port 443 or 8443,** as for everything else that ChurnGrid calls over HTTPS.
 - **HubSpot signs workflow actions with version 2 of its signature,** which holds no time, so the age of a request cannot be checked as the plan first said. For four days a copied request gets the answer that was given before, and after that it is refused. The plan and the prototype now say so.
 - **The check of the data is kept and asked for again,** when the versions or copies it is about change or a day has passed. The page then answers at once, and training is refused until the check fits.
@@ -180,7 +179,8 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **Only the scores are split by month, and not the runs**, of which there are a few a day. The two strongest reasons each way are in the database, for lists. All of them are in the encrypted file of the run, or one organisation would need thousands of rows for each client.
 - **Each run writes down which rows belong to which client**, in one file for each table, and the run before loses its own. An ID can be written in several ways and a name can be linked by hand, so finding the rows of one client in the copies would mean matching everybody's again.
 - **Everyone is scored once a day from 05:00 UK time**, unless something else has led to a run since midnight.
-- **`score.high` is sent for a client who was not at high risk in the run before**, and for at most 100 in one run, those with the most at risk first. `run.finished` says how many there are in all.
+- **`score.high` is one call for a whole scoring run,** with how many became high risk and the address of the public API that lists them. A record that is scored by itself sends its own. Decided by the owner on 28 December 2026.
+- **In a yes-or-no outcome only "yes" means that it has happened.** Records with "no" or a blank are active and scored in every run. Decided by the owner on 28 December 2026.
 - **There is no filter by sector and no list of those who left** on Clients. Sector was a column of the sample in the prototype, and a real data map has no such thing. Overview shows at most 2,000 squares, those with the most at risk, and a file for a spreadsheet has at most 50,000 rows.
 - **The worker asks Companies House, not the reader.** A company number is not a customer's file, and the worker already sends webhooks through the guard. The key is opened for one job and never leaves its memory.
 - **Company numbers come from every copy that facts are worked out from,** not only the newest one. A client that has left may be gone from the newest, and "unknown" for those alone would tell the model who left.

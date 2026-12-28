@@ -6,8 +6,10 @@ import { openApi, PROBLEMS, PUBLIC_CALLS, PUBLIC_REFUSALS, type PublicCall, prob
 
 const calls: Record<string, PublicCall> = {
   ...PUBLIC_CALLS,
-  'GET /runs': {
-    does: 'Scoring runs, newest first',
+  'GET /things/{thing}': {
+    does: 'One thing',
+    path: z.strictObject({ thing: z.string() }),
+    query: z.strictObject({ limit: z.coerce.number().int().max(200).default(50).describe('How many') }),
     needs: 'scores:read',
     answer: z.strictObject({ runs: z.array(z.string()) }),
     example: { runs: ['run_1'] },
@@ -21,9 +23,22 @@ describe('the description of the public API', () => {
   });
   it('describes every call, with its permission and all that can go wrong', () => {
     expect(described).toMatchObject({ openapi: '3.1.0', servers: [{ url: 'https://churngrid.example/v1' }] });
-    expect(Object.keys(described.paths)).toEqual(['/key', '/runs']);
-    expect(described.paths['/runs']?.get).toMatchObject({
-      operationId: 'getRuns',
+    expect(Object.keys(described.paths)).toEqual([
+      ...Object.keys(PUBLIC_CALLS).map((c) => c.split(' ')[1]),
+      '/things/{thing}',
+    ]);
+    expect(described.paths['/things/{thing}']?.get).toMatchObject({
+      operationId: 'getThingsThing',
+      parameters: [
+        { name: 'thing', in: 'path', required: true, schema: { type: 'string' } },
+        {
+          name: 'limit',
+          in: 'query',
+          required: false,
+          description: 'How many',
+          schema: { type: 'integer', maximum: 200 },
+        },
+      ],
       description: 'The key needs “scores:read”.',
     });
     const get = described.paths['/key']?.get as { responses: object } | undefined;
@@ -53,9 +68,9 @@ describe('the description of the public API', () => {
     expect(JSON.stringify(described)).not.toContain('"additionalProperties":false');
   });
   it('knows every status that a refusal of the public API can have', () => {
-    const statuses = (['bad-key', 'not-allowed', 'not-found', 'too-many-requests', 'unexpected'] as const).map((kind) =>
-      String(PROBLEMS[kind].status),
-    );
+    const statuses = (
+      ['bad-key', 'the-form-has-problems', 'not-allowed', 'not-found', 'too-many-requests', 'unexpected'] as const
+    ).map((kind) => String(PROBLEMS[kind].status));
     expect(Object.keys(PUBLIC_REFUSALS)).toEqual(expect.arrayContaining(statuses));
   });
 });

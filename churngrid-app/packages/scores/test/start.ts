@@ -7,8 +7,9 @@ import type { Workspace } from '../../sources/test/start.ts';
 import { afterLive, allWork, Scores } from '../src/index.ts';
 import { CALLS, COUNT, calls } from './calls.ts';
 
+export const ADDRESS = 'https://churngrid.example';
 export async function startScores() {
-  const a = await startModels(allWork);
+  const a = await startModels((o) => allWork({ ...o, address: ADDRESS }));
   const goingLive = new GoingLive(a.s.parts, afterLive);
   const scores = new Scores(a.s.parts, a.s.copies);
 

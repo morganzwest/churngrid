@@ -528,7 +528,7 @@ export class Scores {
       const over =
         outcome.kind === 'date'
           ? row[outcome.column] && String(row[outcome.column]) <= today
-          : row[outcome.column] !== null;
+          : row[outcome.column] === true;
       if (id === null || id === undefined || typeof start !== 'string' || !(term >= 1) || over) continue;
       const day = renewal(start, Math.round(term), today);
       const money = map.money === null ? null : Number(row[map.money] ?? Number.NaN);

@@ -9,7 +9,7 @@ import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Recipes } from '@churngrid/recipes';
-import { Scores } from '@churngrid/scores';
+import { Lists, Scores } from '@churngrid/scores';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -58,6 +58,7 @@ const services = () => {
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
+    lists: new Lists(parts),
   };
 };
 let n = 0;

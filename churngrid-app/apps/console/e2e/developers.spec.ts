@@ -1,3 +1,4 @@
+import { choose } from './firm.ts';
 import { signedIn } from './people.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
@@ -111,6 +112,10 @@ test('the guide shows how to make a first call, and the page can make it', async
   await looksRight(page);
   await page.getByRole('group', { name: 'Language of the first call' }).getByRole('button', { name: 'Python' }).click();
   await expect(sample).toContainText('from urllib.request');
+  await choose(page, 'Call', 'Scoring runs, newest first');
+  await expect(sample).toContainText('/v1/goals/clients-who-may-leave/runs');
+  await looksRight(page);
+  await choose(page, 'Call', 'What this key can do, and when it ends');
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download as OpenAPI' }).click();
   const file = await (await download).createReadStream();

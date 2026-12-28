@@ -1,6 +1,6 @@
 # Trying ChurnGrid
 
-This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, turning it into facts about each client, training a version that learns who leaves, putting it live, API keys, connecting HubSpot and the audit trail. It takes about an hour and a quarter. **ChurnGrid does not score your clients yet.** It learns from those who left and shows how good it would have been. Scores come next, with the same firm and the same data.
+This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, turning it into facts about each client, training a version that learns who leaves, putting it live, scoring everyone with the reasons, API keys, connecting HubSpot and the audit trail. It takes about an hour and three quarters.
 
 You play Marta Ellis, who runs Harbour IT Support, a made-up firm that looks after computers for about 460 small companies in the south of England.
 

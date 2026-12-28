@@ -1,4 +1,4 @@
-import { Fault, newId, type Setting } from '@churngrid/contract';
+import { Fault, newId, type Setting, slugOf } from '@churngrid/contract';
 import { asc, eq, schema, type Tenant, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { live, write } from './versions.ts';
@@ -54,6 +54,13 @@ export async function goal(tx: Tx, id?: string): Promise<Goal> {
     .limit(1);
   if (!row) throw new Fault('not-found', 'There is no such question.');
   return words(tx, row.id);
+}
+/** One as another system calls it: by its ID, or by its name in small letters with hyphens. */
+export async function goalCalled(tx: Tx, called: string): Promise<Goal> {
+  if (called.startsWith('goal_')) return goal(tx, called);
+  const found = (await goals(tx)).filter((g) => slugOf(g.question.name) === called.toLowerCase());
+  if (found.length > 1) throw new Fault('not-found', 'Two questions have this name. Use the ID of the one you mean.');
+  return found[0] ?? goal(tx, called);
 }
 async function words(tx: Tx, id: string): Promise<Goal> {
   const question = await live(tx, id, 'question');

@@ -137,7 +137,7 @@ export function makeApi(options: ApiOptions) {
   );
   app.use((c, next) => (aPiece(c) ? large : aSignOn(c) ? answer : small)?.(c, next) ?? next());
   // Before what follows, which is about browsers and people
-  app.route('/v1', makePublic({ keys: options.keys, proxies, log, address: origin }));
+  app.route('/v1', makePublic({ keys: options.keys, lists: options.lists, proxies, log, address: origin }));
   app.route('/api/hubspot', makeHubSpotCalls(options.evaluations, log));
   // A browser always says which site a change came from, and no page can alter it
   app.use(async (c, next) => {

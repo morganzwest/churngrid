@@ -5,9 +5,9 @@ import { save } from '@churngrid/settings';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fault, somebody, type Workspace } from '../../sources/test/start.ts';
-import { lastScore, scoreDue } from '../src/index.ts';
+import { Lists, lastScore, scoreDue } from '../src/index.ts';
 import { scoreAll } from '../src/work.ts';
-import { startScores } from './start.ts';
+import { ADDRESS, startScores } from './start.ts';
 
 const { jobs, ledgerEntries, runs, scores, webhookCalls } = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
@@ -213,7 +213,7 @@ it('scores by hand, after a sync and every day, and compares runs of one version
   );
 });
 
-it('tells once about whoever became high risk, the most to lose first', async () => {
+it('tells in one call how many became high risk, and where to ask who they are', async () => {
   const { who, goal } = made;
   await inside(who, (tx) => save(tx, who, goal, 'bands', { body: { high: 0.05, medium: 0.02 }, note: 'Lower' }));
   const { id } = await new Webhooks({
@@ -246,19 +246,34 @@ it('tells once about whoever became high risk, the most to lose first', async ()
   );
   page = await again();
   const calls = await told();
-  expect(calls.map((c) => c.data.record_id)).toEqual([...some.map((s) => s.id), undefined]);
-  expect(calls[0]?.data).toMatchObject({ band: 'high', model_version: 1, main_reason: expect.stringMatching(/\w/) });
-  await again();
+  const [high, finished] = ['score.high', 'run.finished'].map((type) => calls.find((c) => c.type === type));
+  const list = `${ADDRESS}/v1/goals/${goal}/runs/${page.run?.id}/scores?became_high=true`;
+  expect(high).toMatchObject({
+    type: 'score.high',
+    data: { run_id: page.run?.id, became_high: 3, model_version: 1, list },
+  });
+  expect(finished?.type).toBe('run.finished');
+  const { scores: newly } = await new Lists(a.s.t).scores(who, { goal, run: 'latest', became_high: 'true', limit: 50 });
+  expect(newly.map((s) => s.record_id)).toEqual(some.map((s) => s.id));
+  page = await again();
   expect((await told()).map((c) => c.type)).toEqual(['run.finished']);
 
-  // At most a hundred, however many there are
-  await inside(who, (tx) => save(tx, who, goal, 'bands', { body: { high: 0.001, medium: 0.0005 }, note: 'All' }));
+  // High risk began elsewhere in the run before
+  const top = page.first.reduce((a, b) => (b.chance > a.chance ? b : a));
+  const before = (line: number, chance: number) =>
+    a.s.t.asAdmin(async (admin) => {
+      await admin`update churngrid.runs set high = ${line} where id = ${page.run?.id ?? ''}`;
+      await admin`update churngrid.scores set chance = ${chance}
+        where run_id = ${page.run?.id ?? ''} and record_id = ${top.id}`;
+    });
+  // Below that line then, and above both now
+  await before(top.chance * 0.9, top.chance * 0.5);
   page = await again();
-  expect(page.run?.high).toBeGreaterThan(100);
-  await a.s.t.asAdmin((admin) => admin`update churngrid.scores set chance = 0 where run_id = ${page.run?.id ?? ''}`);
-  await told();
+  expect((await told()).find((c) => c.type === 'score.high')?.data).toMatchObject({ became_high: 1 });
+  // At high risk by the line of then
+  await before(0.03, 0.04);
   await again();
-  expect((await told()).filter((c) => c.type === 'score.high')).toHaveLength(100);
+  expect((await told()).map((c) => c.type)).toEqual(['run.finished']);
 });
 
 it('gets there when a run fails half way, and when two are asked for at once', async () => {

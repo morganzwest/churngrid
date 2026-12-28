@@ -341,6 +341,8 @@ function Settings({ page, map, main, why, change, suggest }: Part & { suggest: (
   const { outcome } = map;
   const happened = page.main?.happened;
   const uncounted = page.working ? 'Counting…' : 'Not counted.';
+  const noMeans =
+    outcome.kind === 'yes_no' ? ` “No” or blank means still active. Active ${nouns} are scored in every run.` : '';
   return (
     <>
       <Card
@@ -393,11 +395,16 @@ function Settings({ page, map, main, why, change, suggest }: Part & { suggest: (
             label="Outcome column"
             error={problems.outcome}
             hint={
-              problems.outcome || happened === undefined
+              problems.outcome
                 ? undefined
-                : happened === null
-                  ? uncounted
-                  : `${number(happened)} ${happened === 1 ? noun : nouns} ${past}.`
+                : [
+                    happened === undefined
+                      ? ''
+                      : happened === null
+                        ? uncounted
+                        : `${number(happened)} ${happened === 1 ? noun : nouns} ${past}.`,
+                    noMeans,
+                  ].join('')
             }
           >
             <Dropdown

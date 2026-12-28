@@ -72,7 +72,10 @@ export function inWords(check: Check, q: Question): CheckLine {
           : `More than half. Check in the data map that the outcome means “${q.past}”, and not the opposite.`,
       );
     case 'no_day':
-      return line(`${many(check.found)} left out`, 'Their outcome is known, but not the day it was recorded.');
+      return line(
+        `${many(check.found)} left out of training`,
+        'Their outcome is known, but not the day it was recorded.',
+      );
     case 'gone':
       return line(
         `${many(check.found)} missing from the newest copy`,
@@ -86,7 +89,7 @@ export function inWords(check: Check, q: Question): CheckLine {
     case 'nobody':
       return line(
         'Nobody left to score',
-        `Every record has an outcome already. Leave the outcome blank for ${q.nouns} who are still active.`,
+        `For every record the outcome has happened already, or the start is still to come. Add ${q.nouns} who are active now.`,
       );
     case 'stopped':
       return line(
@@ -104,11 +107,13 @@ export function inWords(check: Check, q: Question): CheckLine {
     case 'leak_value':
     case 'leak_covers': {
       const next = { do: 'leave-out', what: check.leave_out } as const;
+      // The model would look perfect in its test and fail in use, so there is no way round it (8.1)
+      const never = level === 'stop' ? ' Nobody can allow it.' : '';
       const title = `“${check.label}” ${level === 'stop' ? 'gives' : 'may give'} the answer away`;
       if (check.code === 'leak_alone')
         return line(
           title,
-          `By itself it puts one who ${q.past} above one who ${q.stay} ${Math.round(check.ranked * 100)} times in 100. It was probably filled in or changed because they ${q.past}.`,
+          `By itself it puts one who ${q.past} above one who ${q.stay} ${Math.round(check.ranked * 100)} times in 100. It was probably filled in or changed because they ${q.past}.${never}`,
           next,
         );
       const there = {
@@ -119,7 +124,7 @@ export function inWords(check: Check, q: Question): CheckLine {
       const why = check.yes > check.rest ? 'written down' : 'emptied or removed';
       return line(
         title,
-        `${there} ${percent(check.yes)} of ${q.nouns} who ${q.past} and ${percent(check.rest)} of the others. It was probably ${why} because they ${q.past}.`,
+        `${there} ${percent(check.yes)} of ${q.nouns} who ${q.past} and ${percent(check.rest)} of the others. It was probably ${why} because they ${q.past}.${never}`,
         next,
       );
     }

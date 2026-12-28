@@ -18,6 +18,12 @@ export const Question = z.strictObject({
   value_months: z.int().min(1).max(120),
 });
 export type Question = z.infer<typeof Question>;
+/** What other systems may call a question instead of its ID, such as `clients-who-may-leave`. */
+export const slugOf = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-|-$/g, '');
 
 const share = z.number().min(0).max(1);
 /** From which chance on a record is at high or medium risk. */

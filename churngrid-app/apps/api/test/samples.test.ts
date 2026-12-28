@@ -7,10 +7,12 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { PUBLIC_CALLS, type PublicCallName, samplesOf } from '@churngrid/contract';
 import { badKey, Keys } from '@churngrid/keys';
-import { makeTenant, startDatabase, type TestDatabase } from '@churngrid/testing';
+import { Lists } from '@churngrid/scores';
+import { startDatabase, type TestDatabase } from '@churngrid/testing';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { twoRuns } from '../../../packages/scores/test/runs.ts';
 import { makePublic } from '../src/v1.ts';
 
 const run = promisify(execFile);
@@ -36,9 +38,12 @@ const folder = mkdtempSync(join(tmpdir(), 'churngrid-guide-'));
 beforeAll(async () => {
   t = await startDatabase();
   const keys = new Keys(t.db);
-  const harbour = await makeTenant(t.db);
+  const { who: harbour } = await twoRuns(t.db);
   ({ key } = await keys.make(harbour, { name: 'Guide', can: ['scores:read'], days: 30, addresses: [] }));
-  const app = new Hono().route('/v1', makePublic({ keys, proxies: 1, address: 'https://churngrid.example' }));
+  const app = new Hono().route(
+    '/v1',
+    makePublic({ keys, lists: new Lists(t), proxies: 1, address: 'https://churngrid.example' }),
+  );
   await new Promise<void>((done) => {
     server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => done());
   });
@@ -49,6 +54,12 @@ afterAll(async () => {
   rmSync(folder, { recursive: true });
   await t?.stop();
 });
+/** What only a good answer has in it. */
+const SAYS: Record<PublicCallName, string> = {
+  'GET /key': 'Harbour IT Support main',
+  'GET /goals/{goal}/runs': 'data_up_to',
+  'GET /goals/{goal}/runs/{run}/scores': 'Support plan',
+};
 const languages = Object.keys(RUN) as (keyof typeof RUN)[];
 const cases = (Object.keys(PUBLIC_CALLS) as PublicCallName[]).flatMap((name) =>
   languages.map((l) => [name, l] as const),
@@ -66,8 +77,7 @@ describe('the Guide', () => {
         cwd: join(import.meta.dirname, '../../..'),
       });
     const { stdout } = await start(key);
-    expect(stdout).toContain('scores:read');
-    expect(stdout).toContain('Harbour IT Support main');
+    expect(stdout).toContain(SAYS[name]);
     const failed = await start('cg_wrong').then(
       () => undefined,
       (error) => error as { code: number; stdout: string; stderr: string },
@@ -75,10 +85,11 @@ describe('the Guide', () => {
     expect(failed?.code).toBeGreaterThan(0);
     expect(`${failed?.stdout}${failed?.stderr}`).toContain(badKey().message);
   });
-  it('is answered with what the contract says, and nothing else', async () => {
+  it.each(Object.keys(SAYS) as PublicCallName[])('has an answer to %s as the contract says', async (name) => {
+    const [, url = ''] = /"(http[^"]+)"/.exec(samplesOf(address, name).curl) ?? [];
     // biome-ignore lint/style/noRestrictedGlobals: a server on this machine
-    const answer = await fetch(`${address}/v1/key`, { headers: { authorization: `Bearer ${key}` } });
-    expect(PUBLIC_CALLS['GET /key'].answer.safeParse(await answer.json())).toMatchObject({ success: true });
+    const answer = await fetch(url, { headers: { authorization: `Bearer ${key}` } });
+    expect(PUBLIC_CALLS[name].answer.safeParse(await answer.json())).toMatchObject({ success: true });
   });
   it('is described at an address that needs no key', async () => {
     // biome-ignore lint/style/noRestrictedGlobals: a server on this machine
