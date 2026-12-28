@@ -501,7 +501,7 @@ An ordered list of steps in five groups. Each has a plain title, a reason, a swi
 
 ### 7.3 Outside data
 
-- **FR-57** Companies House is asked by company number only, through the organisation's own key, with answers kept for 30 days. Facts are dated: overdue accounts are judged as they stood on the reference date, from the filing history. If the service is down, the facts are unknown and the score says so.
+- **FR-57** Companies House is asked by company number only, through the organisation's own key, with answers kept for 30 days. An Owner or Admin adds the key under Connections, where it is tried before it is kept. Disconnecting deletes the key and the answers. Facts are dated: overdue accounts are judged as they stood on the reference date, from the filing history. Numbers come from every copy the facts are worked out from, because a client that has left may only be in an older one. While companies are still being asked about, nothing is trained. If the service is down, the facts are unknown and the score says so. What its documentation says, and what somebody has to try with a real key, is in `docs/COMPANIES-HOUSE.md` of `churngrid-app`.
 
 ### 7.4 Jev
 
@@ -754,7 +754,7 @@ flowchart TB
 | **Console** (Next.js, React) | Draws the screens. Calls only the API | No | No |
 | **API** (TypeScript) | Sign-in, permissions, tenancy, versions, audit, public API, HubSpot endpoint | Can unseal, for one job at a time | Only through the guard |
 | **Worker** (TypeScript) | Runs jobs from the queue, gives work to the engine, sends webhooks and email | As API | Only through the guard |
-| **Reader** (Python) | Opens untrusted files, reads customer sources, asks Companies House and Jev | Receives one credential for one job, in memory | Only through the guard |
+| **Reader** (Python) | Opens untrusted files, reads customer sources, asks Jev | Receives one credential for one job, in memory | Only through the guard |
 | **Engine** (Python) | Prepares, trains, scores, forecasts, explains, measures drift | No | Never |
 | **Outbound guard** | Checks every address, pins it, connects | No | Yes. It is the only part that can |
 | **PostgreSQL** | Accounts, settings, versions, scores, audit, queue | Sealed values only | No |
@@ -872,7 +872,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `api_keys`, `webhooks`, `webhook_calls` | Outside access. Keys as hashes, secrets sealed |
 | `hubspot_connections`, `hubspot_maps`, `hubspot_calls` | HubSpot account, record type to question, and log |
 | `accounting_connections` | Xero, QuickBooks and Sage: company, sealed tokens, when each ends |
-| `connections`, `jev_answers`, `lookup_cache` | Jev and Companies House: switch, limit, spend and kept answers |
+| `outside_services`, `jev_answers`, `company_answers` | Jev and Companies House: sealed key, limit, spend and kept answers |
 | `ledger_entries`, `ledger_heads` | The audit chains |
 | `erasures`, `suppressed_ids` | Erasure requests, and keyed hashes of IDs that must not come back |
 | `notifications`, `idempotency_keys`, `jobs` | Housekeeping |
