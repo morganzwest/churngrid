@@ -360,14 +360,14 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 - **FR-15** Eight recovery codes, shown once, stored only as hashes, each usable once. Making new ones cancels the old set.
 - **FR-16** "Trust this device" lasts 30 days by default (never, 7 or 30). Sessions last 12 hours by default (4, 8, 12 or 24). Owners and Admins set both for the organisation.
 - **FR-17** Five wrong passwords or codes lock the account for 15 minutes, and its owner is told by email. An address that tries many accounts is slowed down too. The answer never says whether the email exists.
-- **FR-18** Asked again for a code or a passkey, unless one was given in the last 10 minutes: making an API key, showing a SCIM token, changing SSO, erasing a record, deleting a workspace, changing someone's role, moving to a new phone, making new recovery codes, adding a passkey.
+- **FR-18** Asked again for a code or a passkey, unless one was given in the last 10 minutes: making an API key, showing a SCIM token, changing SSO, erasing a record, deleting a workspace, changing someone's role or inviting an Owner or an Admin, moving to a new phone, making new recovery codes, adding a passkey.
 - **FR-19** Your account lists passkeys, trusted devices and current sessions, and can end each one.
 - **FR-20** The authenticator secret is sealed with the organisation's key (SEC-10). Moving to a new phone keeps the old one working until the new one is confirmed.
 
 ### 5.4 Company sign-on and SCIM
 
-- **FR-21** SAML 2.0 and OpenID Connect. An email domain must be proved by a DNS TXT record at `_churngrid.<domain>` before it can be used, and belongs to one organisation only. Each organisation has addresses of its own under `/api/sign-on/<organisation>`, so one company's answer can never be taken for another's.
-- **FR-21a** Only an Owner gives or changes the provider's details, because whoever runs the provider can sign in as anyone at the company, Owners included. Admins look after the domains, the test, the switch and the sign-in rules.
+- **FR-21** SAML 2.0 and OpenID Connect. An email domain must be proved by a DNS TXT record at `_churngrid.<domain>` before it can be used, and belongs to one organisation only. It passes to another that proves it once the first record is gone. Each organisation has addresses of its own under `/api/sign-on/<organisation>`, so one company's answer can never be taken for another's.
+- **FR-21a** Only an Owner gives or changes the provider's details, because whoever runs the provider can sign in as anyone at the company, Owners included. Admins look after the domains, the test, the switch and the sign-in rules. Changing the provider, switching it off or removing a proved domain ends every session it made, and nobody who came in through it can do any of these.
 - **FR-22** SAML: assertions must be signed, `InResponseTo`, audience, recipient and time limits are checked, each assertion works once, and sign-in started by the identity provider is refused. OpenID Connect: authorisation code with PKCE, `state`, `nonce`, and issuer and audience checks.
 - **FR-23** A test sign-in must succeed before sign-on can be switched on. It can then be made required. Before it is required, one Owner must be named who keeps other access in case the provider fails.
 - **FR-24** Someone signing on for the first time gets the role chosen in settings, or the role in a waiting invitation: Viewer, Account manager or Analyst. Never Admin or Owner. Someone invited as one of those opens the invitation first.
@@ -1083,7 +1083,7 @@ The action's definition, as in the prototype:
 
 **The way in**
 
-- **SEC-15** TLS 1.2 or newer, HSTS, a content policy with nonces and no inline script, `frame-ancestors 'none'`, cookies that are `Secure`, `HttpOnly` and `SameSite=Lax`, and CSRF tokens on every change.
+- **SEC-15** TLS 1.2 or newer, HSTS, a content policy with nonces and no inline script, `frame-ancestors 'none'`, cookies that are `Secure`, `HttpOnly` and `SameSite=Lax` (`None` only for a company sign-on that is under way), and CSRF tokens on every change.
 - **SEC-16** Permissions are checked on the server from the matrix in 5.2 for every action. A test calls every route as every role and compares the results with the matrix.
 - **SEC-17** Rate limits by account, key and address. Size limits on every request body.
 
