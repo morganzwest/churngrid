@@ -464,7 +464,7 @@ The map holds: the main table with one row for each record; the ID; the name; wh
 
 - **FR-52** A join matches one column of another table to one column of the main table. The main column can be the record's own ID or any other ID it holds, such as a company number or a CRM ID, so two systems that use different IDs still meet. ChurnGrid suggests the best pair and shows the share of rows that find their record. An ID join under 5% cannot be saved while it is on. An ID that belongs to two different records matches neither, and the page says how many.
 - **FR-53** Saving a map makes a new version with a note. Drafts are kept until saved or discarded, and never affect live scoring.
-- **FR-113** **Tables with dates and without.** Each joined table names the date its rows happened on, if it has one. A table with no date and one row for each record, such as an account tier list, can be used: its columns become facts marked "past values not known" (FR-61). A table with no date and several rows for a record is shown but never used, because nobody can say what was true when.
+- **FR-113** **Tables with dates and without.** Each joined table names the date its rows happened on, if it has one. A table with no date and one row for each record, such as an account tier list, can be used: its columns become facts marked "past values not known" (FR-61). A table with no date and several rows for a record is shown but never used, because nobody can say what was true when. The same goes for a table with dates when the outcome is yes or no without the day it was recorded, because nobody can say which rows came before it.
 - **FR-114** **Tidying IDs** is a recipe step with a switch. An exact match always comes first. If there is none, IDs are compared without capitals, leading zeros, spaces or punctuation, so `DEMO-04100`, `demo 4100` and `DEMO04100` are the same. A gap between two digits is kept, so `1-23` and `12-3` stay different. Two safeguards:
   - if two different IDs in the main table would become the same, both are matched exactly as written, and the step says how many;
   - IDs of 15 or 18 characters that mix capitals, small letters and digits keep their case, because in Salesforce the case carries meaning.
@@ -480,7 +480,7 @@ The map holds: the main table with one row for each record; the ID; the name; wh
 
 - **FR-116** A decision belongs to one exact spelling. A new spelling that arrives later waits for a person, and a notification says so. Each decision keeps who made it and when, can be undone, and is saved with the data map as a new version. The audit trail gets one `map.names` entry with the counts and examples.
 - **FR-117** Closeness is the share of letter pairs two tidied names have in common (the Dice measure). In the product, PostgreSQL's trigram index finds the likely names first, and only those are compared.
-- **FR-118** **Not matched is not the same as none.** In a table joined by name, a record that nobody has linked has unknown facts, never a count of zero. The same goes for a record whose own ID for a table is blank, or shared with another record.
+- **FR-118** **Not matched is not the same as none.** In a table joined by name, a record that nobody has linked has unknown facts, never a count of zero. The same goes for a record whose own ID for a table is blank, says something like "N/A", or is shared with another record. It also goes for days before a table began: a count over 90 days is unknown until 90 days after the table's first row. When a table's rows stop, or its last copy is old, its facts are as they were on the last day it can speak for, so that nobody seems to have gone quiet.
 
 ### 7.2 Recipe
 
@@ -488,9 +488,9 @@ An ordered list of steps in five groups. Each has a plain title, a reason, a swi
 
 | Group | Steps in version 1 |
 |---|---|
-| **Clean** | Remove repeated records (keep the most complete), tidy IDs before matching (FR-114), read dates in every format, tidy spellings, mark blanks as unknown |
+| **Clean** | Remove repeated records (keep the one with the latest start date, and then the most complete), tidy IDs before matching (FR-114), read dates in every format, tidy spellings, mark blanks as unknown |
 | **Join** | One step for each joined table, with its match rate or the number of names approved |
-| **Work out** (`derive`) | Months since the start date; months to renewal, from the start date and contract length; what the record pays for each employee or seat; average days late over 180 days; number in the last 90 days; change against the 90 days before; days since the last one; average of a number over 90 days; details from a table with no dates (up to eight columns) |
+| **Work out** (`derive`) | Months since the start date; months to renewal, from the start date and contract length; what the record pays for each employee or seat; average days late over 180 days, of what fell due; number in the last 90 days; change against the 90 days before; days since the last one; average of a number over 90 days; details from a table with no dates (up to eight columns) |
 | **Outside data** (`outside`) | Company age and overdue accounts, from Companies House. Off by default |
 | **Jev** (`jev`) | A set question asked of each note or message, summed up over the 90 days before each reference date |
 
@@ -519,10 +519,10 @@ Jev is TypeSafe's decision model. It reads a piece of text and answers a set que
 ### 7.5 One function, one meaning
 
 - **FR-60** **A single function, `prepare`, turns copies, a map, a recipe and a list of (record, reference date) pairs into rows of facts.** Training calls it with many dates for each record. Scoring everyone calls it with today for all records. Scoring one record calls it with one pair. No other code may work out a fact. The recipe version and the function's own version are stored with every model, and a model is only ever asked with the versions it learned from.
-- **FR-61** **Facts are as they stood on the reference date.** A joined row counts only if its date is before the reference date. A later payment date on an earlier invoice is treated as not yet paid. For columns in the main table that change over time, such as the fee, and for joined tables with no dates, ChurnGrid uses the value in the newest copy made before the reference date. For dates before its first copy, it can only use the earliest value it holds. For today, it uses the copy in use, even one made this morning. Which record a row belongs to does not depend on the date: the IDs in the newest copy decide. The recipe marks each such fact "past values not known before (date)", the version page repeats it, and the share fades as copies build up.
+- **FR-61** **Facts are as they stood on the reference date.** A joined row counts only if its date is before the reference date. A later payment date on an earlier invoice is treated as not yet paid. For columns in the main table that change over time, such as the fee, and for joined tables with no dates, ChurnGrid uses the value in the newest copy made before the reference date. For dates before its first copy, it can only use the earliest value it holds. For today, it uses the copy in use, even one made this morning. Which record a row belongs to does not depend on the date: the IDs in the newest copy decide, and an ID that only an older copy has stays with the record it had. An average of values that are filled in later, such as the hours of a ticket once it is closed, counts as not known before the newest copy. The recipe marks each such fact "past values not known before (date)", the version page repeats it, and the share fades as copies build up.
 - **FR-119** A single record sent through the API brings its own related rows, so no matching is needed. Whoever sends it can say that a table could not be matched to it, and its facts are then unknown. A stored record is scored with the map version, tidying and approved names that its model learned from.
-- **FR-62** Training rows: 24 monthly reference dates, the last one early enough that its outcome is already known, and never later than the newest copy of a joined table with dates, because its rows would seem to have stopped. A record takes part once it is at least 30 days old and until the outcome happens. For a yes-or-no outcome there is one row for each record, at the date it was recorded. If the data has such a date, a record without one is left out.
-- **FR-63** A dataset is saved for every training: the rows, the facts, the copies, map and recipe used, and a fingerprint of what the rows hold. Nothing is saved while a check in 8.1 stops training. It can be rebuilt from those parts, and CI proves this gives the same fingerprint.
+- **FR-62** Training rows: 24 monthly reference dates, the last one early enough that its outcome is already known, and never later than the newest copy, or the last row, of a joined table with dates that has stopped. A record takes part once it is at least 30 days old and until the outcome happens. Without a start date, it began with its first row in another table. For a yes-or-no outcome there is one row for each record, at the date it was recorded. If the data has such a date, a record without one is left out.
+- **FR-63** A dataset is saved for every training: the rows, the facts, the copies, map and recipe used, and a fingerprint of what the rows hold and what the facts mean. Nothing is saved while a check in 8.1 stops training. It can be rebuilt from those parts, and CI proves this gives the same fingerprint.
 
 ---
 
@@ -534,10 +534,10 @@ Checked on the Train page and in setup, before anyone can train.
 
 | Check | Stops training | Warns |
 |---|---|---|
-| **FR-64** Records with history | Fewer than 100 | – |
-| **FR-65** Known "yes" outcomes | Fewer than 30 | Fewer than 100, or fewer than 25 in the test: results are marked "Low confidence" everywhere they appear |
-| **FR-66** Dated outcomes | – | No dates: weaker, random test |
-| **FR-67** Leaks | A single fact separates the outcomes almost perfectly (over 95 in 100), row by row, or record by record as the newest copy has it. The second finds a value that was changed when the client left, such as a fee set to zero, because that value stands in for all the dates before. Also a column that is filled in for over 60% of "yes" records and under 5% of the rest, and a table with no dates, or one matched by name, that covers one group far more than the other (a gap over 50 points), such as a list that holds only current clients. A table with dates stops training only when the clients who left have lost their rows | – |
+| **FR-64** Records with history | Fewer than 100 | Records that older copies have and the newest one lacks. A joined table whose rows stopped |
+| **FR-65** Known "yes" outcomes | Fewer than 30, or fewer than 30 records that ended otherwise | Fewer than 100, or fewer than 25 in the test: results are marked "Low confidence" everywhere they appear |
+| **FR-66** Dated outcomes | – | No dates: weaker, random test. Records left out because nobody recorded the day |
+| **FR-67** Leaks | A single fact separates the outcomes almost perfectly (over 95 in 100), by its size or by its separate values. Judged row by row, and also record by record for facts whose past values are not known, because a value that was changed when the client left, such as a fee set to zero, stands in for all the dates before. For months to renewal it is the start date and the length that are judged, because leaving when a contract ends is what there is to learn. Also a column that is filled in for over 60% of one group and under 5% of the other, and a table with no dates, or one matched by name, that covers one group far more than the other (a gap over 50 points), such as a list that holds only current clients. A table with dates stops training only when the clients who left have lost their rows | The same, once fewer than a quarter of the "yes" records have such a value. A fact over 85 in 100 record by record, or a gap over 25 points, with at least 30 records in both groups |
 | **FR-68** Balance | – | Over half the rows are "yes" |
 
 Every stop says what is missing and offers the next move: *Add a source*, or *Leave it out*. While there is no model, ChurnGrid still shows clients by renewal date, labelled as a plain list and not a prediction.
@@ -586,7 +586,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 | Problem | Result |
 |---|---|
-| Unknown field, not a number, not a date, below zero, start date in the future | Refused with a message for each field (422) |
+| Unknown field, not a number, not a date such as 2025-03-14, below zero, start date in the future | Refused with a message for each field, 50 at most (422). A stored record is scored as it is |
 | Missing value | Scored as unknown, with a warning |
 | Category never seen in training | Counts as "other", with a warning |
 | Number over 1.5 times the highest seen, which is rounded up so that it is nobody's own number | Scored, with a warning to take care |
@@ -1402,9 +1402,8 @@ def between(keys: np.ndarray, record: np.ndarray, first: Days, end: Days) -> Pla
 # churngrid_engine/prepare/steps/count.py
 class Count(StepKind):
     def work(self, step, at):
-        first, end = at.before(step.table, step.days)
-        # Not matched is not the same as none (FR-118)
-        return np.where(at.joined(step.table).known[at.record], end - first, np.nan)
+        # Unknown when the record is not matched, or when the table began less than that long ago (FR-118)
+        return at.count(step.table, step.days)
 ```
 
 The test that matters most:
