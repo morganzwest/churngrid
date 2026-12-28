@@ -8,6 +8,7 @@
     "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",
     "@churngrid/egress": "workspace:*",
+    "@churngrid/keys": "workspace:*",
     "@churngrid/ledger": "workspace:*",
     "@churngrid/mail": "workspace:*",
     "@churngrid/queue": "workspace:*",

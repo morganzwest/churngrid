@@ -2,6 +2,7 @@ export * from './audit.ts';
 export * from './database.ts';
 export * from './engine.ts';
 export * from './ids.ts';
+export * from './keys.ts';
 export * from './permissions.ts';
 export * from './prepare.ts';
 export * from './problems.ts';

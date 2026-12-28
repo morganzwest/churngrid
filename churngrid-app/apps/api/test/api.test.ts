@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
+import { Keys } from '@churngrid/keys';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -32,6 +33,7 @@ const services = () => {
   const parts = { db: t.db, store: {} as Store, vault: new Vault(new LocalKey(randomBytes(32))) };
   return {
     connections: new Connections(parts),
+    keys: new Keys(t.db),
     uploads: new Counted(parts),
     sources: new Sources(parts, new Copies(parts.store)),
   };
@@ -295,6 +297,10 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/audit/people': 'audit',
       'POST /workspaces/:workspace/audit/check': 'audit',
       'POST /workspaces/:workspace/audit/copy': 'audit',
+      'GET /workspaces/:workspace/keys': 'keys',
+      'POST /workspaces/:workspace/keys': 'keys',
+      'POST /workspaces/:workspace/keys/replace': 'keys',
+      'POST /workspaces/:workspace/keys/revoke': 'keys',
       'GET /workspaces/:workspace/connections': 'build',
       'POST /workspaces/:workspace/connections': 'build',
       'GET /workspaces/:workspace/connections/one': 'build',
@@ -368,6 +374,38 @@ describe('every route in an organisation', () => {
     const route = 'GET /workspaces/:workspace/audit';
     expect((await call(route, mine.org, mine.headers, {}, mine.workspace)).status).toBe(200);
     expect((await call(route, theirs.org, theirs.headers, {}, mine.workspace)).status).toBe(404);
+  });
+  it('asks again before a key is made or replaced', async () => {
+    const { headers, org, workspace } = await person();
+    const at = `/api/organisations/${org}/workspaces/${workspace}/keys`;
+    const form = { name: 'CRM nightly job', can: ['scores:read'], days: 90, addresses: [] };
+    const { id, key } = await json(await post(at, form, headers));
+    const { keys } = await json(await app.request(at, { headers }));
+    expect(keys).toMatchObject([{ id, person: 'Marta Ellis', status: 'active' }]);
+    await t.asAdmin((admin) => admin`update churngrid.sessions set proved_at = now() - interval '11 minutes'`);
+    for (const [path, body] of [
+      [at, { ...form, name: 'Another' }],
+      [`${at}/replace`, { id }],
+    ] as const) {
+      const answer = await post(path, body, headers);
+      expect(answer.status, path).toBe(403);
+      expect((await json(answer)).type, path).toMatch(/confirm-it-is-you$/);
+    }
+    // Another system needs no cookie and no origin, and a cookie by itself opens nothing
+    const authorization = `Bearer ${key}`;
+    const called = await app.request('/v1/key', { headers: { authorization } });
+    expect(called.headers.get('cache-control')).toBe('no-store');
+    expect(await json(called)).toMatchObject({ name: 'CRM nightly job' });
+    expect((await app.request('/v1/key', { headers })).status).toBe(401);
+    expect((await app.request('/v1/nothing', { method: 'POST', headers: { authorization } })).status).toBe(404);
+    const large = { method: 'POST', body: 'x'.repeat(70_000), headers: { authorization } };
+    expect(await json(await app.request('/v1/key', large))).toMatchObject({ status: 413 });
+    expect((await post(`${at}/revoke`, { id }, headers)).status).toBe(200);
+    expect((await app.request('/v1/key', { headers: { authorization } })).status).toBe(401);
+    const { entries } = await json(
+      await app.request(`/api/organisations/${org}/workspaces/${workspace}/audit`, { headers }),
+    );
+    expect(entries[0]).toMatchObject({ type: 'access.denied', about: 'CRM nightly job', who: 'CRM nightly job' });
   });
   it('gives the trail as lines, and understands no filter it does not know', async () => {
     const { headers, org } = await person();

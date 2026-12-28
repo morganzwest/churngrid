@@ -5,10 +5,14 @@ import {
   ColumnType,
   FIRST_ROLES,
   FileChoices,
+  KEY_DAYS,
+  KEY_PERMISSIONS,
+  type KeyPermission,
   type Permission,
   ROLES,
   Writing,
 } from '@churngrid/contract';
+import type { Keys } from '@churngrid/keys';
 import type { Connections, Sources, Uploads } from '@churngrid/sources';
 import { z } from 'zod';
 
@@ -16,6 +20,7 @@ import { z } from 'zod';
 export interface Services {
   auth: Auth;
   connections: Connections;
+  keys: Keys;
   sources: Sources;
   uploads: Uploads;
 }
@@ -273,6 +278,38 @@ const sources: Record<string, Route<unknown>> = {
     return { dropped: true };
   }),
 };
+/** For other systems (FR-125 to FR-127). A new key is asked for only by somebody who has just proved who they are (FR-18). */
+const keys: Record<string, Route<unknown>> = {
+  'GET /keys': route('keys', nothing, async ({ auth, keys }, place) => {
+    const all = await keys.list(inside(place));
+    const names = await auth.trail.names(
+      place,
+      all.keys.map((k) => k.person),
+    );
+    return { keys: all.keys.map((k) => ({ ...k, person: names[k.person] ?? 'No longer known' })) };
+  }),
+  'POST /keys': route(
+    'keys',
+    z.strictObject({
+      name: text,
+      can: z.array(z.enum(Object.keys(KEY_PERMISSIONS) as [KeyPermission])).max(10),
+      days: z.literal(KEY_DAYS),
+      addresses: z.array(z.string().max(100)).max(200),
+    }),
+    ({ auth, keys }, place, form) => {
+      auth.recentlyProved(place.session);
+      return keys.make(inside(place), form);
+    },
+  ),
+  'POST /keys/replace': route('keys', id, ({ auth, keys }, place, form) => {
+    auth.recentlyProved(place.session);
+    return keys.replace(inside(place), form.id);
+  }),
+  'POST /keys/revoke': route('keys', id, async ({ keys }, place, form) => {
+    await keys.revoke(inside(place), form.id);
+    return { revoked: true };
+  }),
+};
 const inWorkspace = (routes: Record<string, Route<unknown>>) =>
   Object.fromEntries(Object.entries(routes).map(([name, r]) => [name.replace(' ', ' /workspaces/:workspace'), r]));
 
@@ -318,4 +355,5 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...trail,
   ...inWorkspace(trail),
   ...inWorkspace(sources),
+  ...inWorkspace(keys),
 };

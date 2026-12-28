@@ -1,7 +1,20 @@
 'use client';
 import { can } from '@churngrid/contract';
 import { Card, Empty, Head, Menu, Message, Shell, Switcher, useToast } from '@churngrid/ui';
-import { Box, Check, Compass, Dashboard, Database, Key, Ledger, LogOut, Plus, User, Users } from '@churngrid/ui/icons';
+import {
+  Box,
+  Check,
+  Code,
+  Compass,
+  Dashboard,
+  Database,
+  Key,
+  Ledger,
+  LogOut,
+  Plus,
+  User,
+  Users,
+} from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { createContext, type ReactNode, useContext, useState } from 'react';
@@ -72,6 +85,7 @@ export function Inside({ children }: { children: ReactNode }) {
           { title: 'Work', places: [{ title: 'Overview', href: `${at}/overview`, icon: Dashboard }] },
           { title: 'Data', places: [{ title: 'Sources', href: `${at}/sources`, icon: Database }] },
           { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: Ledger }] },
+          { title: 'Manage', places: [{ title: 'Developers', href: `${at}/developers`, icon: Code }] },
           {
             title: 'Organisation',
             places: [

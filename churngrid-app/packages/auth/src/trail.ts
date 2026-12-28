@@ -18,7 +18,7 @@ import type { Place } from './organisations.ts';
 const PAGE = 25;
 const LINES_AT_ONCE = 1000;
 const DAY = 24 * 60 * 60_000;
-const { invitations, sources, workspaces } = schema;
+const { apiKeys, invitations, sources, workspaces } = schema;
 type Filter = Omit<Wanted, 'upTo'>;
 
 /** The audit trail as people read it. An entry holds only IDs (FR-112), so the names are looked up each time. */
@@ -146,6 +146,10 @@ async function namesOf(tx: Tx, all: string[]): Promise<Map<string, string>> {
       .select({ id: sources.id, name: sources.name })
       .from(sources)
       .where(inArray(sources.id, ids('src')))),
+    ...(await tx
+      .select({ id: apiKeys.id, name: apiKeys.name })
+      .from(apiKeys)
+      .where(inArray(apiKeys.id, ids('key')))),
   ];
   return new Map(found.map((f) => [f.id, f.name]));
 }

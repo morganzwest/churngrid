@@ -152,6 +152,13 @@ const tests = {
     async () => (await change('/api/auth/forgot', { email: 'a@b.example' }, { origin: 'https://evil.example' })).status,
     (got) => got === 403,
   ],
+  'another system reaches the public API, which asks for a key': [
+    async () => {
+      const { status, headers } = await visit('/v1/key');
+      return `${status} ${headers['www-authenticate']}`;
+    },
+    (got) => got === '401 Bearer',
+  ],
   'only the front door can be reached from outside': [
     async () =>
       (await run(['ps', '--format', '{{.Service}}={{range .Publishers}}{{if .PublishedPort}}x{{end}}{{end}}'])).output

@@ -1,23 +1,15 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { AuthFault, type From, type Outcome, type Place, type Session, type SignedIn, TooBusy } from '@churngrid/auth';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@churngrid/auth/passkeys';
-import {
-  can,
-  Fault,
-  NOT_SAID,
-  OPEN_FAULTS,
-  PERMISSIONS,
-  type Permission,
-  type ProblemKind,
-  problem,
-  whoCan,
-} from '@churngrid/contract';
+import { can, Fault, NOT_SAID, OPEN_FAULTS, PERMISSIONS, type Permission, problem, whoCan } from '@churngrid/contract';
 import { PIECE } from '@churngrid/sources';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
+import { addressOf, refuse } from './answers.ts';
 import { inside, leave, ROUTES, type Services, TRIP } from './organisations.ts';
+import { makePublic } from './v1.ts';
 
 export interface ApiOptions extends Services {
   /** Where people open ChurnGrid. A change asked for by any other site is refused. */
@@ -84,16 +76,7 @@ export function makeApi(options: ApiOptions) {
   const proxies = options.proxies ?? 1;
   const app = new Hono<Env>();
 
-  const refuse = (c: C, kind: ProblemKind, detail: string, errors?: { field: string; message: string }[]) => {
-    const body = problem(kind, detail, errors);
-    return c.body(JSON.stringify(body), body.status as 400, { 'content-type': 'application/problem+json' });
-  };
-  const from = (c: C): From => {
-    // Only our own proxy adds to the end. Whatever a person sent themselves is further to the left
-    const passed = (c.req.header('x-forwarded-for') ?? '').split(',').map((a) => a.trim());
-    const address = passed.at(-proxies) || null;
-    return { address: address && address.length <= 60 ? address : null, agent: c.req.header('user-agent') };
-  };
+  const from = (c: C): From => ({ address: addressOf(c, proxies), agent: c.req.header('user-agent') });
   const understood = <T>(form: z.ZodType<T>, given: unknown): T => {
     const body = form.safeParse(given);
     if (!body.success) throw new AuthFault('form', 'The request was not understood.');
@@ -137,14 +120,19 @@ export function makeApi(options: ApiOptions) {
     c.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
   });
   const tooLarge = () =>
-    new Response(JSON.stringify(problem('the-form-has-problems', 'This is too much to send at once.')), {
-      status: 413,
-      headers: { 'content-type': 'application/problem+json' },
-    });
+    new Response(
+      JSON.stringify({ ...problem('the-form-has-problems', 'This is too much to send at once.'), status: 413 }),
+      {
+        status: 413,
+        headers: { 'content-type': 'application/problem+json' },
+      },
+    );
   const [small, answer, large] = [64 * 1024, 256 * 1024, PIECE].map((maxSize) =>
     bodyLimit({ maxSize, onError: tooLarge }),
   );
   app.use((c, next) => (aPiece(c) ? large : aSignOn(c) ? answer : small)?.(c, next) ?? next());
+  // Before what follows, which is about browsers and people
+  app.route('/v1', makePublic({ keys: options.keys, proxies, log }));
   // A browser always says which site a change came from, and no page can alter it
   app.use(async (c, next) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !aSignOn(c)) {

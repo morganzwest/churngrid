@@ -325,17 +325,21 @@ function Invite(props: {
   const { me, organisation } = useHere();
   const say = useToast();
   const form = useRef<HTMLFormElement>(null);
-  const { busy, faults, message, run } = useForm(form);
+  const { busy, faults, message, run, clear } = useForm(form);
+  const close = () => {
+    clear();
+    props.onClose();
+  };
   const { guard } = props;
   return (
     <Dialog
       open={props.open}
-      onClose={props.onClose}
+      onClose={close}
       title="Invite someone"
       about="We email them a link that works once and lasts 7 days. They set up two-step sign-in the first time they come in."
       footer={
         <>
-          <Button onClick={props.onClose}>Cancel</Button>
+          <Button onClick={close}>Cancel</Button>
           <Button kind="primary" type="submit" form="invite" busy={busy}>
             {busy ? 'Sending' : 'Send the invitation'}
           </Button>

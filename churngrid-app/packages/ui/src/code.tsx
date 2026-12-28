@@ -25,7 +25,12 @@ export function CopyText({ name, children }: { name: string; children: string })
 }
 
 /** Code is always coloured and can always be copied (FR-8). */
-export function Code(props: { language: Language; children: string }) {
+export function Code(props: {
+  language: Language;
+  /** What the button copies, where there is more than one. */
+  name?: string;
+  children: string;
+}) {
   const copy = useCopy(props.children);
   return (
     <div className="codebox">
@@ -43,7 +48,7 @@ export function Code(props: { language: Language; children: string }) {
           )}
         </code>
       </pre>
-      <Button small icon={Copy} label="Copy" onClick={copy} />
+      <Button small icon={Copy} label={props.name ? `Copy ${props.name}` : 'Copy'} onClick={copy} />
     </div>
   );
 }

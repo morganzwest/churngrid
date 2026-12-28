@@ -211,6 +211,9 @@ importers:
       '@churngrid/egress':
         specifier: workspace:*
         version: link:../../packages/egress
+      '@churngrid/keys':
+        specifier: workspace:*
+        version: link:../../packages/keys
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../../packages/ledger
@@ -370,6 +373,28 @@ importers:
       selfsigned:
         specifier: ^5.4.0
         version: 5.5.0
+
+  packages/keys:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/egress':
+        specifier: workspace:*
+        version: link:../egress
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+    devDependencies:
+      '@churngrid/queue':
+        specifier: workspace:*
+        version: link:../queue
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
 
   packages/ledger:
     dependencies:

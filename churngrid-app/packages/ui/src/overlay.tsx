@@ -17,7 +17,8 @@ import { usePopup } from './popup.ts';
 /** The browser's own dialog holds the focus and hides the page behind from a screen reader. */
 export function Dialog(props: {
   open: boolean;
-  onClose: () => void;
+  /** Left out for something that cannot be shown again. Then only a button of its own puts it away. */
+  onClose?: (() => void) | undefined;
   title: string;
   about?: ReactNode;
   footer?: ReactNode;
@@ -26,7 +27,7 @@ export function Dialog(props: {
 }) {
   const id = useId();
   const box = useRef<HTMLDialogElement>(null);
-  const { open } = props;
+  const { open, onClose } = props;
   useEffect(() => {
     const dialog = box.current;
     if (!dialog) return;
@@ -35,7 +36,11 @@ export function Dialog(props: {
       // The browser gives the focus to the first button, which is Close
       dialog.querySelector<HTMLElement>('[data-first]')?.focus();
     }
-    if (!open && dialog.open) dialog.close();
+    if (open || !dialog.open) return;
+    dialog.close();
+    // The browser gives the focus back to the button that opened it. If that has gone meanwhile, the page itself has it
+    if (document.activeElement === document.body)
+      document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
   }, [open]);
   return (
     <dialog
@@ -43,15 +48,20 @@ export function Dialog(props: {
       className={props.wide ? 'dialog wide' : 'dialog'}
       aria-labelledby={`${id}-t`}
       aria-describedby={props.about ? `${id}-d` : undefined}
+      closedby={onClose ? 'closerequest' : 'none'}
+      onClose={(e) => {
+        // A browser may close it by itself the second time that Escape is pressed, whatever the page says
+        if (open && e.target === box.current) onClose ? onClose() : box.current.showModal();
+      }}
       onCancel={(e) => {
         // A list inside closes first. Only then does Escape reach the dialog
         e.preventDefault();
-        if (e.target === box.current) props.onClose();
+        if (e.target === box.current) onClose?.();
       }}
       onMouseDown={(e) => {
         if (e.target !== box.current) return;
         const r = box.current.getBoundingClientRect();
-        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) props.onClose();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose?.();
       }}
     >
       {open && (
@@ -61,7 +71,7 @@ export function Dialog(props: {
               <h2 id={`${id}-t`}>{props.title}</h2>
               {props.about && <p id={`${id}-d`}>{props.about}</p>}
             </div>
-            <Button kind="plain" small icon={X} label="Close" onClick={props.onClose} />
+            {onClose && <Button kind="plain" small icon={X} label="Close" onClick={onClose} />}
           </header>
           {props.children && <div className="body">{props.children}</div>}
           {props.footer && <footer>{props.footer}</footer>}

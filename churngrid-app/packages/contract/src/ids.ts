@@ -25,6 +25,7 @@ export const ID_PREFIX = {
   device: 'dev',
   passkey: 'pky',
   invitation: 'inv',
+  apiKey: 'key',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

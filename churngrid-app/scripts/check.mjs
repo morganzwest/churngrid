@@ -46,7 +46,7 @@ const withDocker = fast
       'API and email tests': ['vitest', 'run', 'apps/api', 'packages/mail'],
       'Queue tests': ['vitest', 'run', 'packages/queue'],
       'Reader, shut in on Linux': ['node', 'scripts/reader-test.mjs'],
-      'Storage tests': ['vitest', 'run', 'packages/storage'],
+      'Storage and key tests': ['vitest', 'run', 'packages/storage', 'packages/keys'],
       'Sources tests': ['vitest', 'run', 'packages/sources'],
     };
 if (!fast) checks['Known faults in packages'] = ['pnpm', 'audit', '--audit-level', 'moderate'];

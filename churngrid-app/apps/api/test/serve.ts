@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
 import { Inside } from '@churngrid/egress';
+import { Keys } from '@churngrid/keys';
 import { Worker } from '@churngrid/queue';
 import { Connections, Copies, handlers, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
@@ -84,6 +85,7 @@ new Worker({
 }).start();
 const services = {
   auth,
+  keys: new Keys(t.db),
   connections: new Connections(parts, ['203.0.113.10', '203.0.113.11']),
   uploads: new Uploads(parts),
   sources: new Sources(parts, new Copies(store)),

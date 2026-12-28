@@ -1,6 +1,6 @@
 # Trying ChurnGrid
 
-This goes through everything that works today: accounts, workspaces, a team, bringing in data and the audit trail. It takes about 40 minutes. **ChurnGrid does not predict anything yet.** That comes next, with the same firm and the same data.
+This goes through everything that works today: accounts, workspaces, a team, bringing in data, API keys and the audit trail. It takes about 40 minutes. **ChurnGrid does not predict anything yet.** That comes next, with the same firm and the same data.
 
 You play Marta Ellis, who runs Harbour IT Support, a made-up firm that looks after computers for about 460 small companies in the south of England.
 
@@ -105,11 +105,18 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 3. Tom can look at things and change nothing. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once.
 4. Try to leave as Marta. An organisation always keeps one Owner.
 
-## 8. Read the audit trail
+## 8. Give another system a key
+
+1. In Developers, create a key called `CRM nightly job` that can score a record. Copy the command it shows into a terminal (Git Bash on Windows). The answer says what the key can do.
+2. Point at the key and press "Replace". Both keys work now, and the old one says when it ends. Revoke the old one, and the command from step 1 is refused at once.
+
+**Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address. The command is refused, and the answer names the address it came from.
+
+## 9. Read the audit trail
 
 Everything above is in it. Search, use the Filter button, and open an entry. "Check the chain" works out every fingerprint again, and "Download" gives you the same entries as a file. The second tab has sign-ins and team changes.
 
-## 9. Your account and the look of it
+## 10. Your account and the look of it
 
 Click the person at the top right. Change the colours, see where you are signed in, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
 
@@ -118,7 +125,7 @@ Click the person at the top right. Change the colours, see where you are signed 
 - **Predictions**, and everything around them: the data map, risk scores, reasons, reports, actions, versions. The prototype, in the `churngrid` repository, shows how they will look.
 - **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
 - **Your own time zone.** "02:00" is UK time for everybody.
-- **HubSpot**, API keys, company sign-on, and most settings.
+- **HubSpot**, scores for other systems, company sign-on, and most settings.
 - **Real emails.** They only appear on the emails page.
 - It keeps nothing after it stops when it is started with `pnpm try`.
 

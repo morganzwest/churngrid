@@ -1,4 +1,13 @@
-import { type ColumnPlan, FIRST_ROLES, type FileChoices, type Mark, type Refusal, ROLES } from '@churngrid/contract';
+import {
+  type ColumnPlan,
+  FIRST_ROLES,
+  type FileChoices,
+  type KeyDays,
+  type KeyPermission,
+  type Mark,
+  type Refusal,
+  ROLES,
+} from '@churngrid/contract';
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, customType, integer, jsonb, pgSchema, smallint, text, timestamp } from 'drizzle-orm/pg-core';
 
@@ -287,4 +296,22 @@ export const snapshots = churngrid.table('snapshots', {
   /** By the table's ID. `at` is the copy its list of parts is with, which is an earlier one if nothing changed. */
   tables: jsonb('tables').$type<Record<string, { rows: number; fingerprint: string; at: string }>>().notNull(),
   takenAt: when('taken_at').defaultNow(),
+});
+
+export const apiKeys = churngrid.table('api_keys', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  person: text('person').notNull(),
+  name: text('name').notNull(),
+  start: text('start').notNull(),
+  hash: bytes('hash').notNull(),
+  can: text('can').array().$type<KeyPermission[]>().notNull(),
+  addresses: text('addresses').array().notNull().default([]),
+  days: smallint('days').$type<KeyDays>().notNull(),
+  createdAt: when('created_at').defaultNow(),
+  expiresAt: when('expires_at'),
+  replacedAt: timestamp('replaced_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  refused: jsonb('refused').$type<Record<string, string>>().notNull().default({}),
 });

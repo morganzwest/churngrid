@@ -2,10 +2,10 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 /** A new nonce for every page. Scripts without it do not run, and nothing may put ChurnGrid in a frame (SEC-15). */
 export function proxy(request: NextRequest) {
-  // For development and tests only. In an installation the front door sends /api straight to the API, because this
+  // For development and tests only. In an installation the front door sends /api and /v1 straight to the API, because this
   // way would believe any address a person claims to have, and would show where the API is
   const { pathname, search } = request.nextUrl;
-  if (pathname.startsWith('/api/')) {
+  if (/^\/(api|v1)\//.test(pathname)) {
     const api = process.env.CHURNGRID_API;
     if (!api) return NextResponse.json({ detail: 'The API is not set up. Give CHURNGRID_API.' }, { status: 502 });
     return NextResponse.rewrite(new URL(`${pathname}${search}`, api));

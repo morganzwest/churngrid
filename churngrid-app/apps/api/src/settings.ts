@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { Auth, breachedList } from '@churngrid/auth';
 import { connect } from '@churngrid/db';
 import { Inside, isAddress, Outside } from '@churngrid/egress';
+import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
@@ -144,6 +145,7 @@ export function makeParts(s: Settings) {
     vault,
     store,
     guard: s.CHURNGRID_GUARD,
+    keys: new Keys(db),
     connections: new Connections({ db, store, vault }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),
     sources: new Sources({ db, store, vault }, new Copies(store)),

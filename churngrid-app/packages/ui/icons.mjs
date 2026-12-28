@@ -15,6 +15,7 @@ const NAMES = {
   ChevronsUpDown: 'chevron--sort',
   CircleAlert: 'warning',
   CircleCheck: 'checkmark--outline',
+  Code: 'code',
   Company: 'enterprise',
   Compass: 'compass',
   Copy: 'copy',

@@ -92,7 +92,9 @@ export function useForm(form: RefObject<HTMLFormElement | null>) {
       setBusy(false);
     }
   };
-  return { busy, faults, message, run };
+  /** For a form that opens again, so that it does not begin with what was wrong the last time. */
+  const clear = () => show({});
+  return { busy, faults, message, run, clear };
 }
 /** What a form holds, as text. */
 export const valuesOf = (form: HTMLFormElement | null) =>
