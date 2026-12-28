@@ -1,16 +1,18 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { rm, writeFile } from 'node:fs/promises';
 import { get } from 'node:http';
 import { createServer } from 'node:net';
-import { resolve } from 'node:path';
-import { objectServer } from './containers.ts';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { OBJECT_KEY, objectServer } from './containers.ts';
 
 /** Two empty buckets of their own on the shared storage server. */
 export async function startObjects() {
   const port = await objectServer();
   const name = randomBytes(6).toString('hex');
   return {
-    connection: { endpoint: `http://127.0.0.1:${port}`, region: 'local', keyId: 'made-up', secret: 'made-up' },
+    connection: { endpoint: `http://127.0.0.1:${port}`, region: 'local', ...OBJECT_KEY },
     buckets: { files: `files-${name}`, anchors: `anchors-${name}` },
   };
 }
@@ -34,15 +36,21 @@ const answers = (address: string) =>
   });
 
 const APP = resolve(import.meta.dirname, '../../..');
-/** The real reader, on this machine. It believes tokens made with the other half of `publicKey`. */
-export const startReader = (publicKey: string) => startService(`${APP}/python/reader`, 'churngrid_reader', publicKey);
+/**
+ * The real reader, on this machine. It believes tokens made with the other half of `publicKey`, and trusts `authority`
+ * as if it were one that everybody knows.
+ */
+export const startReader = (publicKey: string, authority = '') =>
+  startService(`${APP}/python/reader`, 'churngrid_reader', publicKey, authority);
 /** The real engine, out of its own repository, which is beside this one. */
 export const startEngine = (publicKey: string) =>
   startService(`${APP}/../churngrid-engine`, 'churngrid_engine', publicKey);
 
-async function startService(project: string, module: string, publicKey: string) {
+async function startService(project: string, module: string, publicKey: string, authority = '') {
   const python = resolve(project, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   const port = await freePort();
+  const trusted = join(tmpdir(), `churngrid-authority-${port}.pem`);
+  if (authority) await writeFile(trusted, authority);
   const child: ChildProcess = spawn(python, ['-m', module], {
     env: {
       ...process.env,
@@ -51,6 +59,7 @@ async function startService(project: string, module: string, publicKey: string) 
       CHURNGRID_PORT: String(port),
       // Several browsers bring files at the same moment
       CHURNGRID_AT_ONCE: '6',
+      ...(authority ? { SSL_CERT_FILE: trusted } : {}),
     },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
@@ -62,10 +71,12 @@ async function startService(project: string, module: string, publicKey: string) 
   }
   return {
     address,
-    stop: () =>
-      new Promise<void>((done) => {
+    stop: async () => {
+      await new Promise<void>((done) => {
         child.once('exit', () => done());
         child.kill();
-      }),
+      });
+      await rm(trusted, { force: true });
+    },
   };
 }

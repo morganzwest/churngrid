@@ -406,7 +406,7 @@ export class Sources {
       const source = await here(tx, form.id);
       if (source.kind !== next.kind) throw gone();
       const lost = (await tables_(tx, form.id)).find((t) => !next.found.tables.some((f) => f.name === t.name));
-      if (lost) throw wrong('database', `This database has no table called “${lost.label}” that the sign-in may read.`);
+      if (lost) throw wrong('database', `There is no table called “${lost.label}” here that the sign-in may read.`);
       await claim(tx, form.id);
       const [old] = await tx
         .select()
@@ -417,7 +417,7 @@ export class Sources {
       await tx.update(sourceTables).set({ synced: null }).where(eq(sourceTables.sourceId, form.id));
       await next.take(tx, form.id);
       if (old) await forget(this.#o, tx, tenant, old);
-      await append(tx, tenant, { type: 'source.changed', text: 'Sign-in to the database changed', ref: form.id });
+      await append(tx, tenant, { type: 'source.changed', text: 'Sign-in changed', ref: form.id });
     });
   }
 
@@ -548,7 +548,10 @@ function nameOf(given: string): string {
   return name;
 }
 const where = (c: Connection) =>
-  `${c.host}${c.port === PORTS[c.kind] ? '' : `:${c.port}`} / ${c.database}`.slice(0, 300);
+  (c.kind === 's3'
+    ? `s3://${c.database}/${c.folder}`
+    : `${c.host}${c.port === PORTS[c.kind] ? '' : `:${c.port}`} / ${c.database}`
+  ).slice(0, 300);
 const stem = (file: string) => file.replace(/\.[A-Za-z0-9]{1,8}$/, '') || file;
 /** For whoever is about to change it. Two people at once then take turns. */
 async function held(tx: Tx, id: string): Promise<Source> {

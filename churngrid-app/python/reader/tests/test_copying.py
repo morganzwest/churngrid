@@ -127,7 +127,7 @@ def test_every_column_has_its_type(storage) -> None:  # noqa: F811
     copied = made.answer["copied"]
     assert (copied["rows"], copied["no_key"]) == (3, 1)
     assert copied["misfits"] == [{"column": c, "count": 1} for c in ("opened_on", "hours", "urgent")]
-    assert "shape" not in made.answer
+    assert made.answer["shape"] == {"missing": [], "added": []}
 
 
 def test_columns_nobody_wants_are_never_written(storage) -> None:  # noqa: F811

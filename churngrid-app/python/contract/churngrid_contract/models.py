@@ -177,16 +177,26 @@ class CopiedPart(Message):
     size: Annotated[int | None, Field(ge=0, le=9007199254740991)]
 
 
+class Bucket(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    region: Annotated[str, Field(max_length=40, min_length=1)]
+    folder: Annotated[str, Field(max_length=500)]
+    session: Annotated[str | None, Field(max_length=4000)]
+
+
 class DatabasePass(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["postgres", "mysql", "sqlserver"]
+    kind: Literal["postgres", "mysql", "sqlserver", "s3"]
     host: Annotated[str, Field(max_length=253, min_length=1)]
     port: Annotated[int, Field(ge=1, le=65535)]
     database: Annotated[str, Field(max_length=128, min_length=1)]
     user: Annotated[str, Field(max_length=128, min_length=1)]
     password: Annotated[str, Field(max_length=1000, min_length=1)]
+    bucket: Bucket | None = None
     authority: Annotated[str | None, Field(max_length=20000)]
     guard: AnyUrl
     token: Annotated[str, Field(max_length=4000)]
@@ -1504,6 +1514,10 @@ class TableCompareResult(Message):
             "not-let-in",
             "sent-elsewhere",
             "nothing-readable",
+            "may-not-read",
+            "wrong-region",
+            "too-many-files",
+            "open-to-anyone",
             "broken-off",
         ]
         | None
@@ -1531,6 +1545,10 @@ class TableCopyResult(Message):
             "not-let-in",
             "sent-elsewhere",
             "nothing-readable",
+            "may-not-read",
+            "wrong-region",
+            "too-many-files",
+            "open-to-anyone",
             "broken-off",
         ]
         | None
@@ -1651,7 +1669,7 @@ class FileProfile(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["csv", "json", "xlsx", "parquet", "postgres", "mysql", "sqlserver"]
+    kind: Literal["csv", "json", "xlsx", "parquet", "postgres", "mysql", "sqlserver", "s3"]
     separator: Literal[",", ";", "\t", "|"] | None
     encoding: Literal["utf-8", "utf-16-le", "utf-16-be", "windows-1252"] | None
     unread: Annotated[int, Field(ge=0, le=9007199254740991)]
@@ -1761,6 +1779,10 @@ class ConnectResult(Message):
             "not-let-in",
             "sent-elsewhere",
             "nothing-readable",
+            "may-not-read",
+            "wrong-region",
+            "too-many-files",
+            "open-to-anyone",
             "broken-off",
         ]
         | None

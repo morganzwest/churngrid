@@ -49,7 +49,7 @@ def read(file: BinaryIO, give: Give, position: Callable[[int], None]) -> Notes:
             raise too_wide(len(schema.names))
         total = source.metadata.num_rows
         if not total or not schema.names:
-            raise RefusedError("This file is empty", "It has no rows. Export it again.")
+            raise RefusedError("This file is empty", "It has no rows. Export it again.", empty=True)
         columns = names(schema.names)
         most = max(1, min(20_000, CELLS_AT_ONCE // len(columns)))
         for batch in source.iter_batches(batch_size=most, use_threads=False):

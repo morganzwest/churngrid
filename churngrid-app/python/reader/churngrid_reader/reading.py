@@ -158,8 +158,8 @@ def read(
                     now.notes.update(notes)
                 case {"sheet": str(name), "problem": str(problem)}:
                     whole.left_out.append((name, problem))
-                case {"refused": [str(title), str(text)]}:
-                    raise RefusedError(title, text)
+                case {"refused": [str(title), str(text)], "empty": bool(empty)}:
+                    raise RefusedError(title, text, empty)
                 case {"too_much": True}:
                     raise too_much()
                 case {"finished": True}:

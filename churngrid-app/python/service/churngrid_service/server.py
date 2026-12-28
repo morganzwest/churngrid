@@ -72,6 +72,8 @@ def _read(body: bytes) -> dict[str, Any] | None:
 async def _start(target: str, limits: Limits) -> asyncio.subprocess.Process:
     # The child gets what Python needs to start and nothing else from our own settings
     keep = ("PATH", "PYTHONPATH", "VIRTUAL_ENV", "LANG", "HOME", "TEMP", "TMP", "TMPDIR", *WINDOWS_NEEDS)
+    # For an installation that trusts an authority of its own
+    keep += ("SSL_CERT_FILE",)
     return await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",

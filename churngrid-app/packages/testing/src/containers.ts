@@ -96,10 +96,10 @@ const LEAN =
   '-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=32MB -c max_connections=200 -c max_wal_size=256MB -c autovacuum_max_workers=1';
 
 /** A certificate that somebody made for their own database, and signed themselves. */
-const ownCertificate = (keyType: 'ec' | 'rsa' = 'ec') =>
+export const ownCertificate = (keyType: 'ec' | 'rsa' = 'ec', names = [THEIR_HOST]) =>
   generate([{ name: 'commonName', value: THEIR_HOST }], {
     keyType,
-    extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: THEIR_HOST }] }],
+    extensions: [{ name: 'subjectAltName', altNames: names.map((value) => ({ type: 2, value })) }],
   });
 export const strangersCertificate = async () => (await ownCertificate()).cert;
 
@@ -219,6 +219,8 @@ const OBJECT_PORT = 8333;
 export const postgresServer = () => postgresAt(DATABASE, POSTGRES, '320m', [5432, OBJECT_PORT]);
 export const oldPostgresServer = () => postgresAt(named('postgres-13'), OLD_POSTGRES, '192m', [5432]);
 
+/** A key it knows. Every other one is refused. */
+export const OBJECT_KEY = { keyId: 'made-up', secret: 'made-up' };
 /** Object storage. Whoever uses it uses the database too, so both share one network and go away together. */
 export async function objectServer(): Promise<number> {
   await postgresServer();
@@ -226,7 +228,15 @@ export async function objectServer(): Promise<number> {
     name: named('objects'),
     image: OBJECTS,
     memory: '224m',
-    options: ['--network', `container:${DATABASE}`, '--env', 'GOMAXPROCS=1', '--env', 'GOMEMLIMIT=140MiB'],
+    options: [
+      '--network',
+      `container:${DATABASE}`,
+      '--env',
+      'GOMAXPROCS=1',
+      '--env',
+      'GOMEMLIMIT=140MiB',
+      ...['--env', `AWS_ACCESS_KEY_ID=${OBJECT_KEY.keyId}`, '--env', `AWS_SECRET_ACCESS_KEY=${OBJECT_KEY.secret}`],
+    ],
     command: `weed server -dir=/data -s3 -s3.port=${OBJECT_PORT} -ip.bind=0.0.0.0 -volume.max=0 -master.volumeSizeLimitMB=64 -master.telemetry=false -volume.preStopSeconds=0`,
     watch: 5432,
     port: OBJECT_PORT,

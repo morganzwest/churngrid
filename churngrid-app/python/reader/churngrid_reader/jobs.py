@@ -108,10 +108,7 @@ def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:
         if shape["missing"]:
             return {"shape": shape}
         parts = made.finish(last, plan.parts, lambda p: report(80 + p // 5))
-    return {
-        "copied": made.result(parts, notes["skipped"], notes["shortened"]),
-        **({"shape": shape} if shape["added"] else {}),
-    }
+    return {"copied": made.result(parts, notes["skipped"], notes["shortened"]), "shape": shape}
 
 
 def _choices(asked: CopyRequest | CompareRequest) -> dict[str, Any]:

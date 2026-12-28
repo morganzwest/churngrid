@@ -7,7 +7,7 @@ import { Mailer } from '@churngrid/mail';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
-import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
+import { Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
 import {
@@ -26,6 +26,7 @@ import { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
 
 const secret = z.string().min(1);
+const Identity = z.object({ arn: secret, accessKeyId: secret, secretAccessKey: secret });
 /** Every setting of an installation. A secret may be given as a file instead, by adding _FILE to its name. */
 const Settings = z.object({
   // Where people open ChurnGrid, such as https://churngrid.example
@@ -61,6 +62,19 @@ const Settings = z.object({
   CHURNGRID_KEY: secret,
   // JSON, in the shape each provider hands out. Not used for a local key
   CHURNGRID_KEY_ACCESS: secret.optional(),
+  // JSON with `arn`, `accessKeyId` and `secretAccessKey`: who this installation is at Amazon, to borrow the roles that
+  // customers give it for their files. It needs no rights of its own but `sts:AssumeRole`
+  CHURNGRID_AWS_ACCESS: secret
+    .transform((text, ctx) => {
+      try {
+        return Identity.parse(JSON.parse(text));
+      } catch {
+        // Without its value, which is a secret
+        ctx.addIssue('Not an identity');
+        return z.NEVER;
+      }
+    })
+    .optional(),
   // The key that wrapped older data, while it is being replaced. Local keys only
   CHURNGRID_EARLIER_KEY: secret.optional(),
 });
@@ -133,6 +147,8 @@ export function makeParts(s: Settings) {
   });
   const store = new Store({ s3, bucket: s.CHURNGRID_S3_FILES, vault, db });
   const copies = new Copies(store);
+  const us = s.CHURNGRID_AWS_ACCESS;
+  const roles = us && new Roles({ arn: us.arn, credentials: us, outside });
   return {
     db,
     auth: new Auth({
@@ -151,11 +167,12 @@ export function makeParts(s: Settings) {
     outside,
     vault,
     store,
+    roles,
     guard: s.CHURNGRID_GUARD,
     keys: new Keys(db),
     webhooks: new Webhooks({ db, vault, outside: hooksOutside }),
     hooksOutside,
-    connections: new Connections({ db, store, vault }, s.CHURNGRID_OUTGOING),
+    connections: new Connections({ db, store, vault, roles }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),
     sources: new Sources({ db, store, vault }, copies),
     maps: new Maps({ db, store }, copies, queueUpdate),

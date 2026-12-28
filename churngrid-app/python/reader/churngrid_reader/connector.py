@@ -15,9 +15,9 @@ from typing import Any, Literal, Self
 
 import pyarrow as pa
 
+from .copying import LARGEST_TABLE, too_large
 from .profile import Profile
-from .refusal import RefusedError
-from .table import COLUMNS, Notes, column_of, names
+from .table import COLUMNS, Notes, column_of, names, printable
 from .way_out import Careful, NoConnectionError
 
 TABLES = 200
@@ -26,8 +26,6 @@ SAMPLE = 2_000
 SPREAD_FROM = 20_000
 LOOKING = 90
 AT_ONCE = 4 * 1024 * 1024
-# As text. About two hundred million rows of ten short columns
-LARGEST_TABLE = 20 * 1024**3
 CHANGED = re.compile(
     r"^(row_?)?(last_?)?(updated|modified|changed|edited)(_?(at|on|date|time|ts|timestamp|datetime|utc))*$"
     r"|^(date|time)_?(updated|modified|changed)$|^(last_?)?(update|modify|modification|change)_?(at|on|date|time|ts)$"
@@ -101,9 +99,7 @@ class Rows:
     def arrived(self, size: int) -> None:
         self._size += size
         if self._size > LARGEST_TABLE:
-            raise OursError from RefusedError(
-                "This table is too large", f"ChurnGrid copies up to {LARGEST_TABLE // 1024**3} GB of one table."
-            )
+            raise OursError from too_large()
 
     def add(self, rows: Sequence[Sequence[str | None]]) -> None:
         if any(len(row) != self.width for row in rows):
@@ -197,7 +193,7 @@ class Database(ABC):
         with self._named():
             found = self._found()
         for table in found:
-            table.shown = "".join(c if c.isprintable() else " " for c in table.name)[:200].strip()
+            table.shown = printable(table.name)
             # Two that look the same cannot be told apart later, so only the first is offered
             if table.columns and table.shown and table.shown not in taken:
                 taken.add(table.shown)

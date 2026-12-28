@@ -1,6 +1,5 @@
 import {
   type ColumnPlan,
-  DATABASES,
   FIRST_ROLES,
   type FileChoices,
   type KeyDays,
@@ -8,6 +7,7 @@ import {
   type Mark,
   type Refusal,
   ROLES,
+  SIGN_INS,
   type WebhookEvent,
 } from '@churngrid/contract';
 import { sql } from 'drizzle-orm';
@@ -224,13 +224,17 @@ export const connections = churngrid.table('connections', {
   id: text('id').primaryKey(),
   ...inWorkspace,
   person: text('person').notNull(),
-  kind: text('kind', { enum: DATABASES }).notNull(),
+  kind: text('kind', { enum: SIGN_INS }).notNull(),
   host: text('host').notNull(),
   port: integer('port').notNull(),
   database: text('database').notNull(),
+  /** For files, the ID of a key, or the name of a role that is borrowed. */
   username: text('username').notNull(),
+  region: text('region'),
+  folder: text('folder'),
   authority: text('authority'),
-  credential: text('credential').notNull(),
+  /** None for a role. */
+  credential: text('credential'),
   status: text('status', { enum: ['testing', 'ready', 'refused', 'used'] })
     .notNull()
     .default('testing'),
@@ -249,7 +253,7 @@ export const connectionTries = churngrid.table('connection_tries', {
 export const sources = churngrid.table('sources', {
   id: text('id').primaryKey(),
   ...inWorkspace,
-  kind: text('kind', { enum: ['file', ...DATABASES] }).notNull(),
+  kind: text('kind', { enum: ['file', ...SIGN_INS] }).notNull(),
   name: text('name').notNull(),
   detail: text('detail').notNull().default(''),
   settings: jsonb('settings').notNull().default({}),

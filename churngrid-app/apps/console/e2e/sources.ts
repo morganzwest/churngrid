@@ -23,6 +23,7 @@ interface Customer {
   user: string;
   password: string;
   certificate: string;
+  files: { bucket: string; folder: string; region: string; role: string };
 }
 /** The made-up customer's database. `change` is run there first, by its owner. */
 export const customer = async (page: Page, change = ''): Promise<Customer> => {

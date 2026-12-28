@@ -1,17 +1,19 @@
 import { X509Certificate } from 'node:crypto';
 import {
   type ConnectProblem,
-  type DatabaseKind,
   type DatabasePass,
   Fault,
   FileProfile,
   newId,
   type Refusal,
+  type SignInKind,
 } from '@churngrid/contract';
 import { and, eq, gt, ne, schema, sql, type Tx } from '@churngrid/db';
 import { isAddress, portOk } from '@churngrid/egress';
 import { enqueue, job } from '@churngrid/queue';
 import type { Parts, Workspace } from './parts.ts';
+import { isRole } from './problems.ts';
+import { CannotConnect } from './roles.ts';
 import { addTry, forgetTries, tried } from './tries.ts';
 import { gone, wrong } from './wrong.ts';
 
@@ -23,15 +25,20 @@ const MOST_REFUSED = 5;
 const WAIT = 15 * 60;
 const TESTS = ['tests'];
 
-/** What somebody filled in. The password is sealed at once, and never comes back (FR-34). */
+/**
+ * What somebody filled in. The password is sealed at once, and never comes back (FR-34). For files the database is a
+ * bucket, the user is the ID of a key or the name of a role, and no host means Amazon.
+ */
 export interface SignIn {
-  kind: DatabaseKind;
+  kind: SignInKind;
   host: string;
   port: number;
   database: string;
   user: string;
   password: string;
   authority: string;
+  region?: string | undefined;
+  folder?: string | undefined;
 }
 type Known = Omit<SignIn, 'password'>;
 export interface ConnectionState {
@@ -47,16 +54,18 @@ export interface ConnectionState {
 
 /** Sign-ins to somebody's own database, on their way to becoming a source. Each belongs to whoever made it. */
 export class Connections {
-  readonly #o: Pick<Parts, 'db' | 'store' | 'vault'>;
+  readonly #o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles'>;
   readonly #outgoing: string[];
-  constructor(o: Pick<Parts, 'db' | 'store' | 'vault'>, outgoing: string[] = []) {
+  constructor(o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles'>, outgoing: string[] = []) {
     this.#o = o;
     this.#outgoing = outgoing;
   }
 
-  /** What the form shows: the addresses ChurnGrid connects from (FR-35), and what a source uses now. */
-  async about(tenant: Workspace, source?: string): Promise<{ addresses: string[]; now: Known | null }> {
-    if (source === undefined) return { addresses: this.#outgoing, now: null };
+  /** What the form shows: the addresses ChurnGrid connects from (FR-35), whom a role trusts, and what a source uses now. */
+  async about(tenant: Workspace, source?: string) {
+    const trust = this.#o.roles ? { arn: this.#o.roles.arn, externalId: tenant.orgId } : null;
+    const known = { addresses: this.#outgoing, trust, now: null as Known | null };
+    if (source === undefined) return known;
     const [row] = await this.#in(tenant, (tx) =>
       tx
         .select()
@@ -66,16 +75,16 @@ export class Connections {
         ),
     );
     if (!row) throw gone();
-    const { kind, host, port, database, username, authority } = row;
-    return {
-      addresses: this.#outgoing,
-      now: { kind, host, port, database, user: username, authority: authority ?? '' },
-    };
+    const { kind, host, port, database, username: user, authority, region, folder } = row;
+    const where = region === null || folder === null ? {} : { region, folder };
+    // Whoever uses a key at Amazon gave its address, and the form asks for a key because of that
+    const at = region !== null && isRole(user) ? '' : host;
+    return { ...known, now: { kind, host: at, port, database, user, authority: authority ?? '', ...where } };
   }
 
   /** Seals the password and asks for a first look, which signs in and lists the tables. */
   async start(tenant: Workspace, form: SignIn): Promise<{ id: string }> {
-    const given = check(form);
+    const given = form.kind === 's3' ? checkBucket(form, this.#o.roles !== undefined) : check(form);
     const id = newId('connection');
     const { orgId, workspaceId } = tenant;
     await this.#in(tenant, async (tx) => {
@@ -86,8 +95,8 @@ export class Connections {
           'Your organisation has tested many connections in the last hour. Try again in an hour.',
           { wait: 3600 },
         );
-      const credential = await this.#o.vault.seal(tx, tenant, 'source.credential', given.password);
-      const { kind, host, port, database, user, authority } = given;
+      const { kind, host, port, database, user, password, authority, region, folder } = given;
+      const credential = password ? await this.#o.vault.seal(tx, tenant, 'source.credential', password) : null;
       const jobId = await enqueue(tx, tenant, { kind: 'connect', refs: { connection: id } });
       await tx.insert(connections).values({
         id,
@@ -99,6 +108,8 @@ export class Connections {
         port,
         database,
         username: user,
+        region: region ?? null,
+        folder: folder ?? null,
         authority: authority || null,
         credential,
         jobId,
@@ -165,15 +176,36 @@ export async function forget(
   // The files first. If this stops half way, the row is still there to say what is left
   await o.store.removeLooks(tenant, row.id);
   await tx.delete(connections).where(eq(connections.id, row.id));
-  await o.vault.discard(tx, row.credential);
+  if (row.credential) await o.vault.discard(tx, row.credential);
 }
 
-/** What a job needs to sign in. The token opens this one address, for as long as starting takes. */
-export async function passFor(o: Parts, tenant: Workspace, row: Connection, jobId: string): Promise<DatabasePass> {
-  const { kind, host, port, database, username: user, authority } = row;
-  const password = await o.db.withTenant(tenant, (tx) => o.vault.open(tx, tenant, 'source.credential', row.credential));
-  const token = o.tokens.passage({ org: tenant.orgId, job: jobId, use: 'database', host, port }, 120);
-  return { kind, host, port, database, user, password, authority, guard: o.guard, token };
+/**
+ * What a job needs to sign in. The token opens this one address, for as long as starting takes. For files it is as long
+ * as the job, because each one is a connection of its own.
+ */
+export async function passFor(
+  o: Parts,
+  tenant: Workspace,
+  row: Connection,
+  jobId: string,
+  first = false,
+): Promise<DatabasePass> {
+  const { kind, host, port, database, username: user, credential, authority, region, folder } = row;
+  const files = region !== null && folder !== null;
+  const behalf = { org: tenant.orgId, job: jobId };
+  const token = files
+    ? o.tokens.passage({ ...behalf, use: 'storage', host, port }, 3600)
+    : o.tokens.passage({ ...behalf, use: 'database', host, port }, 120);
+  const pass = { kind, host, port, database, user, authority, guard: o.guard, token };
+  if (credential) {
+    const password = await o.db.withTenant(tenant, (tx) => o.vault.open(tx, tenant, 'source.credential', credential));
+    return { ...pass, password, ...(files ? { bucket: { region, folder, session: null } } : {}) };
+  }
+  if (!files || !o.roles) throw new Error('A sign-in without a secret');
+  const asked = { role: user, region, bucket: database, folder };
+  const { session, ...lent } = await o.roles.borrow(behalf, asked, tenant.orgId);
+  if (first && (await o.roles.open(behalf, asked))) throw new CannotConnect('open-to-anyone');
+  return { ...pass, ...lent, bucket: { region, folder, session } };
 }
 
 const account = (c: { kind: string; host: string; port: number }, user: string) => [
@@ -188,28 +220,34 @@ async function mayTry(tx: Tx, c: SignIn): Promise<void> {
   const refused = await tried(tx, account(c, c.user));
   if (!refused || refused.count < MOST_REFUSED) return;
   const wait = Math.max(1, Math.ceil((refused.until.getTime() - Date.now()) / 1000));
-  throw new Fault('too-many-requests', waiting(wait), { wait });
+  throw new Fault('too-many-requests', waiting(c, wait), { wait });
 }
 export async function leftAlone(tx: Tx, c: Connection): Promise<string | undefined> {
   const refused = await tried(tx, account(c, c.username));
   if (!refused || refused.count < MOST_REFUSED) return undefined;
-  return waiting(Math.max(1, Math.ceil((refused.until.getTime() - Date.now()) / 1000)));
+  return waiting(c, Math.max(1, Math.ceil((refused.until.getTime() - Date.now()) / 1000)));
 }
-const waiting = (seconds: number) => {
+const waiting = (c: Pick<Connection, 'kind'>, seconds: number) => {
   const minutes = Math.ceil(seconds / 60);
-  return `The database refused this sign-in five times. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, so that the account is not locked.`;
+  const whose = c.kind === 's3' ? 'service' : 'database';
+  return `The ${whose} refused this sign-in five times. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, so that the account is not locked.`;
 };
 export async function countTry(tx: Tx, tenant: Workspace, c: Connection, failed?: ConnectProblem): Promise<void> {
+  // A role has no secret that somebody could guess, and nothing that could be locked
+  if (isRole(c.username)) return;
   const what = account(c, c.username);
   if (failed === 'sign-in-refused') await addTry(tx, tenant.orgId, what, WAIT, true);
   // Only a sign-in that worked says that the password is right
   else if (failed === undefined || failed === 'nothing-readable') await forgetTries(tx, what);
 }
 
-/** Checks what can be known without asking anybody. Whether the address is safe is for the guard to say. */
-function check(form: SignIn): SignIn {
-  const plain = (value: string) => value.trim().replace(/^\[(.*)\]$/, '$1');
-  const host = plain(form.host).toLowerCase().replace(/\.$/, '');
+const amazon = (region: string) => `s3.${region}.amazonaws.com`;
+const hostOf = (given: string) => {
+  const host = given
+    .trim()
+    .replace(/^\[(.*)\]$/, '$1')
+    .toLowerCase()
+    .replace(/\.$/, '');
   if (!host) throw wrong('host', 'Enter a host name.');
   if (host.includes('\\'))
     throw wrong('host', 'Leave out the name of the instance, and enter the port that it listens on.');
@@ -218,6 +256,12 @@ function check(form: SignIn): SignIn {
   if (/[\s/@?#]|:\/\//.test(host)) throw wrong('host', 'Enter only the host name, without a web address or sign-in.');
   if (host.length > 253 || !(isAddress(host) || /^[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?$/.test(host)))
     throw wrong('host', 'This is not a host name.');
+  return host;
+};
+
+/** Checks what can be known without asking anybody. Whether the address is safe is for the guard to say. */
+function check(form: SignIn): SignIn {
+  const host = hostOf(form.host);
   if (!(form.port >= 1024 && form.port <= 65_535))
     throw wrong('port', 'Enter a port from 1024 to 65535. Lower ones belong to web, mail and sign-in services.');
   if (!portOk('database', form.port)) throw wrong('port', 'This port belongs to another kind of service.');
@@ -234,7 +278,43 @@ function check(form: SignIn): SignIn {
   if (form.password.length > 1000 || form.password.includes('\0')) throw wrong('password', 'This is not a password.');
   if (form.kind === 'sqlserver' && form.password.length > 128)
     throw wrong('password', 'This is not a password. SQL Server takes up to 128 characters.');
-  return { ...form, host, database, user, authority: certificates(form.authority) };
+  const { kind, port, password } = form;
+  return { kind, host, port, database, user, password, authority: certificates(form.authority) };
+}
+
+/** The same for files. At Amazon a role is borrowed, if this installation can. Everywhere else there is a key. */
+function checkBucket(form: SignIn, roles: boolean): SignIn {
+  const database = form.database.trim();
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(database))
+    throw wrong('database', 'Enter the name of the bucket alone, as in “exports”.');
+  const inside = (form.folder ?? '').trim().replace(/^\/+|\/+$/g, '');
+  const folder = inside && `${inside}/`;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: no folder has one
+  if (folder.length > 500 || /[\x00-\x1f\x7f]/.test(folder)) throw wrong('folder', 'This is not a folder.');
+  const region = (form.region ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(region)) throw wrong('region', 'Enter the region, such as eu-west-2.');
+  if (/^\s*http:/i.test(form.host)) throw wrong('host', 'ChurnGrid only connects over https.');
+  // Some services show the bucket at the end of their address
+  const [place = '', ...path] = form.host
+    .trim()
+    .replace(/^https:\/\/|\/$/gi, '')
+    .split('/');
+  if (path.length && path.join('/') !== database)
+    throw wrong('host', 'Leave out everything after the name of the server.');
+  const [, name = place, own] = place.match(/^(.+):(\d{1,5})$/) ?? [];
+  const at = place ? { host: hostOf(name), port: Number(own ?? 443) } : { host: amazon(region), port: 443 };
+  if (!portOk('storage', at.port) || at.port > 65_535)
+    throw wrong('host', 'This port belongs to another kind of service.');
+  const given = { kind: form.kind, ...at, database, region, folder };
+  const [user, password] = [form.user.trim(), form.password.trim()];
+  if (roles && !place) {
+    if (!/^arn:aws:iam::\d{12}:role\/[\w+=,.@/-]{1,512}$/.test(user))
+      throw wrong('user', 'Enter the ARN of the role. It starts with arn:aws:iam::');
+    return { ...given, user, password: '', authority: '' };
+  }
+  if (!/^[\x21-\x7e]{1,128}$/.test(user) || isRole(user)) throw wrong('user', 'Enter the ID of the key.');
+  if (!/^[\x21-\x7e]{1,1000}$/.test(password)) throw wrong('password', 'Enter the secret of the key.');
+  return { ...given, user, password, authority: certificates(form.authority) };
 }
 
 function certificates(given: string): string {

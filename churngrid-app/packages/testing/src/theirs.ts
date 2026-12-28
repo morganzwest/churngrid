@@ -1,6 +1,9 @@
 /** A customer's side: a database of their own, and the way out to it through a real guard. */
-import { randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { type IncomingHttpHeaders, request } from 'node:http';
+import { createServer } from 'node:https';
 import { type AddressInfo, connect as dial, isIP, Socket } from 'node:net';
+import { CreateBucketCommand, DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import type { DatabaseKind } from '@churngrid/contract';
 import { makeGuard, type Passed } from '@churngrid/egress';
 import { TokenChecker } from '@churngrid/tokens';
@@ -11,7 +14,10 @@ import {
   certificateOf,
   type Family,
   mysqlServer,
+  OBJECT_KEY,
+  objectServer,
   oldPostgresServer,
+  ownCertificate,
   postgresServer,
   sqlServer,
   THEIR_HOST,
@@ -109,10 +115,89 @@ export async function startSqlServer(): Promise<AnyDatabase> {
   };
 }
 
+/** Where Amazon keeps files in London. Only a test's guard leads somewhere else. */
+export const AMAZON = 's3.eu-west-2.amazonaws.com';
+/** A role that asks for an external ID, as it should, and one that lets anybody in. */
+export const ROLES = {
+  good: 'arn:aws:iam::000000000000:role/churngrid-read',
+  open: 'arn:aws:iam::000000000000:role/open-to-anyone',
+};
+/** The server here knows no session that Amazon lent, so a request that shows one is signed again without it. */
+function unlent({ 'x-amz-security-token': token, ...headers }: IncomingHttpHeaders, path = '/'): IncomingHttpHeaders {
+  if (!token) return headers;
+  const [, scope = '', signed = ''] =
+    headers.authorization?.match(/Credential=[^/]+\/([^,]+),SignedHeaders=([^,]+)/) ?? [];
+  const names = signed.split(';').filter((name) => name !== 'x-amz-security-token');
+  if (token !== 'made-up' || names.length === signed.split(';').length) return {};
+  const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+  const [at, query = ''] = path.split('?');
+  const lines = names.map((name) => `${name}:${headers[name]}`);
+  const asked = ['GET', at, query, ...lines, '', names.join(';'), headers['x-amz-content-sha256']].join('\n');
+  const text = ['AWS4-HMAC-SHA256', headers['x-amz-date'], scope, hash(asked)].join('\n');
+  const key = scope
+    .split('/')
+    .reduce<string | Buffer>((k, part) => createHmac('sha256', k).update(part).digest(), `AWS4${OBJECT_KEY.secret}`);
+  const signature = createHmac('sha256', key).update(text).digest('hex');
+  const by = `Credential=${OBJECT_KEY.keyId}/${scope},SignedHeaders=${names.join(';')},Signature=${signature}`;
+  return { ...headers, authorization: `AWS4-HMAC-SHA256 ${by}` };
+}
+/**
+ * Somebody's own bucket: a real server for files, behind TLS with a certificate for `THEIR_HOST` and for Amazon.
+ * `trusts` says which external ID the good role takes.
+ */
+export async function startBucket(trusts: (id: string) => Promise<boolean> | boolean) {
+  const objects = await objectServer();
+  const { cert, private: key } = await ownCertificate('ec', [THEIR_HOST, AMAZON]);
+  const server = createServer({ cert, key }, ({ method, url: path, headers }, answer) => {
+    const about = { host: '127.0.0.1', port: objects, method, path, headers: unlent(headers, path) };
+    const asked = request(about, (said) => {
+      answer.writeHead(said.statusCode ?? 502, said.headers);
+      said.pipe(answer);
+    });
+    asked.on('error', () => answer.destroy()).end();
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const s3 = new S3Client({
+    endpoint: `http://127.0.0.1:${objects}`,
+    region: 'eu-west-2',
+    credentials: { accessKeyId: OBJECT_KEY.keyId, secretAccessKey: OBJECT_KEY.secret },
+    forcePathStyle: true,
+  });
+  const Bucket = `fernhill-${randomBytes(4).toString('hex')}`;
+  await s3.send(new CreateBucketCommand({ Bucket }));
+  return {
+    ...OBJECT_KEY,
+    port: (server.address() as AddressInfo).port,
+    bucket: Bucket,
+    certificate: cert,
+    put: (Key: string, Body: string | Uint8Array) => s3.send(new PutObjectCommand({ Bucket, Key, Body })),
+    remove: (Key: string) => s3.send(new DeleteObjectCommand({ Bucket, Key })),
+    /** Stands in for the part of Amazon that lends roles. */
+    lend: async (_: unknown, asked: { url: string; body?: string | Uint8Array }) => {
+      const form = new URLSearchParams(String(asked.body));
+      const role = form.get('RoleArn');
+      const may = role === ROLES.open || (role === ROLES.good && (await trusts(form.get('ExternalId') ?? '')));
+      const { keyId, secret } = OBJECT_KEY;
+      return may && asked.url === 'https://sts.eu-west-2.amazonaws.com/'
+        ? {
+            status: 200,
+            headers: {},
+            body: `<Credentials><AccessKeyId>${keyId}</AccessKeyId><SecretAccessKey>${secret}</SecretAccessKey><SessionToken>made-up</SessionToken></Credentials>`,
+          }
+        : { status: 403, headers: {}, body: '<Error><Code>AccessDenied</Code></Error>' };
+    },
+    stop: async () => {
+      s3.destroy();
+      await new Promise((done) => server.close(done));
+    },
+  };
+}
+export type TheirBucket = Awaited<ReturnType<typeof startBucket>>;
+
 const PUBLIC = '93.184.216.34';
 /** Stands in for the internet. Every name leads to a public address, and that to a port on this machine. */
 export async function startGuard(publicKey: string) {
-  const names: Record<string, string[]> = { [THEIR_HOST]: [PUBLIC] };
+  const names: Record<string, string[]> = { [THEIR_HOST]: [PUBLIC], [AMAZON]: [PUBLIC] };
   const ports: Record<number, number> = {};
   const log: Passed[] = [];
   const server = makeGuard({

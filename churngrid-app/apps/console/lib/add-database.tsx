@@ -1,11 +1,11 @@
 'use client';
-import { type DatabaseKind, PORTS } from '@churngrid/contract';
+import { type DatabaseKind, PORTS, type SignInKind } from '@churngrid/contract';
 import { Button, Code, Field, Message, TextArea, TextField } from '@churngrid/ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useAt, wait } from './add-file.tsx';
 import { ask, goTo, useForm, valuesOf } from './ask.ts';
 import { useHere } from './inside.tsx';
-import type { ConnectionState, Known } from './sources.ts';
+import type { AboutSignIn, ConnectionState } from './sources.ts';
 
 /** What makes a sign-in that can only read. No password is suggested, so it does not run until somebody puts one in. */
 const READERS: Record<DatabaseKind, (from: string[]) => string> = {
@@ -47,12 +47,13 @@ export function useDatabase() {
     },
     [at, me.token],
   );
-  const test = async (kind: DatabaseKind, form: Record<string, string>) => {
+  const test = async (kind: SignInKind, form: Record<string, string>) => {
     drop();
     const mine = new AbortController();
     going.current = mine;
     const { host = '', port = '', database = '', user = '', password = '', authority = '' } = form;
-    const given = { kind, host, port: Number(port) || 0, database, user, password, authority };
+    const { region, folder } = form;
+    const given = { kind, host, port: Number(port) || 0, database, user, password, authority, region, folder };
     const { id } = await ask<{ id: string }>(`${at}/connections`, given, me.token);
     // Closed before the answer came. Its password does not stay for the rest of the day
     if (mine.signal.aborted) return void ask(`${at}/connections/drop`, { id }, me.token).catch(() => {});
@@ -71,7 +72,7 @@ export function useDatabase() {
 
 /** Where a database is and how to sign in to it. A password is never shown again, so it is always entered (FR-34). */
 export function DatabaseForm(props: {
-  kind: DatabaseKind;
+  kind: SignInKind;
   database: ReturnType<typeof useDatabase>;
   /** The source that gets another sign-in. */
   source?: string;
@@ -81,7 +82,7 @@ export function DatabaseForm(props: {
   const at = useAt();
   const { kind, source } = props;
   const { connection, test } = props.database;
-  const [about, setAbout] = useState<{ addresses: string[]; now: Known | null }>();
+  const [about, setAbout] = useState<AboutSignIn>();
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
   const { problem } = connection ?? {};
@@ -92,9 +93,9 @@ export function DatabaseForm(props: {
   const fault = (name: string) => faults[name] ?? (!busy && failed?.field === name ? failed.message : undefined);
   const own = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    ask<{ addresses: string[]; now: Known | null }>(
-      `${at}/connections${source ? `?source=${encodeURIComponent(source)}` : ''}`,
-    ).then(setAbout, () => setAbout({ addresses: [], now: null }));
+    ask<AboutSignIn>(`${at}/connections${source ? `?source=${encodeURIComponent(source)}` : ''}`).then(setAbout, () =>
+      setAbout({ addresses: [], trust: null, now: null }),
+    );
   }, [at, source]);
   const field = faults.authority ? 'authority' : failed?.field;
   useEffect(() => {
@@ -102,9 +103,10 @@ export function DatabaseForm(props: {
     if (field === 'authority' && own.current) own.current.open = true;
     goTo(form.current?.elements.namedItem(field) as HTMLElement | null);
   }, [field, busy]);
-  // The form is filled in from what the source uses now, so it waits for that
-  if (source && !about) return null;
+  // The form is filled in from what the source uses now, and what it asks for may depend on this installation
+  if ((source || kind === 's3') && !about) return null;
   const now = about?.now;
+  const part = { now, fault, about, own };
   return (
     <form
       ref={form}
@@ -116,6 +118,57 @@ export function DatabaseForm(props: {
       }}
     >
       {message && <Message tone="bad">{message}</Message>}
+      {kind === 's3' ? <BucketFields {...part} /> : <DatabaseFields {...part} kind={kind} />}
+      <div className="row">
+        <Button kind="primary" type="submit" busy={busy}>
+          {busy ? 'Testing' : source ? 'Test and use it' : 'Test and list tables'}
+        </Button>
+        <span className="muted small" role="status">
+          {busy && `Signing in and looking at the ${kind === 's3' ? 'files' : 'tables'}. This can take a minute.`}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+interface Part {
+  now: AboutSignIn['now'] | undefined;
+  about: AboutSignIn | undefined;
+  /** What is wrong with a field. */
+  fault: (name: string) => string | undefined;
+  /** What holds the certificate, to open it when something is wrong there. */
+  own: RefObject<HTMLDetailsElement | null>;
+}
+const Authority = ({ now, fault, own, whose }: Omit<Part, 'about'> & { whose: string }) => (
+  <details className="more" ref={own}>
+    <summary>{whose} has a certificate authority of its own</summary>
+    <Field
+      label="Certificate of the authority"
+      error={fault('authority')}
+      hint="Some have one, such as Amazon RDS, and offer it as a PEM file. Leave this empty otherwise."
+    >
+      <TextArea
+        name="authority"
+        defaultValue={now?.authority ?? ''}
+        rows={5}
+        maxLength={20_000}
+        spellCheck={false}
+        placeholder="-----BEGIN CERTIFICATE-----"
+      />
+    </Field>
+  </details>
+);
+const Firewall = ({ about, when = 'it has a firewall' }: Pick<Part, 'about'> & { when?: string }) =>
+  about &&
+  about.addresses.length > 0 && (
+    <Message tone="info">
+      If {when}, let ChurnGrid in from {about.addresses.join(' and ')}.
+    </Message>
+  );
+
+function DatabaseFields({ kind, now, about, fault, own }: Part & { kind: DatabaseKind }) {
+  return (
+    <>
       <div className="fields pairs">
         <Field label="Host" error={fault('host')}>
           <TextField
@@ -145,11 +198,7 @@ export function DatabaseForm(props: {
           <TextField name="password" type="password" autoComplete="new-password" maxLength={1000} />
         </Field>
       </div>
-      {about && about.addresses.length > 0 && (
-        <Message tone="info">
-          If the database has a firewall, let ChurnGrid in from {about.addresses.join(' and ')}.
-        </Message>
-      )}
+      <Firewall about={about} />
       <details className="more">
         <summary>Make a sign-in that can only read</summary>
         <p className="muted small">
@@ -160,31 +209,155 @@ export function DatabaseForm(props: {
         </p>
         <Code language="sql">{READERS[kind](about?.addresses ?? [])}</Code>
       </details>
-      <details className="more" ref={own}>
-        <summary>The database has a certificate authority of its own</summary>
-        <Field
-          label="Certificate of the authority"
-          error={fault('authority')}
-          hint="Amazon RDS and some others have one, and offer it as a PEM file. Leave this empty otherwise."
-        >
-          <TextArea
-            name="authority"
-            defaultValue={now?.authority ?? ''}
-            rows={5}
-            maxLength={20_000}
-            spellCheck={false}
-            placeholder="-----BEGIN CERTIFICATE-----"
-          />
-        </Field>
-      </details>
-      <div className="row">
-        <Button kind="primary" type="submit" busy={busy}>
-          {busy ? 'Testing' : source ? 'Test and use it' : 'Test and list tables'}
-        </Button>
-        <span className="muted small" role="status">
-          {busy && 'Signing in and looking at the tables. This can take a minute.'}
-        </span>
-      </div>
-    </form>
+      <Authority now={now} fault={fault} own={own} whose="The database" />
+    </>
   );
 }
+
+/** Files in a bucket. The names of the fields are those of a database, because the rest works in the same way. */
+function BucketFields({ now, about, fault, own }: Part) {
+  const [bucket, setBucket] = useState(now?.database ?? '');
+  const [folder, setFolder] = useState(now?.folder ?? '');
+  const [endpoint, setEndpoint] = useState(now?.host ? `${now.host}${now.port === 443 ? '' : `:${now.port}`}` : '');
+  const how = useRef<HTMLDetailsElement>(null);
+  const wrong = Boolean(fault('user'));
+  useEffect(() => {
+    if (wrong && how.current) how.current.open = true;
+  }, [wrong]);
+  // At Amazon there is no need for a key that somebody could steal
+  const trust = endpoint.trim() ? null : about?.trust;
+  const path = folder.trim().replace(/^\/+|\/+$/g, '');
+  const files = `arn:aws:s3:::${bucket.trim() || 'your-bucket'}`;
+  const may = json({
+    Version: '2012-10-17',
+    Statement: [
+      { Effect: 'Allow', Action: 's3:ListBucket', Resource: files },
+      { Effect: 'Allow', Action: 's3:GetObject', Resource: `${files}/${path && `${path}/`}*` },
+    ],
+  });
+  return (
+    <>
+      <p className="muted">
+        Each file in the folder becomes a table. So does each folder in it, with all of its files one below another: put
+        files that belong together, such as one for every month, in a folder of their own. If you export the whole list
+        each time, keep it in one file under one name. The files are CSV, TSV, JSON, Parquet or XLSX.
+      </p>
+      <div className="fields pairs">
+        <Field label="Bucket" error={fault('database')}>
+          <TextField
+            name="database"
+            value={bucket}
+            onChange={setBucket}
+            spellCheck={false}
+            autoCapitalize="none"
+            data-first
+          />
+        </Field>
+        <Field label="Folder" error={fault('folder')} hint="Leave this empty for the whole bucket.">
+          <TextField
+            name="folder"
+            value={folder}
+            onChange={setFolder}
+            maxLength={500}
+            spellCheck={false}
+            autoCapitalize="none"
+          />
+        </Field>
+        <Field
+          label="Region"
+          error={fault('region')}
+          hint="Such as eu-west-2. At R2 it is auto, and at MinIO us-east-1 unless somebody changed it."
+        >
+          <TextField
+            name="region"
+            defaultValue={now?.region ?? ''}
+            maxLength={40}
+            spellCheck={false}
+            autoCapitalize="none"
+          />
+        </Field>
+        <Field label="Address of the service" error={fault('host')} hint="Only for R2, MinIO and similar.">
+          <TextField
+            name="host"
+            value={endpoint}
+            onChange={setEndpoint}
+            maxLength={300}
+            spellCheck={false}
+            autoCapitalize="none"
+            placeholder="https://"
+          />
+        </Field>
+        {trust ? (
+          <Field
+            wide
+            label="Read-only role"
+            error={fault('user')}
+            hint="Its ARN. Whoever looks after Amazon for you can make one with the steps below. ChurnGrid borrows it for an hour at a time, so there is no key to keep."
+          >
+            <TextField
+              name="user"
+              defaultValue={now?.user ?? ''}
+              maxLength={600}
+              spellCheck={false}
+              autoCapitalize="none"
+              placeholder="arn:aws:iam::"
+            />
+          </Field>
+        ) : (
+          <>
+            <Field label="Access key ID" error={fault('user')}>
+              <TextField name="user" defaultValue={now?.user ?? ''} spellCheck={false} autoCapitalize="none" />
+            </Field>
+            <Field
+              label="Secret access key"
+              error={fault('password')}
+              hint="Encrypted before it is stored, and never shown again."
+            >
+              <TextField name="password" type="password" autoComplete="new-password" maxLength={1000} />
+            </Field>
+          </>
+        )}
+      </div>
+      <Firewall about={about} when="the bucket is open to some addresses only" />
+      {trust ? (
+        <details className="more" ref={how}>
+          <summary>Make a role that can only read</summary>
+          <p className="muted small">
+            In your account at Amazon, make a role with this trust policy. The external ID belongs to your organisation.
+            It keeps anybody else from having ChurnGrid read your files.
+          </p>
+          <Code language="json">
+            {json({
+              Version: '2012-10-17',
+              Statement: [
+                {
+                  Effect: 'Allow',
+                  Principal: { AWS: trust.arn },
+                  Action: 'sts:AssumeRole',
+                  Condition: { StringEquals: { 'sts:ExternalId': trust.externalId } },
+                },
+              ],
+            })}
+          </Code>
+          <p className="muted small">Then let it list the bucket and read its files, and nothing else.</p>
+          <Code language="json">{may}</Code>
+          <p className="muted small">{KMS}</p>
+        </details>
+      ) : (
+        <details className="more" ref={how}>
+          <summary>Make a key that can only read</summary>
+          <p className="muted small">
+            ChurnGrid never writes there, but it cannot check what a key may do. Make one for ChurnGrid alone that can
+            list this bucket and read its files. At Amazon and MinIO this is the policy for it. At R2, choose “Object
+            Read only” and this bucket alone.
+          </p>
+          <Code language="json">{may}</Code>
+          <p className="muted small">{KMS}</p>
+        </details>
+      )}
+      {!trust && <Authority now={now} fault={fault} own={own} whose="The service" />}
+    </>
+  );
+}
+const KMS = 'If the files are encrypted with a key of your own in Amazon KMS, allow kms:Decrypt for that key as well.';
+const json = (value: object) => JSON.stringify(value, null, 2);

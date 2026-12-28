@@ -157,7 +157,7 @@ def test_a_copy_keeps_its_own_name_for_a_column(storage) -> None:  # noqa: F811
     second = Made(storage, written(renamed(before, score="csat")), columns, "client_id", "b", last=first.fingerprints)
     # The same parts, so nothing is written again
     assert [part["size"] for part in second.parts] == [None]
-    assert "shape" not in second.answer
+    assert second.answer["shape"] == {"missing": [], "added": []}
     # The old name is a new column now, and the settled one has gone
     third = Made(storage, written(before), columns, "client_id", "c").answer["shape"]
     assert third["missing"] == ["score"]

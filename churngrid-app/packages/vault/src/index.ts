@@ -5,6 +5,7 @@ import { append } from '@churngrid/ledger';
 import type { KeyProvider } from './provider.ts';
 
 export * from './provider.ts';
+export { type AwsCredentials, signAws } from './sign-aws.ts';
 export { azureToken, googleToken } from './tokens.ts';
 
 /** What a sealed value may be for. One sealed for a database password will not open as a webhook secret. */

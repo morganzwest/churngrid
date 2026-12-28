@@ -7,15 +7,29 @@ export type DatabaseKind = (typeof DATABASES)[number];
 /** Where a server of each kind usually listens. */
 export const PORTS: Record<DatabaseKind, number> = { postgres: 5432, mysql: 3306, sqlserver: 1433 };
 
-/** What one job needs to sign in to somebody's own database, for a few minutes. It is never written down. */
+/** What a source can sign in to: a database, or a bucket at Amazon S3 or a service that speaks like it. */
+export const SIGN_INS = [...DATABASES, 's3'] as const;
+export type SignInKind = (typeof SIGN_INS)[number];
+
+/** What one job needs to sign in there, for a few minutes. It is never written down. */
 export const DatabasePass = z
   .strictObject({
-    kind: z.enum(DATABASES),
+    kind: z.enum(SIGN_INS),
     host: z.string().min(1).max(253),
     port: z.int().min(1).max(65_535),
+    // The bucket, for files. The user is then the ID of a key, and the password its secret
     database: z.string().min(1).max(128),
     user: z.string().min(1).max(128),
     password: z.string().min(1).max(1000),
+    bucket: z
+      .strictObject({
+        region: z.string().min(1).max(40),
+        // Everything whose name begins with this. Empty, or ending in a stroke
+        folder: z.string().max(500),
+        // With a role that was lent for a while
+        session: z.string().max(4000).nullable(),
+      })
+      .optional(),
     // Another certificate its owner trusts, for a database that signs its own
     authority: z.string().max(20_000).nullable(),
     // The only way out, and a token that opens this one address
@@ -40,6 +54,11 @@ export const ConnectProblem = z
     'not-let-in',
     'sent-elsewhere',
     'nothing-readable',
+    'may-not-read',
+    'wrong-region',
+    'too-many-files',
+    // A role that anybody could have ChurnGrid use. Only the app says this one
+    'open-to-anyone',
     'broken-off',
   ])
   .meta({ id: 'ConnectProblem' });
@@ -56,7 +75,10 @@ export const ConnectResult = z
   .meta({ id: 'ConnectResult' });
 export type ConnectResult = z.infer<typeof ConnectResult>;
 
-/** How far a column that says when a row was last changed had come. As the database writes it. */
+/**
+ * How far a column that says when a row was last changed had come. As the database writes it. For files it is the moment
+ * the newest was written, and a fingerprint of the list of them all.
+ */
 export const Mark = z.strictObject({ column: z.string().max(128), until: z.string().max(80) }).meta({ id: 'Mark' });
 export type Mark = z.infer<typeof Mark>;
 

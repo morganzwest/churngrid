@@ -67,6 +67,11 @@ def text_of(value: Any) -> str | None:
     return str(value)
 
 
+def printable(name: str) -> str:
+    """What a table is called here."""
+    return "".join(c if c.isprintable() else " " for c in name)[:200].strip()
+
+
 def names(given: Iterable[str | None]) -> list[str]:
     """A name for every column, none of them twice."""
     out: list[str] = []
@@ -133,7 +138,7 @@ def from_grid(rows: Rows, give: Give, position: Callable[[], int], heading_row: 
     first = list(islice(kept, HEADING_WITHIN + 2))
     if not first:
         raise RefusedError(
-            "This file is empty", "There are no rows to read. Export it again and check it has headings."
+            "This file is empty", "There are no rows to read. Export it again and check it has headings.", empty=True
         )
     at = 0
     # Titles and dates above a table fill fewer cells than the table does
@@ -146,7 +151,9 @@ def from_grid(rows: Rows, give: Give, position: Callable[[], int], heading_row: 
     heading, under = first[at], first[at + 1 :]
     if not under:
         raise RefusedError(
-            "There are no rows under the headings", "ChurnGrid needs one heading row and at least one row of data."
+            "There are no rows under the headings",
+            "ChurnGrid needs one heading row and at least one row of data.",
+            empty=True,
         )
     # A column with no name still counts if anything is in it near the top
     width = _width(heading[1])
@@ -227,5 +234,5 @@ def from_records(records: Iterator[dict[str, Any]], give: Give, position: Callab
             flush()
     flush()
     if not notes.rows:
-        raise RefusedError("No records were found", "Each line must be one record with named values.")
+        raise RefusedError("No records were found", "Each line must be one record with named values.", empty=True)
     return notes

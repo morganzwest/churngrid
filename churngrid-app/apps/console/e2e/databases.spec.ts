@@ -88,7 +88,7 @@ test('a database becomes a source, and each thing that can go wrong is said', as
   const other = await ownTables(page, (at) => `create table ${at}.other (id int)`);
   await fillSignIn(page, other.who);
   await testIt(page, 'Test and use it');
-  await said(page, 'This database has no table called “clients”');
+  await said(page, 'There is no table called “clients” here');
   await looksRight(page);
   await fillSignIn(page, who);
   await testIt(page, 'Test and use it');
@@ -296,4 +296,56 @@ test('a source is copied by the clock, as often as somebody says', async ({ page
   await page.unroute('**/sources/one?*');
   await page.getByRole('button', { name: 'Try now' }).click();
   await expect(working(page)).toBeVisible(slow);
+});
+
+test('files in a bucket become a source, with a role that is borrowed', async ({ page }) => {
+  await started(page);
+  const { files, host } = await customer(page);
+  await page.getByRole('button', { name: 'Add a source' }).click();
+  await dialog(page)
+    .getByRole('button', { name: /^Amazon S3/ })
+    .click();
+  const field = (name: string) => dialog(page).getByLabel(name, { exact: true });
+  await looksRight(page);
+  await testIt(page);
+  await said(page, 'Enter the name of the bucket alone');
+  await expect(field('Bucket')).toBeFocused();
+  await field('Bucket').fill(files.bucket);
+  await field('Folder').fill(files.folder);
+  await dialog(page).getByText('Make a role that can only read').click();
+  await expect(dialog(page).getByText('sts:ExternalId')).toBeVisible();
+  await expect(dialog(page).getByText(`arn:aws:s3:::${files.bucket}/${files.folder}/*`)).toBeVisible();
+  await looksRight(page);
+  await dialog(page).getByText('Make a role that can only read').click();
+
+  // Somewhere else there is no role to borrow, only a key
+  await field('Address of the service').fill(`https://${host}`);
+  await expect(field('Read-only role')).toBeHidden();
+  await field('Region').fill(files.region);
+  await testIt(page);
+  await said(page, 'Enter the ID of the key.');
+  await looksRight(page);
+  await field('Address of the service').fill('');
+
+  await field('Read-only role').fill('arn:aws:iam::000000000000:role/no-such-role');
+  await testIt(page);
+  await said(page, 'The role could not be borrowed.');
+  await expect(field('Read-only role')).toBeFocused();
+  await looksRight(page);
+  await field('Read-only role').fill(files.role);
+  await testIt(page);
+  await expect(dialog(page).getByRole('heading', { name: 'Choose tables' })).toBeVisible(slow);
+  await looksRight(page);
+  await dialog(page).getByLabel('Name this source').fill('Exports');
+  await dialog(page).getByRole('button', { name: 'Add 2 tables' }).click();
+  await expect(page.getByText('Working', { exact: true })).toBeVisible(slow);
+  await expect(page.getByText(`s3://${files.bucket}/${files.folder}/`)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Dated copies' })).toContainText('6');
+  await looksRight(page);
+
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Change the sign-in' }).click();
+  await expect(field('Read-only role')).toHaveValue(files.role);
+  await expect(field('Address of the service')).toHaveValue('');
+  await looksRight(page);
 });

@@ -79,7 +79,7 @@ export type TableProfile = z.infer<typeof TableProfile>;
 /** What was found in a file or a database. */
 export const FileProfile = z
   .strictObject({
-    kind: z.enum(['csv', 'json', 'xlsx', 'parquet', 'postgres', 'mysql', 'sqlserver']),
+    kind: z.enum(['csv', 'json', 'xlsx', 'parquet', 'postgres', 'mysql', 'sqlserver', 's3']),
     separator: Separator.nullable(),
     encoding: Encoding.nullable(),
     // Characters that could not be read

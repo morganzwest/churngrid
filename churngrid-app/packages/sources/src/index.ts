@@ -6,6 +6,7 @@ export { Copies, type Place, partOf } from './copies.ts';
 export { guessKeys } from './keys.ts';
 export { readManifest } from './manifest.ts';
 export type { Parts, Workspace } from './parts.ts';
+export { Roles } from './roles.ts';
 export { syncDue } from './schedule.ts';
 export { LARGEST, PIECE, type UploadState, Uploads } from './uploads.ts';
 export { ask as askReader, askService, handlers, tidy } from './work.ts';

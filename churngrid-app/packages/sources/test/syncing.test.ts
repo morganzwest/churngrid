@@ -135,7 +135,7 @@ describe('a copy of a table', () => {
       [user, 'ready'],
       [user, 'used'],
     ]);
-    expect((await trail(s, who)).join()).toContain('Sign-in to the database changed');
+    expect((await trail(s, who)).join()).toContain('Sign-in changed');
     await now.run((owner) => owner.unsafe(`drop owned by ${user}; drop role ${user}`));
   });
 

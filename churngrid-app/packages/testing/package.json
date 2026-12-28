@@ -11,6 +11,7 @@
     "./workbook": "./src/workbook.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1190.0",
     "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",
     "@churngrid/egress": "workspace:*",

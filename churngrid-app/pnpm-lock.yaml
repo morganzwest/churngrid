@@ -653,6 +653,9 @@ importers:
 
   packages/testing:
     dependencies:
+      '@aws-sdk/client-s3':
+        specifier: ^3.1190.0
+        version: 3.1196.0
       '@churngrid/contract':
         specifier: workspace:*
         version: link:../contract

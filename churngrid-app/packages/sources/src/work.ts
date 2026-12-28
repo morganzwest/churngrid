@@ -27,7 +27,8 @@ import { changeOf, noted, retyped, type TableChange } from './changes.ts';
 import { type Connection, countTry, leftAlone, passFor, removeConnection } from './connections.ts';
 import { type Manifest, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
-import { CONNECT } from './problems.ts';
+import { problemOf } from './problems.ts';
+import { CannotConnect } from './roles.ts';
 import { removeUpload } from './uploads.ts';
 
 const { connections, jobs, matchCounts, nameLinks, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
@@ -101,38 +102,45 @@ const connect = (o: Parts): Handler => ({
     const id = text(refs.connection);
     const [row] = await o.db.withTenant(tenant, (tx) => tx.select().from(connections).where(eq(connections.id, id)));
     if (row?.status !== 'testing') throw new CannotDo('This connection is no longer here.');
-    const database = await passFor(o, tenant, row, work.id);
-    const { found, failed } = ConnectResult.parse(await ask(o, work, { do: 'connect', database }, work.progress));
+    const database = await passFor(o, tenant, row, work.id, true).catch(noConnection);
+    const { found, failed } = ConnectResult.parse(
+      'failed' in database ? database : await ask(o, work, { do: 'connect', database }, work.progress),
+    );
+    const problem = failed && problemOf(failed, row);
     if (found) await write(o, tenant, { kind: 'look', of: id, number: 1 }, found);
     return {
       save: async (tx) => {
         await countTry(tx, tenant, row, failed);
         const still = await tx
           .update(connections)
-          .set(found ? { status: 'ready' } : { status: 'refused', problem: about(failed ?? 'broken-off') })
+          .set(found ? { status: 'ready' } : { status: 'refused', problem })
           .where(eq(connections.id, id))
           .returning({ id: connections.id });
         if (!still[0]) return o.store.removeLooks(tenant, id);
-        if (failed)
+        if (problem)
           await append(tx, tenant, {
             type: 'source.refused',
-            text: `Connection refused: ${CONNECT[failed].title}`,
+            text: `Connection refused: ${problem.refusal.title}`,
             ref: id,
           });
       },
     };
   },
   async stopped(tx, _, _how, problem, refs) {
-    const { field, refusal } = about('broken-off');
+    const id = text(refs.connection);
+    const [row] = await tx.select().from(connections).where(eq(connections.id, id));
+    if (!row) return;
+    const { field, refusal } = problemOf('broken-off', row);
     await tx
       .update(connections)
       .set({ status: 'refused', problem: { field, refusal: problem ? { ...refusal, text: problem } : refusal } })
-      .where(eq(connections.id, text(refs.connection)));
+      .where(eq(connections.id, id));
   },
 });
-const about = (failed: ConnectProblem) => {
-  const { field, ...refusal } = CONNECT[failed];
-  return { field, refusal };
+/** When it had failed before anybody asked the reader. */
+const noConnection = (error: unknown) => {
+  if (error instanceof CannotConnect) return { failed: error.failed };
+  throw error;
 };
 
 /** Writes a file that a try before this one may have left behind. */
@@ -152,8 +160,8 @@ type Done = {
   /** Whether every row was asked for, and how many that were. */
   whole: boolean;
   asked: number;
-  /** Columns nobody has decided about. */
-  added: schema.Noted[];
+  /** Columns nobody has decided about. Nothing when no row was read, which says nothing about columns. */
+  added: schema.Noted[] | null;
 };
 type Outcome =
   | { done: Done }
@@ -257,10 +265,10 @@ const copy = (o: Parts, copied: Copied): Handler => ({
           accepted: accept[table.id] ?? [],
           change: { kind: 'look', of: id, number: i + 1 },
           progress: (percent) => work.progress((100 * i + percent) / from.tables.length),
-        });
+        }).catch(noConnection);
         if (refs.auto && 'failed' in made && PASSING.includes(made.failed)) {
           // For whoever looks at the source meanwhile, and for the end if it never works
-          const { refusal: problem } = about(made.failed);
+          const { refusal: problem } = problemOf(made.failed, connection);
           await o.db.withTenant(tenant, (tx) => tx.update(sources).set({ problem }).where(eq(sources.id, id)));
           throw new TryAgain(problem.title);
         }
@@ -278,7 +286,7 @@ const copy = (o: Parts, copied: Copied): Handler => ({
       // One table that cannot be copied means no copy at all. The last good one stays in use (FR-45)
       await o.store.removeCopy(tenant, snapshot);
       const failed = 'failed' in outcome ? outcome.failed : undefined;
-      const problem = 'refused' in outcome ? outcome.refused : about(outcome.failed).refusal;
+      const problem = 'refused' in outcome ? outcome.refused : problemOf(outcome.failed, connection).refusal;
       return {
         save: async (tx) => {
           if (connection) await countTry(tx, tenant, connection, failed);
@@ -356,11 +364,10 @@ const copy = (o: Parts, copied: Copied): Handler => ({
             ...(from.source.every !== 'hand' && !from.source.dueAt ? { dueAt: nextDue(from.source.every) } : {}),
           })
           .where(eq(sources.id, id));
-        for (const table of from.tables)
-          await tx
-            .update(sourceTables)
-            .set({ added: tables[table.id]?.added ?? [] })
-            .where(eq(sourceTables.id, table.id));
+        for (const table of from.tables) {
+          const added = tables[table.id]?.added;
+          if (added) await tx.update(sourceTables).set({ added }).where(eq(sourceTables.id, table.id));
+        }
         // It has done its work, so it does not stay for the rest of the day
         if (upload) await tx.update(uploads).set({ expiresAt: sql`now()` }).where(eq(uploads.id, upload.id));
         if (connection) {
@@ -540,7 +547,7 @@ async function copyTable(
     if (!from) throw new Error('A part is in no copy');
     return { snapshot: from, fingerprint: p.fingerprint, rows: p.rows };
   });
-  const added = noted(shape?.added ?? []);
+  const added = shape ? noted(shape.added) : null;
   const kept = columns.filter((c) => c.keep).map((c) => [c.name, c.type]);
   const fingerprint = hash([kept, parts.map((p) => p.fingerprint)]).toString('hex');
   if (a.before !== undefined && copied.parts.every((p) => p.size === null) && parts.length === last.length)

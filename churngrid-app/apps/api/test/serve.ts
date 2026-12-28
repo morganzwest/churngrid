@@ -11,11 +11,13 @@ import { Maps } from '@churngrid/maps';
 import { allWork, GoingLive, Models } from '@churngrid/models';
 import { Worker } from '@churngrid/queue';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
-import { Connections, Copies, Sources, syncDue, Uploads } from '@churngrid/sources';
+import { Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
   fillTheirs,
   QUICK,
+  ROLES,
+  startBucket,
   startDatabase,
   startEngine,
   startGuard,
@@ -35,12 +37,16 @@ import { customerPage, mailPage } from './pages.ts';
 
 const [address = '', port = '', mailPort = '', sample = ''] = process.argv.slice(2);
 const keys = makeTokenKeys();
+const bucket = await startBucket(async (id) => {
+  const found = await t.asAdmin((sql) => sql`select 1 from churngrid.organisations where id = ${id}`);
+  return found.length > 0;
+});
 /** Another system of the customer's, for webhooks to call. The guard here knows no other either. */
 const HOOKS = 'hooks.harbour.example';
 const [t, objects, reader, engine, guard, theirs, receiver] = await Promise.all([
   startDatabase(),
   startObjects(),
-  startReader(keys.publicKey),
+  startReader(keys.publicKey, bucket.certificate),
   startEngine(keys.publicKey),
   startGuard(keys.publicKey),
   startPostgres(),
@@ -57,7 +63,18 @@ const firm = sample ? await sampleDatabase(theirs) : undefined;
 if (!firm) await fillTheirs(theirs);
 /** A made-up customer's database, to connect to. The guard here knows no other address. */
 const { database, user, password, certificate } = theirs;
-const customer = { host: THEIR_HOST, port: guard.open(theirs.port), database, user, password, certificate };
+const customer = {
+  ...{ host: THEIR_HOST, port: guard.open(theirs.port), database, user, password, certificate },
+  // And a bucket of theirs at Amazon, with the role that may read it
+  files: { bucket: bucket.bucket, folder: 'exports', region: 'eu-west-2', role: ROLES.good },
+};
+guard.open(bucket.port, 443);
+await bucket.put('exports/clients.csv', 'id,name,plan,seats\nC-1,Fernhill,Basic,4\nC-2,Oakfield,Premium,12\n');
+for (const [month, rows] of Object.entries({
+  '2026-01': ['1,C-1,90', '2,C-2,300'],
+  '2026-02': ['3,C-1,90', '4,C-2,340'],
+}))
+  await bucket.put(`exports/invoices/${month}.csv`, ['number,client,amount', ...rows, ''].join('\n'));
 const vault = new Vault(new LocalKey(randomBytes(32)));
 const auth = new Auth({
   db: t.db,
@@ -90,6 +107,12 @@ const parts = {
   reader: new Inside(reader.address),
   engine: new Inside(engine.address),
   tokens: new TokenMaker(keys.privateKey),
+  // A made-up identity, and a made-up service that lends the role above
+  roles: new Roles({
+    arn: 'arn:aws:iam::111111111111:user/churngrid',
+    credentials: { accessKeyId: 'made-up', secretAccessKey: 'made-up' },
+    outside: { send: bucket.lend },
+  }),
 };
 const hooks = {
   db: t.db,

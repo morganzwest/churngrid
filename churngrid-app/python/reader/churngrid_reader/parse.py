@@ -86,7 +86,7 @@ def parse(file: BinaryIO, size: int, choices: dict[str, Any], out: Out) -> None:
         )
     start = file.read(4096)
     if not start:
-        raise RefusedError("This file is empty", "There is nothing in it to read.")
+        raise RefusedError("This file is empty", "There is nothing in it to read.", empty=True)
     if start.startswith(workbook.OLD_KIND):
         raise workbook.old_kind()
     if start.startswith(b"PK"):
@@ -139,6 +139,9 @@ def _workbook(file: BinaryIO, size: int, choices: dict[str, Any], out: Out) -> N
             continue
         if choices.get("table") not in (None, sheet.name):
             continue
+        if choices.get("first") and (found or first):
+            out.say(sheet=sheet.name, problem="Only the first sheet is read.")
+            continue
         out.say(table=sheet.name)
         try:
             notes = from_grid(book.rows(sheet, moved), out.batch, lambda: read, choices.get("heading_row"))
@@ -154,7 +157,7 @@ def _workbook(file: BinaryIO, size: int, choices: dict[str, Any], out: Out) -> N
     if not found:
         raise (
             first
-            if first and len(book.sheets) == 1
+            if first and (len(book.sheets) == 1 or choices.get("first"))
             else RefusedError("No tables were found in this workbook", "A sheet needs headings with data under them.")
         )
 
@@ -174,7 +177,7 @@ def main() -> None:
         parse(file, size, choices, out)
         out.say(finished=True)
     except RefusedError as error:
-        out.say(refused=[error.title, error.text])
+        out.say(refused=[error.title, error.text], empty=error.empty)
     except DamagedFileError:
         # The file changed after ChurnGrid kept it, which is not the fault of whoever added it
         out.say(broken="DamagedFileError")

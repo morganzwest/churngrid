@@ -307,7 +307,7 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
           ? 'It goes on once this copy is finished.'
           : status === 'changed'
             ? 'Paused until the change is settled.'
-            : 'Paused until the database can be read again. Change the sign-in, or press “Sync now” once it works.';
+            : 'Paused until it can be read again. Change the sign-in, or press “Sync now” once it works.';
   return (
     <Card title="Schedule">
       <div className="fields even">

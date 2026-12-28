@@ -78,6 +78,15 @@ export interface Known {
   database: string;
   user: string;
   authority: string;
+  region?: string;
+  folder?: string;
+}
+/** What the form for a sign-in is told before it is filled in. */
+export interface AboutSignIn {
+  addresses: string[];
+  /** Whom a role at Amazon has to trust, if this installation can borrow one. */
+  trust: { arn: string; externalId: string } | null;
+  now: Known | null;
 }
 export interface ConnectionState {
   id: string;
@@ -92,6 +101,7 @@ export const KINDS = {
   postgres: 'PostgreSQL',
   mysql: 'MySQL or MariaDB',
   sqlserver: 'SQL Server',
+  s3: 'Amazon S3 or compatible',
 } as const;
 export const EVERY = {
   hour: 'Every hour',

@@ -811,6 +811,10 @@
         "not-let-in",
         "sent-elsewhere",
         "nothing-readable",
+        "may-not-read",
+        "wrong-region",
+        "too-many-files",
+        "open-to-anyone",
         "broken-off"
       ]
     },
@@ -1001,7 +1005,8 @@
           "enum": [
             "postgres",
             "mysql",
-            "sqlserver"
+            "sqlserver",
+            "s3"
           ]
         },
         "host": {
@@ -1028,6 +1033,33 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1000
+        },
+        "bucket": {
+          "type": "object",
+          "properties": {
+            "region": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "folder": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "session": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 4000
+            }
+          },
+          "required": [
+            "region",
+            "folder",
+            "session"
+          ],
+          "additionalProperties": false
         },
         "authority": {
           "type": [
@@ -1851,7 +1883,8 @@
             "parquet",
             "postgres",
             "mysql",
-            "sqlserver"
+            "sqlserver",
+            "s3"
           ]
         },
         "separator": {

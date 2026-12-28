@@ -32,7 +32,7 @@ class Sha256 {
   }
 }
 
-/** Adds the headers that AWS asks for. Exported from the file and not from the package, so that a test can reach it. */
+/** Adds the headers that AWS asks for. */
 export async function signAws(r: {
   method?: 'GET' | 'POST';
   url: URL;

@@ -1,4 +1,4 @@
-"""What the app asks for when a source is somebody's own database: a first look, and a copy of one table."""
+"""What the app asks for when a source is somebody's own database or bucket: a first look, and a copy of one table."""
 
 import tempfile
 from collections.abc import Callable
@@ -15,6 +15,7 @@ from churngrid_contract.models import (
     TableCopyResult,
 )
 
+from . import s3
 from .comparing import Comparing
 from .connector import Column, Database, Table, look, settle
 from .copying import Copy, read_part, source_name
@@ -37,8 +38,11 @@ def connect(body: dict[str, Any], report: Report) -> dict[str, Any]:
     """Tries to sign in, and says which tables there are (FR-33)."""
     asked = ConnectRequest.model_validate(body)
     try:
-        with sign_in(asked.database, 300) as db:
-            found = {"found": look(db, asked.database.kind, report)}
+        if asked.database.bucket:
+            found = {"found": s3.look(asked.database, report)}
+        else:
+            with sign_in(asked.database, 300) as db:
+                found = {"found": look(db, asked.database.kind, report)}
     except NoConnectionError as error:
         found = {"failed": error.problem}
     return ConnectResult.model_validate(found).model_dump(exclude_unset=True)
@@ -48,8 +52,11 @@ def copy_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
     """Copies one table into parts, asking only for the rows that changed since the last copy where that is safe."""
     asked = TableCopyRequest.model_validate(body)
     try:
-        with sign_in(asked.database, 3000) as db:
-            found = _copy(db, asked, report)
+        if asked.database.bucket:
+            found = s3.copy(asked, report)
+        else:
+            with sign_in(asked.database, 3000) as db:
+                found = _copy(db, asked, report)
     except NoConnectionError as error:
         found = {"failed": error.problem}
     except RefusedError as error:
@@ -61,8 +68,11 @@ def compare_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
     """Lays the rows of a table beside those of the last copy, when its columns are not the same any more."""
     asked = TableCompareRequest.model_validate(body)
     try:
-        with sign_in(asked.database, 3000) as db:
-            found = {"found": _compare(db, asked, report)}
+        if asked.database.bucket:
+            found = {"found": s3.compare(asked, report)}
+        else:
+            with sign_in(asked.database, 3000) as db:
+                found = {"found": _compare(db, asked, report)}
     except NoConnectionError as error:
         found = {"failed": error.problem}
     except RefusedError as error:
@@ -136,7 +146,7 @@ def _copy(db: Database, asked: TableCopyRequest, report: Report) -> dict[str, An
         "whole": whole,
         "asked": notes.rows,
         "mark": {"column": changed.name, "until": latest} if changed and latest and not silent else None,
-        **({"shape": shape} if shape["added"] else {}),
+        "shape": shape,
     }
 
 

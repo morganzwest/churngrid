@@ -10,13 +10,17 @@ export { type Received, startReceiver } from './receiver.ts';
 export { startEngine, startObjects, startReader } from './services.ts';
 export { SoftKey, type SoftKeyFaults } from './soft-key.ts';
 export {
+  AMAZON,
   type AnyDatabase,
   fillTheirs,
+  ROLES,
+  startBucket,
   startGuard,
   startMysql,
   startPostgres,
   startSqlServer,
   type TestGuard,
+  type TheirBucket,
   type TheirDatabase,
 } from './theirs.ts';
 

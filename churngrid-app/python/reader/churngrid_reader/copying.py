@@ -23,13 +23,22 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .parse import LARGEST
 from .profile import COUNTED
+from .refusal import RefusedError
 from .values import dates, numbers, trim, yes_no
 
 MOST_PARTS = 256
 ROWS_IN_PART = 50_000
 ROWS_IN_GROUP = 2_000
 HELD = 256 * 1024 * 1024
+# As text, or as it is kept. About two hundred million rows of ten short columns
+LARGEST_TABLE = 20 * 1024**3
 TYPES = {"number": pa.float64(), "date": pa.date32(), "yes_no": pa.bool_()}
+
+
+def too_large() -> RefusedError:
+    return RefusedError(
+        "This table is too large", f"ChurnGrid copies up to {LARGEST_TABLE // 1024**3} GB of one table."
+    )
 
 
 def source_name(plan: ColumnPlan) -> str:
@@ -110,7 +119,11 @@ class _Scratch:
         with pa.ipc.new_stream(sink, table.schema) as stream:
             stream.write_table(table)
         locked = self._lock.encrypt(self._count.to_bytes(12), sink.getvalue().to_pybytes(), None)
-        self._where[place].append((self._count, self._file.seek(0, io.SEEK_END), len(locked)))
+        at = self._file.seek(0, io.SEEK_END)
+        # A small file can hold the same value a thousand million times
+        if at + len(locked) > LARGEST_TABLE:
+            raise too_large()
+        self._where[place].append((self._count, at, len(locked)))
         self._file.write(locked)
         self._count += 1
 

@@ -2,8 +2,10 @@
 
 
 class RefusedError(Exception):
-    def __init__(self, title: str, text: str) -> None:
+    def __init__(self, title: str, text: str, empty: bool = False) -> None:
         super().__init__(title)
+        # Nothing is wrong with the file. It holds no rows, which is no trouble when it is one of many
+        self.empty = empty
         self.title = title
         self.text = text
 
