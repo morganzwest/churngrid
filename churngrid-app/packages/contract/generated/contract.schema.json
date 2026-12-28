@@ -6575,19 +6575,12 @@
             "$ref": "#/$defs/FilePass"
           }
         },
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "records": {
+        "meant": {
           "minItems": 1,
-          "maxItems": 20000,
+          "maxItems": 200,
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4000
+            "$ref": "#/$defs/Meant"
           }
         },
         "columns": {
@@ -6610,8 +6603,7 @@
       "required": [
         "do",
         "parts",
-        "id",
-        "records",
+        "meant",
         "columns",
         "known"
       ],

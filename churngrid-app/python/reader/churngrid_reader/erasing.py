@@ -50,21 +50,20 @@ def _open(given: FilePass, columns: Iterable[str] | None = None) -> tuple[pa.Tab
 
 
 def trace(asked: TraceRequest, report: Report) -> dict[str, Any]:
-    """The values of some records in some columns, and which of the known ones any other record has too."""
-    plain = asked.model_dump(include={"id", "records", "columns"})
-    wanted = pa.array(plain["records"], pa.string())
-    columns = list(dict.fromkeys([plain["id"], *plain["columns"]]))
+    """The values of some rows in some columns, and which of the known ones any other row has too."""
+    columns = list(dict.fromkeys(asked.model_dump(include={"columns"})["columns"]))
+    fits = {name: means(*values) for name, values in _meant(asked.meant).items()}
     known = _meant(asked.known)
     rows = 0
     own: dict[str, set[str]] = {name: set() for name in columns}
     exact: dict[str, set[str]] = {name: set() for name in known}
     tidy: dict[str, set[str]] = {name: set() for name in known}
     for i, given in enumerate(asked.parts):
-        table, _, _ = _open(given, columns)
-        if plain["id"] in table.schema.names:
-            mine = pc.is_in(as_text(table[plain["id"]]), value_set=wanted)
+        table, _, _ = _open(given, dict.fromkeys([*columns, *fits]))
+        if table.num_columns:
+            mine = pa.array(rows_that_fit(table, fits))
             rows += pc.sum(mine).as_py() or 0
-            for name in table.schema.names:
+            for name in [c for c in columns if c in table.schema.names]:
                 values = as_text(table[name])
                 own[name].update(v for v in pc.unique(values.filter(mine)).to_pylist() if v)
                 has, tidied = known.get(name, (frozenset(), frozenset()))

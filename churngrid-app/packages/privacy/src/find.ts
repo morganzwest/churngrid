@@ -1,13 +1,23 @@
 import type { DataMap, Meant, Recipe, Value } from '@churngrid/contract';
 import { and, desc, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
 import { noteKey } from '@churngrid/enrich';
-import { meansOne, tableNames } from '@churngrid/maps';
+import { aboutOf, meansOne, tableNames } from '@churngrid/maps';
 import { CannotDo, type Work } from '@churngrid/queue';
 import type { WithEngine } from '@churngrid/recipes';
 import { goals, version } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { copiesOf, heldOf, partsOf, rowsIn, trace } from './files.ts';
-import { type MapOf, meantIn, meantTogether, onlyApproved, onlyIts, type Reach, reachOf } from './reach.ts';
+import {
+  type Approved,
+  lastJoins,
+  type MapOf,
+  meantIn,
+  meantTogether,
+  onlyApproved,
+  onlyIts,
+  type Reach,
+  reachOf,
+} from './reach.ts';
 import { placeOf } from './words.ts';
 
 const {
@@ -31,7 +41,12 @@ export interface Traced {
   record: string;
   /** Which IDs mean it in each question, or something that is part of it. */
   ids: Map<string, string[]>;
-  /** By table, the main one last. While that one is whole, a try that begins again finds the same. */
+  /** The same for each table that has such records. */
+  owners: Map<string, Map<string, string[]>>;
+  /**
+   * By table, each after those that were found by way of it, and so the main one last. While that one is whole, a try
+   * that begins again finds the same.
+   */
   tables: Map<string, Meant[]>;
   /** What no later copy may bring back. */
   gone: { table: string; column: string; own: boolean; exact: string[]; tidy: string[] }[];
@@ -54,18 +69,21 @@ interface Settings {
   maps: (MapOf & { map: DataMap })[];
   recipes: Recipe[];
 }
-/** Every version. A draft of a data map is nobody's decision yet, but a draft of a recipe can have asked about notes. */
-async function settingsIn(tx: Tx): Promise<Settings> {
+/**
+ * Every version, the newest first. A draft of a data map is nobody's decision yet, but a draft of a recipe can have asked
+ * about notes. What a data map says that was saved after `until` was on nobody's screen when they confirmed.
+ */
+async function settingsIn(tx: Tx, until: Date | undefined): Promise<Settings> {
   const saved = await tx
-    .select({ goal: settingVersions.goalId, kind: settingVersions.kind, body: settingVersions.body })
+    .select()
     .from(settingVersions)
-    .where(inArray(settingVersions.kind, ['map', 'recipe']));
-  const drafts = await tx
-    .select({ goal: settingDrafts.goalId, kind: settingDrafts.kind, body: settingDrafts.body })
-    .from(settingDrafts);
+    .where(inArray(settingVersions.kind, ['map', 'recipe']))
+    .orderBy(desc(settingVersions.number));
+  const seen = saved.filter((s) => s.kind === 'map' && (!until || s.createdAt <= until));
+  const drafts = await tx.select({ kind: settingDrafts.kind, body: settingDrafts.body }).from(settingDrafts);
   const all = [...saved, ...drafts];
   return {
-    maps: saved.filter((s) => s.kind === 'map').map((s) => ({ goal: s.goal, map: (s.body as { map: DataMap }).map })),
+    maps: lastJoins(seen.map((s) => ({ goal: s.goalId, map: (s.body as { map: DataMap }).map }))),
     recipes: all.filter((s) => s.kind === 'recipe').map((s) => s.body as Recipe),
   };
 }
@@ -77,22 +95,21 @@ interface Known {
   records: Set<string>;
   /** How many of them were followed. More can turn up by way of another table. */
   followed: number;
-  /** How many joins lie between it and the record. */
-  depth: number;
 }
-/** `show` is how many rows of each table are wanted as they are. `far` hears how far it is, from 0 to 1. */
+/**
+ * `show` is how many rows of each table are wanted as they are. `far` hears how far it is, from 0 to 1. `until` is when
+ * somebody confirmed what was found.
+ */
 export async function findRecord(
   o: WithEngine,
   work: Work,
   asked: { goal: string; record: string },
-  { show = 0, far = () => {} }: { show?: number; far?: (share: number) => void } = {},
+  { show = 0, far = () => {}, until }: { show?: number; far?: (share: number) => void; until?: Date } = {},
 ): Promise<Traced> {
   const { tenant } = work;
   const { record } = asked;
-  const { maps, recipes, map } = await o.db.withTenant(tenant, async (tx) => ({
-    ...(await settingsIn(tx)),
-    map: (await version(tx, asked.goal, 'map'))?.body.map,
-  }));
+  const { maps, recipes } = await o.db.withTenant(tenant, (tx) => settingsIn(tx, until));
+  const map = maps.find((m) => m.goal === asked.goal)?.map;
   if (!map) throw new CannotDo('This question has no saved data map, so nothing is known about any record.');
   const { main, id } = map;
   const copies = await copiesOf(o.db, tenant);
@@ -106,20 +123,21 @@ export async function findRecord(
   const notesOf = (table: string) => [...new Set(looks.notes.filter(([t]) => t === table).map(([, c]) => c))];
 
   const known = new Map<string, Known>();
-  const meet = (table: string, column: string, records: string[], depth: number) => {
+  const meet = (table: string, column: string, records: string[]) => {
     const key = JSON.stringify([table, column]);
-    const one = known.get(key) ?? { main: table, id: column, records: new Set(), followed: 0, depth };
+    const one = known.get(key) ?? { main: table, id: column, records: new Set(), followed: 0 };
     known.set(key, one);
     for (const r of records) one.records.add(r);
   };
-  meet(main, id, [record], 0);
+  meet(main, id, [record]);
   // Two records with one ID do not exist, however it is written
   const tables = new Map<string, Meant[]>([[main, [{ column: id, exact: [record], tidy: [] }]]]);
-  const depths = new Map([[main, 0]]);
+  /** Which tables were found by way of each. */
+  const ways = new Map<string, Set<string>>();
   const found = new Map<string, Awaited<ReturnType<typeof rowsIn>> & { all: number; now: number }>();
   const looked = new Map<string, string>();
   const gone: Traced['gone'] = [];
-  const ids = new Map<string, Set<string>>();
+  const owners = new Map<string, Map<string, string[]>>();
   const words = new Set([record]);
 
   /** Finds the rows about it in one table, and whose records they are in other questions. */
@@ -136,7 +154,7 @@ export async function findRecord(
     const files = partsOf(lists);
     const result = await rowsIn(o, work, files, {
       ...{ key: null, meant, show, notes: notesOf(table) },
-      tell: [...new Set([...others, ...(table === main ? [...namesOf(main), ...looks.companies] : [])])],
+      tell: table === main ? [...new Set([...namesOf(main), ...looks.companies])] : [],
     });
     // The parts of the newest copy, which is what people know
     const last = copies.findLast((c) => c.tables[table])?.tables[table]?.at;
@@ -148,7 +166,11 @@ export async function findRecord(
       all: count(() => true),
       now: count((i) => newest.has(JSON.stringify(files[i]?.item))),
     });
-    for (const column of others) meet(table, column, result.told.get(column) ?? [], depths.get(table) ?? 0);
+    if (others.length > 0) {
+      const traced = await trace(o, work, files, { meant, columns: [...new Set(others)] });
+      // One that rows of others have too is not only about this record
+      for (const { column, exact } of onlyIts(traced.own, traced.shared)) meet(table, column, exact);
+    }
     far(Math.min(0.9, looked.size / (reached.length + 1)));
   };
   /** Finds the tables that have rows about some records of one table. */
@@ -156,22 +178,23 @@ export async function findRecord(
     const records = [...one.records];
     one.followed = records.length;
     const reach = reachOf(one.main, one.id, maps);
-    for (const goal of reach.goals) ids.set(goal, new Set([...(ids.get(goal) ?? []), ...records]));
+    const those = owners.get(one.main) ?? new Map<string, string[]>();
+    owners.set(one.main, those);
+    for (const goal of reach.goals) those.set(goal, [...new Set([...(those.get(goal) ?? []), ...records])]);
     const traced = await trace(o, work, partsOf(await held(one.main)), {
-      id: one.id,
-      records,
-      columns: [...new Set([...namesOf(one.main), ...reach.joins.map((j) => j.main)])],
+      meant: [{ column: one.id, exact: records, tidy: [] }],
+      columns: [...new Set([one.id, ...namesOf(one.main), ...reach.joins.map((j) => j.main)])],
     });
     const others = onlyIts(traced.own, traced.shared);
     const its = [...others.filter((m) => m.column !== one.id), ownIds(others, one.id, records)];
-    const approved = await o.db.withTenant(tenant, (tx) => approvedFor(tx, reach.goals, records));
+    const approved = await o.db.withTenant(tenant, (tx) => approvedFor(tx, one, reach, records));
     for (const { name } of approved) words.add(name);
     gone.push(...goneOf(one, records, reach, its));
     for (const [table, meant] of meantIn(reach, its, approved)) {
       // Rows of the main table are only ever this one's, whatever else they have in common
       if (table === main) continue;
       tables.set(table, meantTogether(tables.get(table) ?? [], meant));
-      depths.set(table, Math.max(depths.get(table) ?? 0, one.depth + 1));
+      ways.set(one.main, (ways.get(one.main) ?? new Set()).add(table));
     }
   };
   await look(main);
@@ -182,11 +205,15 @@ export async function findRecord(
     for (const table of tables.keys()) await look(table);
   }
 
-  // Whatever was found by way of a table has to go before that table does
-  const order = [...tables].sort(([a], [b]) => Number(a === main) - Number(b === main) || at(b) - at(a));
-  function at(table: string) {
-    return depths.get(table) ?? 0;
-  }
+  const order: [string, Meant[]][] = [];
+  const walked = new Set<string>();
+  const walk = (table: string) => {
+    if (walked.has(table)) return;
+    walked.add(table);
+    for (const next of ways.get(table) ?? []) walk(next);
+    order.push([table, tables.get(table) ?? []]);
+  };
+  walk(main);
   // Also the columns that they are joined by now, whatever becomes of the data map
   for (const [table, meant] of order) for (const m of meant) if (table !== main) gone.push({ table, own: true, ...m });
   const told = (columns: string[]) => columns.flatMap((c) => found.get(main)?.told.get(c) ?? []);
@@ -196,7 +223,8 @@ export async function findRecord(
   for (const name of [...told(namesOf(main)), ...said(main, namesOf(main))]) words.add(name);
   return {
     ...{ main, id, record, tables: new Map(order), gone: once(gone), later },
-    ids: new Map([...ids].map(([goal, its]) => [goal, [...its]])),
+    owners,
+    ids: idsOf(owners),
     words: [...words],
     identifying: new Set([
       ...[...tables].flatMap(([table, meant]) => meant.map((m) => placeOf(table, m.column))),
@@ -216,6 +244,12 @@ export async function findRecord(
     ),
   };
 }
+const idsOf = (owners: Traced['owners']) => {
+  const ids = new Map<string, string[]>();
+  for (const [goal, its] of [...owners.values()].flatMap((o) => [...o]))
+    ids.set(goal, [...new Set([...(ids.get(goal) ?? []), ...its])]);
+  return ids;
+};
 const once = <T>(all: T[]): T[] => [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
 
 /** Records of the main table with exactly this name. People ask by name, and the page takes an ID (FR-152). */
@@ -255,20 +289,26 @@ function goneOf({ main, id }: Known, records: string[], reach: Reach, its: Meant
 }
 
 /**
- * Spellings that a person approved for one of these records. The last word that was saved counts: a spelling that was
- * given to somebody else since then has rows of somebody else.
+ * Spellings that a person approved for one of these records, in the columns where they did. The last word that was saved
+ * counts: a spelling that was given to somebody else since then has rows of somebody else. One that was taken back means
+ * nobody, unless it only ended because its table is no longer in the data map.
  */
-async function approvedFor(tx: Tx, goals: string[], ids: string[]): Promise<{ table: string; name: string }[]> {
+async function approvedFor(tx: Tx, { main, id }: Known, reach: Reach, ids: string[]): Promise<Approved[]> {
   const list = (values: string[]) => sql`${sql.param(values)}::text[]`;
-  const rows = await tx.execute<{ table: string; name: string; its: boolean }>(sql`
-    select distinct on (l.goal_id, l.about, l.name) l.table_id as "table", l.name,
-           coalesce(l.record = any(${list(ids)}), false) as its
-      from ${nameLinks} l
-     where l.goal_id = any(${list(goals)}) and l.since is not null and exists (
-             select 1 from ${nameLinks} m where m.goal_id = any(${list(goals)}) and m.table_id = l.table_id
-                and m.name = l.name and m.since is not null and m.record = any(${list(ids)}))
-     order by l.goal_id, l.about, l.name, (l.until is null) desc, l.decided_at desc`);
-  return onlyApproved(rows.map((r) => ({ ...r })));
+  const last = [];
+  for (const { goal, table, column, now } of reach.names) {
+    const rows = await tx.execute<{ name: string; its: boolean; ended: boolean }>(sql`
+      select distinct on (l.name) l.name, l.until is not null as ended,
+             coalesce(l.record = any(${list(ids)}), false) as its
+        from ${nameLinks} l
+       where l.goal_id = ${goal} and l.about = ${aboutOf({ main, id }, { table, column })} and l.since is not null
+         and exists (
+               select 1 from ${nameLinks} m where m.goal_id = any(${list(reach.goals)}) and m.table_id = l.table_id
+                  and m.name = l.name and m.since is not null and m.record = any(${list(ids)}))
+       order by l.name, l.since desc`);
+    for (const { name, its, ended } of rows) if (!(ended && now)) last.push({ table, column, name, its });
+  }
+  return onlyApproved(last);
 }
 
 /** What a person sees before anybody confirms: what will go, and what will stay unless they do something about it. */

@@ -1,4 +1,5 @@
 export { Change } from './change.ts';
+export { aboutOf } from './counts.ts';
 export { type JoinCount, type MapPage, Maps } from './maps.ts';
 export { linksIn, type NameCounts, type NameRow, type NameState, namesFingerprint } from './names.ts';
 export { Records } from './records.ts';

@@ -104,8 +104,8 @@ export async function eraseKept(tx: Tx, record: Pick<Traced, 'ids' | 'words' | '
   return went;
 }
 
-/** The links by name, and what each data map was saved with. They come last, because they say whose rows are whose. */
-export async function eraseLinks(tx: Tx, { ids }: Pick<Traced, 'ids'>): Promise<void> {
+/** The links by name of some records, and what each data map was saved with. */
+export async function eraseLinks(tx: Tx, ids: Traced['ids']): Promise<void> {
   for (const [goal, its] of ids) {
     const { count } = await tx.delete(nameLinks).where(and(eq(nameLinks.goalId, goal), inArray(nameLinks.record, its)));
     // Others may have gone long ago, with the source that they were about
@@ -202,11 +202,18 @@ export async function eraseRest(tx: Tx, request: string, record: Traced): Promis
     if (without(note, words) !== note)
       await tx
         .update(jobs)
-        .set({ refs: { ...(refs as object), note: without(note, words) } })
+        .set({ refs: { ...(refs as object), note: without(note, words).slice(0, LONGEST) } })
         .where(eq(jobs.id, id));
   }
-  // Whoever looked at it before, or asked for a copy of everything about it
+  // Whoever looked at it before, or asked for a copy of everything about it, by its ID or by its name
+  const typed = [...every, ...words].map((w) => w.toLowerCase());
   await tx
     .delete(recordRequests)
-    .where(and(inArray(recordRequests.recordId, every), isNull(recordRequests.number), ne(recordRequests.id, request)));
+    .where(
+      and(
+        sql`lower(${recordRequests.recordId}) = any(${list(typed)})`,
+        isNull(recordRequests.number),
+        ne(recordRequests.id, request),
+      ),
+    );
 }

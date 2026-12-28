@@ -25,7 +25,8 @@ export const whatOf = (map: DataMap, join: Join | null) =>
       : ['main', map.main, map.id, map.outcome.kind === 'yes_no' ? map.outcome.column : null],
   );
 /** What a decision about a name was made for. It has nothing to say about other IDs, or about names in another column. */
-export const aboutOf = (map: DataMap, join: Join) => hash([map.main, map.id, join.table, join.column]);
+export const aboutOf = (map: Pick<DataMap, 'main' | 'id'>, join: Pick<Join, 'table' | 'column'>) =>
+  hash([map.main, map.id, join.table, join.column]);
 /** What a table could not be joined to. After a new copy, or with another ID, somebody may well try again. */
 export const refusalOf = (map: DataMap, main: Copied, table: Copied): string =>
   hash([map.main, map.id, map.name, main.fingerprint, table.id, table.fingerprint]).toString('hex');

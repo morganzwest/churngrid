@@ -6,7 +6,9 @@ const first = {
   records: { scores: 3, single: 1 },
   runs: { files: 2 },
   batches: { together: 1 },
-  versions: { sets: 1, versions: [{ goal: 'a', number: 1 }] },
+  'dataset one': 3,
+  'dataset two': 0,
+  versions: { versions: [{ goal: 'a', number: 1 }] },
 };
 
 it('adds up what each part did', () => {
@@ -20,7 +22,8 @@ it('counts what an earlier try did, and each version once', () => {
   const second = {
     'table clients': { rows: 1, copies: 3 },
     records: { scores: 0, single: 0 },
-    versions: { sets: 0, versions: [{ goal: 'a', number: 1 }] },
+    'dataset one': 0,
+    versions: { versions: [{ goal: 'a', number: 1 }] },
   };
   expect(tally(before, second)).toEqual({ ...before, rows: 5, tables: 2, copies: 3 });
   expect(tally(before, {})).toEqual(before);

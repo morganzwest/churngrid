@@ -10,21 +10,40 @@ export interface Reach {
   goals: string[];
   /** Where other tables have a value of the main table in a column of theirs. */
   joins: { table: string; column: string; main: string }[];
-  /** Where a person approves which spelling is which record. */
-  names: { table: string; column: string }[];
+  /** Where a person approves which spelling is which record. `now` is for those of the newest map. */
+  names: { goal: string; table: string; column: string; now: boolean }[];
 }
 
 /**
- * Everywhere that rows about a record can be, over every version of every map (FR-153). A join
- * that is switched off counts too: its rows are about the record all the same.
+ * Each table is joined as the newest map that joins it says (FR-153). One that a map has dropped still has rows about the
+ * record. One that was joined in the wrong way, until somebody put it right, has rows about others. The newest come first.
  */
+export function lastJoins<T extends MapOf>(maps: T[]): T[] {
+  const last = new Map<string, T>();
+  return maps.map((m) => {
+    const joins = m.map.joins.filter(({ table }) => {
+      const key = JSON.stringify([m.goal, m.map.main, table]);
+      if (!last.has(key)) last.set(key, m);
+      return last.get(key) === m;
+    });
+    return { ...m, map: { ...m.map, joins } };
+  });
+}
+
+/** Everywhere that rows about a record can be. A join that is switched off counts too: its rows are about it all the same. */
 export function reachOf(main: string, id: string, maps: MapOf[]): Reach {
   const about = maps.filter(({ map }) => map.main === main && map.id === id);
   const joins = about.flatMap(({ map }) => map.joins);
+  const names = about.flatMap((m) => {
+    const now = maps.find(({ goal }) => goal === m.goal) === m;
+    return m.map.joins
+      .filter((j) => j.by === 'name')
+      .map(({ table, column }) => ({ goal: m.goal, table, column, now }));
+  });
   return {
     goals: [...new Set(about.map((m) => m.goal))],
     joins: once(joins.filter((j) => j.by === 'id').map(({ table, column, main }) => ({ table, column, main }))),
-    names: once(joins.filter((j) => j.by === 'name').map(({ table, column }) => ({ table, column }))),
+    names: once(names),
   };
 }
 const once = <T>(all: T[]): T[] => [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
@@ -41,11 +60,17 @@ export function onlyIts(own: Meant[], shared: Meant[]): Meant[] {
   });
 }
 
+/** A spelling in one column that a person said is the record. */
+export interface Approved {
+  table: string;
+  column: string;
+  name: string;
+}
 /** What means the record in each table that is joined to the main one. `approved` are spellings that a person linked. */
 export function meantIn(
   reach: Pick<Reach, 'joins' | 'names'>,
   its: Meant[],
-  approved: { table: string; name: string }[],
+  approved: Approved[],
 ): Map<string, Meant[]> {
   const found = new Map<string, Meant[]>();
   const add = (table: string, column: string, exact: string[], tidy: string[]) => {
@@ -60,7 +85,7 @@ export function meantIn(
     add(
       table,
       column,
-      approved.filter((a) => a.table === table).map((a) => a.name),
+      approved.filter((a) => a.table === table && a.column === column).map((a) => a.name),
       [],
     );
   return found;
@@ -78,8 +103,8 @@ export const meantTogether = (...all: Meant[][]): Meant[] => {
   });
 };
 /** Without a spelling that means somebody else, or nobody, in another question about the same records. */
-export function onlyApproved(last: { table: string; name: string; its: boolean }[]): { table: string; name: string }[] {
-  const key = ({ table, name }: { table: string; name: string }) => JSON.stringify([table, name]);
+export function onlyApproved(last: (Approved & { its: boolean })[]): Approved[] {
+  const key = ({ table, column, name }: Approved) => JSON.stringify([table, column, name]);
   const others = new Set(last.filter((l) => !l.its).map(key));
-  return last.filter((l) => l.its && !others.has(key(l))).map(({ table, name }) => ({ table, name }));
+  return last.filter((l) => l.its && !others.has(key(l))).map(({ table, column, name }) => ({ table, column, name }));
 }

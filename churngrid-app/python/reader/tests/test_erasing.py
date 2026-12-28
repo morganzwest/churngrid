@@ -70,9 +70,8 @@ class Files:
             {
                 "do": "trace",
                 "parts": [self.pass_to(name) for name in self.sizes],
-                "id": "client_id",
-                "records": list(records),
-                "columns": ["account", "company", "not here"],
+                "meant": [meant("client_id", *records)],
+                "columns": ["client_id", "account", "company", "not here"],
                 "known": known or [],
             },
             lambda _: None,
@@ -136,7 +135,7 @@ def test_only_looking_changes_nothing(storage) -> None:  # noqa: F811
     assert files.files["/a"] == before
 
 
-def test_each_different_row_is_shown_once_and_says_when_there_are_more(storage) -> None:  # noqa: F811
+def test_each_different_row_is_shown_once_and_says_when_there_are_more(storage, monkeypatch) -> None:  # noqa: F811
     mine = pa.table({"who": ["HB-1042"] * 4, "hours": [1.0, 1.0, 2.0, 3.0]})
     files = Files(storage, old=mine.slice(0, 2), new=mine)
     who = [meant("who", "HB-1042")]
@@ -144,6 +143,10 @@ def test_each_different_row_is_shown_once_and_says_when_there_are_more(storage) 
     assert ([s["row"]["hours"] for s in every["shown"]], every["cut"]) == ([1.0, 2.0, 3.0], False)
     some = files.erase(["old", "new"], who, look=True, show=2)
     assert (len(some["shown"]), some["cut"]) == (2, True)
+    # All of it crosses in one line, which has a largest size
+    monkeypatch.setattr("churngrid_reader.erasing.MOST_SHOWN", 40)
+    least = files.erase(["old", "new"], who, look=True, show=5)
+    assert (len(least["shown"]), least["cut"]) == (1, True)
 
 
 def test_a_note_comes_back_as_the_fingerprint_its_answer_is_kept_under(storage) -> None:  # noqa: F811

@@ -1361,10 +1361,6 @@ class ToldColumn(Message):
     values: Annotated[list[str], Field(max_length=20000)]
 
 
-class Record2(RootModel[str]):
-    root: Annotated[str, Field(max_length=4000, min_length=1)]
-
-
 class Column5(RootModel[str]):
     root: Annotated[str, Field(max_length=80, min_length=1)]
 
@@ -1375,8 +1371,7 @@ class TraceRequest(Message):
     )
     do: Literal["trace"]
     parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
-    id: Annotated[str, Field(max_length=80, min_length=1)]
-    records: Annotated[list[Record2], Field(max_length=20000, min_length=1)]
+    meant: Annotated[list[Meant], Field(max_length=200, min_length=1)]
     columns: Annotated[list[Column5], Field(max_length=200)]
     known: Annotated[list[Meant], Field(max_length=200)]
 

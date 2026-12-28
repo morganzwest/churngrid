@@ -1,20 +1,26 @@
 /** What a night of clearing leaves, and an erasure by way of names. No version is trained here, so nobody is scored. */
-import { newId } from '@churngrid/contract';
+import { type DataMap, type Join, newId } from '@churngrid/contract';
 import { eq, schema } from '@churngrid/db';
 import { append, check, read } from '@churngrid/ledger';
+import { aboutOf } from '@churngrid/maps';
 import { CannotDo, enqueue } from '@churngrid/queue';
+import { firstQuestion, save } from '@churngrid/settings';
 import { ageTrail, makeMember } from '@churngrid/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { COLUMNS, calls, clients, csv, startMaps } from '../../maps/test/start.ts';
 import { twoRuns } from '../../scores/test/runs.ts';
 import { looked, send, settled, somebody, type Workspace } from '../../sources/test/start.ts';
 import { clearDue, STANDARD } from '../src/index.ts';
+import { eraseKept, eraseRest } from '../src/rows.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
 
 const {
+  companyAnswers,
+  hubspotCalls,
   jobs,
   ledgerEntries,
+  modelVersions,
   nameLinks,
   notifications,
   privacyRules,
@@ -40,6 +46,15 @@ afterAll(async () => {
 const inside = <T>(who: Workspace, work: Parameters<typeof a.s.t.db.withTenant<T>>[1]) =>
   a.s.t.db.withTenant(who, work);
 const CALLS = ['Call Date', 'Company', 'Line'];
+/** Storage fails once, at the first list of parts that this is true of. */
+function failAt(which: (table: string) => boolean) {
+  const write = a.s.store.write.bind(a.s.store);
+  const spy = vi.spyOn(a.s.store, 'write').mockImplementation((to, item, ...more) => {
+    if (item.kind !== 'manifest' || !which(item.table)) return write(to, item, ...more);
+    spy.mockRestore();
+    throw new CannotDo('Storage did not answer.');
+  });
+}
 
 describe('erasing by way of names', () => {
   let who: Workspace;
@@ -91,12 +106,7 @@ describe('erasing by way of names', () => {
       ],
       versions: [],
     });
-    const write = a.s.store.write.bind(a.s.store);
-    const spy = vi.spyOn(a.s.store, 'write').mockImplementation((to, item, ...more) => {
-      if (item.kind !== 'manifest') return write(to, item, ...more);
-      spy.mockRestore();
-      throw new CannotDo('Storage did not answer.');
-    });
+    failAt(() => true);
     await p.privacy.confirm(who, { id: request.id, typed: 'C-1059' });
     expect(await p.ended(who, request.id)).toMatchObject({
       ...{ state: 'failed', record: 'C-1059', counts: null, problem: 'Storage did not answer.' },
@@ -152,6 +162,140 @@ describe('erasing by way of names', () => {
     // What was confirmed stays in the list, whoever asks
     await inside(who, (tx) => tx.delete(recordRequests));
     expect((await p.privacy.page(who)).erasures.map((e) => e.name)).toEqual(['ERA-002', 'ERA-001']);
+  });
+});
+
+describe('erasing by way of several questions', () => {
+  let who: Workspace;
+  let goals: { clients: string; again: string; contracts: string; groups: string };
+  let table: { clients: string; contracts: string; tickets: string; calls: string };
+  const n = (of: string, count: number) => `${of}-${String(count).padStart(2, '0')}`;
+  const HEAD = {
+    clients: ['Client ID', 'Billing Group', 'Company Name'],
+    contracts: ['Contract', 'Client', 'Title'],
+    tickets: ['Ticket', 'Contract', 'Agent', 'Client'],
+    calls: ['Call', 'Firm'],
+  };
+  // C-01 shares its billing group with C-02 and its name with C-03, and K-01 and K-02 are its contracts
+  const twelve = Array.from({ length: 12 }, (_, i) => i + 1);
+  const people = twelve.map((i) => [n('C', i), n('G', Math.max(i, 2)), i === 3 ? 'Quillon Ltd' : `Firm ${i} Ltd`]);
+  if (people[0]) people[0][2] = 'Quillon Ltd';
+  const rows = {
+    clients: people,
+    contracts: twelve.map((i) => [n('K', i), n('C', Math.max(1, i - 1)), `Line ${i}`]),
+    tickets: [
+      // Only its contract says that this one is about C-01
+      [n('T', 1), n('K', 1), n('C', 2), ''],
+      // C-01 is the number of who answered it, which an older map took for the client
+      [n('T', 2), n('K', 5), n('C', 1), n('C', 4)],
+      [n('T', 3), n('K', 2), n('C', 3), n('C', 1)],
+      ...twelve.slice(3).map((i) => [n('T', i), n('K', i), n('C', 9), n('C', i - 1)]),
+    ],
+    calls: [['1', 'The Vexley line'], ...twelve.slice(1).map((i) => [String(i), `Line ${i}`])],
+  };
+  const map = (main: string, id: string, name: string, joins: Partial<Join>[]): DataMap => ({
+    ...{ main, id, name, owner: null, start: null, term: null, money: null },
+    ...{ outcome: { kind: 'date', column: id, at: null }, columns: [{ name: id, use: 'role' }] },
+    joins: joins.map((j) => ({ table: '', by: 'id', column: '', main: id, date: null, single: false, on: true, ...j })),
+  });
+  const saved = (goal: string, map: DataMap) =>
+    inside(who, (tx) => save(tx, who, goal, 'map', { body: { map, names: null }, note: 'Joined' }));
+  const byAgent = () =>
+    map(table.clients, 'Client ID', 'Company Name', [
+      { table: table.contracts, column: 'Client' },
+      { table: table.tickets, column: 'Agent' },
+    ]);
+
+  it('finds what belongs to it by way of its contracts, and nothing by what others have too', async () => {
+    who = await somebody(a.s.t.db);
+    const add = async (name: keyof typeof rows) => (await a.add(who, name, HEAD[name], rows[name])).table;
+    table = {
+      ...{ clients: await add('clients'), contracts: await add('contracts') },
+      ...{ tickets: await add('tickets'), calls: await add('calls') },
+    };
+    const first = () => inside(who, (tx) => firstQuestion(tx, who));
+    goals = { clients: await first(), again: await first(), contracts: await first(), groups: await first() };
+    await saved(goals.clients, byAgent());
+    const right = byAgent();
+    for (const j of right.joins) if (j.table === table.tickets) j.column = 'Client';
+    await saved(goals.clients, right);
+    await saved(goals.again, map(table.clients, 'Client ID', 'Company Name', []));
+    await saved(goals.groups, map(table.clients, 'Billing Group', 'Company Name', []));
+    const called = { table: table.calls, by: 'name', column: 'Firm', main: 'Title' } as const;
+    await saved(
+      goals.contracts,
+      map(table.contracts, 'Contract', 'Title', [{ table: table.tickets, column: 'Contract' }, called]),
+    );
+    const { orgId, workspaceId } = who;
+    await inside(who, (tx) =>
+      tx.insert(nameLinks).values({
+        ...{ orgId, workspaceId, goalId: goals.contracts, mainId: table.contracts, tableId: table.calls },
+        about: aboutOf({ main: table.contracts, id: 'Contract' }, called),
+        ...{ name: 'The Vexley line', record: 'K-01', person: who.actor.id, since: 1 },
+      }),
+    );
+
+    const twice = await p.found(who, goals.clients, 'Quillon Ltd');
+    expect(twice).toMatchObject({ state: 'failed', problem: expect.stringContaining('C-01, C-03') });
+    const { found } = await p.found(who, goals.clients, 'C-01');
+    expect(found?.tables.map(({ name, rows, by }) => ({ name, rows, by: [...by].sort() }))).toEqual(
+      expect.arrayContaining([
+        { name: 'clients', rows: 1, by: ['Client ID'] },
+        { name: 'contracts', rows: 2, by: ['Client'] },
+        { name: 'tickets', rows: 2, by: ['Client', 'Contract'] },
+        { name: 'calls', rows: 1, by: ['Firm'] },
+      ]),
+    );
+    expect(found?.tables).toHaveLength(4);
+  }, 60_000);
+
+  it('goes on after a failure with what was confirmed, and forgets the names of the contracts too', async () => {
+    const { id } = await p.found(who, goals.clients, 'C-01');
+    failAt((of) => of === table.clients);
+    await p.privacy.confirm(who, { id, typed: 'C-01' });
+    expect(await p.ended(who, id)).toMatchObject({ state: 'failed' });
+    await expect(p.privacy.look(who, { goal: goals.again, record: 'C-01', kind: 'erasure' })).rejects.toThrow(
+      'did not finish',
+    );
+    // Nobody has read what this one would take
+    await saved(goals.clients, byAgent());
+    await p.privacy.again(who, id);
+    expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 6, tables: 4 } });
+    expect(await places(a.s, who, ['K-01', 'K-02', 'T-01', 'T-03', 'Vexley'])).toEqual([]);
+    expect(await inside(who, (tx) => tx.$count(nameLinks))).toBe(0);
+    // Its number as somebody who answers tickets is not about the client
+    const left = await places(a.s, who, ['C-01']);
+    expect(left.filter((place) => !place.includes(table.tickets))).toEqual(['ledger_entries']);
+    expect((await places(a.s, who, ['T-02'])).join()).toContain(table.tickets);
+    for (const other of ['C-02', 'G-02', 'C-03'])
+      expect((await places(a.s, who, [other])).join()).toContain('snapshots/');
+  }, 60_000);
+});
+
+describe('what others have answered', () => {
+  it('goes by the number of the company however it is written, and by the ID that HubSpot has', async () => {
+    const who = await somebody(a.s.t.db);
+    const goal = await inside(who, (tx) => firstQuestion(tx, who));
+    const { orgId, workspaceId } = who;
+    const call = { orgId, workspaceId, portalId: 20270040, goalId: goal, record: 'companies' } as const;
+    await inside(who, async (tx) => {
+      const answers = ['01234567', '07654321'].map((number) => ({
+        ...{ orgId, workspaceId, number, answer: { found: false } as never, againAt: new Date() },
+      }));
+      await tx.insert(companyAnswers).values(answers);
+      await tx.insert(hubspotCalls).values([
+        { ...call, callbackId: 'one', objectId: '301' },
+        { ...call, callbackId: 'two', recordId: '301' },
+        { ...call, callbackId: 'three', objectId: '302' },
+      ]);
+    });
+    const ids = new Map([[goal, ['301']]]);
+    const none = { gone: [], notes: [], later: [], name: null, owners: new Map(), rows: new Map() };
+    const record = { ...none, ids, main: '', id: '', record: '301', words: ['301'], identifying: new Set<string>() };
+    await p.keeper.withTenant(who, (tx) => eraseKept(tx, record));
+    await inside(who, (tx) => eraseRest(tx, 'none', { ...record, companies: ['1234567'], tables: new Map() }));
+    expect((await inside(who, (tx) => tx.select().from(companyAnswers))).map((c) => c.number)).toEqual(['07654321']);
+    expect((await inside(who, (tx) => tx.select().from(hubspotCalls))).map((c) => c.callbackId)).toEqual(['three']);
   });
 });
 
@@ -222,6 +366,28 @@ describe('a night of clearing', () => {
     expect(await cleared(who, new Date())).toMatchObject({ entries: 0 });
     expect(await texts()).toHaveLength(4);
     expect((await texts())[0]).toBe('The audit trail was not shortened, because entry 3 does not fit');
+  });
+  it('says every day that a live version should have been replaced', async () => {
+    const { who } = await twoRuns(a.s.t.db);
+    const user = await makeMember(a.s.t, who.orgId, 'admin');
+    await a.s.t.asAdmin(
+      (admin) => admin`update churngrid.model_versions set replace_by = now() where org_id = ${who.orgId}`,
+    );
+    const told = async () =>
+      (await inside(who, (tx) => tx.select().from(notifications).where(eq(notifications.userId, user)))).map((n) => [
+        n.kind,
+        n.overAt !== null,
+      ]);
+    await cleared(who, later(1));
+    expect(await told()).toEqual([['model.overdue', false]]);
+    await cleared(who, later(2));
+    expect((await told()).sort()).toEqual([
+      ['model.overdue', false],
+      ['model.overdue', true],
+    ]);
+    await inside(who, (tx) => tx.update(modelVersions).set({ stage: 'retired' }));
+    await cleared(who, later(3));
+    expect(await told()).toHaveLength(2);
   });
   it('goes to every workspace once a day, and takes the times that were set for it', async () => {
     const who = await somebody(a.s.t.db);

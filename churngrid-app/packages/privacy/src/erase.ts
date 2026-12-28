@@ -64,22 +64,25 @@ export const look = (o: WithKeeper): Handler => ({
     };
     work.progress(5, 'Looking through every copy');
     const its = (await by(asked.recordId)) ?? (await byName());
+    // Not thrown, because a job keeps its problem for good, and this one can have IDs in it
+    if (typeof its === 'string')
+      return {
+        save: async (tx) => {
+          await ended(tx, work.refs, its);
+        },
+      };
     async function byName() {
       const ids = await idsNamed(o, work, { goal: asked.goalId, name: asked.recordId });
       const { question } = await o.db.withTenant(tenant, (tx) => goal(tx, asked.goalId));
       if (ids.length > 1)
-        throw new CannotDo(
-          `More than one ${question.noun} has this name. Type the ID of the one you mean: ${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ' and others' : ''}.`.slice(
-            0,
-            500,
-          ),
+        return `More than one ${question.noun} has this name. Type the ID of the one you mean: ${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ' and others' : ''}.`.slice(
+          0,
+          500,
         );
-      const one = ids[0] && (await by(ids[0]));
-      if (!one)
-        throw new CannotDo(
-          `No ${question.noun} here has this as its ID or its name, exactly as written. There can still be rows about them in a table that writes the name in another way. Find the ID in your own system, and try again with that.`,
-        );
-      return one;
+      return (
+        (ids[0] && (await by(ids[0]))) ||
+        `No ${question.noun} here has this as its ID or its name, exactly as written. There can still be rows about them in a table that writes the name in another way. Find the ID in your own system, and try again with that.`
+      );
     }
     const { traced, found } = its;
     if (asked.kind === 'export')
@@ -147,18 +150,18 @@ export function tally(before: Counts | null, stages: Record<string, unknown>): C
   all.scores += (went?.scores ?? 0) + (went?.single ?? 0);
   all.runs += its<{ files: number }>('runs')?.files ?? 0;
   all.batches += its<{ together: number }>('batches')?.together ?? 0;
+  all.datasets += Object.entries(stages).filter(([name, erased]) => name.startsWith(DATASET) && erased !== 0).length;
   const learned = its<Learned>('versions');
-  all.datasets += learned?.sets ?? 0;
   const known = new Set(all.versions.map((v) => `${v.goal} ${v.number}`));
   all.versions.push(...(learned?.versions ?? []).filter((v) => !known.has(`${v.goal} ${v.number}`)));
   return all;
 }
 const TABLE = 'table ';
+const DATASET = 'dataset ';
 
 /**
  * Takes one record out of everything (FR-153). Any part can be done again after it has stopped half way. The tables come
- * last, and the main one last of all, because they say what everything else is searched for. Links by name come after
- * them, for the same reason.
+ * last, and the main one last of all, because they say what everything else is searched for.
  */
 export const erase = (o: WithKeeper): Handler => ({
   async run(work) {
@@ -168,7 +171,8 @@ export const erase = (o: WithKeeper): Handler => ({
     work.progress(2, 'Looking for every row');
     await sweep(o, tenant);
     await forgetLooks(o, tenant);
-    const record = await findRecord(o, work, { goal: asked.goalId, record: asked.recordId });
+    const seen = asked.confirmedAt ? { until: asked.confirmedAt } : {};
+    const record = await findRecord(o, work, { goal: asked.goalId, record: asked.recordId }, seen);
     const stages: Record<string, unknown> = {};
     const part: Work['stage'] = async (name, run, save) => {
       const value = await work.stage(name, run, save);
@@ -191,7 +195,7 @@ export const erase = (o: WithKeeper): Handler => ({
     );
     // Other questions can be about some of its rows, which are only known while the tables are whole
     work.progress(10, 'Erasing it from what versions learned from');
-    await eraseDatasets(o, work, record);
+    await eraseDatasets(o, work, record, part);
     work.progress(20, 'Erasing it from the scoring runs');
     await part('batches', async () => {
       const its = await batchesWith(o, work, record);
@@ -202,12 +206,13 @@ export const erase = (o: WithKeeper): Handler => ({
     const tables = [...record.tables];
     for (const [i, [table, meant]] of tables.entries()) {
       work.progress(40 + (55 * i) / tables.length, 'Writing the copies again');
-      await part(`${TABLE}${table}`, () => eraseTable(o, work, asked.id, table, meant));
+      await part(`${TABLE}${table}`, async () => {
+        // The rows under these names are gone already, and once this table is, nobody knows any more whose they were
+        const its = record.owners.get(table);
+        if (its) await o.keeper.withTenant(tenant, (tx) => eraseLinks(tx, its));
+        return eraseTable(o, work, asked.id, table, meant);
+      });
     }
-    await part('links', async () => {
-      await o.keeper.withTenant(tenant, (tx) => eraseLinks(tx, record));
-      return {};
-    });
     const counts = tally(asked.counts as Counts | null, stages);
     return {
       save: async (tx) => {
@@ -274,10 +279,10 @@ async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> {
   }
 }
 
-async function eraseDatasets(o: WithKeeper, work: Work, record: Traced): Promise<void> {
+async function eraseDatasets(o: WithKeeper, work: Work, record: Traced, part: Work['stage']): Promise<void> {
   for (const [goal, ids] of record.ids)
     for (const { dataset, result } of await versionsOf(o, work.tenant, goal))
-      await work.stage(`dataset ${dataset}`, async () => {
+      await part(`${DATASET}${dataset}`, async () => {
         const before = result as { rows: number; fingerprint: string };
         const { erased, ...now } = await eraseDataset(o, work, dataset, ids);
         if (now.fingerprint !== before.fingerprint)
@@ -304,7 +309,6 @@ async function markVersions(o: WithKeeper, work: Work, record: Traced) {
         .where(and(inArray(modelVersions.id, ids), isNull(modelVersions.replaceBy))),
     );
   return {
-    sets: new Set(learned.map((v) => v.dataset)).size,
     versions: learned.map(({ goalId, number }) => ({ goal: goalId, number })),
   };
 }

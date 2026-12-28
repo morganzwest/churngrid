@@ -131,12 +131,18 @@ it('gives a copy of everything about a client', async () => {
       },
     ],
   });
+  const files = async () => (await places(a.s, who, gone.words)).filter((place) => place.startsWith('exports/'));
+  expect(await files()).toHaveLength(1);
+  await p.privacy.close(who, id);
+  expect(await files()).toEqual([]);
 });
 
 it('leaves nothing but the ID in the audit trail', async () => {
   const { who, goal } = made;
   const before = await a.scores.overview(who);
   const { id } = await p.found(who, goal, gone.id);
+  // Whatever arrives after the search goes too
+  await put(gone.id);
   await p.privacy.confirm(who, { id, typed: ` ${gone.id} ` });
   expect(await p.ended(who, id)).toMatchObject({
     ...{ state: 'done', name: 'ERA-001', record: null, found: null, problem: null },

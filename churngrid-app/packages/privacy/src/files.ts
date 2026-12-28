@@ -85,12 +85,12 @@ export function partsOf(held: Held[]): Kept[] {
   return [...all.values()];
 }
 
-/** The values of some records in some columns of their table, and which of them any other record has as well. */
+/** The values of some rows in some columns of their table, and which of them any other row has as well. */
 export async function trace(
   o: WithEngine,
   work: Work,
   files: Kept[],
-  asked: Pick<TraceRequest, 'id' | 'records' | 'columns'>,
+  asked: Pick<TraceRequest, 'meant' | 'columns'>,
 ): Promise<{ rows: number; own: Meant[]; shared: Meant[] }> {
   const once = async (known: Meant[]) => {
     const all: TraceResult[] = [];

@@ -2,7 +2,7 @@ import { erasureName, Fault, KEEP_LIMITS, newId } from '@churngrid/contract';
 import { and, type Db, desc, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { cancel, enqueue, job } from '@churngrid/queue';
-import { goal, goals } from '@churngrid/settings';
+import { goal, goals, live } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { rulesOf } from './clear.ts';
@@ -126,7 +126,7 @@ export class Privacy {
       });
     return this.#o.db.withTenant(tenant, async (tx) => {
       const question = await goal(tx, form.goal);
-      await nobodyIsAtIt(tx, question.id, record);
+      await nobodyIsAtIt(tx, question.id, record, 'record');
       const id = newId('recordRequest');
       const { orgId, workspaceId, actor } = tenant;
       const jobId = await enqueue(tx, tenant, { kind: LOOK, refs: { request: id } });
@@ -164,7 +164,7 @@ export class Privacy {
         throw new Fault('the-form-has-problems', 'Some of this needs changing.', {
           errors: [{ field: 'typed', message: 'This is not the ID. Type it exactly as it is above.' }],
         });
-      await nobodyIsAtIt(tx, row.goalId, row.recordId);
+      await nobodyIsAtIt(tx, row.goalId, row.recordId, 'typed');
       // One after the other, so that no two have the same number
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`erasures ${tenant.workspaceId}`}, 0))`);
       const [last] = await tx
@@ -224,26 +224,35 @@ export class Privacy {
   }
 }
 
-/** One that stopped half way goes on where it was, and not beside itself. */
-async function nobodyIsAtIt(tx: Tx, goalId: string, record: string): Promise<void> {
-  const [same] = await tx
+/**
+ * One that stopped half way goes on where it was, and not beside itself. Another question can be about the same records.
+ * `field` is where the person is told.
+ */
+async function nobodyIsAtIt(tx: Tx, goalId: string, record: string, field: 'record' | 'typed'): Promise<void> {
+  const about = async (goal: string) => {
+    const map = (await live(tx, goal, 'map'))?.body.map;
+    return map ? `${map.main} ${map.id}` : goal;
+  };
+  const open = await tx
     .select()
     .from(recordRequests)
     .where(
       and(
-        eq(recordRequests.goalId, goalId),
         eq(recordRequests.recordId, record),
         isNotNull(recordRequests.number),
         inArray(recordRequests.state, ['waiting', 'failed']),
       ),
     );
+  const mine = await about(goalId);
+  let same: Request | undefined;
+  for (const one of open) if ((await about(one.goalId)) === mine) same = one;
   if (!same) return;
   const name = erasureName(same.number);
   const message =
     same.state === 'waiting'
       ? `This one is being erased already. See ${name} below.`
       : `${name} is about this one and did not finish. Press “Try again” there.`;
-  throw new Fault('the-form-has-problems', message, { errors: [{ field: 'record', message }] });
+  throw new Fault('the-form-has-problems', message, { errors: [{ field, message }] });
 }
 async function start(
   tx: Tx,

@@ -32,16 +32,16 @@ export const Meant = z
 export type Meant = z.infer<typeof Meant>;
 
 /**
- * Which values of a table mean some of its records: one, or all that belong to one of another table. Asked twice: first for its values, and then, with those, for the ones
- * that any other record has too. Nothing is ever matched by a value that is shared.
+ * What some rows of a table have in some of its columns. Asked twice: first for their values, and then, with those, for
+ * the ones that any other row has too. Nothing is ever matched by a value that is shared.
  */
 export const TraceRequest = z
   .strictObject({
     do: z.literal('trace'),
     parts: z.array(FilePass).min(1).max(MOST_FILES),
-    id: ColumnName,
-    records: z.array(Text).min(1).max(MOST_VALUES),
-    // The name, and whichever columns other tables are joined by
+    // A row is one of them when any of these fits
+    meant: z.array(Meant).min(1).max(200),
+    // The ID, the name, and whichever columns other tables are joined by
     columns: z.array(ColumnName).max(200),
     known: z.array(Meant).max(200),
   })
