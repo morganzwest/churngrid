@@ -865,7 +865,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `name_links` | Matches by name: the main table, ID, joined table and column it was decided for, exact spelling, record ID or "not a match", who, when, and the map versions it belongs to |
 | `sources`, `source_tables`, `schema_versions` | Where data comes from, and its shapes |
 | `snapshots` | Copies: source, number, rows, fingerprint, address in storage, shape |
-| `record_changes` | Records sent through the API since the last copy |
+| `record_changes` | Records sent through the API since the last copy: only the values that were sent. The next copy deletes them |
 | `datasets` | Address, fingerprint, rows, outcomes, and the versions used |
 | `model_versions` | Number, method, stage, results, bundle address and fingerprint, dataset, engine version |
 | `data_checks` | What was last found when the data was checked for a question |
@@ -983,6 +983,14 @@ Many records are sent together as lines of JSON (`application/x-ndjson`), one re
 ```
 
 Here every record needs an ID, and an ID can come only once. A line with a problem is listed with it, and the others are scored. If no line can be used, the whole request is refused with the problems of the first few. The answers are kept for 7 days, and none of them counts as the latest score of a record. Ten batches can wait in one workspace, and 500 are kept. They are scored with the version that is live when their turn comes.
+
+What has changed since the last copy can be sent for one record of a question's main table, by the names of its columns:
+
+```json
+{"record": {"monthly_fee": 1450, "support_plan": "Premium"}}
+```
+
+Columns that are left out stay as they are, and `null` says that a value is not known. It counts at once when a known record is scored by its ID, and for everyone in the next scoring run, where new records are scored too. The copies themselves never change (FR-44), and training never uses what was sent, because no copy could show it later. The source has the last word: a copy that is asked for later replaces everything sent before it, so the source has to be changed as well. Up to 5,000 records can wait for the next copy of a table. Rows of other tables come with their source.
 
 The latest score of a record has this shape too. When it comes from a scoring run, `run_id` names the run, `score_id` is null and `took_ms` is left out. Values that somebody sent about a record are scored and kept, but they only count as its latest score while ChurnGrid knows nothing else about it.
 
@@ -1212,8 +1220,8 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 - **FR-152** **Export.** Everything held about one record: rows, related rows, scores, reasons and actions, as JSON.
 - **FR-153** **Erasure.** Someone types the ID to confirm. ChurnGrid then:
   1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased";
-  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, names in actions, its links by name in every map version, kept Jev answers and lookups, and kept answers to HubSpot;
-  3. adds a keyed hash of its ID to a blocked list, so that the next sync does not bring it back;
+  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, names in actions, its links by name in every map version, kept Jev answers and lookups, kept answers to HubSpot, and what other systems sent about it since the last copy;
+  3. adds a keyed hash of its ID to a blocked list, so that neither the next sync nor another system brings it back;
   4. lists the versions that learned from it;
   5. records the request with a reference and counts, and no name.
 
