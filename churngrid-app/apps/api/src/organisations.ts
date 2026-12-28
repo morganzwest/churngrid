@@ -21,6 +21,7 @@ import { maps } from './maps.ts';
 import { models } from './models.ts';
 import { recipes } from './recipes.ts';
 import { inside, nothing, type Route, route, text } from './route.ts';
+import { scores } from './scores.ts';
 
 const id = z.strictObject({ id: text });
 
@@ -403,4 +404,5 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(webhooks),
   ...inWorkspace(recipes),
   ...inWorkspace(models),
+  ...inWorkspace(scores),
 };

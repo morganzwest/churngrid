@@ -1,7 +1,7 @@
 /** Runs what waits in the queue, and what the installation does by the clock. */
 import { anchorAll } from '@churngrid/ledger';
-import { allWork } from '@churngrid/models';
 import { Worker } from '@churngrid/queue';
+import { allWork, scoreDue } from '@churngrid/scores';
 import { syncDue, tidy } from '@churngrid/sources';
 import { sendDue, tidy as tidyWebhooks } from '@churngrid/webhooks';
 import { makeParts, readSettings } from './settings.ts';
@@ -32,6 +32,7 @@ const worker = new Worker({
           },
         }
       : {}),
+    'score-everyone': { everySeconds: 900, run: () => scoreDue(db) },
     'send-webhooks': {
       everySeconds: 2,
       run: (signal) => sendDue({ db, vault, outside: parts.hooksOutside, log: say }, signal),

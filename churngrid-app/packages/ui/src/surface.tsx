@@ -62,7 +62,14 @@ export function Badge(props: {
 
 const ICONS = { ok: CircleCheck, warn: TriangleAlert, bad: CircleAlert, info: Info, acc: Info };
 /** Says what happened and what to do about it. */
-export function Message(props: { tone: Tone; title?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+export function Message(props: {
+  tone: Tone;
+  title?: ReactNode;
+  children?: ReactNode;
+  /** What does not fit in a line of text, such as how far something has got. */
+  below?: ReactNode;
+  actions?: ReactNode;
+}) {
   const Icon = ICONS[props.tone];
   return (
     <div className={`box ${props.tone}`} role={props.tone === 'bad' ? 'alert' : undefined}>
@@ -73,6 +80,7 @@ export function Message(props: { tone: Tone; title?: ReactNode; children?: React
           {props.title && ' '}
           {props.children}
         </p>
+        {props.below}
       </div>
       {props.actions}
     </div>

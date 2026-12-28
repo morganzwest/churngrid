@@ -113,10 +113,21 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 
 1. Press "Put live" on version 1. It says what it replaces and asks why. A few words are enough, and they are kept with the version for everyone to read.
 2. Switch a step of the recipe off, save it, and train version 2. Put it live: before you agree, it shows how both did in their tests. Then open version 1 and press "Go back to this".
-3. In **Versions**, everything that was live is under "Going live", with who, when and why. Switch on "A second person has to approve each version", and ask to put version 2 live. It waits, and you cannot approve it yourself. Step 11 invites somebody who can.
+3. In **Versions**, everything that was live is under "Going live", with who, when and why. Switch on "A second person has to approve each version", and ask to put version 2 live. It waits, and you cannot approve it yourself. Step 12 invites somebody who can.
 4. Switch that off again. It asks for a code from your authenticator app, unless you gave one a moment ago, so that nobody at an open screen can do it.
 
-## 9. Files with something wrong
+## 9. See who to contact first
+
+1. Open **Overview**. Everyone was scored when you put a version live, and are scored again after each sync, once a day, and with "Score everyone now". Check that:
+   - The heading says how many clients are at high risk. "Contact first" ranks them by what could be lost, so a large client with a smaller chance can come before a small one.
+   - There is one square for each client. Point at one, or press Tab and then the arrow keys, and sort them by manager.
+2. Open the first client. "Why" lists what moved the score. The points add up from the starting point to the chance. Under "Source data" and "Related rows" you see what the files say, so compare them with the reasons.
+3. Replace a file, as in step 4. The page says that everyone is being scored, and you see the scores of before until it is done. "Stop" leaves those scores as they are.
+4. In **Clients**, search, filter and sort. **Scoring runs** has every run, and the scores of each as a file for a spreadsheet.
+
+**Try to break it:** press "Score everyone now" twice, or open a client and then look for it in the audit trail. Opening one is written down, because the page shows everything about them.
+
+## 10. Files with something wrong
 
 Use the third folder. ChurnGrid should say what is wrong in words you would send to a colleague.
 
@@ -128,7 +139,7 @@ Use the third folder. ChurnGrid should say what is wrong in words you would send
 
 Then try files of your own making: a photo renamed to `.csv`, an empty file, a workbook with ten sheets. Closing the page in the middle of a large upload should also be harmless: choose the same file again and it carries on.
 
-## 10. Connect a database
+## 11. Connect a database
 
 1. Open the firm's database page. In ChurnGrid, "Add a source", then "PostgreSQL". Copy the host, port, database, user and password across, and press "Test and list tables".
 2. It refuses, because nobody it knows has signed the certificate. Copy the certificate into the field that has opened, and test again.
@@ -143,33 +154,33 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 "MySQL or MariaDB", "SQL Server" and "Amazon S3 or compatible" are there too, but the made-up firm has nothing there. To try one, use one of your own that has an address on the internet and TLS. SQL Server has to be 2016 or later, or Azure SQL. For a bucket at Amazon the form asks for an access key, unless the installation has an identity of its own there in `CHURNGRID_AWS_ACCESS`. Then it asks for a role.
 
-## 11. Invite somebody
+## 12. Invite somebody
 
 1. In Team, invite `Tom Ashdown`, `tom@harbour.example`, as a Viewer. The email appears on the emails page.
 2. Open its link in a **private window**, or you will still be Marta. Choose a password and add a second entry to your authenticator app.
-3. Tom can look at things and change nothing, the data map included. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once. As an Analyst, Tom can approve the version you asked for in step 8, or refuse it with a reason.
+3. Tom can look at things and change nothing, the data map included. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once. As an Analyst, Tom can approve the version you asked for in step 8, or refuse it with a reason. Once Tom approves, everyone is scored with it. Open a client: from another day on, it says that the version has changed and compares no reasons, because two versions cannot be compared fairly.
 4. Try to leave as Marta. An organisation always keeps one Owner.
 
-## 12. Connect another system
+## 13. Connect another system
 
 1. In Developers, create a key called `CRM nightly job` that can score a record. Copy the command it shows into a terminal (Git Bash on Windows). The answer says what the key can do. The Guide tab has the same call in Python and JavaScript, and "Try it" sends it from the page.
 2. Point at the key and press "Replace". Both keys work now, and the old one says when it ends. Revoke the old one, and the command from step 1 is refused at once.
 3. In the Webhooks tab, add `https://hooks.harbour.example:8443/churngrid` for "A source changes shape". It stands for the firm's own system, on your computer. Copy the secret, then point at the webhook and press "Send a test": you see all of what was sent, and what came back.
-4. Rename a column of the database as in step 10, sync, and open "Calls". The change is there a few seconds later.
+4. Rename a column of the database as in step 11, sync, and open "Calls". The change is there a few seconds later.
 
 **Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address (the answer names the address it came from), or a webhook to `https://192.168.1.20/`, which is in a private network.
 
-## 13. Read the audit trail
+## 14. Read the audit trail
 
 Everything above is in it. Search, use the Filter button, and open an entry. "Check the chain" works out every fingerprint again, and "Download" gives you the same entries as a file. The second tab has sign-ins and team changes.
 
-## 14. Your account and the look of it
+## 15. Your account and the look of it
 
 Click the person at the top right. Change the colours, see where you are signed in, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
 
 ## What is not there yet
 
-- **Scores**, and everything around them: the risk of each client, reasons, reports, actions, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
+- **Scoring one client at once**, a new one or a "what if", and what follows from scores: actions, the forecast, reports, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
 - **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
 - **Your own time zone.** "02:00" is UK time for everybody.
 - **HubSpot**, scores for other systems, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.

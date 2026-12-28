@@ -4,6 +4,7 @@ import { ColumnType } from './reading.ts';
 import { DataMap, Fact, OneRecord, Prepared, Recipe, TableCopies } from './recipe.ts';
 
 /** Training, scoring and watching (sections 8 and 9 of the plan). Nothing here holds a row to learn from. */
+const TableId = TableCopies.shape.table;
 const count = z.int().min(0);
 const Chance = z.number().min(0).max(1);
 const FactKey = z.string().min(1).max(200);
@@ -162,7 +163,7 @@ export type TrainResult = z.infer<typeof TrainResult>;
 /** A table as it is, with none of its rows. */
 export const TableShape = z
   .strictObject({
-    table: TableCopies.shape.table,
+    table: TableId,
     name: Label,
     columns: z
       .array(z.strictObject({ name: z.string().min(1).max(80), type: ColumnType }))
@@ -234,12 +235,39 @@ export const ScoreAnswer = z
 export type ScoreAnswer = z.infer<typeof ScoreAnswer>;
 
 /**
+ * The rows of one table. Column 0 of `columns` is called `c0` in the file, and so on. The file of the main table has one
+ * row for each record, and `told_0` says whether the rows of the first joined table can be told for it (FR-118).
+ * It is null for one with no ID of its own in that table.
+ */
+export const RowsKept = z
+  .strictObject({
+    table: TableId,
+    columns: z.array(z.string().min(1).max(80)).min(1).max(200),
+    // For `first` and `until` of `OneRecord`. Null for a table without dates
+    first: Day.nullable(),
+    until: Day.nullable(),
+    rows: count,
+    size: count,
+  })
+  .meta({ id: 'RowsKept' });
+export type RowsKept = z.infer<typeof RowsKept>;
+
+/**
  * Everybody who has not left. The file is Parquet with one row for each record, sorted by `record_id`: `name`, `owner`,
  * `money`, `term`, `probability`, `within_30` and so on for each window learned, and for the fact at place 0 of `facts`
  * its `value_0` and its push `points_0`, in points out of 100, and so on.
+ *
+ * `rows` is for the newest rows of the main table and of each joined one, with the `record_id` they belong to and sorted
+ * by it, so that one record can be shown or scored again by itself. All of the tables, or none when nobody wants them.
  */
 export const ScoreManyRequest = z
-  .strictObject({ do: z.literal('score'), bundle: Bundle, prepared: Prepared, results: FilePass })
+  .strictObject({
+    do: z.literal('score'),
+    bundle: Bundle,
+    prepared: Prepared,
+    results: FilePass,
+    rows: z.array(z.strictObject({ table: TableId, file: FilePass }).meta({ id: 'RowsFile' })).max(51),
+  })
   .meta({ id: 'ScoreManyRequest' });
 export type ScoreManyRequest = z.infer<typeof ScoreManyRequest>;
 
@@ -251,6 +279,8 @@ export const ScoreManyResult = z
     facts: z.array(Fact).max(1000),
     windows: z.array(Window).max(4),
     results: z.strictObject({ fingerprint: Fingerprint, size: count }),
+    // The main table first. Only the tables that the facts are worked out from
+    rows: z.array(RowsKept).max(51),
   })
   .meta({ id: 'ScoreManyResult' });
 export type ScoreManyResult = z.infer<typeof ScoreManyResult>;

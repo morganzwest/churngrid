@@ -1,5 +1,6 @@
 import {
   type ColumnPlan,
+  type Fact,
   FIRST_ROLES,
   type FileChoices,
   type KeyDays,
@@ -7,11 +8,25 @@ import {
   type Mark,
   type Refusal,
   ROLES,
+  type RowsKept,
   SIGN_INS,
+  type TableShape,
+  type Value,
   type WebhookEvent,
 } from '@churngrid/contract';
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, customType, integer, jsonb, pgSchema, smallint, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  customType,
+  doublePrecision,
+  integer,
+  jsonb,
+  pgSchema,
+  smallint,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
 
 /** The tables as TypeScript sees them. The SQL in ../migrations is what makes them. A test keeps the two the same. */
 export const churngrid = pgSchema('churngrid');
@@ -496,4 +511,51 @@ export const promotions = churngrid.table('promotions', {
   decidedBy: text('decided_by'),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   refusal: text('refusal'),
+});
+
+export const WHY = ['live', 'sync', 'schedule', 'hand'] as const;
+export const runs = churngrid.table('runs', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  versionId: text('version_id').notNull(),
+  at: when('at').defaultNow(),
+  why: text('why', { enum: WHY }).notNull(),
+  person: text('person').notNull(),
+  day: text('day').notNull(),
+  copied: text('copied').notNull(),
+  horizon: integer('horizon').notNull(),
+  high: doublePrecision('high').notNull(),
+  medium: doublePrecision('medium').notNull(),
+  records: integer('records').notNull(),
+  highRecords: integer('high_records').notNull(),
+  mediumRecords: integer('medium_records').notNull(),
+  value: doublePrecision('value'),
+  unvalued: integer('unvalued').notNull(),
+  startingPoint: doublePrecision('starting_point').notNull(),
+  facts: jsonb('facts').$type<Fact[]>().notNull(),
+  windows: jsonb('windows').$type<number[]>().notNull(),
+  results: jsonb('results').$type<{ fingerprint: string; size: number }>().notNull(),
+  rows: jsonb('rows').$type<RowsKept[]>(),
+  tables: jsonb('tables').$type<TableShape[]>().notNull(),
+  before: text('before'),
+});
+/** The place of the fact in the run, its value, and its push in points. */
+export type ShortReason = [number, Value, number];
+export const scores = churngrid.table('scores', {
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  runId: text('run_id').notNull(),
+  at: when('at'),
+  recordId: text('record_id').notNull(),
+  name: text('name'),
+  owner: text('owner'),
+  rank: integer('rank').notNull(),
+  chance: doublePrecision('chance').notNull(),
+  soon: doublePrecision('soon'),
+  was: doublePrecision('was'),
+  money: doublePrecision('money'),
+  term: doublePrecision('term'),
+  value: doublePrecision('value'),
+  reasons: jsonb('reasons').$type<ShortReason[]>().notNull(),
 });

@@ -3,7 +3,7 @@ import { Checked, DatasetResult, Fingerprint, idOf, Method, TrainResult } from '
 import { and, desc, eq, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { CannotDo, enqueue, type Handler, NotYet, type Work } from '@churngrid/queue';
-import { gathered, prepared, allWork as recipeWork, type WithEngine } from '@churngrid/recipes';
+import { type Copied, gathered, prepared, allWork as recipeWork, type WithEngine } from '@churngrid/recipes';
 import { version } from '@churngrid/settings';
 import { askService, type Parts, type Workspace } from '@churngrid/sources';
 import { z } from 'zod';
@@ -223,8 +223,8 @@ const ask = (
 ) => askService(o.engine, o.tokens, work, { for: 'engine', kind }, input, progress);
 
 /** Everything the worker can do. */
-export const allWork = (o: WithEngine): Record<string, Handler> => ({
-  ...recipeWork(o),
+export const allWork = (o: WithEngine, next?: Copied): Record<string, Handler> => ({
+  ...recipeWork(o, next),
   [CHECK]: check(o),
   [TRAIN]: train(o),
 });

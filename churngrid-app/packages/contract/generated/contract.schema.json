@@ -3561,6 +3561,77 @@
       ],
       "additionalProperties": false
     },
+    "RowsFile": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string",
+          "pattern": "^tbl_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "file": {
+          "$ref": "#/$defs/FilePass"
+        }
+      },
+      "required": [
+        "table",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "RowsKept": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string",
+          "pattern": "^tbl_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "columns": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "first": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "until": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "table",
+        "columns",
+        "first",
+        "until",
+        "rows",
+        "size"
+      ],
+      "additionalProperties": false
+    },
     "RunChecked": {
       "type": "object",
       "properties": {
@@ -3640,13 +3711,21 @@
         },
         "results": {
           "$ref": "#/$defs/FilePass"
+        },
+        "rows": {
+          "maxItems": 51,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowsFile"
+          }
         }
       },
       "required": [
         "do",
         "bundle",
         "prepared",
-        "results"
+        "results",
+        "rows"
       ],
       "additionalProperties": false
     },
@@ -3717,6 +3796,13 @@
             "size"
           ],
           "additionalProperties": false
+        },
+        "rows": {
+          "maxItems": 51,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowsKept"
+          }
         }
       },
       "required": [
@@ -3725,7 +3811,8 @@
         "starting_point",
         "facts",
         "windows",
-        "results"
+        "results",
+        "rows"
       ],
       "additionalProperties": false
     },

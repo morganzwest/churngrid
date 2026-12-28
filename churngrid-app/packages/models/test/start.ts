@@ -5,8 +5,9 @@ import type { Workspace } from '../../sources/test/start.ts';
 import { allWork, Models, type TrainPage } from '../src/index.ts';
 import { clients, HEAD } from './clients.ts';
 
-export async function startModels() {
-  const a = await startRecipes(allWork);
+/** `work` is for a package that can do more. */
+export async function startModels(work = allWork) {
+  const a = await startRecipes(work);
   const models = new Models(a.s.parts);
 
   /** The page once the steps fit the data map and the data has been checked. */

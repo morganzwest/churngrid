@@ -232,6 +232,9 @@ importers:
       '@churngrid/recipes':
         specifier: workspace:*
         version: link:../../packages/recipes
+      '@churngrid/scores':
+        specifier: workspace:*
+        version: link:../../packages/scores
       '@churngrid/sources':
         specifier: workspace:*
         version: link:../../packages/sources
@@ -563,6 +566,49 @@ importers:
       '@churngrid/testing':
         specifier: workspace:*
         version: link:../testing
+
+  packages/scores:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+      '@churngrid/maps':
+        specifier: workspace:*
+        version: link:../maps
+      '@churngrid/models':
+        specifier: workspace:*
+        version: link:../models
+      '@churngrid/queue':
+        specifier: workspace:*
+        version: link:../queue
+      '@churngrid/recipes':
+        specifier: workspace:*
+        version: link:../recipes
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
+      '@churngrid/sources':
+        specifier: workspace:*
+        version: link:../sources
+      '@churngrid/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@churngrid/webhooks':
+        specifier: workspace:*
+        version: link:../webhooks
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@churngrid/egress':
+        specifier: workspace:*
+        version: link:../egress
 
   packages/settings:
     dependencies:

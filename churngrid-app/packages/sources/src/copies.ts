@@ -1,7 +1,7 @@
 import { crc32, zstdDecompressSync } from 'node:zlib';
 import { MOST_PARTS, type Value } from '@churngrid/contract';
 import type { Tenant } from '@churngrid/db';
-import type { Store } from '@churngrid/storage';
+import type { Item, Store } from '@churngrid/storage';
 import { type FileMetaData, parquetMetadataAsync, parquetReadObjects } from 'hyparquet';
 
 export type Row = Record<string, Value>;
@@ -72,6 +72,29 @@ export class Copies {
     for (const part of place.parts.keys()) yield* await this.#read(tenant, place, part, Infinity, columns);
   }
 
+  /** What a scoring run wrote about one record: its answer, or with a table the rows that belong to it. */
+  async ofRun(tenant: Required<Tenant>, of: { run: string; table?: string }, record: string, most = 1): Promise<Row[]> {
+    const out: Row[] = [];
+    for await (const rows of this.#rowsOf(
+      tenant,
+      { kind: 'run', ...of },
+      { only: { key: 'record_id', wanted: record } },
+    ))
+      for (const row of rows) {
+        out.push(row);
+        if (out.length >= most) return out;
+      }
+    return out;
+  }
+
+  /**
+   * All answers of a run, some thousands at a time and in the order of their IDs. Nothing about the file is remembered,
+   * because a run that is tried again writes another one in its place.
+   */
+  allOfRun(tenant: Required<Tenant>, run: string, columns?: string[]): AsyncGenerator<Row[]> {
+    return this.#rowsOf(tenant, { kind: 'run', run }, { columns, passing: true });
+  }
+
   async #read(
     tenant: Required<Tenant>,
     place: Place,
@@ -82,15 +105,34 @@ export class Copies {
   ): Promise<Row[]> {
     const snapshot = place.parts[part]?.snapshot;
     if (!snapshot) return [];
-    const name = `${tenant.orgId}/${tenant.workspaceId}/${snapshot}/${place.table}/${part}`;
-    const file = await this.#file(tenant, name, { kind: 'snapshot', snapshot, table: place.table, part });
     const out: Row[] = [];
+    const item: Item = { kind: 'snapshot', snapshot, table: place.table, part };
+    for await (const rows of this.#rowsOf(tenant, item, { columns, only }))
+      for (const row of rows) {
+        out.push(row);
+        if (out.length >= most) return out;
+      }
+    return out;
+  }
+
+  /** `passing` is for whoever reads the whole of it once, so nothing of it is kept in memory. */
+  async *#rowsOf(
+    tenant: Required<Tenant>,
+    item: Item,
+    options: { columns?: string[] | undefined; only?: { key: string; wanted: string } | undefined; passing?: boolean },
+  ): AsyncGenerator<Row[]> {
+    const { columns, only, passing } = options;
+    const name = `${tenant.orgId}/${tenant.workspaceId}/${JSON.stringify(item)}`;
+    const file = await (passing
+      ? this.#file(tenant, item)
+      : this.#keep(this.#open, name, () => this.#file(tenant, item)));
     let rowStart = 0;
     for (const [number, group] of file.meta.row_groups.entries()) {
       const rowEnd = rowStart + Number(group.num_rows);
       if (!only || mayHold(group, only.key, only.wanted)) {
         const { from, to } = extent(group);
-        const bytes = await this.#group(`${name}/${number}`, () => file.read(from, to));
+        const read = () => file.read(from, to);
+        const bytes = await (passing ? read() : this.#group(`${name}/${number}`, read));
         const found = await parquetReadObjects({
           file: { byteLength: to, slice: (start, end) => bytes.slice(start - from, (end ?? to) - from) },
           metadata: file.meta,
@@ -103,33 +145,26 @@ export class Copies {
           },
           ...(columns ? { columns } : {}),
         });
-        for (const row of found) {
-          if (only && row[only.key] !== only.wanted) continue;
-          out.push(plain(row));
-          if (out.length >= most) return out;
-        }
+        yield found.filter((row) => !only || row[only.key] === only.wanted).map(plain);
       }
       rowStart = rowEnd;
     }
-    return out;
   }
 
   /** What a reader needs before the rows: the key of the file and the list of its groups. */
-  #file(tenant: Tenant, name: string, item: Parameters<Store['open']>[1]): Promise<Open> {
-    return this.#keep(this.#open, name, async () => {
-      const { size, read } = await this.#store.open(tenant, item);
-      const end = await read(Math.max(0, size - END), Math.min(size, END));
-      const from = size - end.length;
-      const slice = async (start: number, stop = size) =>
-        exact(start >= from ? end.subarray(start - from, stop - from) : await read(start, stop - start));
-      const meta = await parquetMetadataAsync({ byteLength: size, slice }, { initialFetchSize: Math.min(size, END) });
-      return {
-        bytes: end.length,
-        until: Date.now() + FIVE_MINUTES,
-        meta,
-        read: async (start: number, stop: number) => exact(await read(start, stop - start)),
-      };
-    });
+  async #file(tenant: Tenant, item: Item): Promise<Open> {
+    const { size, read } = await this.#store.open(tenant, item);
+    const end = await read(Math.max(0, size - END), Math.min(size, END));
+    const from = size - end.length;
+    const slice = async (start: number, stop = size) =>
+      exact(start >= from ? end.subarray(start - from, stop - from) : await read(start, stop - start));
+    const meta = await parquetMetadataAsync({ byteLength: size, slice }, { initialFetchSize: Math.min(size, END) });
+    return {
+      bytes: end.length,
+      until: Date.now() + FIVE_MINUTES,
+      meta,
+      read: async (start: number, stop: number) => exact(await read(start, stop - start)),
+    };
   }
 
   async #group(name: string, read: () => Promise<ArrayBuffer>): Promise<ArrayBuffer> {

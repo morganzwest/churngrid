@@ -30,7 +30,7 @@ import {
   readHeader,
   unlock,
 } from './format.ts';
-import { copyFolder, folderOf, type Item, looksFolder, pathOf } from './path.ts';
+import { copyFolder, folderOf, type Item, looksFolder, pathOf, runFolder } from './path.ts';
 
 export { LockedAnchors } from './anchors.ts';
 export { connectStorage } from './connect.ts';
@@ -296,6 +296,11 @@ export class Store {
   /** What was found in an upload or a database. It quotes a few rows of it. */
   async removeLooks(tenant: Tenant, of: string): Promise<void> {
     await this.#removeAll(looksFolder(tenant, of), false);
+  }
+
+  /** Whatever a scoring run has written. */
+  async removeRun(tenant: Tenant, run: string): Promise<void> {
+    await this.#removeAll(runFolder(tenant, run), false);
   }
 
   /** Every file of a workspace. Gives back how many there were. */

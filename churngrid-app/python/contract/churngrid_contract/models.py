@@ -722,6 +722,30 @@ class Refusal(Message):
     text: Annotated[str, Field(max_length=400, min_length=1)]
 
 
+class RowsFile(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    file: FilePass
+
+
+class Column1(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class RowsKept(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    columns: Annotated[list[Column1], Field(max_length=200, min_length=1)]
+    first: date_aliased | None
+    until: date_aliased | None
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    size: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
 class RunChecked(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -753,6 +777,7 @@ class ScoreManyResult(Message):
     facts: Annotated[list[Fact], Field(max_length=1000)]
     windows: Annotated[list[Literal[30, 60, 90, 180]], Field(max_length=4)]
     results: Results
+    rows: Annotated[list[RowsKept], Field(max_length=51)]
 
 
 class MoveItem(Message):
@@ -775,7 +800,7 @@ class Repeat(Message):
     rows: Annotated[int, Field(ge=2, le=9007199254740991)]
 
 
-class Column1(Message):
+class Column2(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
@@ -1001,7 +1026,7 @@ class StepTrend(Message):
     days: Annotated[int, Field(ge=1, le=730)]
 
 
-class Column2(Message):
+class Column3(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
@@ -1023,7 +1048,7 @@ class TableCopies(Message):
     )
     table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
     name: Annotated[str, Field(max_length=200, min_length=1)]
-    columns: Annotated[list[Column2], Field(max_length=200, min_length=1)]
+    columns: Annotated[list[Column3], Field(max_length=200, min_length=1)]
     copies: Annotated[list[Copy], Field(max_length=36, min_length=1)]
 
 
@@ -1057,7 +1082,7 @@ class TableShape(Message):
     )
     table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
     name: Annotated[str, Field(max_length=200, min_length=1)]
-    columns: Annotated[list[Column2], Field(max_length=200, min_length=1)]
+    columns: Annotated[list[Column3], Field(max_length=200, min_length=1)]
 
 
 class Tenth(Message):
@@ -1743,7 +1768,7 @@ class Shown(Message):
     changes: Annotated[list[Change] | None, Field(max_length=1000)] = None
     offered: Annotated[list[Change] | None, Field(max_length=100)] = None
     repeats: Annotated[list[Repeat] | None, Field(max_length=100)] = None
-    columns: Annotated[list[Column1] | None, Field(max_length=1000)] = None
+    columns: Annotated[list[Column2] | None, Field(max_length=1000)] = None
     join: Join1 | None = None
     facts: Annotated[list[Fact] | None, Field(max_length=10)] = None
     rows: Annotated[list[PreparedRow] | None, Field(max_length=10)] = None
@@ -1825,6 +1850,7 @@ class ScoreManyRequest(Message):
     bundle: Bundle
     prepared: Prepared
     results: FilePass
+    rows: Annotated[list[RowsFile], Field(max_length=51)]
 
 
 class ShowRequest(Message):

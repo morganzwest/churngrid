@@ -28,11 +28,14 @@ import {
   Pager,
   Pick,
   Progress,
+  Ramp,
   Reasons,
   SearchBox,
   Segmented,
   Shell,
   Slider,
+  type Square,
+  Squares,
   Strip,
   Suggest,
   Switcher,
@@ -91,6 +94,12 @@ const CLIENTS = Array.from({ length: 137 }, (_, i) => ({
 }));
 const pounds = (value: number) => `£${Math.round(value).toLocaleString('en-GB')}`;
 const percent = (value: number) => `${Math.round(value * 100)}%`;
+const SQUARES: Square[] = Array.from({ length: 180 }, (_, i) => ({
+  id: `C-${1001 + i}`,
+  name: `${NAMES[i % NAMES.length]} ${i + 1}`,
+  heat: i < 6 ? 4 : i < 20 ? 3 : i < 48 ? 2 : i < 90 ? 1 : 0,
+  lines: [`£${(9100 - i * 37).toLocaleString('en-GB')} at risk`],
+}));
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
 const REQUEST = `curl https://api.churngrid.example/v1/goals/leaving/scores \\
   -H "Authorization: Bearer $CHURNGRID_KEY" \\
@@ -436,6 +445,16 @@ export function Screen() {
               ),
             },
             {
+              id: 'squares',
+              title: 'One for each',
+              content: (
+                <div className="stack">
+                  <Squares label="Made-up clients" items={SQUARES} onOpen={(id) => say(`Opened ${id}`)} />
+                  <Ramp steps={['Under 10%', '10%', '20%, medium', '40%, high', '64% or more']} />
+                </div>
+              ),
+            },
+            {
               id: 'why',
               title: 'Reasons',
               content: (
@@ -446,7 +465,7 @@ export function Screen() {
                     { name: 'Support tickets', value: '1', points: -2.2 },
                     { name: 'Years as a client', value: '6 years', points: -6.7 },
                   ]}
-                  footnote="Points add up from the average of 11.4% to this score of 30.0%. Red raises the risk, blue lowers it."
+                  footnote="Points add up from a starting point of 11.4% to this score of 30.0%. Red raises the risk, blue lowers it."
                 />
               ),
             },

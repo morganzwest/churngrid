@@ -7,9 +7,11 @@ import {
   Check,
   Chip,
   Code,
+  Company,
   Compass,
   Dashboard,
   Database,
+  History,
   Key,
   Ledger,
   Link as LinkIcon,
@@ -90,7 +92,13 @@ export function Inside({ children }: { children: ReactNode }) {
         link={Link}
         current={path}
         groups={[
-          { title: 'Work', places: [{ title: 'Overview', href: `${at}/overview`, icon: Dashboard }] },
+          {
+            title: 'Work',
+            places: [
+              { title: 'Overview', href: `${at}/overview`, icon: Dashboard },
+              { title: 'Clients', href: `${at}/clients`, icon: Company },
+            ],
+          },
           {
             title: 'Data',
             places: [
@@ -104,6 +112,7 @@ export function Inside({ children }: { children: ReactNode }) {
             places: [
               { title: 'Train', href: `${at}/train`, icon: Chip },
               { title: 'Versions', href: `${at}/versions`, icon: Branch },
+              { title: 'Scoring runs', href: `${at}/runs`, icon: History },
             ],
           },
           { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: Ledger }] },

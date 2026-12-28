@@ -4,6 +4,7 @@ import type { Keys } from '@churngrid/keys';
 import type { Maps } from '@churngrid/maps';
 import type { GoingLive, Models } from '@churngrid/models';
 import type { Recipes } from '@churngrid/recipes';
+import type { Scores } from '@churngrid/scores';
 import type { Connections, Sources, Uploads } from '@churngrid/sources';
 import type { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
@@ -17,6 +18,7 @@ export interface Services {
   goingLive: GoingLive;
   models: Models;
   recipes: Recipes;
+  scores: Scores;
   sources: Sources;
   uploads: Uploads;
   webhooks: Webhooks;

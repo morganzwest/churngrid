@@ -15,6 +15,7 @@
     "@churngrid/queue": "workspace:*",
     "@churngrid/models": "workspace:*",
     "@churngrid/recipes": "workspace:*",
+    "@churngrid/scores": "workspace:*",
     "@churngrid/sources": "workspace:*",
     "@churngrid/storage": "workspace:*",
     "@churngrid/tokens": "workspace:*",

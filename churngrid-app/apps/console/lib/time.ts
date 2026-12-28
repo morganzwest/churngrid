@@ -30,6 +30,9 @@ export const day = (at: string) =>
     year: 'numeric',
     ...(at.length === 10 ? { timeZone: 'UTC' } : {}),
   });
+/** "28 Dec", where the year is clear and there is little room. */
+export const shortDay = (at: string) =>
+  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 /** "June 2026", for a day with no time. */
 export const month = (at: string) =>
   new Date(at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });

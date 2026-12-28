@@ -7,6 +7,7 @@ import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Recipes } from '@churngrid/recipes';
+import { Scores } from '@churngrid/scores';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -48,6 +49,7 @@ const services = () => {
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
+    scores: new Scores(parts, copies),
   };
 };
 let n = 0;
@@ -371,6 +373,15 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/versions/refuse': 'promote',
       'POST /workspaces/:workspace/versions/withdraw': 'promote',
       'POST /workspaces/:workspace/versions/approval': 'config',
+      'GET /workspaces/:workspace/overview': 'read',
+      'GET /workspaces/:workspace/clients': 'read',
+      'GET /workspaces/:workspace/clients/one': 'read',
+      'GET /workspaces/:workspace/clients/rows': 'read',
+      'GET /workspaces/:workspace/runs': 'read',
+      'GET /workspaces/:workspace/runs/one': 'read',
+      'POST /workspaces/:workspace/runs': 'promote',
+      'POST /workspaces/:workspace/runs/copy': 'read',
+      'POST /workspaces/:workspace/runs/stop': 'promote',
       'GET /workspaces/:workspace/sources': 'read',
       'GET /workspaces/:workspace/sources/one': 'read',
       'POST /workspaces/:workspace/sources': 'build',
@@ -401,7 +412,7 @@ describe('every route in an organisation', () => {
       for (const [route, { needs }] of Object.entries(ROUTES).filter(([r]) => r !== 'POST /leave')) {
         const { status } = await call(route, org, headers, { wrong: true }, workspace);
         // Those that read one thing are asked without saying which
-        const good = route.startsWith('GET') && !route.endsWith('/one') ? 200 : 422;
+        const good = route.startsWith('GET') && !/\/(one|rows)$/.test(route) ? 200 : 422;
         expect(status, `${role} ${route}`).toBe(can(role, needs) ? good : 403);
       }
     }

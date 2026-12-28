@@ -8,9 +8,10 @@ import { Auth, type Mail } from '@churngrid/auth';
 import { Inside, Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
-import { allWork, GoingLive, Models } from '@churngrid/models';
+import { GoingLive, Models } from '@churngrid/models';
 import { Worker } from '@churngrid/queue';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
+import { afterLive, allWork, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
@@ -143,7 +144,8 @@ const services = {
   recipes: new Recipes(parts),
   webhooks: new Webhooks(hooks),
   models: new Models(parts),
-  goingLive: new GoingLive(parts, async () => {}),
+  goingLive: new GoingLive(parts, afterLive),
+  scores: new Scores(parts, copies),
 };
 serve({
   fetch: makeApi({ ...services, address, log: say }).fetch,

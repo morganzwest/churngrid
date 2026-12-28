@@ -1,0 +1,355 @@
+import { and, eq, schema, sql } from '@churngrid/db';
+import type { Outside } from '@churngrid/egress';
+import { save } from '@churngrid/settings';
+import { Webhooks } from '@churngrid/webhooks';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { fault, somebody, type Workspace } from '../../sources/test/start.ts';
+import { scoreDue } from '../src/index.ts';
+import { scoreAll } from '../src/work.ts';
+import { startScores } from './start.ts';
+
+const { jobs, ledgerEntries, runs, scores, webhookCalls } = schema;
+let a: Awaited<ReturnType<typeof startScores>>;
+let made: Awaited<ReturnType<typeof a.live>>;
+beforeAll(async () => {
+  a = await startScores();
+});
+afterAll(() => a?.stop());
+const entries = (who: Workspace, type: string) =>
+  inside(who, (tx) =>
+    tx
+      .select({ text: ledgerEntries.text, ref: ledgerEntries.ref })
+      .from(ledgerEntries)
+      .where(eq(ledgerEntries.type, type))
+      .orderBy(ledgerEntries.seq),
+  );
+const inside = <T>(who: Workspace, work: Parameters<typeof a.s.t.db.withTenant<T>>[1]) =>
+  a.s.t.db.withTenant(who, work);
+
+it('scores everyone when a version goes live, and shows who to contact first and why', async () => {
+  made = await a.live();
+  const { who, page } = made;
+  expect(page).toMatchObject({ live: 1, working: false, before: null, renewals: null, scoring: { problem: null } });
+  const { run } = page;
+  expect(run).toMatchObject({ version: 1, why: 'A version going live', person: who.actor.id });
+  expect(page.squares).toHaveLength(run?.records ?? 0);
+  expect(page.squares.filter((s) => s.band === 'high')).toHaveLength(run?.high ?? 0);
+  expect(page.first).toHaveLength(7);
+  // By what could be lost, and not by chance alone
+  const values = page.first.map((r) => r.value ?? 0);
+  expect(values).toEqual([...values].sort((x, y) => y - x));
+  expect(page.first.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  expect(page.first[0]?.value).toBeCloseTo((page.first[0]?.chance ?? 0) * (page.first[0]?.money ?? 0) * 12, 4);
+  expect(run?.value).toBeCloseTo(
+    page.squares.reduce((sum, s) => sum + (s.value ?? 0), 0),
+    3,
+  );
+  expect(page.first[0]?.reasons.length).toBeGreaterThan(1);
+  expect(await entries(who, 'scores.run')).toEqual([
+    { text: `${run?.records} clients scored with version 1, ${run?.high} at high risk`, ref: run?.id },
+  ]);
+});
+
+it('finds, filters and sorts', async () => {
+  const { who } = made;
+  const all = { search: '', sort: 'rank', down: false, page: 0 } as const;
+  const first = await a.scores.clients(who, all);
+  expect(first.rows.map((r) => r.rank)).toEqual(Array.from({ length: 15 }, (_, n) => n + 1));
+  expect(first.found).toBe(made.page.run?.records);
+  const second = await a.scores.clients(who, { ...all, page: 1 });
+  expect(second.rows[0]?.rank).toBe(16);
+  const one = first.rows[3];
+  expect((await a.scores.clients(who, { ...all, search: ` ${one?.name.toUpperCase()} ` })).rows[0]).toEqual(one);
+  // Not a pattern
+  expect((await a.scores.clients(who, { ...all, search: '%' })).found).toBe(0);
+  for (const band of ['high', 'medium', 'low'] as const) {
+    const { rows, found } = await a.scores.clients(who, { ...all, band });
+    expect(rows.every((r) => r.band === band)).toBe(true);
+    if (band === 'high') expect(found).toBe(made.page.run?.high);
+  }
+  const likely = await a.scores.clients(who, { ...all, sort: 'chance', down: true });
+  const chances = likely.rows.map((r) => r.chance);
+  expect(chances).toEqual([...chances].sort((x, y) => y - x));
+});
+
+it('shows one client with every reason and its own rows, and writes down that it was opened', async () => {
+  const { who, page } = made;
+  const { id = '', chance = 0 } = page.first[0] ?? {};
+  const client = await a.scores.client(who, { record: id });
+  expect(client.client.chance).toBe(chance);
+  // The start and every push add up to the chance (FR-87)
+  const sum = client.client.reasons.reduce((all, r) => all + r.points, client.client.starting_point * 100);
+  expect(sum).toBeCloseTo(chance * 100, 3);
+  expect(client).toMatchObject({ changed: null, other: null, past: [{ version: 1 }] });
+  const rows = await a.scores.rows(who, { record: id });
+  expect(rows.main).toEqual(
+    expect.arrayContaining([
+      { column: 'Client ID', value: id, use: 'show' },
+      { column: 'Company Name', value: client.client.name, use: 'show' },
+      { column: 'Leaving Date', value: null, use: 'outcome' },
+    ]),
+  );
+  // Matched by an ID that is written in another way, and kept by a column that is not the client's own ID
+  expect(rows.tables).toMatchObject([{ name: 'Calls', more: false, known: true, byName: false }]);
+  const [table] = rows.tables;
+  expect(table?.rows).toHaveLength(4);
+  expect(new Set(table?.rows.map((r) => r[table.columns.indexOf('Client Ref')]))).toEqual(
+    new Set([`c ${id.slice(2)}`]),
+  );
+  const days = table?.rows.map((r) => String(r[table.columns.indexOf('Call Date')])) ?? [];
+  expect(days).toEqual([...days].sort().reverse());
+
+  expect(await entries(who, 'record.viewed')).toEqual([
+    { text: 'One client opened', ref: id },
+    { text: 'The rows of one client opened', ref: id },
+  ]);
+  expect(await fault(a.scores.client(who, { record: 'C-0' }))).toBe('No client with this ID was scored here.');
+  expect(await a.scores.rows(who, { record: 'C-0' })).toEqual({ day: null, main: [], tables: [] });
+  expect(await entries(who, 'record.viewed')).toHaveLength(2);
+});
+
+it('keeps everything from another workspace', async () => {
+  const { page } = made;
+  const stranger = await somebody(a.s.t.db);
+  const run = page.run?.id ?? '';
+  expect(await fault(a.scores.client(stranger, { goal: made.goal, record: page.first[0]?.id ?? '' }))).toBeDefined();
+  expect(await fault(a.scores.run(stranger, { run }))).toBe('There is no such run here.');
+  expect(await fault(a.scores.copy(stranger, { run }))).toBe('There is no such run here.');
+  expect(await inside(stranger, (tx) => tx.select().from(scores))).toEqual([]);
+  // Nor straight from the part for this month
+  const part = await inside(made.who, (tx) =>
+    tx
+      .execute(sql.raw(`select 1 from churngrid.scores_${new Date().toISOString().slice(0, 7).replace('-', '_')}`))
+      .then(
+        () => 'read',
+        () => 'refused',
+      ),
+  ).catch(() => 'refused');
+  expect(part).toBe('refused');
+  expect(await a.s.t.asAdmin((admin) => admin`select * from churngrid.unprotected()`)).toHaveLength(0);
+});
+
+it('scores by hand, after a sync and every day, and compares runs of one version only', async () => {
+  const { who, goal } = made;
+  const { run: before, first } = made.page;
+  // As if it had been yesterday
+  await a.s.t.asAdmin(
+    (admin) => admin`update churngrid.runs set day = (day::date - 1)::text where id = ${before?.id ?? ''}`,
+  );
+  const both = await Promise.allSettled([a.scores.scoreEveryone(who, { goal }), a.scores.scoreEveryone(who, { goal })]);
+  expect(both.some((b) => b.status === 'fulfilled')).toBe(true);
+  let page = await a.scored(who);
+  expect(page.run).toMatchObject({ why: 'By hand', high: before?.high });
+  expect(page.before).toEqual({ day: page.trend[0]?.day, high: before?.high });
+  expect(page.trend).toHaveLength(2);
+  expect(page.first.every((r) => r.change !== null && Math.abs(r.change) < 0.2)).toBe(true);
+  const client = await a.scores.client(who, { record: first[0]?.id ?? '' });
+  expect(client.changed?.chance).toBe(first[0]?.chance);
+  expect(client.past).toHaveLength(2);
+  // Only the newest run still has everybody's rows
+  const kept = await inside(who, (tx) => tx.select({ id: runs.id, rows: runs.rows }).from(runs));
+  expect(kept.filter((r) => r.rows).map((r) => r.id)).toEqual([page.run?.id]);
+
+  // Already done today
+  const morning = new Date(`${new Date().toISOString().slice(0, 10)}T09:00:00Z`);
+  const count = () => inside(who, (tx) => tx.$count(jobs, and(eq(jobs.kind, 'score'))));
+  const jobsBefore = await count();
+  await scoreDue(a.s.t.db, morning);
+  expect(await count()).toBe(jobsBefore);
+  await a.s.t.asAdmin((admin) => admin`update churngrid.jobs set created_at = created_at - interval '1 day'`);
+  // Too early for the copies of the night
+  await scoreDue(a.s.t.db, new Date(`${morning.toISOString().slice(0, 10)}T03:00:00Z`));
+  expect(await count()).toBe(jobsBefore);
+  await scoreDue(a.s.t.db, morning);
+  await scoreDue(a.s.t.db, morning);
+  expect(await count()).toBe(jobsBefore + 1);
+  page = await a.scored(who);
+  expect(page.run?.why).toBe('The daily run');
+
+  const list = await a.scores.runs(who, { page: 0 });
+  // Pressing twice at once is one run
+  expect(list.found).toBe(3);
+  expect(list.runs[0]).toMatchObject({ id: page.run?.id, version: 1 });
+  const { csv, rows } = await a.scores.copy(who, { run: page.run?.id ?? '' });
+  expect(rows).toBe(page.run?.records);
+  expect(csv.split('\r\n')).toHaveLength(rows + 1);
+  expect(csv.split('\r\n')[1]).toMatch(
+    /^C-\d+,Client \d+ Ltd,0\.\d{4},(high|medium|low),[\d.]+,"?\w.*\([+-]\d.*,1,\d{4}-\d\d-\d\d,\d{4}-\d\d-\d\d$/,
+  );
+});
+
+it('tells once about whoever became high risk, the most to lose first', async () => {
+  const { who, goal } = made;
+  await inside(who, (tx) => save(tx, who, goal, 'bands', { body: { high: 0.05, medium: 0.02 }, note: 'Lower' }));
+  const { id } = await new Webhooks({
+    ...a.s.parts,
+    outside: { connect: async () => ({ destroy() {} }) } as unknown as Outside,
+  }).add(who, {
+    url: 'https://hooks.harbour.example/churngrid',
+    events: ['score.high', 'run.finished'],
+  });
+  const told = async () => {
+    const calls = await inside(who, (tx) =>
+      tx.select().from(webhookCalls).where(eq(webhookCalls.webhookId, id)).orderBy(webhookCalls.eventId),
+    );
+    await a.s.t.asAdmin((admin) => admin`delete from churngrid.webhook_calls`);
+    return calls.map((c) => JSON.parse(c.body ?? '') as { type: string; data: Record<string, unknown> });
+  };
+  const again = async () => {
+    await a.scores.scoreEveryone(who, { goal });
+    return a.scored(who);
+  };
+  // Only the band has moved, and nobody's chance
+  let page = await again();
+  expect(page.run?.high).toBeGreaterThan(3);
+  expect(await told()).toMatchObject([{ type: 'run.finished', data: { run_id: page.run?.id, high: page.run?.high } }]);
+
+  const some = page.first.filter((f) => f.band === 'high').slice(0, 3);
+  await a.s.t.asAdmin(
+    (admin) =>
+      admin`update churngrid.scores set chance = 0.01 where run_id = ${page.run?.id ?? ''} and record_id = any(${some.map((s) => s.id)})`,
+  );
+  page = await again();
+  const calls = await told();
+  expect(calls.map((c) => c.data.record_id)).toEqual([...some.map((s) => s.id), undefined]);
+  expect(calls[0]?.data).toMatchObject({ band: 'high', model_version: 1, main_reason: expect.stringMatching(/\w/) });
+  await again();
+  expect((await told()).map((c) => c.type)).toEqual(['run.finished']);
+
+  // At most a hundred, however many there are
+  await inside(who, (tx) => save(tx, who, goal, 'bands', { body: { high: 0.001, medium: 0.0005 }, note: 'All' }));
+  page = await again();
+  expect(page.run?.high).toBeGreaterThan(100);
+  await a.s.t.asAdmin((admin) => admin`update churngrid.scores set chance = 0 where run_id = ${page.run?.id ?? ''}`);
+  await told();
+  await again();
+  expect((await told()).filter((c) => c.type === 'score.high')).toHaveLength(100);
+});
+
+it('gets there when a run fails half way, and when two are asked for at once', async () => {
+  const { who, goal } = made;
+  // The database refuses the first scores that are written, and nothing after that
+  await a.s.t.asAdmin(async (admin) => {
+    await admin`create sequence churngrid.tried`;
+    await admin`grant usage on sequence churngrid.tried to churngrid_app`;
+    await admin.unsafe(`create function churngrid.refuse_once() returns trigger language plpgsql as $$
+      begin if nextval('churngrid.tried') = 1 then raise exception 'Not now'; end if; return null; end $$`);
+    await admin`create trigger refuse_once after insert on churngrid.scores for each statement
+      execute function churngrid.refuse_once()`;
+  });
+  const before = await inside(who, (tx) => tx.$count(runs));
+  await a.scores.scoreEveryone(who, { goal });
+  await expect
+    .poll(() => a.s.t.asAdmin((admin) => admin`select last_value, is_called from churngrid.tried`), {
+      timeout: 60_000,
+    })
+    .toMatchObject([{ is_called: true }]);
+  await inside(who, (tx) => scoreAll(tx, who, goal, 'sync'));
+  const page = await a.scored(who);
+  await a.s.t.asAdmin(async (admin) => {
+    await admin`drop trigger refuse_once on churngrid.scores`;
+    await admin`drop function churngrid.refuse_once()`;
+    await admin`drop sequence churngrid.tried`;
+  });
+  expect(page.scoring.problem).toBeNull();
+  expect(page.squares).toHaveLength(page.run?.records ?? 0);
+  expect(await inside(who, (tx) => tx.$count(runs))).toBeGreaterThan(before);
+  const kept = await inside(who, (tx) => tx.select({ id: runs.id }).from(runs).where(sql`rows is not null`));
+  expect(kept).toEqual([{ id: page.run?.id }]);
+  expect((await a.scores.rows(who, { record: page.first[0]?.id ?? '' })).tables[0]?.rows).toHaveLength(4);
+});
+
+it('stops when somebody asks, and tries a failed day again a few times only', async () => {
+  const { who, goal } = made;
+  const before = (await a.scores.overview(who)).run;
+  await a.scores.scoreEveryone(who, { goal });
+  const status = (is: 'waiting' | 'running') =>
+    inside(who, (tx) => tx.$count(jobs, and(eq(jobs.kind, 'score'), eq(jobs.status, is))));
+  await expect.poll(() => status('running'), { timeout: 20_000, interval: 20 }).toBe(1);
+  // Another waits behind it, and both are meant
+  await inside(who, (tx) => scoreAll(tx, who, goal, 'sync'));
+  expect(await status('waiting')).toBe(1);
+  await a.scores.stop(who, { goal });
+  const page = await a.scored(who);
+  expect(page).toMatchObject({ run: before, scoring: { stopping: false, problem: null } });
+  expect(await fault(a.scores.stop(who, { goal }))).toBe('Nobody is being scored now.');
+  expect((await entries(who, 'scores.run')).at(-1)?.text).toBe('Scoring all clients was stopped');
+
+  const due = () =>
+    a.s.t.db.withoutTenant((tx) => tx.execute(sql`select * from churngrid.scores_due(now() - interval '1 minute')`));
+  // Whoever stopped it meant it
+  expect(await due()).toEqual([]);
+  await a.s.t.asAdmin(
+    (admin) => admin`update churngrid.jobs set created_at = now() - interval '1 day' where kind = 'score'`,
+  );
+  expect(await due()).toHaveLength(1);
+  const failed = () =>
+    a.s.t.asAdmin(
+      (admin) => admin`insert into churngrid.jobs (id, org_id, workspace_id, kind, refs, actor, status, finished_at)
+        select 'job_' || substr(id, 5, 20) || lpad((random() * 999999)::int::text, 6, '0'), org_id, workspace_id, kind, refs, actor, 'failed', now()
+          from churngrid.jobs where kind = 'score' limit 1`,
+    );
+  await failed();
+  await failed();
+  expect(await due()).toHaveLength(1);
+  await failed();
+  expect(await due()).toEqual([]);
+});
+
+it('begins each month at the same moment, wherever the database thinks it is', async () => {
+  const bounds = await a.s.t.asAdmin((admin) =>
+    admin.begin(async (tx) => {
+      const [next] = await tx<{ part: string }[]>`
+        select max(inhrelid::regclass::text) as part from pg_inherits where inhparent = 'churngrid.scores'::regclass`;
+      await tx.unsafe(`drop table ${next?.part}`);
+      await tx`set local timezone = 'Pacific/Auckland'`;
+      await tx`select churngrid.months_ahead()`;
+      await tx`set local timezone = 'UTC'`;
+      const [made] =
+        await tx`select pg_get_expr(relpartbound, oid) as bound from pg_class where oid = ${next?.part ?? ''}::regclass`;
+      return made?.bound;
+    }),
+  );
+  expect(bounds).toMatch(/FROM \('\d{4}-\d\d-01 00:00:00\+00'\) TO \('\d{4}-\d\d-01 00:00:00\+00'\)/);
+});
+
+it('scores again when another version goes live, and does not compare the two', async () => {
+  const { who, goal } = made;
+  await a.s.t.asAdmin((admin) => admin`update churngrid.runs set day = (day::date - 1)::text`);
+  await a.trained(who, goal);
+  // While everyone is being scored with the one before it
+  await a.scores.scoreEveryone(who, { goal });
+  await a.putLive(who, goal, 2, 1);
+  const page = await a.scored(who);
+  expect(page).toMatchObject({ live: 2, before: null, run: { version: 2 } });
+  expect(page.first.every((r) => r.change === null)).toBe(true);
+  const client = await a.scores.client(who, { record: page.first[0]?.id ?? '' });
+  expect(client).toMatchObject({ changed: null, other: { version: 1 } });
+});
+
+it('lists clients by the day they renew while there is no version', async () => {
+  const { who, goal } = await a.newcomer();
+  expect(await a.scores.overview(who)).toMatchObject({ live: null, run: null, renewals: null });
+  const start = new Date().toISOString().slice(0, 10);
+  await a.add(
+    who,
+    'Clients',
+    ['Client ID', 'Company Name', 'Contract Start', 'Contract Months', 'Monthly Fee', 'Leaving Date'],
+    Array.from({ length: 40 }, (_, n) => [
+      `C-${n}`,
+      `Client ${n} Ltd`,
+      n === 7 ? start : `2024-0${1 + (n % 9)}-15`,
+      12,
+      100 + n,
+      n % 4 === 0 ? '2025-01-01' : null,
+    ]),
+  );
+  await a.maps.suggest(who, { goal });
+  const { map } = await a.ready(who);
+  expect(map).toMatchObject({ start: 'Contract Start', term: 'Contract Months' });
+  await a.maps.save(who, { goal, note: 'First data map' });
+  const { renewals } = await a.scores.overview(who);
+  expect(renewals).toHaveLength(8);
+  expect(renewals?.every((r) => Number(r.id.slice(2)) % 4 !== 0 && r.day >= start)).toBe(true);
+  expect(await fault(a.scores.scoreEveryone(who, { goal }))).toBe('Put a version live first.');
+});

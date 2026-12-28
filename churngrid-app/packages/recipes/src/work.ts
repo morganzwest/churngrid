@@ -199,11 +199,14 @@ async function update(o: WithEngine, work: Work, state: State) {
 const askEngine = (o: WithEngine, work: Work, input: object) =>
   askService(o.engine, o.tokens, work, { for: 'engine', kind: 'prepare' }, input, () => {});
 
+/** What a part that builds on this one does with a new copy of these tables, in the same transaction. */
+export type Copied = (tx: Tx, tenant: Workspace, tables: string[]) => Promise<void>;
 /** Everything the worker can do. What follows from a new copy goes from one part to the next. */
-export const allWork = (o: WithEngine): Record<string, Handler> => ({
+export const allWork = (o: WithEngine, next: Copied = async () => {}): Record<string, Handler> => ({
   ...sourceWork(o, async (tx, tenant, tables) => {
     await recount(tx, tenant, tables);
     await copied(tx, tenant, tables);
+    await next(tx, tenant, tables);
   }),
   ...matching(o),
   [KIND]: recipe(o),

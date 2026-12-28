@@ -192,7 +192,9 @@ describe('migrations', () => {
     const rows = await admin<{ table: string; column: string; type: string; optional: boolean }[]>`
       select table_name as table, column_name as column,
              case data_type when 'ARRAY' then ltrim(udt_name, '_') || '[]' else data_type end as type, is_nullable = 'YES' as optional
-        from information_schema.columns where table_schema = 'churngrid' and table_name <> 'migrations'`;
+        from information_schema.columns where table_schema = 'churngrid' and table_name <> 'migrations'
+         -- A month of a table is a table of its own to PostgreSQL
+         and not exists (select 1 from pg_class c where c.oid = to_regclass('churngrid.' || quote_ident(table_name)) and c.relispartition)`;
     await admin.end();
     const real = rows.map((r) => `${r.table}.${r.column} ${r.type}${r.optional ? '?' : ''}`).sort();
     const described = [...tables, ...identity]

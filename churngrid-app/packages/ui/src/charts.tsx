@@ -108,6 +108,8 @@ export interface Series {
   colour: 'c1' | 'c2' | 'c3' | 'ref';
   dashed?: boolean;
   values: readonly number[];
+  /** Where a new line begins, because what comes before it cannot be compared. */
+  breaks?: readonly number[];
 }
 /** Values over time, or over anything in order. Each series has one value for each name along the bottom. */
 export function LineChart(props: {
@@ -142,8 +144,14 @@ export function LineChart(props: {
       draw={(width, point, leave) => {
         const x = (i: number) => left + (along.length < 2 ? 0.5 : i / (along.length - 1)) * (width - left - RIGHT);
         const y = (v: number) => height - BOTTOM - (v / top) * (height - TOP - BOTTOM);
-        const path = (points: (readonly [number, number])[]) =>
-          points.map(([i, v], n) => `${n ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+        const path = (points: (readonly [number, number])[], breaks: readonly number[] = []) =>
+          points
+            .map(([i, v], n) => {
+              const at = `${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+              // The line of no length leaves a dot where nothing follows
+              return n && !breaks.includes(i) ? `L${at}` : `M${at}${breaks.length > 0 ? 'h0' : ''}`;
+            })
+            .join('');
         const every = Math.ceil(along.length / Math.max(2, Math.floor((width - left) / 74)));
         return (
           <svg
@@ -201,7 +209,10 @@ export function LineChart(props: {
             {series.map((s) => (
               <path
                 key={s.name}
-                d={path(s.values.map((v, i) => [i, v] as const))}
+                d={path(
+                  s.values.map((v, i) => [i, v] as const),
+                  s.breaks,
+                )}
                 fill="none"
                 stroke={`var(--${s.colour})`}
                 strokeWidth={2}

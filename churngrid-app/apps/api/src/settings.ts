@@ -7,6 +7,7 @@ import { Mailer } from '@churngrid/mail';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
+import { afterLive, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
@@ -178,8 +179,8 @@ export function makeParts(s: Settings) {
     maps: new Maps({ db, store }, copies, queueUpdate),
     recipes: new Recipes({ db }),
     models: new Models({ db, store }),
-    // Scoring everyone starts here, once there is something that does it (FR-105)
-    goingLive: new GoingLive({ db }, async () => {}),
+    goingLive: new GoingLive({ db }, afterLive),
+    scores: new Scores({ db, store }, copies),
     anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),
     reader: new Inside(s.CHURNGRID_READER),
