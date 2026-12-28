@@ -48,9 +48,9 @@ export const cut = (text: string, most: number): string =>
     .replace(/\p{Surrogate}/gu, ' ')
     .replaceAll('\0', ' ');
 
-/** Something that begins like a formula would be run by a spreadsheet. */
+/** Something that begins like a formula would be run by a spreadsheet, also when its sign is a wide one (SEC-24). */
 export const cell = (value: string) => {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const safe = /^[=+\-@\t\r\n＝＋－＠]/.test(value) ? `'${value}` : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 /** For a spreadsheet. */

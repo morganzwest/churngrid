@@ -17,6 +17,7 @@ const checks = {
   Boundaries: ['depcruise', 'packages', 'apps', '--config', '.dependency-cruiser.cjs', '--output-type', 'err'],
   'Unused code': ['knip'],
   'No personal details': ['node', 'scripts/check-public.mjs'],
+  'Threat table': ['node', 'scripts/threats.mjs'],
   'Planted secrets': ['secretlint', '"**/*"'],
   'Generated contract': ['node', 'packages/contract/generate.ts', '--check'],
   'Programs build': ['node', 'scripts/build.mjs'],
@@ -25,9 +26,13 @@ const checks = {
   'Python tests: contract': uv('contract', 'pytest', 'python/contract'),
   'Python tests: service': uv('service', 'pytest', 'python/service'),
   'Python tests: reader': uv('reader', 'pytest', '-c', 'python/reader/pyproject.toml', 'python/reader'),
-  'Contract, token, guard and accounting tests': [
+  'Contract, token, guard, accounting and backup tests': [
     'vitest',
     'run',
+    'apps/backup',
+    'apps/api/test/settings.test.ts',
+    'apps/api/test/first-run.test.ts',
+    'apps/api/test/post.test.ts',
     'packages/contract',
     'packages/tokens',
     'packages/egress',

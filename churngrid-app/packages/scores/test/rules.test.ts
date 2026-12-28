@@ -1,6 +1,8 @@
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { renewal } from '../src/renewals.ts';
-import { bandOf, cut, reasonsIn, shortReasons, valueAtRisk } from '../src/words.ts';
+import { bandOf, cell, cut, reasonsIn, shortReasons, valueAtRisk } from '../src/words.ts';
 
 it('works out what could be lost', () => {
   expect(valueAtRisk(0.5, 100, 24, 12)).toBe(1200);
@@ -11,6 +13,28 @@ it('works out what could be lost', () => {
   expect(valueAtRisk(0.5, 1e308, 60, 12)).toBeNull();
   // A credit is nothing to lose
   expect(valueAtRisk(0.5, -20, 12, 12)).toBe(0);
+});
+it('writes nothing that a spreadsheet would run (T-4)', () => {
+  const signs = ['=', '+', '-', '@', '\t', '\r', '\n', '＝', '＋', '－', '＠'];
+  for (const sign of signs) expect(cell(`${sign}cmd|' /C calc'!A0`), JSON.stringify(sign)).toMatch(/^"?'/);
+  // Neither does one that begins again inside its own quotation marks
+  expect(cell('Fern","=1+1')).toBe('"Fern"",""=1+1"');
+  expect(cell('Fern\r\n=1+1')).toBe('"Fern\r\n=1+1"');
+  expect(['Fern & Co', "O'Hara", 'C-1', ''].map(cell)).toEqual(['Fern & Co', "O'Hara", 'C-1', '']);
+});
+it('every list for a spreadsheet goes through the same rule (T-4)', () => {
+  const root = join(import.meta.dirname, '../../..');
+  const writers = globSync('{apps,packages}/*/{src,app,lib}/**/*.{ts,tsx}', { cwd: root })
+    .map((file) => ({ file: file.replaceAll('\\', '/'), text: readFileSync(join(root, file), 'utf8') }))
+    // The guard and what asks it speak HTTP, whose lines end in the same way
+    .filter(({ file, text }) => !file.startsWith('packages/egress/') && text.includes(".join('\\r\\n')"));
+  // Whoever adds one here has made sure that every word of a customer in it goes through `cell`
+  expect(writers.map((w) => w.file).sort()).toEqual([
+    'packages/health/src/health.ts',
+    'packages/scores/src/batches.ts',
+    'packages/scores/src/scores.ts',
+  ]);
+  for (const { file, text } of writers) expect(text, file).toMatch(/\bcell\b/);
 });
 it('puts a chance into its band', () => {
   const bands = { high: 0.25, medium: 0.1 };
