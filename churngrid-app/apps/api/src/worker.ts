@@ -1,7 +1,7 @@
 /** Runs what waits in the queue, and what the installation does by the clock. */
 import { anchorAll } from '@churngrid/ledger';
 import { Worker } from '@churngrid/queue';
-import { handlers, tidy } from '@churngrid/sources';
+import { handlers, syncDue, tidy } from '@churngrid/sources';
 import { makeParts, readSettings } from './settings.ts';
 
 const parts = makeParts(readSettings());
@@ -20,6 +20,7 @@ const worker = new Worker({
       },
     },
     'tidy-people': { everySeconds: 3600, run: () => auth.tidy() },
+    'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
     'tidy-sources': { everySeconds: 300, run: (signal) => tidy(parts, signal) },
     ...(mailer
       ? {

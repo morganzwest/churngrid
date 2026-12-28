@@ -91,7 +91,11 @@ export class Copies {
           metadata: file.meta,
           rowStart,
           rowEnd,
-          compressors: { ZSTD: (input, length) => zstdDecompressSync(input, { maxOutputLength: length }) },
+          // Nothing at all, for a column that is blank on every row
+          compressors: {
+            ZSTD: (input, length) =>
+              length ? zstdDecompressSync(input, { maxOutputLength: length }) : new Uint8Array(),
+          },
           ...(columns ? { columns } : {}),
         });
         for (const row of found) {

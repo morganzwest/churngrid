@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Dialog,
+  Dropdown,
   Empty,
   Field,
   Head,
@@ -21,10 +22,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DatabaseForm, useDatabase } from '../../../../../lib/add-database.tsx';
 import { FileSteps, useAt, useFile } from '../../../../../lib/add-file.tsx';
 import { ask, Refused, useForm, valuesOf } from '../../../../../lib/ask.ts';
+import { Changed, Noted } from '../../../../../lib/changed.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
-import { KINDS, many, number, type SourcePage, type SourceTable, share, TYPES } from '../../../../../lib/sources.ts';
-import { ago, moment } from '../../../../../lib/time.ts';
+import {
+  EVERY,
+  KINDS,
+  many,
+  number,
+  type SourcePage,
+  type SourceTable,
+  share,
+  TYPES,
+} from '../../../../../lib/sources.ts';
+import { ago, moment, momentHere } from '../../../../../lib/time.ts';
 import { Status } from '../screen.tsx';
 
 export function Screen() {
@@ -52,11 +63,13 @@ export function Screen() {
     read();
   }, [read]);
   const syncing = source?.status === 'syncing';
+  // It waits for minutes before the next try
+  const waiting = syncing && Boolean(source?.problem);
   useEffect(() => {
     if (!syncing) return;
-    const again = setInterval(read, 1500);
+    const again = setInterval(read, waiting ? 5000 : 1500);
     return () => clearInterval(again);
-  }, [syncing, read]);
+  }, [syncing, waiting, read]);
   const list = `/w/${workspace.id}/sources`;
   const above = <Link href={list}>Sources</Link>;
   if (problem?.problem.status === 404)
@@ -143,22 +156,45 @@ export function Screen() {
       >
         {KINDS[source.kind]}
         {source.detail && `, ${source.detail}`}.{' '}
-        {source.syncedAt ? `Last synced ${ago(source.syncedAt)}.` : 'Its first copy is being made.'}
+        {source.syncedAt
+          ? `Last synced ${ago(source.syncedAt)}.`
+          : syncing
+            ? 'Its first copy is being made.'
+            : 'Nothing has been copied yet.'}
       </Head>
       {problem && <Message tone="bad">{problem.message}</Message>}
-      {source.problem && (
-        <Message tone={source.status === 'changed' ? 'warn' : 'bad'} title={`${source.problem.title}.`}>
-          {source.problem.text}
-        </Message>
+      {source.change ? (
+        <Changed key={source.change.id} source={source} change={source.change} done={read} />
+      ) : (
+        source.problem && (
+          <Message
+            tone={source.status === 'failed' ? 'bad' : 'warn'}
+            title={`${source.problem.title}.`}
+            actions={
+              waiting && (
+                <Button small why={why} busy={busy && !open} onClick={sync}>
+                  Try now
+                </Button>
+              )
+            }
+          >
+            {source.problem.text}
+            {waiting && ' ChurnGrid tries again by itself, up to three times.'}
+          </Message>
+        )
       )}
       <Card title="Columns" flush>
         {source.tables.length > 1 ? (
           <Tabs
             label="Tables"
-            tabs={source.tables.map((t) => ({ id: t.id, title: t.label, content: <Columns table={t} /> }))}
+            tabs={source.tables.map((t) => ({
+              id: t.id,
+              title: t.label,
+              content: <Columns source={source} table={t} done={read} />,
+            }))}
           />
         ) : (
-          source.tables.map((t) => <Columns key={t.id} table={t} />)
+          source.tables.map((t) => <Columns key={t.id} source={source} table={t} done={read} />)
         )}
       </Card>
       <div className="cols">
@@ -200,6 +236,7 @@ export function Screen() {
           </div>
         </Card>
       </div>
+      {source.kind !== 'file' && <Schedule source={source} done={read} />}
       <Replace open={open === 'file'} source={source} onClose={() => setOpen(undefined)} done={read} />
       <Reconnect open={open === 'sign-in'} source={source} onClose={() => setOpen(undefined)} done={read} />
       <Rename open={open === 'rename'} source={source} onClose={() => setOpen(undefined)} done={read} />
@@ -221,7 +258,53 @@ export function Screen() {
   );
 }
 
-function Columns({ table: t }: { table: SourceTable }) {
+/** How often it is copied by itself (FR-45). */
+function Schedule({ source, done }: { source: SourcePage; done: () => Promise<void> }) {
+  const { me, organisation } = useHere();
+  const at = useAt();
+  const say = useToast();
+  const { every, dueAt, status } = source;
+  const [busy, setBusy] = useState(false);
+  const change = async (to: string) => {
+    setBusy(true);
+    try {
+      await ask(`${at}/sources/schedule`, { id: source.id, every: to }, me.token);
+      await done();
+      say('Schedule saved');
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      say(e.message, 'bad');
+    }
+    setBusy(false);
+  };
+  const next =
+    every === 'hand'
+      ? 'Copied only when somebody presses “Sync now”.'
+      : dueAt
+        ? `Next on ${momentHere(dueAt)}, UK time.`
+        : status === 'syncing'
+          ? 'It goes on once this copy is finished.'
+          : status === 'changed'
+            ? 'Paused until the change is settled.'
+            : 'Paused until the database can be read again. Change the sign-in, or press “Sync now” once it works.';
+  return (
+    <Card title="Schedule">
+      <div className="fields even">
+        <Field label="Copy the tables" hint={next}>
+          <Dropdown
+            value={every}
+            disabled={busy}
+            why={can(organisation.role, 'build') ? undefined : whoCan('build')}
+            options={Object.entries(EVERY).map(([value, label]) => ({ value, label }))}
+            onChange={change}
+          />
+        </Field>
+      </div>
+    </Card>
+  );
+}
+
+function Columns({ source, table: t, done }: { source: SourcePage; table: SourceTable; done: () => Promise<void> }) {
   const notes = [
     t.leftOut.length > 0 && `Not copied: ${t.leftOut.join(', ')}.`,
     t.skipped > 0 &&
@@ -261,6 +344,7 @@ function Columns({ table: t }: { table: SourceTable }) {
         ]}
       />
       {notes.length > 0 && <p className="muted small inset">{notes.join(' ')}</p>}
+      <Noted source={source} table={t} done={done} />
     </>
   );
 }

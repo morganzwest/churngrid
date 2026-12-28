@@ -258,16 +258,16 @@ const tests = {
       ).output,
     (got) => got === 'MemoryError',
   ],
-  'the worker anchored the audit chains': [
+  'the worker does everything that goes by the clock': [
     async () => {
       for (let i = 0; i < 20; i++) {
         const output = await psql('select name from churngrid.schedules where last_ok_at is not null order by name');
-        if (output.split('\n').length === 4) return output.replaceAll('\n', ' ');
+        if (output.split('\n').length === 5) return output.replaceAll('\n', ' ');
         await new Promise((r) => setTimeout(r, 500));
       }
       return (await run(['logs', 'worker'])).output.slice(-1500);
     },
-    (got) => got === 'anchor-audit tidy-people tidy-sources wrap-keys',
+    (got) => got === 'anchor-audit sync-sources tidy-people tidy-sources wrap-keys',
   ],
 };
 

@@ -14,7 +14,7 @@ export type Item =
     }
   | { kind: 'report'; report: string; file: 'report.json' | 'report.pdf' }
   | { kind: 'upload'; upload: string }
-  /** What was found in an upload or a database. There is another after each correction. */
+  /** What was found in an upload or a database, with another after each correction, or in a table that changed. */
   | { kind: 'look'; of: string; number: number };
 
 export const PARTS = 256;
@@ -36,7 +36,8 @@ export function folderOf(tenant: Tenant): string {
 export const copyFolder = (tenant: Tenant, snapshot: string, table?: string) =>
   `${folderOf(tenant)}snapshots/${id('snapshot', snapshot)}/${table ? `${id('table', table)}/` : ''}`;
 
-const looked = (value: string) => id(value.startsWith('cn_') ? 'connection' : 'upload', value);
+const looked = (value: string) =>
+  id(value.startsWith('cn_') ? 'connection' : value.startsWith('src_') ? 'source' : 'upload', value);
 export const looksFolder = (tenant: Tenant, of: string) => `${folderOf(tenant)}looks/${looked(of)}/`;
 
 export function pathOf(tenant: Tenant, item: Item): string {

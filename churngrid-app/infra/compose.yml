@@ -141,7 +141,13 @@ services:
       dockerfile: python.Dockerfile
       additional_contexts: { project: ../python/reader, shared: ../python }
       args: { HOME_FOLDER: churngrid-app/python/reader, MODULE: churngrid_reader }
-    environment: { CHURNGRID_TOKEN_PUBLIC_KEY: "${CHURNGRID_TOKEN_PUBLIC_KEY:?}", TMPDIR: /scratch }
+    # Each file or database read at once can take up to 4 GB, so give it more memory along with more places
+    environment:
+      {
+        CHURNGRID_TOKEN_PUBLIC_KEY: "${CHURNGRID_TOKEN_PUBLIC_KEY:?}",
+        TMPDIR: /scratch,
+        CHURNGRID_AT_ONCE: "${CHURNGRID_READS_AT_ONCE:-2}",
+      }
     networks: [reader]
     tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid,nodev"]
     # On a disk, because uploads can be larger than the memory. Only encrypted files are ever written here

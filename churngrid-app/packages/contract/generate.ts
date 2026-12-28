@@ -5,14 +5,31 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { ConnectRequest, ConnectResult, TableCopyRequest, TableCopyResult } from './src/database.ts';
+import {
+  ConnectRequest,
+  ConnectResult,
+  TableCompareRequest,
+  TableCompareResult,
+  TableCopyRequest,
+  TableCopyResult,
+} from './src/database.ts';
 import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
 import { Problem } from './src/problems.ts';
-import { CopyRequest, CopyResult, FileChoices, LookRequest, LookResult } from './src/reading.ts';
+import {
+  CompareRequest,
+  CompareResult,
+  CopyRequest,
+  CopyResult,
+  FileChoices,
+  LookRequest,
+  LookResult,
+} from './src/reading.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const check = process.argv.includes('--check');
 const all = {
+  CompareRequest,
+  CompareResult,
   ConnectRequest,
   ConnectResult,
   CopyRequest,
@@ -28,6 +45,8 @@ const all = {
   Problem,
   ScoreRequest,
   ScoreResult,
+  TableCompareRequest,
+  TableCompareResult,
   TableCopyRequest,
   TableCopyResult,
 };

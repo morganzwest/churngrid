@@ -30,10 +30,32 @@ export interface SourceTable {
     examples: string[];
   }[];
   leftOut: string[];
+  /** New in the source, and not copied. */
+  added: { name: string; type: ColumnType; personal: boolean }[];
   skipped: number;
   shortened: number;
 }
+interface NewColumn {
+  name: string;
+  type: ColumnType;
+  personal: boolean;
+  examples: string[];
+}
 export interface SourcePage extends Omit<SourceRow, 'tables'> {
+  every: keyof typeof EVERY;
+  dueAt: string | null;
+  /** What has to be settled before it is copied again. */
+  change: {
+    id: string;
+    tables: {
+      id: string;
+      label: string;
+      compared: number;
+      missing: { name: string; type: ColumnType; match: { name: string; share: number } | null }[];
+      retyped: { name: string; type: ColumnType; share: number; now: NewColumn }[];
+      added: NewColumn[];
+    }[];
+  } | null;
   tables: SourceTable[];
   copies: { id: string; number: number; at: string; rows: number; shape: number; fingerprint: string }[];
   shapes: { number: number; change: string; person: string; at: string }[];
@@ -64,6 +86,12 @@ export interface ConnectionState {
 }
 
 export const KINDS = { file: 'File', postgres: 'PostgreSQL' } as const;
+export const EVERY = {
+  hour: 'Every hour',
+  day: 'Daily at 02:00',
+  week: 'Weekly, on Monday at 02:00',
+  hand: 'By hand only',
+} as const;
 export const TYPES: Record<ColumnType, string> = {
   number: 'Number',
   date: 'Date',

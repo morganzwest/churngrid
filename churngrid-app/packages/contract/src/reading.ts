@@ -124,7 +124,15 @@ export const MOST_PARTS = 256;
 
 /** One column as a person confirmed it. A column nobody wants is listed too, so that a new one can be told apart. */
 export const ColumnPlan = z
-  .strictObject({ name: ColumnName, type: ColumnType, writing: Writing, keep: z.boolean() })
+  .strictObject({
+    // What it is called here. It stays the same for good, whatever the source does
+    name: ColumnName,
+    // What the source calls it now, when that is something else (FR-47)
+    called: ColumnName.optional(),
+    type: ColumnType,
+    writing: Writing,
+    keep: z.boolean(),
+  })
   .meta({ id: 'ColumnPlan' });
 export type ColumnPlan = z.infer<typeof ColumnPlan>;
 
@@ -204,3 +212,42 @@ export const CopyResult = z
   .strictObject({ copied: Copied.optional(), shape: Shape.optional(), refused: Refusal.optional() })
   .meta({ id: 'CopyResult' });
 export type CopyResult = z.infer<typeof CopyResult>;
+
+/** What the last copy was made with, to lay some of its rows beside the ones of now. */
+export const COMPARING = {
+  plan: z.array(ColumnPlan).min(1).max(200),
+  key: ColumnName.nullable(),
+  last: z.array(FilePass).max(16),
+};
+export const CompareRequest = z
+  .strictObject({
+    do: z.literal('compare'),
+    file: FilePass,
+    choices: FileChoices,
+    table: z.string().max(200).nullable(),
+    ...COMPARING,
+  })
+  .meta({ id: 'CompareRequest' });
+export type CompareRequest = z.infer<typeof CompareRequest>;
+
+/** Everything a person needs to settle a change (FR-46, FR-47). */
+export const Comparison = z
+  .strictObject({
+    rows: count,
+    // Rows that were found in both
+    compared: count,
+    // Kept columns that are still there: how many values they hold, and how many of those no longer fit
+    fits: z.array(z.strictObject({ column: ColumnName, filled: count, misfits: count })).max(200),
+    // What is there now, under the names that the source uses
+    columns: z.array(ColumnProfile).max(200),
+    // A new column that holds the same as a missing one, and in how many of a hundred rows it does
+    matches: z
+      .array(z.strictObject({ missing: ColumnName, added: ColumnName, share: z.int().min(0).max(100) }))
+      .max(200),
+  })
+  .meta({ id: 'Comparison' });
+export type Comparison = z.infer<typeof Comparison>;
+export const CompareResult = z
+  .strictObject({ found: Comparison.optional(), refused: Refusal.optional() })
+  .meta({ id: 'CompareResult' });
+export type CompareResult = z.infer<typeof CompareResult>;

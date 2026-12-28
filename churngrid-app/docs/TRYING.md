@@ -77,11 +77,11 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 
 Use the third folder. ChurnGrid should say what is wrong in words you would send to a colleague.
 
-| File                            | Where                           | What you should see                                                                                                     |
-| ------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `clients, a column renamed.csv` | "Replace the file" on `Clients` | "Changed shape", and which column has gone. The last good copy stays in use. Replace it with the right file to carry on |
-| `clients, cut off.csv`          | "Add a source"                  | A quotation mark is never closed, and the line it starts on                                                             |
-| `clients, with a password.xlsx` | "Add a source"                  | It is an older file or has a password, and what to do about it                                                          |
+| File                            | Where                           | What you should see                                                                                                                                                                     |
+| ------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clients, a column renamed.csv` | "Replace the file" on `Clients` | "Changed shape". It says which column has gone, which new one holds the same, and in how many rows. The last good copy stays in use. Press "It is the same column", and copying goes on |
+| `clients, cut off.csv`          | "Add a source"                  | A quotation mark is never closed, and the line it starts on                                                                                                                             |
+| `clients, with a password.xlsx` | "Add a source"                  | It is an older file or has a password, and what to do about it                                                                                                                          |
 
 Then try files of your own making: a photo renamed to `.csv`, an empty file, a workbook with ten sheets. Closing the page in the middle of a large upload should also be harmless: choose the same file again and it carries on.
 
@@ -92,7 +92,9 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 3. Three tables appear. Look at the columns of each, name it `Harbour database`, and add them.
 4. Press "Sync now". Nothing has changed, so there is no new copy.
 5. On the database page press "Let a week pass", then "Sync now" again. Copy `v2` has the new tickets, invoices and clients. Only rows that changed are asked for.
-6. Press "Rename a column", then sync. The source stops with "Changed shape" and keeps its last good copy. Give the column its name back, and sync once more.
+6. Press "Rename a column", then sync. The source stops with "Changed shape" and keeps its last good copy. Settle it. The column keeps the name it had in ChurnGrid, and "Shape history" says what it is called now.
+7. Give the column its old name back, and sync once more. That is a change too, so you are asked again.
+8. At the bottom, under "Schedule", choose "Every hour". The page says when the next copy is due, and it is made without you if ChurnGrid is still running by then.
 
 **Try to break it:** a wrong password (five in a row and ChurnGrid stops trying for 15 minutes, so that it cannot lock the account), or `127.0.0.1` or `localhost` as the host.
 
@@ -114,8 +116,8 @@ Click the person at the top right. Change the colours, see where you are signed 
 ## What is not there yet
 
 - **Predictions**, and everything around them: the data map, risk scores, reasons, reports, actions, versions. The prototype, in the `churngrid` repository, shows how they will look.
-- **Schedules.** A sync only runs when you press the button.
-- **Settling a changed column.** ChurnGrid stops and says which one has gone. Saying "it is the same column" is the next thing to be built.
+- **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
+- **Your own time zone.** "02:00" is UK time for everybody.
 - **HubSpot**, API keys, company sign-on, and most settings.
 - **Real emails.** They only appear on the emails page.
 - It keeps nothing after it stops when it is started with `pnpm try`.

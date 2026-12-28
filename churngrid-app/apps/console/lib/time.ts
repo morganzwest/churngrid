@@ -12,5 +12,15 @@ export function ago(at: string, now = Date.now()): string {
 /** "26 December 2026 at 17:42", in the time zone of the person who reads it. */
 export const moment = (at: string) =>
   `${day(at)} at ${new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+/** The same in the United Kingdom, where the schedules are kept, wherever the reader is. */
+export const momentHere = (at: string) =>
+  new Date(at).toLocaleString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/London',
+  });
 export const day = (at: string) =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });

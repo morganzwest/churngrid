@@ -1,18 +1,21 @@
 """What the app asks for when a source is somebody's own database: a first look, and a copy of one table."""
 
-import base64
 import tempfile
 from collections.abc import Callable
 from typing import Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
-from churngrid_contract.models import ConnectRequest, ConnectResult, TableCopyRequest, TableCopyResult
-from churngrid_service.files import fetch_sealed
-from churngrid_service.sealed import Sealed
+from churngrid_contract.models import (
+    ConnectRequest,
+    ConnectResult,
+    TableCompareRequest,
+    TableCompareResult,
+    TableCopyRequest,
+    TableCopyResult,
+)
 
-from .copying import Copy
-from .parse import LARGEST
+from .comparing import Comparing
+from .copying import Copy, read_part, source_name
 from .postgres import Column, Postgres, Table, look, settle
 from .refusal import RefusedError
 from .table import Notes
@@ -45,20 +48,60 @@ def copy_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
     return TableCopyResult.model_validate(found).model_dump(exclude_unset=True)
 
 
+def compare_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
+    """Lays the rows of a table beside those of the last copy, when its columns are not the same any more."""
+    asked = TableCompareRequest.model_validate(body)
+    try:
+        with Postgres(asked.database, 3000) as db:
+            found = {"found": _compare(db, asked, report)}
+    except NoConnectionError as error:
+        found = {"failed": error.problem}
+    except RefusedError as error:
+        found = {"refused": {"title": error.title, "text": error.text}}
+    return TableCompareResult.model_validate(found).model_dump(exclude_unset=True)
+
+
+def _compare(db: Postgres, asked: TableCompareRequest, report: Report) -> dict[str, Any]:
+    table = _table(db, asked.table)
+    left_out = {source_name(column) for column in asked.plan if not column.keep}
+    columns = [column for column in table.columns if column.shown not in left_out][:200]
+    if not columns:
+        raise RefusedError("The table is empty of columns", "None of the columns that were copied is there any more.")
+    made, notes = Comparing(asked.plan, asked.model_dump(include={"key"})["key"], asked.last), Notes()
+
+    def add(batch: pa.RecordBatch) -> None:
+        made.add(batch)
+        report(95 * notes.rows // max(1, table.rows, notes.rows))
+
+    db.whole(table, columns, add, notes)
+    if not notes.rows:
+        add(pa.record_batch([pa.array([], pa.string()) for _ in columns], names=[c.shown for c in columns]))
+    result = made.result()
+    by_name = {column.shown: column for column in columns}
+    return {**result, "columns": [settle(by_name[found["name"]], found) for found in result["columns"]]}
+
+
+def _table(db: Postgres, name: str) -> Table:
+    table = next((t for t in db.tables() if t.shown == name), None)
+    if table is None:
+        raise RefusedError(
+            f"There is no table called “{name[:60]}” any more",
+            "It was removed or renamed, or this sign-in may not read it.",
+        )
+    return table
+
+
 def _copy(db: Postgres, asked: TableCopyRequest, report: Report) -> dict[str, Any]:
     plan = asked.plan
     # Plain values. Some of them are wrapped in classes of their own
     key, last = (plan.model_dump(include={"key", "last"})[name] for name in ("key", "last"))
-    table = next((t for t in db.tables() if t.shown == asked.table), None)
-    if table is None:
-        title = f"There is no table called “{asked.table[:60]}” any more"
-        return {"refused": {"title": title, "text": "It was removed or renamed, or this sign-in may not read it."}}
+    table = _table(db, asked.table)
     here = {column.shown: column for column in table.columns}
-    missing = [column.name for column in plan.columns if column.keep and column.name not in here]
-    shape = {"missing": missing, "added": _added(db, table, {column.name for column in plan.columns})}
+    missing = [column.name for column in plan.columns if column.keep and source_name(column) not in here]
+    shape = {"missing": missing, "added": _added(db, table, {source_name(column) for column in plan.columns})}
     if missing:
         return {"shape": shape}
-    kept = [here[column.name] for column in plan.columns if column.keep]
+    kept = [here[source_name(column)] for column in plan.columns if column.keep]
     changed, since = table.changed, asked.since
     until = since.mark.until if since and changed and since.mark.column == changed.name else None
     rows, moved, silent, latest = db.state(table, changed, until) if changed else (table.rows, 0, 0, None)
@@ -110,7 +153,9 @@ def _changes(
 
     A row that was deleted leaves no trace of itself, but then there are fewer rows in the database than here.
     """
-    key = [column.shown for column in table.key]
+    # The database knows its key by the names of today
+    ours = {source_name(column): column.name for column in asked.plan.columns if column.keep}
+    key = [ours.get(column.shown, "") for column in table.key]
     if not key or any(name not in made.schema.names for name in key) or not table.changed or not asked.since:
         return False
     fresh: list[pa.Table] = []
@@ -120,8 +165,7 @@ def _changes(
         return False
     ids = new.select(key)
     for given in asked.since.parts:
-        with fetch_sealed(given, LARGEST) as file:
-            part = pq.read_table(Sealed(file, base64.b64decode(given.key), given.size or 0))
+        part = read_part(given)
         if part.schema.remove_metadata() != made.schema:
             return False
         made.put(part.join(ids, key, join_type="left anti").select(made.schema.names).cast(made.schema))

@@ -88,9 +88,12 @@ test('a spreadsheet export becomes a source with a dated copy', async ({ page })
   await page.getByRole('button', { name: 'Replace the file' }).click();
   await dialog(page).locator('input[type=file]').setInputFiles(renamedColumn());
   await expect(page.getByText('Changed shape')).toBeVisible(slow);
-  await expect(page.getByText('“monthly_fee” was there before.')).toBeVisible();
+  await expect(page.getByText('The column “monthly_fee” has gone')).toBeVisible();
   await expect(copies(page)).toHaveCount(2);
   await looksRight(page);
+  await page.getByRole('button', { name: 'It is the same column' }).click();
+  await expect(page.getByText('Working', { exact: true })).toBeVisible(slow);
+  await expect(page.getByText('“monthly_fee” is now called')).toBeVisible();
 
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: 'Remove source' }).click();

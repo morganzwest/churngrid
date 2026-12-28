@@ -9,14 +9,18 @@ import {
   MOST_PARTS,
   newId,
   type Refusal,
+  TableCompareResult,
   TableCopyResult,
   type TablePlan,
 } from '@churngrid/contract';
 import { and, asc, desc, eq, isNull, lte, ne, schema, sql, type Tx } from '@churngrid/db';
 import { Busy } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
-import { CannotDo, type Handler, type Json, NotYet, type Work } from '@churngrid/queue';
+import { CannotDo, type Handler, type Json, NotYet, TryAgain, type Work } from '@churngrid/queue';
+import type { Item } from '@churngrid/storage';
+import { nextDue } from './begin.ts';
 import { many } from './catalogue.ts';
+import { changeOf, noted, retyped, type TableChange } from './changes.ts';
 import { type Connection, countTry, leftAlone, passFor, removeConnection } from './connections.ts';
 import { type Manifest, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
@@ -140,27 +144,40 @@ type Done = {
   /** Whether every row was asked for, and how many that were. */
   whole: boolean;
   asked: number;
+  /** Columns nobody has decided about. */
+  added: schema.Noted[];
 };
-type Outcome = { done: Done } | { refused: Refusal } | { missing: string[] } | { failed: ConnectProblem };
+type Outcome =
+  | { done: Done }
+  | { refused: Refusal }
+  /** Names only. The rest is in a file, because it quotes rows. */
+  | { missing: string[]; retyped: string[] }
+  | { failed: ConnectProblem };
+/** Outside trouble that may be over in a while. Nobody sits and waits for a scheduled copy, so it can (FR-45). */
+const PASSING: ConnectProblem[] = ['name-not-found', 'no-answer', 'too-many-connections', 'broken-off'];
 type Table = typeof sourceTables.$inferSelect;
 /** How the rows of one table are asked for. */
-type Ask = (table: Table, plan: TablePlan, before: Manifest | undefined) => Promise<object>;
+interface Ask {
+  copy(table: Table, plan: TablePlan, before: Manifest | undefined): Promise<object>;
+  compare(table: Table, how: object): Promise<object>;
+}
 
-const fromFile =
-  (o: Parts, tenant: Workspace, upload: typeof uploads.$inferSelect, refs: Work['refs']): Ask =>
-  async (table, plan) => ({
-    do: 'copy',
+const fromFile = (o: Parts, tenant: Workspace, upload: typeof uploads.$inferSelect, refs: Work['refs']): Ask => {
+  const which = async (table: Table) => ({
     file: await o.store.pass(tenant, { kind: 'upload', upload: upload.id }, PASS),
     choices: upload.choices,
     table: 'as' in refs ? refs.as : table.name,
-    plan,
   });
+  return {
+    copy: async (table, plan) => ({ do: 'copy', ...(await which(table)), plan }),
+    compare: async (table, how) => ({ do: 'compare', ...(await which(table)), ...how }),
+  };
+};
 
 /** After this long every row is read again. A row whose change left no trace is then right once more. */
 const WHOLE_EVERY = 7 * 24 * HOUR * 1000;
-const fromDatabase =
-  (o: Parts, work: Work, row: Connection, sameShape: boolean, last: string | undefined): Ask =>
-  async (table, plan, before) => {
+const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean, last: string | undefined): Ask => ({
+  async copy(table, plan, before) {
     const { tenant } = work;
     const { synced } = table;
     const useful =
@@ -175,15 +192,7 @@ const fromDatabase =
     const parts: FilePass[] = [];
     if (useful)
       for (let from = 0; from < before.parts.length; from += 16)
-        parts.push(
-          ...(await Promise.all(
-            before.parts
-              .slice(from, from + 16)
-              .map(({ snapshot }, i) =>
-                o.store.pass(tenant, { kind: 'snapshot', snapshot, table: table.id, part: from + i }, PASS),
-              ),
-          )),
-        );
+        parts.push(...(await passes(o, tenant, before, from, from + 16)));
     return {
       do: 'copy-table',
       // Last, because its way out is open for two minutes only
@@ -192,7 +201,21 @@ const fromDatabase =
       plan,
       since: useful ? { mark: synced.mark, parts } : null,
     };
-  };
+  },
+  compare: async (table, how) => ({
+    do: 'compare-table',
+    database: await passFor(o, work.tenant, row, work.id),
+    table: table.name,
+    ...how,
+  }),
+});
+/** For the reader, to look into parts of an earlier copy. */
+const passes = (o: Parts, tenant: Workspace, { table, parts }: Manifest, from: number, to: number) =>
+  Promise.all(
+    parts
+      .slice(from, to)
+      .map(({ snapshot }, i) => o.store.pass(tenant, { kind: 'snapshot', snapshot, table, part: from + i }, PASS)),
+  );
 
 /** Copies every table of a source, out of an upload or a database (FR-44). */
 const copy = (o: Parts): Handler => ({
@@ -203,49 +226,87 @@ const copy = (o: Parts): Handler => ({
     const { upload, connection, last } = from;
     const { snapshot } = await work.stage('start', async () => {
       await clearUnfinished(o, tenant, id, work.id);
+      // What was found the last time something had changed
+      await o.store.removeLooks(tenant, id);
       return { snapshot: newId('snapshot') };
     });
     const tables: Record<string, Done> = {};
+    const changes: { id: string; number: number; label: string; missing: string[]; retyped: string[] }[] = [];
+    const accept = (refs.accept ?? {}) as Record<string, string[]>;
     for (const [i, table] of from.tables.entries()) {
       const before = last?.tables[table.id]?.at;
       const how = upload
         ? fromFile(o, tenant, upload, refs)
         : fromDatabase(o, work, connection, last?.shape === from.shape.number, before);
-      const outcome = await work.stage<Outcome>(table.id, () =>
-        copyTable(o, work, {
+      const outcome = await work.stage<Outcome>(table.id, async () => {
+        const made = await copyTable(o, work, {
           snapshot,
           table,
           how,
           columns: from.shape.tables[table.id] ?? [],
           before,
+          accepted: accept[table.id] ?? [],
+          change: { kind: 'look', of: id, number: i + 1 },
           progress: (percent) => work.progress((100 * i + percent) / from.tables.length),
-        }),
-      );
+        });
+        if (refs.auto && 'failed' in made && PASSING.includes(made.failed)) {
+          // For whoever looks at the source meanwhile, and for the end if it never works
+          const { refusal: problem } = about(made.failed);
+          await o.db.withTenant(tenant, (tx) => tx.update(sources).set({ problem }).where(eq(sources.id, id)));
+          throw new TryAgain(problem.title);
+        }
+        return made;
+      });
       if ('done' in outcome) {
         tables[table.id] = outcome.done;
         continue;
       }
+      // The others are looked at too, so that everything can be settled in one go
+      if ('missing' in outcome) {
+        changes.push({ id: table.id, number: i + 1, label: table.label, ...outcome });
+        continue;
+      }
       // One table that cannot be copied means no copy at all. The last good one stays in use (FR-45)
       await o.store.removeCopy(tenant, snapshot);
-      const missing = 'missing' in outcome ? outcome.missing : [];
       const failed = 'failed' in outcome ? outcome.failed : undefined;
-      const problem = failed
-        ? about(failed).refusal
-        : 'refused' in outcome
-          ? outcome.refused
-          : gone(table.label, missing);
+      const problem = 'refused' in outcome ? outcome.refused : about(outcome.failed).refusal;
       return {
         save: async (tx) => {
           if (connection) await countTry(tx, tenant, connection, failed);
           await tx
             .update(sources)
-            .set({ status: missing.length ? 'changed' : 'failed', problem })
+            // Asking again every night with a password that is wrong could lock the account
+            .set({ status: 'failed', problem, ...(failed === 'sign-in-refused' ? { dueAt: null } : {}) })
             .where(eq(sources.id, id));
+          await append(tx, tenant, { type: 'source.failed', text: `Copying failed: ${problem.title}`, ref: id });
+        },
+      };
+    }
+    if (changes.length > 0) {
+      await o.store.removeCopy(tenant, snapshot);
+      return {
+        save: async (tx) => {
+          if (connection) await countTry(tx, tenant, connection);
+          const changed = {
+            job: work.id,
+            tables: changes.map(({ id, number }) => ({ id, number })),
+            ...(upload ? { upload: upload.id } : {}),
+            ...('as' in refs ? { as: refs.as as string | null } : {}),
+          };
+          // Nothing is planned until somebody has said what happened (FR-46)
+          await tx
+            .update(sources)
+            .set({ status: 'changed', problem: inShort(changes), changed, dueAt: null })
+            .where(eq(sources.id, id));
+          // It is needed again once that is done
+          if (upload)
+            await tx
+              .update(uploads)
+              .set({ expiresAt: sql`now() + interval '7 days'` })
+              .where(eq(uploads.id, upload.id));
           await append(tx, tenant, {
             type: 'source.failed',
-            text: missing.length
-              ? 'Copying stopped, because the columns have changed'
-              : `Copying failed: ${problem.title}`,
+            text: 'Copying stopped, because the columns have changed',
             ref: id,
           });
         },
@@ -272,8 +333,20 @@ const copy = (o: Parts): Handler => ({
           });
         await tx
           .update(sources)
-          .set({ status: 'ok', problem: null, syncedAt: sql`now()`, ...(upload ? { detail: upload.name } : {}) })
+          .set({
+            status: 'ok',
+            problem: null,
+            syncedAt: sql`now()`,
+            ...(upload ? { detail: upload.name } : {}),
+            // It had stopped until somebody put something right, and now it goes on
+            ...(from.source.every !== 'hand' && !from.source.dueAt ? { dueAt: nextDue(from.source.every) } : {}),
+          })
           .where(eq(sources.id, id));
+        for (const table of from.tables)
+          await tx
+            .update(sourceTables)
+            .set({ added: tables[table.id]?.added ?? [] })
+            .where(eq(sourceTables.id, table.id));
         // It has done its work, so it does not stay for the rest of the day
         if (upload) await tx.update(uploads).set({ expiresAt: sql`now()` }).where(eq(uploads.id, upload.id));
         if (connection) {
@@ -291,23 +364,40 @@ const copy = (o: Parts): Handler => ({
   },
   async stopped(tx, tenant, how, problem, refs) {
     const id = text(refs.source);
+    const words = { title: 'The last copy was not finished', text: (problem ?? 'It was stopped.').slice(0, 400) };
+    const [before] = await tx.select({ problem: sources.problem }).from(sources).where(eq(sources.id, id));
+    // It tried again and again, and what went wrong each time is written down already
+    const known = how === 'failed' && !problem ? before?.problem : undefined;
     const stopped = await tx
       .update(sources)
-      .set({
-        status: 'failed',
-        problem: { title: 'The last copy was not finished', text: (problem ?? 'It was stopped.').slice(0, 400) },
-      })
+      .set({ status: 'failed', problem: known ?? words })
       .where(and(eq(sources.id, id), isNull(sources.removedAt)))
       .returning({ id: sources.id });
     if (stopped[0])
       await append(tx, tenant, {
         type: 'source.failed',
-        text: how === 'cancelled' ? 'Copying was stopped' : 'Copying failed',
+        text:
+          how === 'cancelled'
+            ? 'Copying was stopped'
+            : known
+              ? `Copying failed after four tries: ${known.title}`
+              : 'Copying failed',
         ref: id,
       });
   },
 });
 
+/** For the list of sources. The page itself says all of it. */
+function inShort(changes: { label: string; missing: string[]; retyped: string[] }[]): Refusal {
+  const first = changes.find((c) => c.missing.length > 0);
+  if (first) return gone(first.label, first.missing);
+  const [{ label, retyped: names } = { label: '', retyped: [] }] = changes;
+  const [name = ''] = names;
+  return {
+    title: `${names.length === 1 ? 'A column holds' : `${names.length} columns hold`} something else in “${label.slice(0, 60)}”`,
+    text: `Many values of “${name.slice(0, 40)}”${names.length > 1 ? ' and others' : ''} no longer fit. The last good copy is still in use.`,
+  };
+}
 const gone = (table: string, missing: string[]): Refusal => ({
   title: `${missing.length === 1 ? 'A column has' : `${missing.length} columns have`} gone from “${table.slice(0, 60)}”`,
   text: `${missing
@@ -352,7 +442,7 @@ async function load(o: Parts, tenant: Workspace, id: string, refs: Work['refs'])
       .where(eq(snapshots.sourceId, id))
       .orderBy(desc(snapshots.number))
       .limit(1);
-    return { ...from, tables, shape, last };
+    return { ...from, source, tables, shape, last };
   });
 }
 
@@ -381,6 +471,10 @@ async function copyTable(
     how: Ask;
     columns: ColumnPlan[];
     before: string | undefined;
+    /** Columns somebody has said may hold values that do not fit. */
+    accepted: string[];
+    /** Where to put what was found when the table has changed. */
+    change: Extract<Item, { kind: 'look' }>;
     progress: (percent: number) => void;
   },
 ): Promise<Outcome> {
@@ -409,19 +503,28 @@ async function copyTable(
     mark = null,
     whole = true,
     asked = copied?.rows ?? 0,
-  } = TableCopyResult.parse(await ask(o, work, await a.how(table, plan, before), a.progress));
+  } = TableCopyResult.parse(await ask(o, work, await a.how.copy(table, plan, before), a.progress));
   if (failed) return { failed };
   if (refused) return { refused };
-  if (!copied) return { missing: shape?.missing ?? [] };
+  if (!copied || retyped(copied, before, a.accepted).length > 0) {
+    await o.store.removeCopy(tenant, snapshot, table.id);
+    const found = await whatChanged(o, work, a, before);
+    if ('failed' in found || 'refused' in found) return found;
+    // It was put back while this was looking. Another try will do
+    if (found.missing.length + found.retyped.length === 0) throw new Error('The change has gone again');
+    await write(o, tenant, a.change, found);
+    return { missing: found.missing.map((m) => m.name), retyped: found.retyped.map((r) => r.name) };
+  }
   const parts = copied.parts.map((p, i) => {
     const from = p.size === null ? last[i]?.snapshot : snapshot;
     if (!from) throw new Error('A part is in no copy');
     return { snapshot: from, fingerprint: p.fingerprint, rows: p.rows };
   });
+  const added = noted(shape?.added ?? []);
   const kept = columns.filter((c) => c.keep).map((c) => [c.name, c.type]);
   const fingerprint = hash([kept, parts.map((p) => p.fingerprint)]).toString('hex');
   if (a.before !== undefined && copied.parts.every((p) => p.size === null) && parts.length === last.length)
-    return { done: { rows: copied.rows, fingerprint, at: a.before, mark, whole, asked } };
+    return { done: { rows: copied.rows, fingerprint, at: a.before, mark, whole, asked, added } };
   const { rows, no_key, skipped, shortened, misfits } = copied;
   const manifest: Manifest = {
     table: table.id,
@@ -435,7 +538,26 @@ async function copyTable(
     parts,
   };
   await write(o, tenant, { kind: 'manifest', snapshot, table: table.id }, manifest);
-  return { done: { rows, fingerprint, at: snapshot, mark, whole, asked } };
+  return { done: { rows, fingerprint, at: snapshot, mark, whole, asked, added } };
+}
+
+/** Lays the rows of now beside some of the last copy, to say what became of each column (FR-47). */
+async function whatChanged(
+  o: Parts,
+  work: Work,
+  a: Pick<Parameters<typeof copyTable>[2], 'table' | 'how' | 'columns' | 'accepted' | 'progress'>,
+  before: Manifest | undefined,
+): Promise<TableChange | { failed: ConnectProblem } | { refused: Refusal }> {
+  // Enough rows to be sure, and never the whole of a large table
+  let most = 0;
+  for (let rows = 0; before && most < Math.min(16, before.parts.length) && rows < 20_000; most++)
+    rows += before.parts[most]?.rows ?? 0;
+  const last = before ? await passes(o, work.tenant, before, 0, most) : [];
+  const how = await a.how.compare(a.table, { plan: a.columns, key: a.table.key, last });
+  const { found, failed, refused } = TableCompareResult.parse(await ask(o, work, how, a.progress));
+  if (failed) return { failed };
+  if (!found) return { refused: refused ?? UNREADABLE };
+  return changeOf(a.columns, found, before, a.accepted);
 }
 
 /** Files of copies that were never finished. Nothing refers to them, but they hold rows. */

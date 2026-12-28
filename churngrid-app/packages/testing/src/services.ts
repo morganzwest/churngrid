@@ -44,6 +44,8 @@ export async function startReader(publicKey: string): Promise<{ address: string;
       CHURNGRID_TOKEN_PUBLIC_KEY: publicKey,
       CHURNGRID_HOST: '127.0.0.1',
       CHURNGRID_PORT: String(port),
+      // Several browsers bring files at the same moment
+      CHURNGRID_AT_ONCE: '6',
     },
     stdio: ['ignore', 'ignore', 'inherit'],
   });

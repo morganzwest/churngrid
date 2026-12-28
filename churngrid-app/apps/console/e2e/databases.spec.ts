@@ -130,3 +130,132 @@ test('a database with many tables can be searched, and warns about a sign-in tha
   await expect(copies.getByRole('row').filter({ hasText: 'v2' })).toContainText('41', slow);
   await looksRight(page);
 });
+
+/** A source of one's own, copied once. */
+const added = async (page: Page, make: (at: string) => string) => {
+  await started(page);
+  const { at, who } = await ownTables(page, make);
+  await choose(page);
+  await fillSignIn(page, who);
+  await trust(page, who);
+  await testIt(page);
+  await dialog(page)
+    .getByRole('button', { name: /^Add \d tables?$/ })
+    .click(slow);
+  await expect(working(page)).toBeVisible(slow);
+  return at;
+};
+const working = (page: Page) => page.getByText('Working', { exact: true });
+const sync = (page: Page) => page.getByRole('button', { name: 'Sync now' }).click();
+const history = (page: Page) => page.getByRole('region', { name: 'Shape history' });
+const pick = async (page: Page, field: string, option: string) => {
+  await page.getByRole('combobox', { name: field }).click();
+  await page.getByRole('option', { name: option }).click();
+};
+
+test('a column with another name is settled in one step, and new ones can be copied too', async ({ page }) => {
+  const at = await added(
+    page,
+    (at) => `create table ${at}.clients (id int primary key, seats int, note text);
+      insert into ${at}.clients select i, i % 40, 'Note ' || i from generate_series(1, 60) i`,
+  );
+  await customer(page, `alter table ${at}.clients rename seats to licences; alter table ${at}.clients add region text`);
+  await sync(page);
+  await expect(page.getByText('The column “seats” has gone and “licences” is new.')).toBeVisible(slow);
+  await expect(page.getByText('100% of 60 rows hold the same')).toBeVisible();
+  await expect(page.getByText('Until then, copy v1 stays in use.')).toBeVisible();
+  await expect(page.getByText('Paused until the change is settled.')).toBeVisible();
+  await looksRight(page);
+  await page.getByRole('button', { name: 'It is the same column' }).click();
+  await expect(working(page)).toBeVisible(slow);
+  await expect(history(page)).toContainText('“seats” is now called “licences”');
+  const columns = page.getByRole('region', { name: 'Columns', exact: true });
+  await expect(columns.getByRole('row').filter({ hasText: 'seats' })).toBeVisible();
+
+  await expect(page.getByText('New in the source and not copied: region.')).toBeVisible();
+  await looksRight(page);
+  await page.getByRole('button', { name: 'Copy it too' }).click();
+  await looksRight(page);
+  await dialog(page).getByRole('checkbox', { name: 'region' }).uncheck();
+  await expect(dialog(page).getByRole('button', { name: 'Copy 0 columns' })).toBeDisabled();
+  await dialog(page).getByRole('checkbox', { name: 'region' }).check();
+  await dialog(page).getByRole('button', { name: 'Copy 1 column' }).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(working(page)).toBeVisible(slow);
+  await expect(columns.getByRole('row').filter({ hasText: 'region' })).toBeVisible(slow);
+  await expect(page.getByText('New in the source and not copied')).toHaveCount(0);
+
+  // Another change, and this time it is not the same thing
+  await customer(page, `alter table ${at}.clients rename note to remark`);
+  await sync(page);
+  await page.getByRole('button', { name: 'It is a different column' }).click(slow);
+  await expect(working(page)).toBeVisible(slow);
+  await expect(history(page)).toContainText('“note” has gone. “remark” added');
+});
+
+test('several changes are settled together', async ({ page }) => {
+  const at = await added(
+    page,
+    (at) => `create table ${at}.clients (id int primary key, seats int, paid bool, old text);
+      create table ${at}.visits (id int primary key, minutes int);
+      insert into ${at}.clients select i, i % 40, i % 3 = 0, 'Old ' || i from generate_series(1, 60) i;
+      insert into ${at}.visits select i, i % 25 from generate_series(1, 60) i`,
+  );
+  await customer(
+    page,
+    `alter table ${at}.clients rename seats to licences; alter table ${at}.clients drop old;
+     alter table ${at}.clients alter paid type text using case when paid then 'blue' else 'green' end;
+     alter table ${at}.clients add region text; update ${at}.clients set region = 'North';
+     alter table ${at}.visits rename minutes to length`,
+  );
+  await sync(page);
+  const card = page.getByRole('region', { name: 'Settle what changed' });
+  await expect(card).toBeVisible(slow);
+  await looksRight(page);
+  await expect(card.getByLabel('“seats” has gone')).toHaveText('It is now called “licences”');
+  await expect(card.getByLabel('“minutes” has gone')).toHaveText('It is now called “length”');
+  await card.getByRole('button', { name: 'Settle and copy' }).click();
+  await expect(card.getByText('Say what happened to “old”.')).toBeVisible();
+  await expect(card.getByLabel('“old” has gone')).toBeFocused();
+  await looksRight(page);
+  await pick(page, '“old” has gone', 'It is no longer there. Stop copying it');
+  await pick(page, '“paid” holds something else', 'Read it as: Category');
+  await card.getByRole('checkbox', { name: 'region' }).check();
+  await looksRight(page);
+  await card.getByRole('button', { name: 'Settle and copy' }).click();
+  await expect(working(page)).toBeVisible(slow);
+  await expect(card).toHaveCount(0);
+  await expect(history(page)).toContainText('and 2 more changes');
+  await looksRight(page);
+});
+
+test('a source is copied by the clock, as often as somebody says', async ({ page }) => {
+  await added(
+    page,
+    (at) => `create table ${at}.clients (id int primary key, seats int); insert into ${at}.clients values (1, 5)`,
+  );
+  const often = page.getByRole('combobox', { name: 'Copy the tables' });
+  await expect(often).toHaveText('Daily at 02:00');
+  await expect(page.getByText(/^Next on \w+,? \d+ \w+ at 02:00, UK time\.$/)).toBeVisible();
+  await pick(page, 'Copy the tables', 'Weekly, on Monday at 02:00');
+  await expect(page.getByText('Schedule saved')).toBeVisible();
+  await expect(page.getByText(/^Next on Monday/)).toBeVisible();
+  await looksRight(page);
+  await pick(page, 'Copy the tables', 'By hand only');
+  await expect(page.getByText('Copied only when somebody presses “Sync now”.')).toBeVisible();
+  await page.reload();
+  await expect(often).toHaveText('By hand only');
+
+  // While it waits for its next try. That takes minutes, so the answer is made up here
+  const problem = { title: 'The database has no room for another connection', text: 'Try again in a few minutes.' };
+  await page.route('**/sources/one?*', async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), status: 'syncing', problem } });
+  });
+  await page.reload();
+  await expect(page.getByText('ChurnGrid tries again by itself, up to three times.')).toBeVisible();
+  await looksRight(page);
+  await page.unroute('**/sources/one?*');
+  await page.getByRole('button', { name: 'Try now' }).click();
+  await expect(working(page)).toBeVisible(slow);
+});

@@ -10,7 +10,16 @@ import { startDatabase, startGuard, startObjects, startReader } from '@churngrid
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { expect } from 'vitest';
-import { type Chosen, Connections, Copies, handlers, type Parts, Sources, Uploads } from '../src/index.ts';
+import {
+  type Chosen,
+  Connections,
+  Copies,
+  type Decision,
+  handlers,
+  type Parts,
+  Sources,
+  Uploads,
+} from '../src/index.ts';
 
 export type Workspace = Required<Tenant>;
 export async function start() {
@@ -90,6 +99,18 @@ export const settled = async (s: Started, who: Workspace, id: string) => {
   await expect.poll(async () => (await s.sources.one(who, id)).status, { timeout: 20_000 }).not.toBe('syncing');
   return s.sources.one(who, id);
 };
+/** The answer that everything is as it was suggested, unless `more` says otherwise. */
+export const answer = (page: Awaited<ReturnType<typeof settled>>, more: Partial<Decision> = {}) => ({
+  id: page.id,
+  change: page.change?.id ?? '',
+  tables: (page.change?.tables ?? []).map((t) => ({
+    id: t.id,
+    missing: t.missing.map((m) => ({ name: m.name, now: m.match?.name ?? null })),
+    retyped: t.retyped.map(({ name }) => ({ name, read: 'as-now' as const })),
+    add: [],
+    ...more,
+  })),
+});
 export const trail = async (s: Started, who: Workspace) =>
   (await s.t.db.withTenant(who, (tx) => read(tx, {}, 50))).map((e) => e.text);
 

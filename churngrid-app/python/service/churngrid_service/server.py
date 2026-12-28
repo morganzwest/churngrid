@@ -39,12 +39,12 @@ def make_app(
     public_key: str,
     handlers: Mapping[str, tuple[str, Limits]],
     about: Callable[[], EngineAbout] | None = None,
-    at_once: int = 2,
+    at_once: int | None = None,
     beat: float = 5,
 ) -> Starlette:
-    """`handlers` maps a kind of job to `package.module:function` and its limits."""
+    """`handlers` maps a kind of job to `package.module:function` and its limits, all of which each may use."""
     checker = TokenChecker(public_key, service)
-    places = asyncio.Semaphore(at_once)
+    places = asyncio.Semaphore(at_once or int(os.environ.get("CHURNGRID_AT_ONCE", "2")))
     endings: set[asyncio.Task[None]] = set()
 
     async def health(_: Request) -> Response:

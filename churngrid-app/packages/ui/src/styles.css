@@ -954,6 +954,10 @@ input[type="range"]:disabled {
 .fields.pairs {
   grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
 }
+/* For one or two, which should not stretch across a wide page */
+.fields.even {
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
 .fields .wide {
   grid-column: 1 / -1;
 }
@@ -1097,6 +1101,7 @@ input[type="range"]:disabled {
   gap: 9px;
   background: var(--soft);
   align-items: flex-start;
+  flex-wrap: wrap;
 }
 .box > .ic {
   margin-top: 2px;
@@ -1125,8 +1130,9 @@ input[type="range"]:disabled {
 .box.info > .ic {
   color: var(--info);
 }
+/* What can be done goes beneath the words when there is no room beside them */
 .box > div {
-  flex: 1;
+  flex: 1 1 min(300px, calc(100% - 30px));
 }
 .box p {
   font-size: 13.5px;
@@ -1751,7 +1757,8 @@ details.more > * + * {
 .line + .line {
   margin-top: 3px;
 }
-p.inset {
+p.inset,
+.row.inset {
   padding: 9px var(--pc) 12px;
 }
 .drop.over {
@@ -2253,6 +2260,19 @@ main:focus {
   .nav-open .side .brand .btn {
     margin-left: auto;
   }
+}
+fieldset.stack {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+fieldset.stack > legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+fieldset.stack > legend:not(.lab) {
+  font-weight: 600;
 }
 fieldset.otp {
   border: 0;

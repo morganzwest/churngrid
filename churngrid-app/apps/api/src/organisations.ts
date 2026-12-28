@@ -99,6 +99,44 @@ const sources: Record<string, Route<unknown>> = {
     await sources.sync(inside(place), form.id);
     return { started: true };
   }),
+  'POST /sources/schedule': route(
+    'build',
+    z.strictObject({ id: text, every: z.enum(['hour', 'day', 'week', 'hand']) }),
+    async ({ sources }, place, form) => {
+      await sources.schedule(inside(place), form);
+      return { saved: true };
+    },
+  ),
+  'POST /sources/settle': route(
+    'build',
+    z.strictObject({
+      id: text,
+      change: text,
+      tables: z
+        .array(
+          z.strictObject({
+            id: text,
+            missing: z.array(z.strictObject({ name: text, now: text.nullable() })).max(200),
+            retyped: z.array(z.strictObject({ name: text, read: z.enum(['as-now', 'as-before']) })).max(200),
+            add: z.array(text).max(200),
+          }),
+        )
+        .min(1)
+        .max(200),
+    }),
+    async ({ sources }, place, form) => {
+      await sources.settle(inside(place), form);
+      return { started: true };
+    },
+  ),
+  'POST /sources/include': route(
+    'build',
+    z.strictObject({ id: text, table: text, columns: z.array(text).min(1).max(200) }),
+    async ({ sources }, place, form) => {
+      await sources.include(inside(place), form);
+      return { saved: true };
+    },
+  ),
   'POST /sources/reconnect': route(
     'build',
     z.strictObject({ id: text, connection: text }),

@@ -10,8 +10,10 @@ import {
   cancel,
   enqueue,
   type Handler,
+  hurry,
   job,
   NotYet,
+  TryAgain,
   Worker,
   type WorkerLog,
   type WorkerOptions,
@@ -138,6 +140,36 @@ describe('when something goes wrong', () => {
     expect(endings).toEqual([[tenant.workspaceId, 'failed', problem]]);
     expect(log.map((l) => l.event)).toEqual(['again', 'again', 'failed']);
     expect(JSON.stringify(log)).not.toContain('Harbour');
+  });
+  it('waits a minute, four and sixteen for something outside, and leaves the words to whoever knows them', async () => {
+    const endings: unknown[] = [];
+    work(
+      {
+        away: {
+          run: async () => {
+            throw new TryAgain('nobody answers');
+          },
+          stopped: async (_, __, how, problem) => void endings.push([how, problem]),
+        },
+      },
+      // As it is in use
+      { againMs: 5000 },
+    );
+    const id = await add('away', { mostTries: 4 });
+    for (const [n, seconds] of [60, 240, 960].entries()) {
+      await expect.poll(async () => (await see(id))?.tries, { timeout: 5000 }).toBe(n + 1);
+      await ends(id, 'waiting');
+      const left = ((await see(id))?.runAfter.getTime() ?? 0) - Date.now();
+      expect(left / 1000).toBeGreaterThan(seconds - 10);
+      expect(left / 1000).toBeLessThanOrEqual(seconds + 1);
+      expect(endings).toEqual([]);
+      // Somebody does not want to wait. Nobody else can say so
+      expect(await t.db.withTenant(await makeTenant(t.db, 'Tidewell Payroll'), (tx) => hurry(tx, id))).toBe(false);
+      expect(await t.db.withTenant(tenant, (tx) => hurry(tx, id))).toBe(true);
+    }
+    await ends(id, 'failed');
+    expect(endings).toEqual([['failed', null]]);
+    expect(await t.db.withTenant(tenant, (tx) => hurry(tx, id))).toBe(false);
   });
   it('does not try again when it could not help', async () => {
     let tries = 0;

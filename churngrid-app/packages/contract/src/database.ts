@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { FilePass } from './engine.ts';
-import { CopyResult, FileProfile, TablePlan } from './reading.ts';
+import { COMPARING, CompareResult, CopyResult, FileProfile, TablePlan } from './reading.ts';
 
 /** What one job needs to sign in to somebody's own database, for a few minutes. It is never written down. */
 export const DatabasePass = z
@@ -76,3 +76,17 @@ export const TableCopyResult = CopyResult.extend({
   asked: z.int().min(0).optional(),
 }).meta({ id: 'TableCopyResult' });
 export type TableCopyResult = z.infer<typeof TableCopyResult>;
+
+export const TableCompareRequest = z
+  .strictObject({
+    do: z.literal('compare-table'),
+    database: DatabasePass,
+    table: z.string().min(1).max(200),
+    ...COMPARING,
+  })
+  .meta({ id: 'TableCompareRequest' });
+export type TableCompareRequest = z.infer<typeof TableCompareRequest>;
+export const TableCompareResult = CompareResult.extend({ failed: ConnectProblem.optional() }).meta({
+  id: 'TableCompareResult',
+});
+export type TableCompareResult = z.infer<typeof TableCompareResult>;

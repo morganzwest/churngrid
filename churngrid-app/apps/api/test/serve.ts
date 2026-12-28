@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
 import { Inside } from '@churngrid/egress';
 import { Worker } from '@churngrid/queue';
-import { Connections, Copies, handlers, Sources, Uploads } from '@churngrid/sources';
+import { Connections, Copies, handlers, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
   fillTheirs,
@@ -62,14 +62,28 @@ const parts = {
   tokens: new TokenMaker(keys.privateKey),
 };
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
-new Worker({ db: t.db, handlers: handlers(parts), pollMs: 100, againMs: 500, atOnce: 8, log: say }).start();
+new Worker({
+  db: t.db,
+  handlers: handlers(parts),
+  schedules: { 'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) } },
+  pollMs: 100,
+  againMs: 500,
+  atOnce: 8,
+  log: say,
+}).start();
 const services = {
   auth,
   connections: new Connections(parts, ['203.0.113.10', '203.0.113.11']),
   uploads: new Uploads(parts),
   sources: new Sources(parts, new Copies(store)),
 };
-serve({ fetch: makeApi({ ...services, address, log: say }).fetch, port: Number(port), hostname: '127.0.0.1' });
+serve({
+  fetch: makeApi({ ...services, address, log: say }).fetch,
+  port: Number(port),
+  hostname: '127.0.0.1',
+  // As in `api.ts`. After five seconds, which is usual, the console may just be about to use the connection again
+  serverOptions: { keepAliveTimeout: 130_000 },
+});
 
 const box: Mail[] = [];
 createServer(async (request, response) => {

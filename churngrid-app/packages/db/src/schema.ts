@@ -190,7 +190,29 @@ export const sources = churngrid.table('sources', {
   removedAt: timestamp('removed_at', { withTimezone: true }),
   clearedAt: timestamp('cleared_at', { withTimezone: true }),
   connectionId: text('connection_id'),
+  /** Read again by itself. Always by hand for a file. */
+  every: text('every', { enum: ['hour', 'day', 'week', 'hand'] })
+    .notNull()
+    .default('hand'),
+  dueAt: timestamp('due_at', { withTimezone: true }),
+  changed: jsonb('changed').$type<Changed>(),
 });
+/** Columns are not the ones that were confirmed. What was found is in a file for each table, under its number. */
+export interface Changed {
+  /** The job that noticed. Whoever settles it says which one they were looking at. */
+  job: string;
+  tables: { id: string; number: number }[];
+  /** For a file, which one it was and which of its sheets. */
+  upload?: string;
+  as?: string | null;
+}
+export type Noted = {
+  name: string;
+  type: ColumnPlan['type'];
+  writing: Record<string, boolean>;
+  /** Whether it seems to hold something about a person. */
+  personal: boolean;
+};
 export interface Synced {
   copy: string;
   mark: Mark;
@@ -207,6 +229,8 @@ export const sourceTables = churngrid.table('source_tables', {
   key: text('key'),
   /** Where the next copy can go on from, if the last one is still the one in `copy`. */
   synced: jsonb('synced').$type<Synced>(),
+  /** Columns that turned up since and are not copied. */
+  added: jsonb('added').$type<Noted[]>().notNull().default([]),
 });
 export const schemaVersions = churngrid.table('schema_versions', {
   ...inWorkspace,

@@ -14,6 +14,13 @@ export class CannotDo extends Error {
 export class NotYet extends Error {
   override readonly name = 'NotYet';
 }
+/**
+ * Thrown for something outside that may be right again in a while, such as a server that is down. It is tried again
+ * after a minute, then four, then sixteen. Whatever `stopped` should say about it is written down before.
+ */
+export class TryAgain extends Error {
+  override readonly name = 'TryAgain';
+}
 /** The person asked for the work to stop, or another worker has taken it over. */
 class Stopped extends Error {}
 
@@ -45,6 +52,16 @@ export async function enqueue(
     .where(and(eq(jobs.kind, job.kind), eq(jobs.requestKey, job.requestKey ?? '')));
   if (!known) throw new Error('The job was not added');
   return known.id;
+}
+
+/** A job that waits for its next try does not wait any longer. False if it is not waiting. */
+export async function hurry(tx: Tx, id: string): Promise<boolean> {
+  const changed = await tx
+    .update(jobs)
+    .set({ runAfter: sql`now()` })
+    .where(and(eq(jobs.id, id), eq(jobs.status, 'waiting')))
+    .returning({ id: jobs.id });
+  return changed.length > 0;
 }
 
 /** Stops a job that waits at once, and asks one that runs. False if it had already ended. */
@@ -291,10 +308,11 @@ export class Worker {
           );
           say('again', 'NotYet');
         } else if (row.tries >= row.mostTries) {
-          await end('failed', UNKNOWN);
+          await end('failed', error instanceof TryAgain ? null : UNKNOWN);
           say('failed', nameOf(error));
         } else {
-          const wait = (this.#o.againMs * 4 ** (row.tries - 1)) / 1000;
+          const patience = error instanceof TryAgain ? 12 : 1;
+          const wait = (patience * this.#o.againMs * 4 ** (row.tries - 1)) / 1000;
           await db.withTenant(tenant, (tx) =>
             change(tx, { ...free, status: 'waiting', runAfter: sql`now() + make_interval(secs => ${wait})` }),
           );

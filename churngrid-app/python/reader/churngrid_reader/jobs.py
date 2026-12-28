@@ -4,12 +4,22 @@ import tempfile
 from collections.abc import Callable
 from typing import Any
 
-from churngrid_contract.models import CopyRequest, CopyResult, FileChoices, FilePass, LookRequest, LookResult
+from churngrid_contract.models import (
+    CompareRequest,
+    CompareResult,
+    CopyRequest,
+    CopyResult,
+    FileChoices,
+    FilePass,
+    LookRequest,
+    LookResult,
+)
 from churngrid_service.errors import CannotDoError
 from churngrid_service.files import fetch_sealed
 
-from .copying import Copy
-from .database import connect, copy_table
+from .comparing import Comparing
+from .copying import Copy, source_name
+from .database import compare_table, connect, copy_table
 from .parse import LARGEST
 from .profile import Profile
 from .reading import Whole, read
@@ -71,12 +81,10 @@ def copy(body: dict[str, Any], report: Report) -> dict[str, Any]:
 
 def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:
     given, plan = asked.file, asked.plan
-    choices = asked.choices.model_dump(exclude_unset=True)
+    choices = _choices(asked)
     # Plain values. Some of them are wrapped in classes of their own
     key, last = (plan.model_dump(include={"key", "last"})[name] for name in ("key", "last"))
-    if (table := asked.model_dump(include={"table"})["table"]) is not None:
-        choices["table"] = table
-    known = {column.name for column in plan.columns}
+    known = {source_name(column) for column in plan.columns}
     seen: set[str] = set()
     found = Profile()
     notes: dict[str, Any] = {}
@@ -91,7 +99,7 @@ def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:
             if added := [name for name in batch.schema.names if name not in known]:
                 found.add(batch.select(added))
         shape = {
-            "missing": [column.name for column in plan.columns if column.keep and column.name not in seen],
+            "missing": [column.name for column in plan.columns if column.keep and source_name(column) not in seen],
             "added": found.result()["columns"] if seen - known else [],
         }
         if shape["missing"]:
@@ -103,12 +111,38 @@ def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:
     }
 
 
+def _choices(asked: CopyRequest | CompareRequest) -> dict[str, Any]:
+    choices = asked.choices.model_dump(exclude_unset=True)
+    if (table := asked.model_dump(include={"table"})["table"]) is not None:
+        choices["table"] = table
+    return choices
+
+
+def compare(body: dict[str, Any], report: Report) -> dict[str, Any]:
+    """Lays the rows of a file beside those of the last copy, when its columns are not the same any more."""
+    asked = CompareRequest.model_validate(body)
+    given = asked.file
+    try:
+        with fetch_sealed(given, LARGEST) as file:
+            made = Comparing(asked.plan, asked.model_dump(include={"key"})["key"], asked.last)
+            for _, batch in read(file, given.key, given.size or 0, _choices(asked), report):
+                made.add(batch)
+        found = {"found": made.result()}
+    except RefusedError as error:
+        found = {"refused": {"title": error.title, "text": error.text}}
+    return CompareResult.model_validate(found).model_dump(exclude_unset=True)
+
+
 def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
     match body.get("do"):
         case "look":
             return look(body, report)
         case "copy":
             return copy(body, report)
+        case "compare":
+            return compare(body, report)
+        case "compare-table":
+            return compare_table(body, report)
         case "connect":
             return connect(body, report)
         case "copy-table":

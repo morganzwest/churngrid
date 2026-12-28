@@ -4,6 +4,7 @@ The parts are Parquet, sorted by record, with a small group of rows at a time an
 group written down. Whoever wants one record reads the end of one part and one group.
 """
 
+import base64
 import hashlib
 import io
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -16,9 +17,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from churngrid_contract.models import ColumnPlan, FilePass
-from churngrid_service.files import send
+from churngrid_service.files import fetch_sealed, send
+from churngrid_service.sealed import Sealed
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .parse import LARGEST
 from .profile import COUNTED
 from .values import dates, numbers, trim, yes_no
 
@@ -27,6 +30,17 @@ ROWS_IN_PART = 50_000
 ROWS_IN_GROUP = 2_000
 HELD = 256 * 1024 * 1024
 TYPES = {"number": pa.float64(), "date": pa.date32(), "yes_no": pa.bool_()}
+
+
+def source_name(plan: ColumnPlan) -> str:
+    """What the source calls a column. Here it keeps the name it was given first."""
+    return plan.called or plan.name
+
+
+def read_part(given: FilePass) -> pa.Table:
+    """One part of an earlier copy."""
+    with fetch_sealed(given, LARGEST) as file:
+        return pq.read_table(Sealed(file, base64.b64decode(given.key), given.size or 0))
 
 
 def typed(column: pa.Array, plan: ColumnPlan) -> pa.Array:
@@ -151,7 +165,7 @@ class Copy:
         """Rows of text as they are kept. Whatever does not fit is blank, and counted."""
         columns = []
         for plan, field_ in zip(self._plans, self.schema, strict=True):
-            at = batch.schema.get_field_index(plan.name)
+            at = batch.schema.get_field_index(source_name(plan))
             if at < 0:
                 # A name that only turns up in later rows
                 columns.append(pa.nulls(batch.num_rows, field_.type))

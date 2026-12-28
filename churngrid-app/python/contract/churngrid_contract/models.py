@@ -74,6 +74,32 @@ class ColumnStats(Message):
     more: bool
 
 
+class Table(RootModel[str]):
+    root: Annotated[str, Field(max_length=200)]
+
+
+class Key(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class Fit(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    filled: Annotated[int, Field(ge=0, le=9007199254740991)]
+    misfits: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Match(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    missing: Annotated[str, Field(max_length=80, min_length=1)]
+    added: Annotated[str, Field(max_length=80, min_length=1)]
+    share: Annotated[int, Field(ge=0, le=100)]
+
+
 class Misfit(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -93,10 +119,6 @@ class CopiedPart(Message):
     rows: Annotated[int, Field(ge=0, le=9007199254740991)]
     fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
     size: Size | None
-
-
-class Table(RootModel[str]):
-    root: Annotated[str, Field(max_length=200)]
 
 
 class Authority(RootModel[str]):
@@ -307,10 +329,6 @@ class Since(Message):
     parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
 
 
-class Key(RootModel[str]):
-    root: Annotated[str, Field(max_length=80, min_length=1)]
-
-
 class LastItem(RootModel[str]):
     root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 
@@ -357,6 +375,7 @@ class ColumnPlan(Message):
         extra="forbid",
     )
     name: Annotated[str, Field(max_length=80, min_length=1)]
+    called: Annotated[str | None, Field(max_length=80, min_length=1)] = None
     type: Literal["number", "date", "yes_no", "category", "id", "text", "long_text", "empty"]
     writing: Writing
     keep: bool
@@ -380,6 +399,30 @@ class ColumnProfile(Message):
     low: Low | None
     high: High | None
     flag: Literal["email", "phone", "person", "address", "birth", "card", "national_insurance"] | None
+
+
+class CompareRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["compare"]
+    file: FilePass
+    choices: FileChoices
+    table: Table | None
+    plan: Annotated[list[ColumnPlan], Field(max_length=200, min_length=1)]
+    key: Key | None
+    last: Annotated[list[FilePass], Field(max_length=16)]
+
+
+class Comparison(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    compared: Annotated[int, Field(ge=0, le=9007199254740991)]
+    fits: Annotated[list[Fit], Field(max_length=200)]
+    columns: Annotated[list[ColumnProfile], Field(max_length=200)]
+    matches: Annotated[list[Match], Field(max_length=200)]
 
 
 class ConnectRequest(Message):
@@ -421,6 +464,41 @@ class Shape(Message):
     )
     missing: Annotated[list[MissingItem], Field(max_length=200)]
     added: Annotated[list[ColumnProfile], Field(max_length=200)]
+
+
+class TableCompareRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["compare-table"]
+    database: DatabasePass
+    table: Annotated[str, Field(max_length=200, min_length=1)]
+    plan: Annotated[list[ColumnPlan], Field(max_length=200, min_length=1)]
+    key: Key | None
+    last: Annotated[list[FilePass], Field(max_length=16)]
+
+
+class TableCompareResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    found: Comparison | None = None
+    refused: Refusal | None = None
+    failed: (
+        Literal[
+            "name-not-found",
+            "address-refused",
+            "no-answer",
+            "not-encrypted",
+            "certificate-refused",
+            "sign-in-refused",
+            "no-such-database",
+            "too-many-connections",
+            "nothing-readable",
+            "broken-off",
+        ]
+        | None
+    ) = None
 
 
 class TableCopyResult(Message):
@@ -474,6 +552,14 @@ class TableProfile(Message):
     shortened: Annotated[int, Field(ge=0, le=9007199254740991)]
     columns: Annotated[list[ColumnProfile], Field(max_length=200, min_length=1)]
     first_rows: Annotated[list[FirstRow], Field(max_length=10)]
+
+
+class CompareResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    found: Comparison | None = None
+    refused: Refusal | None = None
 
 
 class CopyRequest(Message):

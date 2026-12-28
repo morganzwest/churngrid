@@ -79,6 +79,11 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "called": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
         "type": {
           "$ref": "#/$defs/ColumnType"
         },
@@ -244,6 +249,171 @@
         "long_text",
         "empty"
       ]
+    },
+    "CompareRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "compare"
+        },
+        "file": {
+          "$ref": "#/$defs/FilePass"
+        },
+        "choices": {
+          "$ref": "#/$defs/FileChoices"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnPlan"
+          }
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last": {
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FilePass"
+          }
+        }
+      },
+      "required": [
+        "do",
+        "file",
+        "choices",
+        "table",
+        "plan",
+        "key",
+        "last"
+      ],
+      "additionalProperties": false
+    },
+    "CompareResult": {
+      "type": "object",
+      "properties": {
+        "found": {
+          "$ref": "#/$defs/Comparison"
+        },
+        "refused": {
+          "$ref": "#/$defs/Refusal"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Comparison": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "compared": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fits": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "filled": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "misfits": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "column",
+              "filled",
+              "misfits"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "columns": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnProfile"
+          }
+        },
+        "matches": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "missing": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "added": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "share": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "missing",
+              "added",
+              "share"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "rows",
+        "compared",
+        "fits",
+        "columns",
+        "matches"
+      ],
+      "additionalProperties": false
     },
     "ConnectProblem": {
       "type": "string",
@@ -1174,6 +1344,74 @@
         "missing",
         "added"
       ],
+      "additionalProperties": false
+    },
+    "TableCompareRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "compare-table"
+        },
+        "database": {
+          "$ref": "#/$defs/DatabasePass"
+        },
+        "table": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "plan": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnPlan"
+          }
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last": {
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FilePass"
+          }
+        }
+      },
+      "required": [
+        "do",
+        "database",
+        "table",
+        "plan",
+        "key",
+        "last"
+      ],
+      "additionalProperties": false
+    },
+    "TableCompareResult": {
+      "type": "object",
+      "properties": {
+        "found": {
+          "$ref": "#/$defs/Comparison"
+        },
+        "refused": {
+          "$ref": "#/$defs/Refusal"
+        },
+        "failed": {
+          "$ref": "#/$defs/ConnectProblem"
+        }
+      },
       "additionalProperties": false
     },
     "TableCopyRequest": {
