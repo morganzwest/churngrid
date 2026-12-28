@@ -1,4 +1,4 @@
-import { type GroupTested, pounds, type Question } from '@churngrid/contract';
+import { type GroupTested, percent, pounds, type Question } from '@churngrid/contract';
 import { Badge, Card, Table } from '@churngrid/ui';
 import type { VersionPage } from '../../../../../lib/models.tsx';
 import { capital } from '../../../../../lib/scores.tsx';
@@ -15,7 +15,7 @@ const FIRST = 2;
 /** For whom the version is less good (FR-172 to FR-174): the clearest one or two, and all of them behind a control. */
 export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean }) {
   const { question } = page.goal;
-  const { noun, nouns, past, will, stay } = question;
+  const { noun, nouns, past, stay } = question;
   const [best] = page.result.methods;
   const groups = page.result.by_group;
   if (!best || page.quality === 'guessing' || page.quality === 'too_few' || groups?.length === 0) return null;
@@ -30,18 +30,22 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
   const more = standOut.length - FIRST;
   const enough = groups.filter((g) => g.enough).length;
   const few = groups.length - enough;
-  const pairs = (ranking: number | null) => `${Math.round((ranking ?? 0) * 100)} times in 100`;
+  const who = `${capital(nouns)} who ${past}`;
+  const all = `Show all ${number(groups.length)} groups`;
   const says = (group: GroupTested, finding: Finding) =>
     finding === 'harder_to_tell'
-      ? `It is worse at telling who will ${will}. It puts a ${noun} who ${past} above one who ${stay} ${pairs(group.ranking)}, and ${pairs(best.ranking)} among everyone. Do not rely on the order here.`
-      : `It expected ${number(Math.round(group.expected))} to ${will}, and ${number(group.yes)} did. Take its percentages here as too ${finding === 'more_left' ? 'low' : 'high'}.`;
+      ? `Of two ${nouns}, one who ${past} and one who ${stay}, it puts the one who ${past} first ${inAHundred(group.ranking)} times in 100. In the other groups it is ${inAHundred(group.others)}. Do not choose among these ${nouns} by score alone.`
+      : `It gave these ${nouns} a chance of ${share(group.expected, group)} on average, and ${share(group.yes, group)} really ${past}. ${finding === 'more_left' ? 'Their real chance is higher than the score says. Check them even when the score is low.' : 'Their real chance is lower than the score says. Check before you act on a high score.'}`;
   return (
-    <Card title={title} about={standOut.length > 0 && 'Mostly. Take care with these.'}>
+    <Card
+      title={title}
+      about={standOut.length > 0 && `Not for ${many(standOut.length, 'group')}. Take care with the scores there.`}
+    >
       {standOut.length > 0 ? (
         <>
           <ul className="list plain">
             {standOut.slice(0, FIRST).map((g) => (
-              <li key={nameOf(g)}>
+              <li key={keyOf(g)}>
                 <div className="grow wraps">
                   <span className="row">
                     <strong>{nameOf(g)}</strong>
@@ -49,9 +53,8 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
                   </span>
                   <div>{g.findings.map((f) => says(g, f)).join(' ')}</div>
                   <div className="muted small">
-                    Based on {many(g.records, noun, nouns)} in the test, {number(g.yes_records)} of whom {past}.{' '}
-                    {monthly && `Counting each once for every month of the test, that is ${number(g.yes)}, and `}
-                    {number(g.found)} of them were in its riskiest tenth.
+                    Based on {many(g.records, noun, nouns)} in the test, {number(g.yes_records)} of whom {past}.
+                    {monthly && ' The numbers above count each of them once for every month of the test.'}
                   </div>
                 </div>
               </li>
@@ -59,40 +62,41 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
           </ul>
           {more > 0 && (
             <p>
-              {number(more)} more {more === 1 ? 'stands' : 'stand'} out. The list below marks{' '}
-              {more === 1 ? 'it' : 'them'}.
+              {number(more)} more {more === 1 ? 'stands' : 'stand'} out. All {number(standOut.length)} come first under
+              “{all}”.
             </p>
           )}
         </>
       ) : (
         <p>
           {enough > 0
-            ? `No group stands out. In the ${many(enough, 'group')} with enough ${nouns} to tell, there is no clear difference.`
+            ? `No group stands out. In the ${many(enough, 'group')} with enough to go by, there is no clear difference.`
             : `Too few to tell. No group has 10 ${nouns} who ${past} in the test.`}
           {enough > 0 && few > 0 && ` ${number(few)} more ${few === 1 ? 'has' : 'have'} too few to tell.`}
         </p>
       )}
       <details className="more">
-        <summary>Show all {number(groups.length)} groups</summary>
+        <summary>{all}</summary>
         <p className="hint">
-          {monthly && `A ${noun} counts once for every month of the test, except in the first column. `}
-          Where fewer {will}, fewer are in the riskiest tenth, so that column alone says little.
+          {monthly && `Each ${noun} counts once for every month of the test, except under “${who}”. `}
+          “Too few to tell” means that fewer than 10 different {nouns} {past}. A group with few of them has few in the
+          riskiest tenth too, which does not mean that the version is worse for it.
         </p>
         <Table<GroupTested>
           label="How it did for each group"
           dense
-          rows={groups}
-          rowKey={nameOf}
+          rows={[...standOut, ...groups.filter((g) => g.place === null)]}
+          rowKey={keyOf}
           columns={[
             { title: 'Group', wide: true, cell: (g) => <strong className="wrap">{nameOf(g)}</strong> },
-            { title: capital(nouns), number: true, cell: (g) => number(g.records) },
-            { title: 'Expected', number: true, cell: (g) => number(Math.round(g.expected)) },
+            { title: who, number: true, cell: (g) => `${number(g.yes_records)} of ${number(g.records)}` },
+            { title: 'Expected', number: true, cell: (g) => number(g.expected) },
             { title: `Really ${past}`, number: true, cell: (g) => number(g.yes) },
             { title: 'In the riskiest tenth', number: true, cell: (g) => `${number(g.found)} of ${number(g.yes)}` },
             {
-              title: 'Ranks a pair correctly',
+              title: 'Right one first',
               number: true,
-              cell: (g) => (g.ranking === null ? '–' : `${Math.round(g.ranking * 100)} in 100`),
+              cell: (g) => (g.ranking === null ? 'Too few' : `${inAHundred(g.ranking)} in 100`),
             },
             {
               title: 'Result',
@@ -106,8 +110,8 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
           ]}
         />
         <p className="hint">
-          The more groups are looked at, the clearer a difference has to be. Luck alone would name one in at most 1
-          version of 20.
+          The more groups are looked at, the clearer a difference has to be. By luck alone, at most 1 version in 20
+          would have any group marked.
         </p>
       </details>
     </Card>
@@ -121,6 +125,15 @@ function Found({ group, question }: { group: GroupTested; question: Question }) 
     </Badge>
   ));
 }
+
+const inAHundred = (ranking: number | null) => Math.round((ranking ?? 0) * 100);
+
+function share(some: number, { rows }: GroupTested): string {
+  return percent(some / rows, some / rows < 0.1 ? 1 : 0);
+}
+
+/** Two facts can have one name, and a value can read "not known". */
+const keyOf = ({ fact, value, low, high }: GroupTested) => JSON.stringify([fact, value, low, high]);
 
 function nameOf({ label, unit, value, low, high }: GroupTested): string {
   const write = unit === 'money' ? pounds : number;

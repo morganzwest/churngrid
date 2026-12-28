@@ -80,7 +80,7 @@ test('data is checked, a version is trained, told about on another page and look
   await looksRight(page);
   await expect(page.getByText(/No group stands out|Too few to tell/).first()).toBeVisible();
   await page.getByText(/^Show all \d+ groups$/).click();
-  await expect(page.getByRole('table', { name: 'How it did for each group' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'How it did for each group' })).toBeVisible();
   await looksRight(page);
   const contacts = page.getByRole('slider', { name: 'Contacts' });
   const before = await contacts.getAttribute('aria-valuetext');
@@ -95,7 +95,7 @@ test('data is checked, a version is trained, told about on another page and look
     await expect(page.getByRole('tabpanel').getByText(words).first()).toBeVisible();
     await looksRight(page);
   }
-  await oneGroupStandsOut(page);
+  await groupsStandOut(page);
   // Going live needs a reason, and says what it replaces
   await page.getByRole('button', { name: 'Put live' }).click();
   await expect(dialog(page).getByText('Nothing. No version is live yet')).toBeVisible();
@@ -115,32 +115,75 @@ test('data is checked, a version is trained, told about on another page and look
   await expect(page.getByText('There is no such version here.')).toBeVisible();
 });
 
-/** The same page as if the engine had found a group. No clients this few would have one for certain. */
-async function oneGroupStandsOut(page: Page): Promise<void> {
+/** The same page as if the engine had found groups. No clients this few would have one for certain. */
+async function groupsStandOut(page: Page): Promise<void> {
   const group = { fact: 'column:sector', label: 'Sector', unit: 'none', low: null, high: null, enough: true };
-  const counts = { rows: 300, records: 60, yes: 97, yes_records: 31, expected: 41.4, found: 12, ranking: 0.71 };
+  const counts = {
+    rows: 300,
+    records: 60,
+    yes: 97,
+    yes_records: 31,
+    expected: 41,
+    found: 12,
+    ranking: 0.71,
+    others: 0.7,
+  };
   const none = { findings: [], place: null };
+  const law = { ...group, ...counts, value: 'Law', findings: ['more_left'], place: 1 };
+  const care = { ...group, ...counts, value: 'Care', yes: 12, ranking: 0.52, others: 0.68 };
+  const others = [
+    {
+      ...group,
+      ...counts,
+      ...none,
+      value: 'Retail',
+      yes: 4,
+      yes_records: 2,
+      ranking: null,
+      others: null,
+      enough: false,
+    },
+    { ...group, ...counts, ...none, label: 'Monthly fee', unit: 'money', value: null, low: 1200 },
+    { ...group, ...counts, ...none, value: 'not known' },
+    { ...group, ...counts, ...none, value: null },
+  ];
+  let groups: unknown[] | undefined = [{ ...care, ...none }, law, ...others];
   await page.route('**/versions/one?*', async (route) => {
     const answer = await route.fetch();
     const body = await answer.json();
-    body.result.by_group = [
-      { ...group, ...counts, ...none, value: 'Care' },
-      { ...group, ...counts, value: 'Law', findings: ['more_left'], place: 1 },
-      { ...group, ...counts, ...none, value: 'Retail', yes: 4, yes_records: 2, ranking: null, enough: false },
-      { ...group, ...counts, ...none, label: 'Monthly fee', unit: 'money', value: null, low: 1200 },
-      { ...group, ...counts, ...none, value: null },
-    ];
+    body.result.by_group = groups;
     await route.fulfill({ response: answer, json: body });
   });
   await page.reload();
-  await expect(page.getByText('It expected 41 to leave, and 97 did.')).toBeVisible();
+  await expect(page.getByText('Not for 1 group. Take care with the scores there.')).toBeVisible();
+  await expect(page.getByText('a chance of 14% on average, and 32% really left. Their real')).toBeVisible();
   await expect(page.getByText('Based on 60 clients in the test, 31 of whom left.')).toBeVisible();
-  await expect(page.getByText('Take its percentages here as too low.')).toBeVisible();
-  await page.getByText('Show all 5 groups').click();
-  for (const name of ['Sector: Retail', 'Monthly fee: £1,200 or more', 'Sector: not known'])
+  await page.getByText('Show all 6 groups').click();
+  for (const name of ['Sector: Retail', 'Monthly fee: £1,200 or more'])
     await expect(page.getByText(name, { exact: true })).toBeVisible();
+  // One whose sector is called that, and those whose sector is blank
+  await expect(page.getByText('Sector: not known', { exact: true })).toHaveCount(2);
   await looksRight(page);
+
+  // Two things about one group, and more groups than are shown first
+  groups = [
+    ...others.map((each, i) => (i === 1 ? { ...each, findings: ['fewer_left'], place: 3 } : each)),
+    law,
+    { ...care, findings: ['harder_to_tell', 'fewer_left'], place: 2 },
+  ];
+  await page.reload();
+  await expect(
+    page.getByText('it puts the one who left first 52 times in 100. In the other groups it is 68.'),
+  ).toBeVisible();
+  await expect(page.getByText('and 4.0% really left. Their real chance is lower')).toBeVisible();
+  await expect(page.getByText('1 more stands out. All 3 come first under “Show all 6 groups”.')).toBeVisible();
+  await looksRight(page);
+
+  // A version from before this was looked at
+  groups = undefined;
+  await page.reload();
+  await expect(page.getByText('This version was made before ChurnGrid looked at that.')).toBeVisible();
   await page.unroute('**/versions/one?*');
   await page.reload();
-  await expect(page.getByText('It expected 41 to leave')).toHaveCount(0);
+  await expect(page.getByText('This version was made before')).toHaveCount(0);
 }
