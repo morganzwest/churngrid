@@ -4,6 +4,7 @@ import base64
 import hashlib
 import io
 import json
+from collections.abc import Iterable
 from datetime import date
 
 import numpy as np
@@ -14,9 +15,10 @@ from churngrid_service.errors import CannotDoError
 from churngrid_service.files import fetch_sealed, send
 from churngrid_service.sealed import DamagedFileError, Sealed
 
-from .facts import PREPARE_VERSION, History
+from .facts import AS_OF, PREPARE_VERSION, RECORD, History
 
 LARGEST = 4 * 1024**3
+CONTACT, ON = "contact", "on"
 _ABOUT = b"churngrid"
 
 
@@ -35,6 +37,19 @@ def fingerprint(history: History) -> str:
         else:
             seen.update(column.to_physical().cast(pl.Float64).fill_null(0).to_numpy().astype("<f8").tobytes())
     return seen.hexdigest()
+
+
+def contacted(history: History, contacts: Iterable[tuple[str, date]]) -> int:
+    """The rows whose record somebody contacted while its outcome was still open. That may have changed the
+    outcome, and the rows do not say so (FR-95)."""
+    made = pl.DataFrame(list(contacts), schema={CONTACT: pl.String, ON: pl.Date}, orient="row")
+    rows = history.rows.select(RECORD, AS_OF).with_row_index()
+    since = pl.col(ON) - pl.col(AS_OF)
+    return (
+        rows.join(made, left_on=RECORD, right_on=CONTACT)
+        .filter(since >= pl.duration(days=0), since < pl.duration(days=history.horizon))["index"]
+        .n_unique()
+    )
 
 
 def save(history: History, given: FilePass) -> tuple[str, int]:

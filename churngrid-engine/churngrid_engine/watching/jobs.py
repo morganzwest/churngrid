@@ -79,7 +79,16 @@ def _past(asked: PastRequest, report: Report) -> dict[str, Any]:
 
 
 def _forecast(asked: ForecastRequest) -> dict[str, Any]:
-    nothing = {"total": 0, "months": [], "miss": 0, "records": 0, "no_money": 0, "movers": [], "owners": []}
+    nothing = {
+        "total": 0,
+        "months": [],
+        "miss": 0,
+        "records": 0,
+        "no_money": 0,
+        "large": None,
+        "movers": [],
+        "owners": [],
+    }
     missing = None
     if asked.map.outcome.kind != "date":
         missing = "dates"

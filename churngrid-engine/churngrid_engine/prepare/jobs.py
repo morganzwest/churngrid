@@ -22,7 +22,7 @@ from churngrid_contract.models import (
 )
 from churngrid_service.errors import CannotDoError
 
-from churngrid_engine.dataset import save
+from churngrid_engine.dataset import contacted, save
 from churngrid_engine.facts import AS_OF, OUTCOME, PREPARE_VERSION, RECORD, Facts
 
 from . import everyone, history, prepare
@@ -135,6 +135,7 @@ def _dataset(given: DatasetRequest, report: Report) -> dict[str, Any]:
         "from": str(past.rows[AS_OF].min()),
         "to": str(past.rows[AS_OF].max()),
         "prepare": PREPARE_VERSION,
+        "contacted": contacted(past, ((each.record_id, each.at) for each in given.contacts)),
         "facts": [fact.model_dump(mode="json") for fact in past.facts],
     }
     return _said(DatasetResult, {"checks": checks, "dataset": made})

@@ -17,6 +17,8 @@ WIDE, LEAST_MISS = 1.28, 0.1
 # Months of the test with fewer expected say more about luck than about the version
 EXPECTED = 3
 MOVERS, OWNERS = 100, 200
+# One record with this share of the money either stays or leaves, and no range around an average says so
+LARGE = 0.3
 # What takes the place of WIDE when this many windows say how far out forecasts are (Student's t, 8 in 10)
 FEW = {1: 3.078, 2: 1.886, 3: 1.638, 4: 1.533, 6: 1.44, 12: 1.356}
 
@@ -56,6 +58,34 @@ def missed_by(months: Sequence[Month], days: int) -> tuple[float, float]:
     return max(LEAST_MISS, miss), max(WIDE * LEAST_MISS, float(wide) * miss)
 
 
+def likely(money: np.ndarray, chance: np.ndarray, miss: float) -> dict[str, float]:
+    """What is expected to be left, and where the truth should be 8 times in 10."""
+    total, lost = float(money.sum()), float((money * chance).sum())
+    luck = float((money**2 * chance * (1 - chance)).sum())
+    wide = math.sqrt(WIDE**2 * luck + (miss * lost) ** 2)
+    return {
+        "expected": total - lost,
+        "low": max(0.0, total - lost - wide),
+        "high": min(total, total - lost + wide),
+    }
+
+
+def large(each: pl.DataFrame, miss: float) -> dict[str, Any] | None:
+    """The one record that much of the money depends on, and what to expect from all the others."""
+    each = each.sort(["money", RECORD], descending=[True, False])
+    if each.is_empty() or each["money"][0] < LARGE * each["money"].sum():
+        return None
+    first, others = each.row(0, named=True), each[1:]
+    much = others.height > 0 and others["money"][0] >= LARGE * others["money"].sum()
+    return {
+        RECORD: first[RECORD],
+        "money": first["money"],
+        "chance": first["chance"],
+        "others": likely(others["money"].to_numpy(), others["chance"].to_numpy(), miss),
+        "second": others[RECORD][0] if much else None,
+    }
+
+
 def forecast(
     scores: pl.DataFrame, windows: Sequence[int], tested: Mapping[int, Sequence[Month]]
 ) -> dict[str, Any]:
@@ -69,21 +99,10 @@ def forecast(
     out = [{"month": 0, "expected": total, "low": total, "high": total, "lost": 0.0, "leaving": 0.0}]
     for month in range(1, many + 1):
         chance = gone_by(30 * month, chances)
-        lost = float((money * chance).sum())
-        luck = float((money**2 * chance * (1 - chance)).sum())
         # A month alone is further out than half a year, in which good and bad months meet
         miss = misses[min(days for days in windows if days >= 30 * month)][1]
-        wide = math.sqrt(WIDE**2 * luck + (miss * lost) ** 2)
-        out.append(
-            {
-                "month": month,
-                "expected": total - lost,
-                "low": max(0.0, total - lost - wide),
-                "high": min(total, total - lost + wide),
-                "lost": lost,
-                "leaving": float(chance.sum()),
-            }
-        )
+        lost, leaving = float((money * chance).sum()), float(chance.sum())
+        out.append({"month": month, **likely(money, chance, miss), "lost": lost, "leaving": leaving})
     chance = gone_by(30 * many, chances)
     each = paying.select(RECORD, "owner", "money").with_columns(
         chance=pl.Series(chance), loss=pl.Series(money * chance)
@@ -95,6 +114,7 @@ def forecast(
         "miss": misses[max(windows)][0],
         "records": paying.height,
         "no_money": scores.height - paying.height,
+        "large": large(each, misses[min(days for days in windows if days >= 30 * many)][1]),
         "movers": each.drop("owner").sort(["loss", RECORD], descending=[True, False]).head(MOVERS).to_dicts(),
         "owners": owners.sort(["loss", "owner"], descending=[True, False]).head(OWNERS).to_dicts()
         if each["owner"].null_count() < each.height

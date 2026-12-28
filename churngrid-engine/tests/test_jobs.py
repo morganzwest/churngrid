@@ -5,7 +5,7 @@ import json
 import subprocess
 import sys
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import polars as pl
@@ -24,7 +24,7 @@ from churngrid_service.sealed import DamagedFileError
 from conftest import Storage
 from golden import CASES, LATE, SMALL, STAFFED, asked
 
-from churngrid_engine.dataset import fingerprint, load, save
+from churngrid_engine.dataset import contacted, fingerprint, load, save
 from churngrid_engine.facts import AS_OF, OUTCOME, RECORD, History
 from churngrid_engine.prepare import Asked, facts_today, gather, history, records_today
 from churngrid_engine.prepare.jobs import run
@@ -126,7 +126,8 @@ def test_checks(storage: Storage) -> None:
 
 
 def freeze(storage: Storage, data: dict[str, Any], name: str = "set") -> Any:
-    return ask(DatasetResult, {"do": "dataset", "data": data, "into": storage.given(name)})
+    into = storage.given(name)
+    return ask(DatasetResult, {"do": "dataset", "data": data, "into": into, "contacts": []})
 
 
 def test_a_dataset_is_rebuilt_from_the_same_parts(storage: Storage) -> None:
@@ -143,6 +144,34 @@ def test_a_dataset_is_rebuilt_from_the_same_parts(storage: Storage) -> None:
     changed = copy.deepcopy(LATE)
     changed["tables"][0]["rows"][0][5] += 1
     assert freeze(storage, storage.prepared(changed), "third").dataset.fingerprint != first.fingerprint
+
+
+def test_a_contact_counts_for_the_rows_whose_outcome_was_still_open() -> None:
+    days = [date(2026, 1, 1), date(2026, 2, 1), date(2026, 6, 1)]
+    rows = pl.DataFrame({RECORD: ["A", "A", "B"], AS_OF: days, OUTCOME: [False] * 3})
+    past = History((), rows, 90, date(2026, 12, 1), True)
+    first = date(2026, 1, 1)
+
+    def on(*days: int, record: str = "A") -> int:
+        return contacted(past, [(record, first + timedelta(days=day)) for day in days])
+
+    # From the reference date itself to the last day of the window
+    assert [on(-1), on(0), on(30), on(31), on(89), on(90), on(120), on(121)] == [0, 1, 1, 2, 2, 1, 1, 0]
+    # Two contacts about the same row are one row
+    assert on(0, 5, 10) == 1
+    assert [on(160, record="B"), on(160, record="C"), on()] == [1, 0, 0]
+
+
+def test_a_dataset_says_how_many_rows_had_a_contact(storage: Storage) -> None:
+    data = storage.prepared(LATE)
+    rows = history(gather(asked(LATE)), LATE["horizon"]).rows
+    contacts = [{"record_id": rows[RECORD][at], "at": str(rows[AS_OF][at])} for at in (0, 7)]
+    made = ask(
+        DatasetResult, {"do": "dataset", "data": data, "into": storage.given("set"), "contacts": contacts}
+    )
+    assert made.dataset.contacted == 2
+    # What is learned from is the same
+    assert made.dataset.fingerprint == freeze(storage, data).dataset.fingerprint
 
 
 def test_a_dataset_is_read_back_as_it_was(storage: Storage) -> None:

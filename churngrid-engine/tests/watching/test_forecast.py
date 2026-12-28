@@ -55,6 +55,31 @@ def test_the_sums() -> None:
     assert forecast(rows.with_columns(owner=pl.lit(None, pl.String)), [30, 90], {})["owners"] == []
 
 
+def test_one_very_large_record_stays_or_leaves() -> None:
+    small = [100.0] * 7
+    within = {"within_30": [0.1] * 7 + [0.4], "within_90": [0.2] * 7 + [0.5]}
+    # 300 of 1,000 is just enough, whoever else is there
+    got = forecast(scores([*small, 300.0], [None] * 8, **within), [30, 90], {})
+    others = forecast(
+        scores(small, [None] * 7, **{name: chances[:7] for name, chances in within.items()}), [30, 90], {}
+    )["months"][-1]
+    assert got["large"] == {
+        RECORD: "C7",
+        "money": 300,
+        "chance": pytest.approx(0.5),
+        "others": {name: pytest.approx(others[name]) for name in ("expected", "low", "high")},
+        "second": None,
+    }
+    # Weighed by its chance, both together are what the forecast says
+    assert got["months"][-1]["expected"] == pytest.approx(others["expected"] + 0.5 * 300)
+    assert forecast(scores([*small, 299.0], [None] * 8, **within), [30, 90], {})["large"] is None
+    alone = forecast(scores([5.0], [None], within_30=[0.4]), [30], {})["large"]
+    assert alone is not None and alone["others"] == {"expected": 0, "low": 0, "high": 0}
+    # Two that pay the same: the first by its ID is the large one, and the other is named as well
+    two = forecast(scores([450.0, 450.0, 100.0], [None] * 3, within_30=[0.4] * 3), [30], {})["large"]
+    assert two is not None and (two[RECORD], two["second"]) == ("C0", "C1")
+
+
 def months(*pairs: tuple[float, int]) -> list[Month]:
     return [Month(date(2026, 1, 1) + timedelta(days=30 * at), e, left) for at, (e, left) in enumerate(pairs)]
 

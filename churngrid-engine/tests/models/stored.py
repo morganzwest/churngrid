@@ -27,7 +27,7 @@ def bundle(storage: Storage, print_: str, sizes: dict[str, int]) -> Body:
 
 def version_of(storage: Storage, data: Body) -> Body:
     dataset = DatasetResult.model_validate_json(
-        json.dumps(run({"do": "dataset", "data": data, "into": storage.given("set")}, quiet))
+        json.dumps(run({"do": "dataset", "data": data, "into": storage.given("set"), "contacts": []}, quiet))
     ).dataset
     asked = {
         "do": "train",

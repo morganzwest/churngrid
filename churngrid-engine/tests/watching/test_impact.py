@@ -79,6 +79,8 @@ def test_contacts_that_cannot_be_used() -> None:
     assert (not_used["repeated"], not_used["not_scored"]) == (1, 1)
     assert tried([call("me")], CLOSE, since=on(24))[1]["no_copy"] == 0
     assert tried([call("me")], CLOSE, since=on(25))[1]["no_copy"] == 1
+    # Without a score, the copies are not the reason
+    assert tried([call("me", -1)], CLOSE, since=on(25))[1]["not_scored"] == 1
     assert tried([call("me", 45)], CLOSE)[1]["not_scored"] == 0
     assert tried([call("me", 46)], CLOSE)[1]["not_scored"] == 1
     assert tried([call("me", -1)], CLOSE)[1]["not_scored"] == 1

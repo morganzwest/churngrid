@@ -98,14 +98,14 @@ def compare(
         if contact.at + timedelta(days=SETTLE) + window > until:
             not_used["early"] += 1
             continue
-        if contact.at + timedelta(days=SETTLE) < since:
-            not_used["no_copy"] += 1
-            continue
         near = [day for day in days if timedelta(0) <= contact.at - day <= timedelta(days=STALE)]
-        if near:
-            chosen.setdefault(days[max(near)], []).append(contact)
-        else:
+        # Said first, because `since` may only be the oldest copy that these runs needed
+        if not near:
             not_used["not_scored"] += 1
+        elif contact.at + timedelta(days=SETTLE) < since:
+            not_used["no_copy"] += 1
+        else:
+            chosen.setdefault(days[max(near)], []).append(contact)
 
     pairs = []
     for at in sorted(chosen):
