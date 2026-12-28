@@ -714,7 +714,7 @@ A version is in one of four stages.
 - **FR-109** Entries can be added, never changed or removed. Each holds the fingerprint of the one before, so a change anywhere breaks the chain from there on. "Check the chain" works out every fingerprint again and names the first entry that does not fit.
 - **FR-110** The newest fingerprint of each chain is written every hour to storage that nobody, including ChurnGrid's operators, can change until it expires. Each time, the chains are first compared with the copy before, and a difference raises an alert. "Check the chain" compares with the last two days of copies too. Someone with full control of the database still cannot rewrite history unnoticed.
 - **FR-111** Reading matters too: opening a client's record, exporting data and copying the audit trail are recorded. So is every refused attempt.
-- **FR-112** An entry never holds personal details beyond the actor and a record's ID. When the entries reach the end of their retention, whole oldest blocks are removed and a signed marker with the last fingerprint keeps the rest checkable.
+- **FR-112** An entry never holds personal details beyond the actor and a record's ID. When entries reach the end of their retention, the oldest are removed and a signed marker with the fingerprint of the last one keeps the rest checkable. The trail of an organisation is kept for 84 months, because the setting belongs to a workspace.
 
 Entry types: `signin.ok`, `signin.failed`, `password.changed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.failed`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `digest.*`, `report.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `audit.copied`, `audit.checked`, `access.denied`.
 
@@ -894,7 +894,9 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `approval_trips` | Somebody on their way to approve ChurnGrid in an accounting system, for half an hour. The approval itself is a row of `connections`: company, sealed tokens, when it is looked at next |
 | `outside_services`, `jev_answers`, `jev_spend`, `company_answers` | Jev and Companies House: sealed key, limit, spend and kept answers |
 | `ledger_entries`, `ledger_heads` | The audit chains |
-| `erasures`, `suppressed_ids` | Erasure requests, and keyed hashes of IDs that must not come back |
+| `record_requests` | Requests to export or erase a record. Whom it was about is there until it is done, then only a reference and counts |
+| `suppressed_ids` | Keyed hashes of IDs that must not come back |
+| `privacy_rules`, `ledger_starts`, `old_copies` | How long things are kept, where a shortened audit chain begins, and files that still have to go |
 | `notifications`, `idempotency_keys`, `jobs` | Housekeeping |
 
 Rules in the database, not only in code:
@@ -1220,8 +1222,8 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | Data | Default | Range | Note |
 |---|---|---|---|
 | Single scores | 365 days | 30 to 1,095 days | |
-| Scoring runs | 24 months | 3 to 84 months | After 30 days only the last run of each day stays |
-| Source copies | 24 months | 3 to 84 months | A copy behind a live version is kept until it is replaced |
+| Scoring runs | 24 months | 3 to 84 months | After 30 days only the last run of each day stays. The newest run always stays |
+| Source copies | 24 months | 3 to 84 months | The newest copy always stays, and one behind a live version until that is replaced |
 | Audit trail | 84 months | 12 to 120 months | |
 | Uploaded files | 24 hours | Fixed | Only the resulting copy stays |
 | Records scored together, or from a file | 7 days | Fixed | Sooner when somebody deletes them |
@@ -1229,17 +1231,19 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | Actions, and what monitoring found last | As long as the question is there | Fixed | Needed for "Did it work?". Erasure covers both (FR-153) |
 | Backups | 35 days | Set for each installation | Erased records leave backups when they expire |
 
-- **FR-152** **Export.** Everything held about one record: rows, related rows, scores, reasons and actions, as JSON.
-- **FR-153** **Erasure.** Someone types the ID to confirm. ChurnGrid then:
-  1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased";
-  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, actions with their notes, what monitoring found last, its links by name in every map version, kept Jev answers and lookups, the last comparison of two versions, kept answers to HubSpot, and what other systems sent about it since the last copy;
-  3. adds a keyed hash of its ID to a blocked list, so that neither the next sync nor another system brings it back;
+- **FR-152** **Export.** Everything held about one record: rows and related rows of every copy, scores with their reasons, single scores, actions, what other systems sent, links by name and which versions learned from it, as one JSON file. The page first says how much there is. The file goes when the page is closed, and otherwise in the coming night.
+- **FR-153** **Erasure.** Only an Owner or an Admin can ask, after proving again who they are (FR-18). ChurnGrid first looks through everything and says what would go. Then someone types the ID to confirm, and ChurnGrid:
+  1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased". Copies taken before the names were approved are included;
+  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, actions with their notes, what monitoring found last, its links by name in every map version, kept Jev answers and lookups, the last comparison of two versions, kept answers to HubSpot, and what other systems sent about it since the last copy. Files and batches of the last week that it was in go whole. Its name is taken out of merged spellings in every recipe version and out of notes that people wrote;
+  3. adds a keyed hash of its ID to a blocked list, so that neither the next sync nor another system brings it back. This is done before anything goes;
   4. lists the versions that learned from it;
   5. records the request with a reference and counts, and no name.
 
   Before anyone confirms, ChurnGrid lists rows under a similar name that nobody has approved, because those stay unless they are matched first.
 
-  It finishes within 24 hours, well inside the usual limit of one month.
+  It runs alone in its workspace, usually takes minutes and finishes within 24 hours, well inside the usual limit of one month. Nobody can stop it half way. If it does not finish, the page says why and it can be tried again, which carries on safely.
+
+  Every table, column and kind of file has a written rule for what erasing does there. A test fails when a new one has none.
 
 - **FR-154** **What erasure means for a trained model.** A version holds patterns, not rows: split points, weights and totals over at least 12 rows, and category names only where 10 or more records share them. It is unlikely that anyone could be picked out. ChurnGrid still does not rely on that argument alone:
   - each affected version is marked, with a date 30 days ahead;
