@@ -237,6 +237,41 @@ export const CompareRequest = z
   .meta({ id: 'CompareRequest' });
 export type CompareRequest = z.infer<typeof CompareRequest>;
 
+/**
+ * Turns a file into records to be scored and not kept (FR-91). It becomes a `SentLine` for each row, with whatever does
+ * not fit its column as a problem of that row.
+ */
+export const RecordsRequest = z
+  .strictObject({
+    do: z.literal('records'),
+    file: FilePass,
+    choices: FileChoices,
+    // Which sheet, when there are several
+    table: z.string().max(200).nullable(),
+    columns: z.array(ColumnPlan).min(1).max(200),
+    // The column with the ID
+    key: ColumnName,
+    // Tables that facts look at. A file says nothing about them
+    unmatched: z.array(z.string().max(60)).max(50),
+    records: FilePass,
+  })
+  .meta({ id: 'RecordsRequest' });
+export type RecordsRequest = z.infer<typeof RecordsRequest>;
+export const RecordsResult = z
+  .strictObject({
+    found: z
+      .strictObject({
+        rows: count,
+        // Rows with more values than there are headings, and the numbers of the first few
+        skipped: count,
+        skipped_rows: z.array(count).max(20),
+      })
+      .optional(),
+    refused: Refusal.optional(),
+  })
+  .meta({ id: 'RecordsResult' });
+export type RecordsResult = z.infer<typeof RecordsResult>;
+
 /** Everything a person needs to settle a change (FR-46, FR-47). */
 export const Comparison = z
   .strictObject({

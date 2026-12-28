@@ -726,6 +726,23 @@ export const retries = churngrid.table('retries', {
   asked: bytes('asked').notNull(),
   made: text('made').notNull(),
 });
+/** Records that were sent together. They and their answers are files, and all of it goes after a week. */
+export const batches = churngrid.table('batches', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  at: when('at').defaultNow(),
+  person: text('person').notNull(),
+  route: text('route').notNull(),
+  name: text('name'),
+  uploadId: text('upload_id'),
+  jobId: text('job_id'),
+  records: integer('records'),
+  result: jsonb('result'),
+  problem: text('problem'),
+  until: when('until').default(sql`now() + interval '7 days'`),
+});
+
 /** One answer that was asked for by itself. The whole of it is in `answer`, as `packages/scores` made it. */
 export const singleScores = churngrid.table('single_scores', {
   id: text('id').notNull(),

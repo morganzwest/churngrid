@@ -15,6 +15,8 @@ from churngrid_contract.models import (
     LookResult,
     MatchRequest,
     MatchResult,
+    RecordsRequest,
+    RecordsResult,
 )
 from churngrid_service.errors import CannotDoError
 from churngrid_service.files import fetch_sealed
@@ -26,6 +28,7 @@ from .matching import match
 from .parse import LARGEST
 from .profile import Profile
 from .reading import Whole, read
+from .records import records
 from .refusal import RefusedError
 
 type Report = Callable[[int], None]
@@ -133,6 +136,15 @@ def compare(body: dict[str, Any], report: Report) -> dict[str, Any]:
     return CompareResult.model_validate(found).model_dump(exclude_unset=True)
 
 
+def as_records(body: dict[str, Any], report: Report) -> dict[str, Any]:
+    """Turns a file into records to score. Nothing is written when it is refused."""
+    try:
+        found = {"found": records(RecordsRequest.model_validate(body), report)}
+    except RefusedError as error:
+        found = {"refused": {"title": error.title, "text": error.text}}
+    return RecordsResult.model_validate(found).model_dump(exclude_unset=True)
+
+
 def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
     match body.get("do"):
         case "look":
@@ -147,6 +159,8 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
             return connect(body, report)
         case "copy-table":
             return copy_table(body, report)
+        case "records":
+            return as_records(body, report)
         case "match":
             return MatchResult.model_validate(match(MatchRequest.model_validate(body), report)).model_dump()
         case _:

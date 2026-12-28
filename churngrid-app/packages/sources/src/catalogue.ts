@@ -22,7 +22,7 @@ import { guessKeys } from './keys.ts';
 import { type Manifest, placeOf, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
 import { problemOf } from './problems.ts';
-import { lookOf, mine } from './uploads.ts';
+import { lookOf, mine, useUpload } from './uploads.ts';
 import { gone, wrong } from './wrong.ts';
 
 const { connections, sources, sourceTables, schemaVersions, snapshots, uploads } = schema;
@@ -523,12 +523,7 @@ export class Sources {
 
   /** The upload now belongs to the source, and is deleted once it has been copied. */
   async #take(tx: Tx, tenant: Workspace, upload: string, source: string, more: { as?: string | null } = {}) {
-    const taken = await tx
-      .update(uploads)
-      .set({ status: 'used', expiresAt: sql`now() + interval '24 hours'` })
-      .where(and(eq(uploads.id, upload), eq(uploads.status, 'ready')))
-      .returning({ id: uploads.id });
-    if (!taken[0]) throw new Fault('not-allowed', 'This file was already used. Add it again.');
+    await useUpload(tx, upload);
     await copy(tx, tenant, source, { upload, ...more });
   }
   #in<T>(tenant: Workspace, work: (tx: Tx) => Promise<T>): Promise<T> {

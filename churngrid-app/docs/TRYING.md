@@ -130,8 +130,9 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 7. Open **Score one client**. Look for a client by name, and the answer should be the one of the Overview. Then:
    - Under "New record", press "Fill in an example" and "Score". Write `many` where a number belongs, or empty a field: the first is refused beside its field, the second is scored with a warning.
    - Under "What if", start with a client at high risk and move what pushes the score up most. Nothing of it is kept, and "Asked for one at a time" at the bottom does not have it.
+8. In **Scoring runs**, press "Score a file". Make a file with a few made-up rows and the same column names as your clients, with an ID in each. Write `many` where a number belongs in one of them: it is listed as not scored, and the others are scored. Download the scores and open them in a spreadsheet.
 
-**Try to break it:** press "Score everyone now" twice, or open a client and then look for it in the audit trail. Opening one is written down, because the page shows everything about them.
+**Try to break it:** give "Score a file" a column that begins with `=` in every row, press "Score everyone now" twice, or open a client and then look for it in the audit trail. Opening one is written down, because the page shows everything about them.
 
 ## 10. Files with something wrong
 
@@ -201,7 +202,7 @@ Click the person at the top right. Change the colours, see where you are signed 
 
 - **What follows from scores:** actions, the forecast, reports, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
 - **Your own time zone.** "02:00" is UK time for everybody.
-- **Scoring a whole file** and changing one record over the API, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
+- **Changing one record** over the API, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
 - **Real emails.** They only appear on the emails page.
 - It keeps nothing after it stops when it is started with `pnpm try`.
 

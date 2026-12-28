@@ -59,7 +59,7 @@ describe('the description of the public API', () => {
         const { responses } = call as {
           responses: Record<string, { content: Record<string, { schema: object; example: object }> }>;
         };
-        const json = responses[200]?.content['application/json'];
+        const json = (responses[200] ?? responses[202])?.content['application/json'];
         expect(json && ajv.validate(json.schema, json.example), ajv.errorsText()).toBe(true);
       }
     // What is added later has to pass too, or it would break whoever checks answers with an older copy (FR-123)

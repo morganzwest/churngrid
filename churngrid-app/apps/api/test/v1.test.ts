@@ -26,8 +26,8 @@ beforeEach(() => {
 let n = 0;
 const make = (can: KeyPermission[], more = {}) =>
   keys.make(harbour, { name: `Key ${++n}`, can, days: 30, addresses: [], ...more });
-const { single, asked } = standIn();
-const parts = () => ({ keys, lists: new Lists(t), single, address: 'https://churngrid.example', proxies: 1 });
+const { single, batches, asked, sent } = standIn();
+const parts = () => ({ keys, lists: new Lists(t), batches, single, address: 'https://churngrid.example', proxies: 1 });
 const open = (options = {}) => makePublic({ ...parts(), log: (entry) => log.push(entry), ...options });
 const ask = (app: ReturnType<typeof open>, path: string, authorization: string, address = '203.0.113.7') =>
   app.request(path, { headers: { authorization, 'x-forwarded-for': address } });
@@ -87,6 +87,8 @@ describe('the public API', () => {
       ['GET /key', null],
       ['POST /goals/{goal}/scores', 'scores:write'],
       ['GET /goals/{goal}/scores/{record_id}', 'scores:read'],
+      ['POST /goals/{goal}/batches', 'scores:write'],
+      ['GET /goals/{goal}/batches/{batch}', 'scores:read'],
       ['GET /goals/{goal}/runs', 'scores:read'],
       ['GET /goals/{goal}/runs/{run}/scores', 'scores:read'],
       ['GET /goals/{goal}/models', 'models:read'],
@@ -170,6 +172,7 @@ describe('one score', () => {
     expect(await fields([])).toEqual([422, '']);
     expect(await post('{"record_id":')).toMatchObject({ status: 422, body: { detail: 'Send the body as JSON.' } });
     expect(await fields('{"record":{"Seats":1e999}}')).toEqual([422, 'record.Seats']);
+    expect(await fields('{"record":{"Seats":"\\ud83d"}}')).toEqual([422, 'record.Seats']);
     // No database takes these
     for (const id of ['C-\0', 'C-\ud800']) expect(await fields({ record_id: id })).toEqual([422, 'record_id']);
     expect(asked).toEqual([]);
@@ -226,6 +229,45 @@ describe('one score', () => {
         status: 422,
         body: { errors: [{ field: 'Idempotency-Key' }] },
       });
+  });
+  it('can be asked for many together, however large all of it is', async () => {
+    const { key } = await make(['scores:write']);
+    const app = open();
+    const send = async (body: string, more = {}) => {
+      const headers = { authorization: `Bearer ${key}`, ...more };
+      return (await app.request('/goals/any/batches', { method: 'POST', headers, body })).status;
+    };
+    const lines = `${JSON.stringify({ record: { note: 'é'.repeat(200) } })}\n`.repeat(10_000);
+    expect(await send(lines)).toBe(202);
+    expect(sent.at(-1)).toEqual({ text: lines, retry: undefined });
+    const again = { 'idempotency-key': 'nightly' };
+    expect([await send(lines, again), await send(lines, again), await send(`${lines}\n`, again)]).toEqual([
+      202, 202, 202,
+    ]);
+    const [one, two, other] = sent.slice(-3).map(({ retry }) => Buffer.from(retry?.asked ?? []).toString('hex'));
+    expect(two).toBe(one);
+    expect(other).not.toBe(one);
+    expect(one).toMatch(/^[0-9a-f]{64}$/);
+  });
+  it('is made for a few lists at once, which take no place of single ones', async () => {
+    const { key } = await make(['scores:write']);
+    let go = () => {};
+    const held = new Promise<void>((done) => {
+      go = done;
+    });
+    const slow = { ...batches, send: () => held.then(() => ({})) } as unknown as typeof batches;
+    const app = open({ batches: slow });
+    const post = async (what: string, body: string) => {
+      const answer = await app.request(`/goals/any/${what}`, {
+        ...{ method: 'POST', headers: { authorization: `Bearer ${key}` }, body },
+      });
+      return [answer.status, answer.headers.get('retry-after')];
+    };
+    const all = Array.from({ length: 4 }, () => post('batches', '{}'));
+    expect(await Promise.race(all)).toEqual([429, '10']);
+    expect(await post('scores', '{"record_id":"C-1"}')).toEqual([200, null]);
+    go();
+    expect((await Promise.all(all)).filter(([status]) => status === 202)).toHaveLength(3);
   });
   it('is the latest one, by an ID that may hold anything', async () => {
     const { key } = await make(['scores:read']);

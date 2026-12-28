@@ -3,7 +3,7 @@ import { Value } from './engine.ts';
 import { KEY_PERMISSIONS, type KeyPermission } from './keys.ts';
 import { Method, Quality } from './model.ts';
 import { Problem } from './problems.ts';
-import { Related, Row } from './sent.ts';
+import { Related, Row, SentRecord, unkept } from './sent.ts';
 
 const NAME = 'Use the name in small letters with hyphens, or the ID.';
 const GOAL = z
@@ -38,7 +38,8 @@ const RECORD = z
   .min(1, 'Enter an ID.')
   .max(200, 'An ID has at most 200 characters.')
   // The database takes neither
-  .refine((id) => !/[\0\p{Surrogate}]/u.test(id), 'No ID holds such a character.');
+  .refine((id) => !unkept(id), 'No ID holds such a character.');
+const said = z.array(z.strictObject({ field: z.string().nullable(), message: z.string() }));
 /** One score, whoever asks and however. */
 const score = z.strictObject({
   score_id: z.string().nullable().describe('Null when it comes from a scoring run'),
@@ -59,7 +60,7 @@ const score = z.strictObject({
   reasons: reasons.describe(
     'The strongest first. All of them and starting_point add up to probability, but for rounding',
   ),
-  warnings: z.array(z.strictObject({ field: z.string().nullable(), message: z.string() })),
+  warnings: said,
   took_ms: z.int().optional().describe('Left out when it comes from a scoring run'),
 });
 const SCORE = {
@@ -87,6 +88,27 @@ const HOW_MANY = {
     .describe('The five strongest reasons, or every one'),
 };
 
+const batch = {
+  batch_id: z.string(),
+  status: z
+    .enum(['waiting', 'running', 'done', 'failed'])
+    .describe('Ask again every few seconds until it is done or failed'),
+  at: z.iso.datetime(),
+  delete_at: z.iso.datetime().describe('When the records and their scores are deleted'),
+  records: z.int().describe('How many were sent'),
+  model_version: z.int().optional().describe('Left out until it is done, as are the next two'),
+  scored: z.int().optional().describe('The others have problems, and each says which'),
+  high: z.int().optional().describe('How many are at high risk'),
+  problem: z.string().optional().describe('Why it failed'),
+};
+const BATCH = {
+  batch_id: 'bat_01JG0V7Q5M8X2B4D6F8H0K2M4P',
+  status: 'waiting',
+  at: '2026-12-28T09:12:03.518Z',
+  delete_at: '2027-01-04T09:12:03.518Z',
+  records: 2,
+};
+
 /** One thing that other systems can ask for. What is answered, described and shown comes from here (FR-124). */
 export interface PublicCall {
   /** What the names in braces in its path stand for. */
@@ -94,9 +116,11 @@ export interface PublicCall {
   query?: z.ZodObject;
   /** What is sent with it, as JSON. */
   body?: z.ZodType<object>;
+  /** Or a line of JSON for each of many, and what one of them is. The answer is then 202, because the work goes on. */
+  lines?: z.ZodType<object>;
   /** The same request can be sent again with its Idempotency-Key, and does nothing twice (FR-121). */
   retry?: true;
-  /** What is sent in the Guide. */
+  /** What is sent in the Guide. A list goes as lines. */
   send?: object;
   /** What the path is called with in the Guide. */
   sample?: Readonly<Record<string, string>>;
@@ -162,6 +186,66 @@ export const PUBLIC_CALLS = {
     sample: { goal: 'clients-who-may-leave', record_id: 'C-1002' },
     answer: score,
     example: OF_RUN,
+  },
+  'POST /goals/{goal}/batches': {
+    does: 'Score up to 100,000 records that you send, in the background',
+    needs: 'scores:write',
+    path: z.strictObject({ goal: GOAL }),
+    lines: SentRecord,
+    retry: true,
+    send: [
+      { record: { 'Client ID': 'NEW-1', 'Monthly Fee': 480 } },
+      { record: { 'Client ID': 'NEW-2', 'Monthly Fee': 'about 1450' } },
+    ],
+    sample: { goal: 'clients-who-may-leave' },
+    answer: z.strictObject(batch),
+    example: BATCH,
+  },
+  'GET /goals/{goal}/batches/{batch}': {
+    does: 'How far such a batch is, and its scores in the order you sent them',
+    needs: 'scores:read',
+    path: z.strictObject({
+      goal: GOAL,
+      batch: z
+        .string()
+        .regex(/^bat_\w{26}$/, 'Use a batch_id.')
+        .describe('The batch_id'),
+    }),
+    query: z.strictObject({ ...HOW_MANY, ...CURSOR }),
+    sample: { goal: 'clients-who-may-leave', batch: BATCH.batch_id },
+    answer: z.strictObject({
+      ...batch,
+      results: z
+        .array(
+          z.strictObject({
+            row: z.int().describe('Which line it was on'),
+            record_id: z.string().nullable(),
+            probability: z.number().optional().describe('Left out with everything after it when there are problems'),
+            band: band.optional(),
+            chances: score.shape.chances,
+            starting_point: z.number().optional(),
+            value_at_risk: score.shape.value_at_risk,
+            reasons: reasons.optional(),
+            warnings: said.optional(),
+            problems: said.optional().describe('Why this one was not scored'),
+          }),
+        )
+        .describe('Empty until it is done'),
+      next_cursor: next,
+    }),
+    example: {
+      ...BATCH,
+      status: 'done',
+      ...{ model_version: 2, scored: 1, high: 1 },
+      results: [
+        {
+          ...{ row: 1, record_id: 'NEW-1', probability: 0.4312, band: 'high', starting_point: 0.0567 },
+          ...{ value_at_risk: { amount: 7503, currency: 'GBP' }, reasons: REASONS, warnings: [] },
+        },
+        { row: 2, record_id: 'NEW-2', problems: [{ field: 'Monthly Fee', message: 'Enter a number.' }] },
+      ],
+      next_cursor: null,
+    },
   },
   'GET /goals/{goal}/runs': {
     does: 'Scoring runs, newest first',
@@ -319,6 +403,14 @@ export const PUBLIC_REFUSALS: Readonly<Record<string, string>> = {
   500: 'It was our fault, and nothing was changed. Try again in a minute.',
 };
 
+/** What many records are sent as: one after the other, each on a line. */
+export const LINES = 'application/x-ndjson';
+export const asLines = (send: object | undefined) =>
+  [send]
+    .flat()
+    .map((each) => JSON.stringify(each))
+    .join('\n');
+
 /** The same, for programs that read OpenAPI 3.1. `address` is where this installation is. */
 export function openApi(address: string, calls: Readonly<Record<string, PublicCall>> = PUBLIC_CALLS) {
   const inOne = (schema: z.ZodType, io: 'input' | 'output' = 'output') => {
@@ -346,6 +438,10 @@ export function openApi(address: string, calls: Readonly<Record<string, PublicCa
       description: schema.description,
       schema: inOne(schema, 'input'),
     }));
+  const sent = (type: string, schema: z.ZodType, example: unknown) => ({
+    required: true,
+    content: { [type]: { schema: inOne(schema, 'input'), example } },
+  });
   const paths: Record<string, Record<string, object>> = {};
   for (const [name, { does, needs, answer, example, ...given }] of Object.entries(calls)) {
     const [method = '', path = ''] = name.split(' ');
@@ -363,16 +459,13 @@ export function openApi(address: string, calls: Readonly<Record<string, PublicCa
         summary: does,
         description: needs ? `The key needs “${needs}”.` : 'Any key may ask.',
         parameters: [...named('path', given.path), ...named('query', given.query), ...(given.retry ? [retry] : [])],
-        ...(given.body
-          ? {
-              requestBody: {
-                required: true,
-                content: { 'application/json': { schema: inOne(given.body, 'input'), example: given.send } },
-              },
-            }
-          : {}),
+        ...(given.body && { requestBody: sent('application/json', given.body, given.send) }),
+        ...(given.lines && { requestBody: sent(LINES, given.lines, asLines(given.send)) }),
         responses: {
-          200: { description: does, content: { 'application/json': { schema: inOne(answer), example } } },
+          [given.lines ? 202 : 200]: {
+            description: does,
+            content: { 'application/json': { schema: inOne(answer), example } },
+          },
           ...Object.fromEntries(
             Object.keys(PUBLIC_REFUSALS).map((status) => [status, { $ref: `#/components/responses/${status}` }]),
           ),
@@ -414,13 +507,14 @@ export const samplesOf = (address: string, name: PublicCallName) => {
   const path = called?.replace(/\{(\w+)\}/g, (_, part: string) => sample?.[part] ?? '');
   const url = `${address}/v1${path}`;
   const json = JSON.stringify(send);
+  const many = Array.isArray(send);
   return {
     curl: `curl --fail-with-body --max-time 10 "${url}" \\
   -H "Authorization: Bearer $CHURNGRID_KEY"${
     send
       ? ` \\
-  -H "Content-Type: application/json" \\
-  -d '${json}'`
+  -H "Content-Type: ${many ? LINES : 'application/json'}" \\
+  --data-binary '${many ? asLines(send) : json}'`
       : ''
   }
 `,
@@ -434,7 +528,7 @@ request = Request(
       send
         ? `
     method="${method}",
-    data=json.dumps(${json}).encode(),`
+    data=${many ? `"\\n".join(json.dumps(each) for each in ${json})` : `json.dumps(${json})`}.encode(),`
         : ''
     }
 )
@@ -449,7 +543,7 @@ except HTTPError as refused:
     send
       ? `
   method: "${method}",
-  body: JSON.stringify(${json}),`
+  body: ${many ? `${json}.map((each) => JSON.stringify(each)).join("\\n")` : `JSON.stringify(${json})`},`
       : ''
   }
   signal: AbortSignal.timeout(10_000),

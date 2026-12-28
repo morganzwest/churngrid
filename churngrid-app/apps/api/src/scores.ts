@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { Fault, Related, Row, Value } from '@churngrid/contract';
 import { type RunRow, SORTS } from '@churngrid/scores';
 import type { Workspace } from '@churngrid/sources';
@@ -10,6 +11,7 @@ const some = { goal: text.optional() };
 const page = { page: z.coerce.number().int().min(0).max(1_000_000).default(0) };
 const record = { record: z.string().min(1).max(200) };
 const run = z.strictObject({ run: text });
+const file = z.strictObject({ file: text });
 const Sent = z.strictObject({ record: Row, related: Related.default({}) });
 /** Each score takes one of a few places at the engine, and a slider asks for many. */
 const MOST = 300;
@@ -92,6 +94,31 @@ export const scores: Record<string, Route<unknown>> = {
     }),
     ({ single }, place, form) => slowly(inside(place), (who) => single.score(who, form)),
   ),
+  // Records in a file that are in no source (FR-91)
+  'GET /score/files': route('read', z.strictObject(some), async ({ auth, batches }, place, form) => {
+    const { files, ...page } = await batches.list(inside(place), form);
+    const named = await known(
+      auth,
+      place,
+      files.map((f) => f.person),
+    );
+    return { ...page, files: files.map(named) };
+  }),
+  'GET /score/files/one': route('read', file, async ({ auth, batches }, place, form) => {
+    const page = await batches.one(inside(place), form.file);
+    return (await known(auth, place, [page.person]))(page);
+  }),
+  'POST /score/files': route('build', z.strictObject({ goal: text, upload: text }), ({ batches }, place, form) =>
+    batches.file(inside(place), form),
+  ),
+  'POST /score/files/copy': route('read', file, async ({ batches }, place, form) => {
+    const csv = Readable.from(await batches.copy(inside(place), form.file));
+    return new Response(Readable.toWeb(csv) as ReadableStream, { headers: { 'content-type': 'text/csv' } });
+  }),
+  'POST /score/files/remove': route('build', file, async ({ batches }, place, form) => {
+    await batches.remove(inside(place), form.file);
+    return { removed: true };
+  }),
   // Written down, because what is copied leaves ChurnGrid
   'POST /runs/copy': route('read', run, ({ scores }, place, form) => scores.copy(inside(place), form)),
 };

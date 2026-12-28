@@ -9,6 +9,8 @@ const [MOST_COLUMNS, MOST_TABLES, MOST_ROWS] = [200, 50, 10_000];
 const LONG = 200;
 
 type Wrong = { path: string[]; message: string } | undefined;
+/** Half of a character, or the one of no length. JSON can say both, and neither the engine nor a database takes them. */
+export const unkept = (text: string) => /[\0\p{Surrogate}]/u.test(text);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 function inRow(row: unknown): Wrong {
   if (!isObject(row)) return { path: [], message: 'Send an object with a value for each column.' };
@@ -16,6 +18,9 @@ function inRow(row: unknown): Wrong {
   if (all.length > MOST_COLUMNS) return { path: [], message: `At most ${MOST_COLUMNS} columns can be sent.` };
   for (const [name, value] of all) {
     if (name.length > LONG) return { path: [], message: 'The name of a column is too long.' };
+    if (unkept(name)) return { path: [], message: 'The name of a column holds a character that cannot be kept.' };
+    if (typeof value === 'string' && unkept(value))
+      return { path: [name], message: 'This holds a character that cannot be kept.' };
     if (value !== null && !['string', 'number', 'boolean'].includes(typeof value))
       return { path: [name], message: 'Send text, a number, true, false or null.' };
     // JSON can say one that no computer can count with
@@ -31,6 +36,7 @@ function inRelated(related: unknown): Wrong {
   let count = 0;
   for (const [table, rows] of all) {
     if (table.length > LONG) return { path: [], message: 'The name of a table is too long.' };
+    if (unkept(table)) return { path: [], message: 'The name of a table holds a character that cannot be kept.' };
     if (rows === null) continue;
     if (!Array.isArray(rows)) return { path: [table], message: 'Send a list of rows, or null.' };
     count += rows.length;
@@ -60,3 +66,11 @@ export const Related = first<Related>(inRelated, {
   additionalProperties: { type: ['array', 'null'], items: values, maxItems: MOST_ROWS },
   maxProperties: MOST_TABLES,
 });
+/** One line of many records that are sent together (13.1 in the plan). */
+export const SentRecord = z.strictObject({
+  record: Row.describe('By the names of its columns, with its ID'),
+  related: Related.optional().describe(
+    'Rows about it, by the name of their table. Leave a table out, or send null, as when one record is scored',
+  ),
+});
+export type SentRecord = z.infer<typeof SentRecord>;

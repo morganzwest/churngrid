@@ -262,13 +262,7 @@ export class SingleScores {
     };
     const rest = said(answer, now);
     if (column && company && companyNumber(company) && !companies?.length)
-      rest.warnings = [
-        ...rest.warnings,
-        {
-          field: column,
-          message: 'Companies House has not answered about this company, so facts from there are unknown.',
-        },
-      ];
+      rest.warnings = [...rest.warnings, noCompany(column)];
     const look = `${tenant.actor.id} ${now.goal.id} ${asked.id}`;
     const result: OneScore = {
       id: what ? null : newId('score'),
@@ -448,6 +442,10 @@ async function stillLive(tx: Tx, { goal, model }: State): Promise<void> {
   if ((await liveId(tx, goal.id)) !== model.id)
     throw new Fault('no-live-version', 'Another version has just gone live. Ask again.');
 }
+export const noCompany = (field: string): Warning => ({
+  field,
+  message: 'Companies House has not answered about this company, so facts from there are unknown.',
+});
 export const noVersion = () => new Fault('no-live-version', 'Put a version live before asking for scores.');
 export async function liveId(tx: Tx, goalId: string): Promise<string | undefined> {
   const [found] = await tx
@@ -457,8 +455,9 @@ export async function liveId(tx: Tx, goalId: string): Promise<string | undefined
   return found?.id;
 }
 
-type State = Awaited<ReturnType<typeof stateOf>>;
-async function stateOf(tx: Tx, asked: Asked) {
+export type State = Awaited<ReturnType<typeof stateOf>>;
+/** What the live version is asked with. Unless something is `sent`, everyone must have been scored once. */
+export async function stateOf(tx: Tx, asked: { goal?: string | undefined; sent?: unknown }) {
   // Other systems may say it by its name
   const question: Goal = asked.goal === undefined ? await goal(tx) : await goalCalled(tx, asked.goal);
   const found = await liveVersion(tx, question.id);
@@ -500,6 +499,14 @@ async function rowsFor(tx: Tx, goalId: string, dataset: typeof datasets.$inferSe
     .limit(1);
   if (run) return run;
   throw await notYet(tx, goalId, version);
+}
+/** How the main table and its IDs are called, for whoever makes a file. */
+export async function mainOf(tx: Tx, goalId: string): Promise<{ table: string; id: string } | null> {
+  const found = await liveVersion(tx, goalId);
+  if (!found) return null;
+  const { map } = (await settingsOf(tx, goalId, found.dataset)).map.body;
+  const { tables } = await sentWith(tx, map);
+  return { table: tables.find((t) => t.table === map.main)?.name ?? '', id: map.id };
 }
 /** A version is live, and nobody has been scored with it so far. */
 async function notYet(tx: Tx, goalId: string, version: number): Promise<Fault> {
@@ -573,7 +580,10 @@ async function sentWith(tx: Tx, map: { main: string; joins: { table: string }[] 
 }
 
 /** Every table is said by its name, as the Guide shows it, or by its ID. */
-function sentOne({ tables, called: names, map }: State, { record, related }: Sent) {
+export function sentOne(
+  { tables, called: names, map }: Pick<State, 'tables' | 'called' | 'map'>,
+  { record, related }: Sent,
+) {
   const given = record[map.id] ?? '';
   // Without the spaces around it, as everywhere else
   const own = tidy(String(given));

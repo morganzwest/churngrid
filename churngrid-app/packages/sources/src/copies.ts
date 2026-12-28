@@ -105,6 +105,11 @@ export class Copies {
     return this.#rowsOf(tenant, { kind: 'run', run }, { columns, passing: true });
   }
 
+  /** The answers to records that were sent together, in the order they came: all of them, or only some of the rows. */
+  ofBatch(tenant: Required<Tenant>, batch: string, only?: { from: number; until: number }): AsyncGenerator<Row[]> {
+    return this.#rowsOf(tenant, { kind: 'batch', batch, file: 'scores.parquet' }, { rows: only, passing: !only });
+  }
+
   async #read(
     tenant: Required<Tenant>,
     place: Place,
@@ -129,9 +134,14 @@ export class Copies {
   async *#rowsOf(
     tenant: Required<Tenant>,
     item: Item,
-    options: { columns?: string[] | undefined; only?: { key: string; wanted: string } | undefined; passing?: boolean },
+    options: {
+      columns?: string[] | undefined;
+      only?: { key: string; wanted: string } | undefined;
+      rows?: { from: number; until: number } | undefined;
+      passing?: boolean;
+    },
   ): AsyncGenerator<Row[]> {
-    const { columns, only, passing } = options;
+    const { columns, only, rows, passing } = options;
     const name = `${tenant.orgId}/${tenant.workspaceId}/${JSON.stringify(item)}`;
     const file = await (passing
       ? this.#file(tenant, item)
@@ -139,15 +149,16 @@ export class Copies {
     let rowStart = 0;
     for (const [number, group] of file.meta.row_groups.entries()) {
       const rowEnd = rowStart + Number(group.num_rows);
-      if (!only || mayHold(group, only.key, only.wanted)) {
+      const [first, last] = [Math.max(rowStart, rows?.from ?? 0), Math.min(rowEnd, rows?.until ?? rowEnd)];
+      if (first < last && (!only || mayHold(group, only.key, only.wanted))) {
         const { from, to } = extent(group);
         const read = () => file.read(from, to);
         const bytes = await (passing ? read() : this.#group(`${name}/${number}`, read));
         const found = await parquetReadObjects({
           file: { byteLength: to, slice: (start, end) => bytes.slice(start - from, (end ?? to) - from) },
           metadata: file.meta,
-          rowStart,
-          rowEnd,
+          rowStart: first,
+          rowEnd: last,
           // Nothing at all, for a column that is blank on every row
           compressors: {
             ZSTD: (input, length) =>

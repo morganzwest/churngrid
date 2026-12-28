@@ -12,7 +12,7 @@ import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
-import { Lists, Scores, SingleScores } from '@churngrid/scores';
+import { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Approvals, Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -67,6 +67,7 @@ const services = () => {
     health: new Health(parts, copies),
     digests: new Digests({ ...parts, address: HOME, people: (tenant) => auth.everyone(tenant), mail: true }),
     notifications: new Notifications(parts),
+    batches: new Batches(parts, copies),
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
   };
 };
@@ -428,6 +429,11 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/score/find': 'read',
       'POST /workspaces/:workspace/score': 'act',
       'POST /workspaces/:workspace/score/what-if': 'read',
+      'GET /workspaces/:workspace/score/files': 'read',
+      'GET /workspaces/:workspace/score/files/one': 'read',
+      'POST /workspaces/:workspace/score/files': 'build',
+      'POST /workspaces/:workspace/score/files/copy': 'read',
+      'POST /workspaces/:workspace/score/files/remove': 'build',
       'GET /workspaces/:workspace/runs': 'read',
       'GET /workspaces/:workspace/runs/one': 'read',
       'POST /workspaces/:workspace/runs': 'promote',

@@ -15,7 +15,7 @@ import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
-import { Lists, Scores, SingleScores } from '@churngrid/scores';
+import { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Approvals, Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -75,6 +75,7 @@ beforeAll(async () => {
     health: new Health(parts, copies),
     digests: new Digests({ ...parts, address: HOME, people: (tenant) => auth.everyone(tenant), mail: true }),
     notifications: new Notifications(parts),
+    batches: new Batches(parts, copies),
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });

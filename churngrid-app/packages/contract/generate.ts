@@ -29,6 +29,9 @@ import {
   ScoreManyResult,
   ScoreRequest,
   ScoreResult,
+  ScoreSentRequest,
+  ScoreSentResult,
+  SentLine,
   TrainRequest,
   TrainResult,
 } from './src/model.ts';
@@ -53,6 +56,8 @@ import {
   FileChoices,
   LookRequest,
   LookResult,
+  RecordsRequest,
+  RecordsResult,
 } from './src/reading.ts';
 import { Fact, OneRecord, Prepared } from './src/recipe.ts';
 
@@ -95,9 +100,14 @@ const all = {
   Prepared,
   PreviewRequest,
   Problem,
+  RecordsRequest,
+  RecordsResult,
   ScoreAnswer,
   ScoreManyRequest,
+  ScoreSentRequest,
   ScoreManyResult,
+  ScoreSentResult,
+  SentLine,
   ScoreRequest,
   ScoreResult,
   Shown,

@@ -33,6 +33,7 @@ const RUN = {
 let t: TestDatabase;
 let server: ReturnType<typeof serve>;
 let address = '';
+const { sent, ...services } = standIn();
 let key = '';
 const folder = mkdtempSync(join(tmpdir(), 'churngrid-guide-'));
 beforeAll(async () => {
@@ -45,7 +46,7 @@ beforeAll(async () => {
   }));
   const app = new Hono().route(
     '/v1',
-    makePublic({ keys, lists: new Lists(t), ...standIn(), proxies: 1, address: 'https://churngrid.example' }),
+    makePublic({ keys, lists: new Lists(t), ...services, proxies: 1, address: 'https://churngrid.example' }),
   );
   await new Promise<void>((done) => {
     server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => done());
@@ -62,6 +63,8 @@ const SAYS: Record<PublicCallName, string> = {
   'GET /key': 'Harbour IT Support main',
   'POST /goals/{goal}/scores': 'scr_',
   'GET /goals/{goal}/scores/{record_id}': 'Fact 1',
+  'POST /goals/{goal}/batches': 'bat_',
+  'GET /goals/{goal}/batches/{batch}': 'NEW-2',
   'GET /goals/{goal}/runs': 'data_up_to',
   'GET /goals/{goal}/runs/{run}/scores': 'Support plan',
   'GET /goals/{goal}/models': 'riskiest_tenth',
@@ -90,6 +93,11 @@ describe('the Guide', () => {
     );
     expect(failed?.code).toBeGreaterThan(0);
     expect(`${failed?.stdout}${failed?.stderr}`).toContain(badKey().message);
+  });
+  it('sends a line for each of many records in every language', () => {
+    const { send } = PUBLIC_CALLS['POST /goals/{goal}/batches'];
+    expect(sent).toHaveLength(languages.length);
+    for (const { text } of sent) expect(text.split('\n').map((line) => JSON.parse(line))).toEqual(send);
   });
   it.each(Object.keys(SAYS) as PublicCallName[])('has an answer to %s as the contract says', async (name) => {
     const [, url = ''] = /"(http[^"]+)"/.exec(samplesOf(address, name).curl) ?? [];

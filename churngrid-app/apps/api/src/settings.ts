@@ -13,7 +13,7 @@ import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
+import { afterLive, Batches, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Approvals, Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
@@ -219,6 +219,7 @@ export function makeParts(s: Settings) {
     models: new Models({ db, store }),
     goingLive: new GoingLive({ db }, afterLive),
     scores: new Scores({ db, store }, copies),
+    batches: new Batches({ db, store }, copies),
     lists: new Lists({ db }),
     health: new Health({ db, store }, copies),
     notifications: new Notifications({ db }),

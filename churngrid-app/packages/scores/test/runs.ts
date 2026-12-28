@@ -1,8 +1,8 @@
 /** Runs that no engine made, for what only reads them. */
-import { newId } from '@churngrid/contract';
+import { newId, PUBLIC_CALLS } from '@churngrid/contract';
 import { type Db, schema } from '@churngrid/db';
 import { question } from '../../models/test/question.ts';
-import type { OneScore, SingleScores } from '../src/index.ts';
+import type { Batches, OneScore, Retry, SingleScores } from '../src/index.ts';
 
 const FACT = { table: null, step: null, known_from: null } as const;
 const FACTS = [
@@ -81,5 +81,17 @@ export function standIn() {
     },
     latest: async () => ({ ...ONE, id: null, run: 'run_01JG0V7Q5M8X2B4D6F8H0K2M4P', took_ms: null }),
   } as unknown as SingleScores;
-  return { single, asked };
+  const sent: { text: string; retry: Retry | undefined }[] = [];
+  const batches = {
+    send: async (_: unknown, { lines, retry }: Parameters<Batches['send']>[1]) => {
+      const pieces = [];
+      for await (const piece of lines) pieces.push(piece);
+      // It may be asked for twice
+      retry();
+      sent.push({ text: Buffer.concat(pieces).toString('utf8'), retry: retry() });
+      return PUBLIC_CALLS['POST /goals/{goal}/batches'].example;
+    },
+    read: async () => PUBLIC_CALLS['GET /goals/{goal}/batches/{batch}'].example,
+  } as unknown as Batches;
+  return { single, asked, batches, sent };
 }

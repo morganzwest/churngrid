@@ -5,7 +5,7 @@ import { newest } from '@churngrid/maps';
 import { type Goal, goal, live, version } from '@churngrid/settings';
 import { type Copies, type Parts, readManifest, type Workspace } from '@churngrid/sources';
 import { NoSuchFile } from '@churngrid/storage';
-import { type Band, bandOf, type Reason, reason, reasonsIn, WHY } from './words.ts';
+import { type Band, bandOf, cell, inWords, type Reason, reason, reasonsIn, WHY } from './words.ts';
 import { lastJob, liveVersion, scoreAll, stopAll } from './work.ts';
 
 const { modelVersions, runs, scores } = schema;
@@ -483,12 +483,7 @@ export class Scores {
           s.chance.toFixed(4),
           bandOf(s.chance, run),
           s.value?.toFixed(2) ?? '',
-          cell(
-            s.reasons
-              .map((r) => reason(run.facts, r))
-              .map((r) => `${r.label}: ${r.value ?? 'unknown'} (${r.points > 0 ? '+' : ''}${r.points.toFixed(1)})`)
-              .join('; '),
-          ),
+          cell(inWords(s.reasons.map((r) => reason(run.facts, r)))),
           version,
           run.day,
           run.copied,
@@ -715,8 +710,3 @@ export function renewal(start: string, term: number, today: string): string | nu
   }
   return null;
 }
-/** Something that begins like a formula would be run by a spreadsheet. */
-export const cell = (value: string) => {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
-};

@@ -9,7 +9,7 @@
  */
 import type { AddressInfo } from 'node:net';
 import { Keys } from '@churngrid/keys';
-import { Lists, SingleScores } from '@churngrid/scores';
+import { Batches, Lists, SingleScores } from '@churngrid/scores';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { expect, it } from 'vitest';
@@ -68,8 +68,9 @@ it('scores 100,000 clients with their reasons in under five minutes', { timeout:
     const keys = new Keys(db);
     const { key } = await keys.make(who, { name: 'Speed', can: ['scores:write'], days: 30, addresses: [] });
     const single = new SingleScores(a.engined, a.s.copies);
+    const batches = new Batches(a.engined, a.s.copies);
     const about = { address: 'https://churngrid.example', proxies: 1 };
-    const app = new Hono().route('/v1', makePublic({ keys, lists: new Lists({ db }), single, ...about }));
+    const app = new Hono().route('/v1', makePublic({ keys, lists: new Lists({ db }), batches, single, ...about }));
     const server = await new Promise<ReturnType<typeof serve>>((done) => {
       const made = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => done(made));
     });

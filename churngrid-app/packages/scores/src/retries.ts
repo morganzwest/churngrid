@@ -27,6 +27,11 @@ export async function madeBefore(tx: Tx, tenant: Workspace, retry: Retry): Promi
     );
   return found?.made;
 }
+/** Whether this key has been used, before all of what it is used for is there. */
+export async function isKnown(tx: Tx, { actor }: Workspace, key: Retry['key']): Promise<boolean> {
+  const its = and(eq(retries.person, actor.id), eq(retries.retry, Buffer.from(key)), sql`not (${old})`);
+  return (await tx.$count(retries, its)) > 0;
+}
 /** In the transaction that makes it, so that there is never one without the other. */
 export async function remember(tx: Tx, tenant: Workspace, retry: Retry, made: string): Promise<void> {
   const row = { asked: Buffer.from(retry.asked), made };

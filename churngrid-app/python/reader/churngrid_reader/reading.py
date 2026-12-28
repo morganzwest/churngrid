@@ -6,14 +6,15 @@ import struct
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator
+from array import array
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import IO, Any
 
 import pyarrow as pa
 
 from .refusal import RefusedError
-from .table import COLUMNS
+from .table import COLUMNS, NUMBERS
 
 MEMORY = 2 * 1024**3
 SECONDS = 1800
@@ -40,6 +41,8 @@ class Found:
 
     name: str | None
     notes: dict[str, Any] = field(default_factory=dict)
+    # Which rows of the file its last batch holds, if they have numbers there
+    numbers: Sequence[int] | None = None
 
 
 @dataclass
@@ -79,7 +82,7 @@ def _message(contents: bytes) -> object:
         raise ReaderFaultError("A message was not valid") from None
 
 
-def _batch(contents: bytes) -> pa.RecordBatch:
+def _batch(contents: bytes) -> tuple[pa.RecordBatch, Sequence[int] | None]:
     try:
         with pa.ipc.open_stream(contents) as stream:
             batch = stream.read_next_batch()
@@ -88,7 +91,12 @@ def _batch(contents: bytes) -> pa.RecordBatch:
         raise ReaderFaultError("A batch was not valid") from None
     if batch.num_columns > COLUMNS or any(column.type != pa.string() for column in batch.schema):
         raise ReaderFaultError("A batch had the wrong shape")
-    return batch
+    said = (batch.schema.metadata or {}).get(NUMBERS)
+    if said is None:
+        return batch, None
+    if len(said) != 8 * batch.num_rows:
+        raise ReaderFaultError("The rows of a batch had no numbers")
+    return batch.replace_schema_metadata(None), array("q", said)
 
 
 def read(
@@ -139,7 +147,8 @@ def read(
             if kind == b"B":
                 if now is None:
                     raise ReaderFaultError("A batch came before its table")
-                yield now, _batch(contents)
+                batch, now.numbers = _batch(contents)
+                yield now, batch
                 continue
             match _message(contents):
                 case {"percent": int(percent)}:

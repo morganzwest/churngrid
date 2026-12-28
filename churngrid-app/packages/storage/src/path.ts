@@ -14,6 +14,8 @@ export type Item =
     }
   /** The answers of one scoring run, or with a table its rows and whose they are. */
   | { kind: 'run'; run: string; table?: string }
+  /** Records that were sent together, a line of JSON for each, with their answers and those as a table for a spreadsheet. */
+  | { kind: 'batch'; batch: string; file: 'records.jsonl' | 'scores.parquet' | 'scores.csv' }
   | { kind: 'report'; report: string; file: 'report.json' | 'report.pdf' }
   | { kind: 'upload'; upload: string }
   /** What was found in an upload or a database, with another after each correction, or in a table that changed. */
@@ -25,6 +27,7 @@ export type Item =
 
 export const PARTS = 256;
 const MODEL_FILES = ['manifest', 'model', 'within-30', 'within-60', 'within-90', 'within-180'];
+const BATCH_FILES = ['records.jsonl', 'scores.parquet', 'scores.csv'];
 const REPORT_FILES = ['report.json', 'report.pdf'];
 const id = (kind: IdKind, value: string) => idOf(kind).parse(value);
 const oneOf = (known: string[], value: string) => {
@@ -44,6 +47,9 @@ export const copyFolder = (tenant: Tenant, snapshot: string, table?: string) =>
 
 /** The folder of one scoring run. */
 export const runFolder = (tenant: Tenant, run: string) => `${folderOf(tenant)}runs/${id('run', run)}/`;
+
+/** The folder of records that were sent together. */
+export const batchFolder = (tenant: Tenant, batch: string) => `${folderOf(tenant)}batches/${id('batch', batch)}/`;
 
 const looked = (value: string) =>
   id(value.startsWith('cn_') ? 'connection' : value.startsWith('src_') ? 'source' : 'upload', value);
@@ -65,6 +71,8 @@ export function pathOf(tenant: Tenant, item: Item): string {
       return `${folder}models/${id('modelVersion', item.version)}/${oneOf(MODEL_FILES, item.file)}.json`;
     case 'run':
       return `${runFolder(tenant, item.run)}${item.table ? `rows-${id('table', item.table)}` : 'scores'}.parquet`;
+    case 'batch':
+      return `${batchFolder(tenant, item.batch)}${oneOf(BATCH_FILES, item.file)}`;
     case 'report':
       return `${folder}reports/${id('report', item.report)}/${oneOf(REPORT_FILES, item.file)}`;
     case 'upload':

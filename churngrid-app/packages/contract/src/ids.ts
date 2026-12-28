@@ -15,6 +15,7 @@ export const ID_PREFIX = {
   promotion: 'pro',
   run: 'run',
   score: 'scr',
+  batch: 'bat',
   report: 'rep',
   job: 'job',
   sealedValue: 'sv',

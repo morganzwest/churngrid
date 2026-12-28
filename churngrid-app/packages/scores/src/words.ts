@@ -48,6 +48,17 @@ export const cut = (text: string, most: number): string =>
     .replace(/\p{Surrogate}/gu, ' ')
     .replaceAll('\0', ' ');
 
+/** Something that begins like a formula would be run by a spreadsheet. */
+export const cell = (value: string) => {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+};
+/** For a spreadsheet. */
+export const inWords = (reasons: Reason[]): string =>
+  reasons
+    .map((r) => `${r.label}: ${r.value ?? 'unknown'} (${r.points > 0 ? '+' : ''}${r.points.toFixed(1)})`)
+    .join('; ');
+
 export const plain = ({ fact, label, value, points }: Reason) => ({ fact, label, value, points: rounded(points, 2) });
 export const rounded = (n: number, places: number) => Number(n.toFixed(places));
 export const money = (value: number | null) =>

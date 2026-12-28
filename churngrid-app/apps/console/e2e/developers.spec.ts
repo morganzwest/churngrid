@@ -48,7 +48,7 @@ test('a key is made, used, replaced and revoked', async ({ page }) => {
   await page.getByRole('button', { name: 'Create a key' }).click();
   await expect(form.getByText('Enter a name.')).toHaveCount(0);
   await form.getByLabel('Name').fill('CRM nightly job');
-  await form.getByLabel('Score a record').check();
+  await form.getByLabel('Score records').check();
   await form.getByLabel('Read scores and runs').check();
   await form.getByLabel('Only from these addresses').fill('');
   await form.getByRole('button', { name: 'Create' }).click();
@@ -72,7 +72,7 @@ test('a key is made, used, replaced and revoked', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Create a key' }).click();
   await form.getByLabel('Name').fill('crm nightly job');
-  await form.getByLabel('Score a record').check();
+  await form.getByLabel('Score records').check();
   await form.getByRole('button', { name: 'Create' }).click();
   await expect(form.getByText('Another active key has this name. Choose')).toBeVisible();
   await form.getByRole('button', { name: 'Cancel' }).click();
@@ -101,7 +101,7 @@ test('the guide shows how to make a first call, and the page can make it', async
   await page.getByRole('button', { name: 'Create a key' }).click();
   const form = page.getByRole('dialog', { name: 'Create an API key' });
   await form.getByLabel('Name').fill('Guide');
-  await form.getByLabel('Score a record').check();
+  await form.getByLabel('Score records').check();
   await form.getByLabel('Read scores and runs').check();
   await form.getByRole('button', { name: 'Create' }).click();
   const { dialog, key } = await copied(page);

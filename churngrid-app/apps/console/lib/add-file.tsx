@@ -1,7 +1,7 @@
 'use client';
 import type { FileChoices } from '@churngrid/contract';
 import { Button, FileDrop, Message, Progress } from '@churngrid/ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ask, Refused } from './ask.ts';
 import { useHere } from './inside.tsx';
 import { size, type UploadState } from './sources.ts';
@@ -97,7 +97,7 @@ export function useFile() {
 export const ACCEPT = ['.csv', '.tsv', '.txt', '.jsonl', '.ndjson', '.json', '.xlsx', '.xlsm', '.xls', '.parquet'];
 
 /** Everything until the file has been read: the place to drop it, how far it is, and why it was refused. */
-export function FileSteps({ file }: { file: ReturnType<typeof useFile> }) {
+export function FileSteps({ file, about }: { file: ReturnType<typeof useFile>; about?: ReactNode }) {
   const { sending, upload } = file;
   if (sending) {
     const percent = sending.total ? (100 * sending.sent) / sending.total : 0;
@@ -140,8 +140,8 @@ export function FileSteps({ file }: { file: ReturnType<typeof useFile> }) {
       )}
       {file.problem && <Message tone="bad">{file.problem}</Message>}
       <FileDrop accept={ACCEPT} onFile={file.give}>
-        XLSX, CSV, TSV, Parquet or JSON Lines, up to 5 GB. It is encrypted before it is stored, and the file itself is
-        deleted once its tables are copied.
+        {about ??
+          'XLSX, CSV, TSV, Parquet or JSON Lines, up to 5 GB. It is encrypted before it is stored, and the file itself is deleted once its tables are copied.'}
       </FileDrop>
     </div>
   );

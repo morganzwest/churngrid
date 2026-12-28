@@ -22,6 +22,7 @@ import { saveCsv } from '../../../../lib/csv.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
+import { useScoredFiles } from '../../../../lib/score-file.tsx';
 import {
   ClientLink,
   mainReasons,
@@ -40,12 +41,21 @@ export function Screen() {
   const [at, setAt] = useState(0);
   const { page, problem, busy, doing } = useLive<RunsPage>(`${useAt()}/runs?page=${at}`);
   const [open, setOpen] = useState<RunRow>();
+  const files = useScoredFiles(page?.goal, page?.live ?? null);
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { runs, goal, live } = page;
   const { nouns } = goal.question;
   return (
     <>
-      <Head title="Scoring runs" actions={<ScoreEveryone {...{ page, busy, doing }} primary />}>
+      <Head
+        title="Scoring runs"
+        actions={
+          <>
+            {files.button}
+            <ScoreEveryone {...{ page, busy, doing }} primary />
+          </>
+        }
+      >
         Every time all {nouns} were scored: after each sync, when a version goes live, and at least once a day.
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
@@ -77,7 +87,7 @@ export function Screen() {
               columns={[
                 { title: 'When', cell: (r) => <LinkButton onClick={() => setOpen(r)}>{moment(r.at)}</LinkButton> },
                 { title: 'Started by', cell: (r) => startedBy(r) },
-                { title: 'Version', cell: (r) => `Version ${r.version}` },
+                { title: 'Version', cell: (r) => r.version },
                 { title: 'Data copied on', cell: (r) => day(r.copied) },
                 { title: 'Scored', number: true, cell: (r) => number(r.records) },
                 { title: 'High risk', number: true, cell: (r) => number(r.high) },
@@ -87,6 +97,7 @@ export function Screen() {
           </>
         )}
       </Card>
+      {files.card}
       <OneRun run={open} noun={goal.question.noun} onClose={() => setOpen(undefined)} />
     </>
   );

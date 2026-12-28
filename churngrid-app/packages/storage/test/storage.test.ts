@@ -264,6 +264,22 @@ describe('stored files', () => {
     for (let i = 0; i < 2; i++) await store.giveUp(harbour, other);
     await expect(store.finish(harbour, other, receipts)).rejects.toThrow();
   });
+  it('of a batch all go, also one that was never finished', async () => {
+    const batch = (id: string, file: 'records.jsonl' | 'scores.csv') => ({ kind: 'batch', batch: id, file }) as const;
+    const [mine, other] = [newId('batch'), newId('batch')];
+    const part = { number: 0, from: 0, bytes: randomBytes(100), last: true };
+    const begun = async (id: string) => {
+      const arriving = await store.begin(harbour, batch(id, 'records.jsonl'));
+      return { arriving, receipt: await store.add(harbour, arriving, part) };
+    };
+    const [gone, left] = [await begun(mine), await begun(other)];
+    await store.write(harbour, batch(mine, 'scores.csv'), Buffer.from('row'));
+    await store.removeBatch(harbour, mine);
+    await expect(store.finish(harbour, gone.arriving, [gone.receipt])).rejects.toThrow();
+    await expect(store.readAll(harbour, batch(mine, 'scores.csv'))).rejects.toThrow();
+    await store.finish(harbour, left.arriving, [left.receipt]);
+    expect((await store.readAll(harbour, batch(other, 'records.jsonl'))).equals(part.bytes)).toBe(true);
+  });
   it('all go with their workspace, and nobody else’s do', async () => {
     const tenant = await makeTenant(t.db, 'Fernhill Gyms');
     const kept = dataset();

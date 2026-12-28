@@ -4,7 +4,7 @@ import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
 import { sendDue as sendNotifications, tidy as tidyNotifications } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
-import { allWork, scoreDue } from '@churngrid/scores';
+import { allWork, scoreDue, tidyBatches } from '@churngrid/scores';
 import { syncDue, tidy } from '@churngrid/sources';
 import { sealAddresses, sendDue, tidy as tidyWebhooks } from '@churngrid/webhooks';
 import { makeParts, readSettings } from './settings.ts';
@@ -29,6 +29,7 @@ const worker = new Worker({
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
     'ask-companies-again': { everySeconds: 3600, run: (signal) => lookupsDue(db, signal) },
     'check-approvals': { everySeconds: 300, run: (signal) => parts.approvals.checkDue(signal) },
+    'tidy-batches': { everySeconds: 300, run: (signal) => tidyBatches(parts, signal) },
     'tidy-sources': { everySeconds: 300, run: (signal) => tidy(parts, signal) },
     ...(mailer
       ? {

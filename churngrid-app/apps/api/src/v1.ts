@@ -19,7 +19,7 @@ import { addressOf, PerMinute, refuse, tooLarge, waiting } from './answers.ts';
 import type { Services } from './route.ts';
 
 /** What the calls are answered from. */
-type PublicServices = Pick<Services, 'lists' | 'single'>;
+type PublicServices = Pick<Services, 'batches' | 'lists' | 'single'>;
 export interface PublicOptions extends PublicServices {
   keys: Keys;
   proxies: number;
@@ -31,21 +31,31 @@ export interface PublicOptions extends PublicServices {
 const LARGEST = 1024 * 1024;
 /** What is sent is in memory while it is scored, so one workspace may send so many at once and no more. */
 const AT_ONCE = 20;
+/** Lines take a while to arrive and up to 20 MB of memory for each request, so there are fewer: of one workspace, and of all. */
+const [LINES_AT_ONCE, ALL_LINES_AT_ONCE] = [3, 12];
 interface PublicRoute {
   /** What the key must be allowed to do. Null for any key. */
   needs: KeyPermission | null;
   path?: PublicCall['path'];
   query?: PublicCall['query'];
   body?: PublicCall['body'];
+  lines?: PublicCall['lines'];
   retry?: PublicCall['retry'];
   // biome-ignore lint/suspicious/noExplicitAny: what is asked has been checked against `path`, `query` and `body`
   run: (key: Entered, asked: any, services: PublicServices) => Promise<object> | object;
+}
+/** Many records on their way in. How to know them again is only known once all have been read. */
+interface Lines {
+  lines: AsyncIterable<Uint8Array>;
+  /** The part of `retry` that is known from the start. */
+  again: Retry['key'] | undefined;
+  retry: () => Retry | undefined;
 }
 /** How each call is answered. What it is, and the shape of the answer, are in the contract. */
 const RUNS: {
   [N in PublicCallName]: (
     key: Entered,
-    asked: PublicAsked<N> & { retry: Retry | undefined },
+    asked: PublicAsked<N> & { retry: Retry | undefined; sent: Lines },
     services: PublicServices,
   ) => PublicAnswer<N> | Promise<PublicAnswer<N>>;
 } = {
@@ -63,6 +73,9 @@ const RUNS: {
   },
   'GET /goals/{goal}/scores/{record_id}': async ({ tenant }, { path, query }, { single }) =>
     forOthers(await single.latest(tenant, { goal: path.goal, id: path.record_id }), query.reasons),
+  'POST /goals/{goal}/batches': ({ tenant }, { path, sent }, { batches }) => batches.send(tenant, { ...path, ...sent }),
+  'GET /goals/{goal}/batches/{batch}': ({ tenant }, { path, query }, { batches }) =>
+    batches.read(tenant, { ...path, ...query }),
   'GET /goals/{goal}/runs': ({ tenant }, { path, query }, { lists }) => lists.runs(tenant, { ...path, ...query }),
   'GET /goals/{goal}/runs/{run}/scores': ({ tenant }, { path, query }, { lists }) =>
     lists.scores(tenant, { ...path, ...query }),
@@ -70,8 +83,8 @@ const RUNS: {
 };
 export const V1_ROUTES: Record<string, PublicRoute> = Object.fromEntries(
   Object.entries(RUNS).map(([name, run]) => {
-    const { needs, path, query, body, retry }: PublicCall = PUBLIC_CALLS[name as PublicCallName];
-    return [name, { needs, path, query, body, retry, run }];
+    const { needs, path, query, body, lines, retry }: PublicCall = PUBLIC_CALLS[name as PublicCallName];
+    return [name, { needs, path, query, body, lines, retry, run }];
   }),
 );
 
@@ -88,6 +101,7 @@ export function makePublic({ keys, proxies, log, address, ...services }: PublicO
   const good = new Set<string>();
   /** How many each workspace has sent that are not answered yet. */
   const open = new Map<string, number>();
+  let lines = 0;
   const largest = bodyLimit({ maxSize: LARGEST, onError: tooLarge });
 
   app.onError((error, c) => {
@@ -142,19 +156,27 @@ export function makePublic({ keys, proxies, log, address, ...services }: PublicO
           body: given.body && checked(given.body, await c.req.json().catch(noJson)),
         };
         const retry = given.retry && retryOf(c.req.header('idempotency-key'), [name, asked]);
-        return c.json(await run(key, { ...asked, retry }, services));
+        const sent = given.lines && linesIn(c.req.raw, retry);
+        return c.json(await run(key, { ...asked, retry, sent }, services), sent ? 202 : 200);
       };
-      if (!given.body) return answer();
-      const { workspaceId } = key.tenant;
-      const now = open.get(workspaceId) ?? 0;
-      if (now >= AT_ONCE) slower(1, `At most ${AT_ONCE} requests at once for one workspace.`);
-      open.set(workspaceId, now + 1);
+      if (!given.body && !given.lines) return answer();
+      // Whoever sends many slowly does not take the places of single records
+      const [who, most] = given.lines
+        ? [`${key.tenant.workspaceId} lines`, LINES_AT_ONCE]
+        : [key.tenant.workspaceId, AT_ONCE];
+      const now = open.get(who) ?? 0;
+      if (now >= most) slower(given.lines ? 10 : 1, `At most ${most} requests at once for one workspace.`);
+      if (given.lines && lines >= ALL_LINES_AT_ONCE) slower(10, 'Many records are arriving at this moment.');
+      open.set(who, now + 1);
+      if (given.lines) lines++;
       try {
-        return (await largest(c, async () => {})) ?? (await answer());
+        // Lines are never all in memory, and whoever reads them stops when there are too many
+        return (given.lines ? undefined : await largest(c, async () => {})) ?? (await answer());
       } finally {
-        const left = (open.get(workspaceId) ?? 1) - 1;
-        if (left > 0) open.set(workspaceId, left);
-        else open.delete(workspaceId);
+        if (given.lines) lines--;
+        const left = (open.get(who) ?? 1) - 1;
+        if (left > 0) open.set(who, left);
+        else open.delete(who);
       }
     });
   }
@@ -173,6 +195,28 @@ function retryOf(key: string | undefined, asked: unknown): Retry | undefined {
   const print = (...parts: string[]) => createHash('sha256').update(parts.join('\n')).digest();
   // What was asked for is easy to guess, and so is not kept without the key
   return { key: print(key), asked: print(key, JSON.stringify(asked)) };
+}
+function linesIn({ body }: Request, retry: Retry | undefined): Lines {
+  const all = createHash('sha256');
+  async function* lines() {
+    // Node can go through one, whatever the types of the web say
+    for await (const piece of (body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+      all.update(piece);
+      yield piece;
+    }
+  }
+  // It can be asked for twice, and the hash cannot
+  let asked: Buffer | undefined;
+  return {
+    lines: lines(),
+    again: retry?.key,
+    retry: () => {
+      if (!retry) return;
+      // The key is in there already
+      asked ??= createHash('sha256').update(retry.asked).update(all.digest()).digest();
+      return { ...retry, asked };
+    },
+  };
 }
 const MOST_ERRORS = 50;
 /** Every field that is wrong is said, and not only the first. */

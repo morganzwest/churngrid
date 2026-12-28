@@ -2,6 +2,7 @@
 
 import json
 import math
+from array import array
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -39,6 +40,8 @@ class Notes:
 
 
 type Give = Callable[[pa.RecordBatch], None]
+# Under this name each batch says which rows of the file it holds, where some may be left out
+NUMBERS = b"rows"
 
 
 def number_text(value: float) -> str | None:
@@ -166,14 +169,17 @@ def from_grid(rows: Rows, give: Give, position: Callable[[], int], heading_row: 
     notes = Notes(heading_row=heading[0])
     most = max(1, min(20_000, CELLS_AT_ONCE // width))
     held: list[Cells] = []
+    numbers = array("q")
     since = position()
 
     def flush() -> None:
         nonlocal since
         if held:
-            give(pa.record_batch([column_of(cells, notes) for cells in zip(*held, strict=True)], names=columns))
+            made = pa.record_batch([column_of(cells, notes) for cells in zip(*held, strict=True)], names=columns)
+            give(made.replace_schema_metadata({NUMBERS: numbers.tobytes()}))
             notes.rows += len(held)
             held.clear()
+            del numbers[:]
         since = position()
 
     for number, row in chain(under, rows):
@@ -190,6 +196,7 @@ def from_grid(rows: Rows, give: Give, position: Callable[[], int], heading_row: 
         if not row[0] and not _filled(row):
             continue
         held.append(row)
+        numbers.append(number)
         if len(held) >= most or (len(held) % 64 == 0 and position() - since > BYTES_AT_ONCE):
             flush()
     flush()

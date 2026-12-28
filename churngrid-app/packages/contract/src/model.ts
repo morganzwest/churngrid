@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Day, FilePass, Fingerprint, Value } from './engine.ts';
 import { ColumnType } from './reading.ts';
-import { DataMap, Fact, OneRecord, Prepared, Recipe, TableCopies } from './recipe.ts';
+import { CompanyAnswer, DataMap, Fact, JevAnswers, OneRecord, Prepared, Recipe, TableCopies } from './recipe.ts';
 
 /** Training, scoring and watching (sections 8 and 9 of the plan). Nothing here holds a row to learn from. */
 const TableId = TableCopies.shape.table;
@@ -284,6 +284,56 @@ export const ScoreManyResult = z
   })
   .meta({ id: 'ScoreManyResult' });
 export type ScoreManyResult = z.infer<typeof ScoreManyResult>;
+
+/** The most records that can be sent together. */
+export const MOST_SENT = 100_000;
+/** One line of the file with records that were sent together. It has a record, or what is wrong with it. */
+export const SentLine = z
+  .strictObject({
+    // Where it was among them, or in the file of whoever sent it
+    row: z.int().min(1),
+    id: z.string().max(200).nullable(),
+    one: OneRecord.optional(),
+    problems: z.array(Warning).max(50).optional(),
+  })
+  .meta({ id: 'SentLine' });
+export type SentLine = z.infer<typeof SentLine>;
+
+/** Scores records that are in no source (FR-91). */
+export const ScoreSentRequest = z
+  .strictObject({
+    do: z.literal('sent'),
+    bundle: Bundle,
+    map: DataMap,
+    recipe: Recipe,
+    tables: z.array(TableShape).max(51),
+    as_of: Day,
+    // What has been answered so far about their companies
+    companies: z.array(CompanyAnswer).max(MOST_SENT).optional(),
+    // And about notes in their rows of other tables
+    jev: z.array(JevAnswers).max(300).optional(),
+    // Something to say about some of them that the engine cannot know, with the `row` of each
+    besides: z.strictObject({ said: Warning, rows: z.array(z.int().min(1)).max(MOST_SENT) }).optional(),
+    // A line of JSON for each
+    records: FilePass,
+    results: FilePass,
+  })
+  .meta({ id: 'ScoreSentRequest' });
+export type ScoreSentRequest = z.infer<typeof ScoreSentRequest>;
+
+/** The file has a row for each line, those with problems too. */
+export const ScoreSentResult = z
+  .strictObject({
+    scored: count,
+    refused: count,
+    // Null when there was nobody to score
+    starting_point: Chance.nullable(),
+    facts: z.array(Fact).max(1000),
+    windows: z.array(Window).max(4),
+    results: z.strictObject({ fingerprint: Fingerprint, size: count }),
+  })
+  .meta({ id: 'ScoreSentResult' });
+export type ScoreSentResult = z.infer<typeof ScoreSentResult>;
 
 /** The results of an earlier run, and what they were an answer to. */
 export const PastRun = z

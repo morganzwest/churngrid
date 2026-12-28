@@ -1,5 +1,6 @@
 'use client';
 import {
+  asLines,
   KEY_PERMISSIONS,
   PUBLIC_CALLS,
   PUBLIC_REFUSALS,
@@ -149,6 +150,22 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
           </p>
         </div>
       </Card>
+      <Card
+        title="Score many records at once"
+        about="For a list that is in no source, such as leads. It is scored in the background and nobody in it is kept."
+      >
+        <div className="stack">
+          <Code language="json" name="many records">
+            {asLines(PUBLIC_CALLS['POST /goals/{goal}/batches'].send)}
+          </Code>
+          <p className="hint">
+            Send one record on each line, not a list. Each needs its own ID, used once, and can bring{' '}
+            <code>related</code> rows as above. At most 100,000 records, 1 MB a line and 256 MB in all. You get a{' '}
+            <code>batch_id</code>. Ask for it every few seconds until <code>status</code> is <code>done</code> or{' '}
+            <code>failed</code>. Records with <code>problems</code> were not scored. Everything is deleted after 7 days.
+          </p>
+        </div>
+      </Card>
       <Card title="What to put in a call">
         <KeyValues
           items={[
@@ -161,6 +178,7 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
               'The ID of a record, as it is in your data. Encode it if it holds more than letters and digits.',
             ],
             ['{run}', 'The run_id of a scoring run, or latest.'],
+            ['{batch}', 'The batch_id that you got when you sent many records at once.'],
             ['?reasons=all', 'Every reason instead of the five strongest.'],
             [
               '?limit=',
@@ -249,7 +267,7 @@ export function TryIt({ mayMakeKeys }: { mayMakeKeys: boolean }) {
   const form = useRef<HTMLFormElement>(null);
   const [call, setCall] = useState<PublicCallName>('GET /key');
   const [method = '', path = ''] = call.split(' ');
-  const { sample = {}, send: body }: PublicCall = PUBLIC_CALLS[call];
+  const { sample = {}, send: body, lines }: PublicCall = PUBLIC_CALLS[call];
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answered>();
   const [problem, setProblem] = useState('');
@@ -296,8 +314,22 @@ export function TryIt({ mayMakeKeys }: { mayMakeKeys: boolean }) {
             </Field>
           ))}
           {body && (
-            <Field key={call} label="Body" hint="The answer is kept, as every score is.">
-              <TextArea name="body" className="mono" defaultValue={json(body)} rows={4} spellCheck={false} />
+            <Field
+              key={call}
+              label="Body"
+              hint={
+                lines
+                  ? 'One record on each line. The records and their scores are deleted after 7 days.'
+                  : 'The answer is kept, as every score is.'
+              }
+            >
+              <TextArea
+                name="body"
+                className="mono"
+                defaultValue={lines ? asLines(body) : json(body)}
+                rows={4}
+                spellCheck={false}
+              />
             </Field>
           )}
           <Field

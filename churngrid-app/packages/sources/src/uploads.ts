@@ -193,6 +193,19 @@ export async function mine(tx: Tx, tenant: Workspace, id: string): Promise<Uploa
   return upload;
 }
 
+/** It is no longer anybody's to change or drop, and it is deleted within a day whatever happens. */
+export async function useUpload(tx: Tx, id: string): Promise<void> {
+  const taken = await tx
+    .update(uploads)
+    .set({ status: 'used', expiresAt: sql`now() + interval '24 hours'` })
+    .where(and(eq(uploads.id, id), eq(uploads.status, 'ready')))
+    .returning({ id: uploads.id });
+  if (!taken[0]) throw new Fault('not-allowed', 'This file was already used. Add it again.');
+}
+/** It has done its work. */
+export const forgetUpload = (tx: Tx, id: string) =>
+  tx.update(uploads).set({ expiresAt: sql`now()` }).where(eq(uploads.id, id));
+
 /** What the latest look found. */
 export async function lookOf(o: Pick<Parts, 'store'>, tenant: Workspace, u: Upload): Promise<FileProfile> {
   const bytes = await o.store.readAll(tenant, { kind: 'look', of: u.id, number: u.look });

@@ -10,7 +10,7 @@ import {
 } from '@churngrid/contract';
 import { and, type Db, desc, eq, inArray, isNotNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
-import { hold, allWork as modelWork } from '@churngrid/models';
+import { hold } from '@churngrid/models';
 import { over, tell } from '@churngrid/notifications';
 import { CannotDo, cancel, enqueue, type Handler, NotYet, type Refs as QueueRefs } from '@churngrid/queue';
 import { askOutside, dayOf, gathered, type WithEngine } from '@churngrid/recipes';
@@ -104,7 +104,7 @@ export async function settingsOf(tx: Tx, goalId: string, d: typeof datasets.$inf
 }
 
 /** After a new copy: every question whose live version looks at one of these tables. */
-async function copied(tx: Tx, tenant: Workspace, tables: string[]): Promise<void> {
+export async function copied(tx: Tx, tenant: Workspace, tables: string[]): Promise<void> {
   const found = await tx
     .select({ goalId: modelVersions.goalId, copies: datasets.copies })
     .from(modelVersions)
@@ -143,8 +143,8 @@ export async function scoreDue(db: Db, now = new Date()): Promise<void> {
 }
 
 /** `address` is where this installation is, for whoever is told about a run. */
-type WithAddress = WithEngine & { address: string };
-const score = (o: WithAddress): Handler => {
+export type WithAddress = WithEngine & { address: string };
+export const score = (o: WithAddress): Handler => {
   const copies = new Copies(o.store);
   return {
     async run(work) {
@@ -285,13 +285,7 @@ const score = (o: WithAddress): Handler => {
             ref: run.id,
             detail: { version: model.number, results: result.results.fingerprint, high: bands.high },
           });
-          const [mine] = await tx
-            .select({ stop: jobs.cancelAsked })
-            .from(jobs)
-            .where(eq(jobs.id, work.id))
-            .for('update');
-          // Somebody has just been told that it was stopped
-          if (mine?.stop) throw new NotYet();
+          await notStopped(tx, work.id);
           await forgetRows(tx, o, tenant, run);
         },
       };
@@ -309,6 +303,11 @@ const score = (o: WithAddress): Handler => {
     },
   };
 };
+/** Just before the end of a job. Somebody may have been told a moment ago that it was stopped. */
+export async function notStopped(tx: Tx, id: string): Promise<void> {
+  const [mine] = await tx.select({ stop: jobs.cancelAsked }).from(jobs).where(eq(jobs.id, id)).for('update');
+  if (mine?.stop) throw new NotYet();
+}
 const CHANGED =
   'A table or column that the live version needs is not there any more. Check the data map, train a new version and put it live.';
 const count = (n: number, { noun, nouns }: Goal['question']) =>
@@ -442,9 +441,3 @@ async function forgetRows(tx: Tx, o: Pick<WithEngine, 'store'>, tenant: Workspac
     for (const { table } of rows ?? []) await o.store.remove(tenant, { kind: 'run', run: id, table });
   }
 }
-
-/** Everything the worker can do. */
-export const allWork = (o: WithAddress): Record<string, Handler> => ({
-  ...modelWork(o, copied),
-  [KIND]: score(o),
-});

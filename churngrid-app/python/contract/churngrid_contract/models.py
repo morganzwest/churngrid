@@ -752,6 +752,23 @@ class Reason(Message):
     raw: float
 
 
+class UnmatchedItem1(RootModel[str]):
+    root: Annotated[str, Field(max_length=60)]
+
+
+class SkippedRow(RootModel[int]):
+    root: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class Found(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    skipped: Annotated[int, Field(ge=0, le=9007199254740991)]
+    skipped_rows: Annotated[list[SkippedRow], Field(max_length=20)]
+
+
 class Refusal(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -824,6 +841,22 @@ class MoveItem(Message):
     )
     fact: Annotated[str, Field(max_length=200, min_length=1)]
     value: float | str | bool | None
+
+
+class Row(RootModel[int]):
+    root: Annotated[int, Field(ge=1, le=9007199254740991)]
+
+
+class ScoreSentResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    scored: Annotated[int, Field(ge=0, le=9007199254740991)]
+    refused: Annotated[int, Field(ge=0, le=9007199254740991)]
+    starting_point: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    facts: Annotated[list[Fact], Field(max_length=1000)]
+    windows: Annotated[list[Literal[30, 60, 90, 180]], Field(max_length=4)]
+    results: Results
 
 
 class MissingItem(RootModel[str]):
@@ -1102,7 +1135,7 @@ class LastItem(RootModel[str]):
     root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 
 
-class SkippedRow(RootModel[int]):
+class SkippedRow1(RootModel[int]):
     root: Annotated[int, Field(ge=1, le=9007199254740991)]
 
 
@@ -1525,6 +1558,28 @@ class PastResult(Message):
     waiting: Annotated[int, Field(ge=0, le=9007199254740991)]
 
 
+class RecordsRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["records"]
+    file: FilePass
+    choices: FileChoices
+    table: Annotated[str | None, Field(max_length=200)]
+    columns: Annotated[list[ColumnPlan], Field(max_length=200, min_length=1)]
+    key: Annotated[str, Field(max_length=80, min_length=1)]
+    unmatched: Annotated[list[UnmatchedItem1], Field(max_length=50)]
+    records: FilePass
+
+
+class RecordsResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    found: Found | None = None
+    refused: Refusal | None = None
+
+
 class ScoreResult(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1535,6 +1590,24 @@ class ScoreResult(Message):
     chances: Chances | None = None
     reasons: Annotated[list[Reason], Field(max_length=1000)]
     warnings: Annotated[list[Warning], Field(max_length=1000)]
+
+
+class Besides(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    said: Warning
+    rows: Annotated[list[Row], Field(max_length=100000)]
+
+
+class SentLine(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    row: Annotated[int, Field(ge=1, le=9007199254740991)]
+    id: Annotated[str | None, Field(max_length=200)]
+    one: OneRecord | None = None
+    problems: Annotated[list[Warning] | None, Field(max_length=50)] = None
 
 
 class Shape(Message):
@@ -1643,7 +1716,7 @@ class TableProfile(Message):
     looked_at: Annotated[int, Field(ge=0, le=9007199254740991)]
     heading_row: Annotated[int | None, Field(ge=1, le=9007199254740991)]
     skipped: Annotated[int, Field(ge=0, le=9007199254740991)]
-    skipped_rows: Annotated[list[SkippedRow], Field(max_length=20)]
+    skipped_rows: Annotated[list[SkippedRow1], Field(max_length=20)]
     shortened: Annotated[int, Field(ge=0, le=9007199254740991)]
     columns: Annotated[list[ColumnProfile], Field(max_length=200, min_length=1)]
     first_rows: Annotated[list[FirstRow], Field(max_length=10)]
@@ -1808,6 +1881,23 @@ class ScoreRequest(Message):
     as_of: date_aliased
     one: OneRecord
     move: Annotated[list[MoveItem], Field(max_length=100)]
+
+
+class ScoreSentRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["sent"]
+    bundle: Bundle
+    map: DataMap
+    recipe: Recipe
+    tables: Annotated[list[TableShape], Field(max_length=51)]
+    as_of: date_aliased
+    companies: Annotated[list[CompanyAnswer] | None, Field(max_length=100000)] = None
+    jev: Annotated[list[JevAnswers] | None, Field(max_length=300)] = None
+    besides: Besides | None = None
+    records: FilePass
+    results: FilePass
 
 
 class Shown(Message):

@@ -9,7 +9,7 @@ import type { Maps } from '@churngrid/maps';
 import type { GoingLive, Models } from '@churngrid/models';
 import type { Notifications } from '@churngrid/notifications';
 import type { Recipes } from '@churngrid/recipes';
-import type { Lists, Scores, SingleScores } from '@churngrid/scores';
+import type { Batches, Lists, Scores, SingleScores } from '@churngrid/scores';
 import type { Approvals, Connections, Sources, Uploads } from '@churngrid/sources';
 import type { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
@@ -19,6 +19,7 @@ import { PerMinute } from './answers.ts';
 export interface Services {
   approvals: Approvals;
   auth: Auth;
+  batches: Batches;
   connections: Connections;
   digests: Digests;
   enrich: Enrich;

@@ -142,6 +142,7 @@ test('everyone is scored when a version goes live, and people see who, why and s
   expect((await saved).suggestedFilename()).toMatch(/^churngrid-scores-20\d\d-\d\d-\d\d\.csv$/);
   await expect(page.getByText('The audit trail says so too')).toBeVisible(slow);
   await page.keyboard.press('Escape');
+  await scoreFile(page);
 
   // Each account manager can get theirs by email, once somebody says who that is and switches it on
   await page.goto(`${base}/reports`);
@@ -175,6 +176,48 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await expect(title(page)).not.toHaveText('Clients');
   await scoreOne(page);
 });
+
+/** Rows that are in no source, one of them with a problem, and what is left once they are deleted. */
+async function scoreFile(page: Page) {
+  await main(page).getByRole('button', { name: 'Score a file' }).click();
+  await looksRight(page);
+  const pick = dialog(page).locator('input[type=file]');
+  await pick.setInputFiles(
+    workbook('wrong.xlsx', {
+      Leads: [
+        ['Number', 'Seats'],
+        ['N-1', 4],
+      ],
+    }),
+  );
+  await expect(dialog(page).getByText(/No column is called “Client ID”/)).toBeVisible(slow);
+  await looksRight(page);
+  const head = ['client id', 'Company Name', 'Support Plan', 'Seats', 'Client Since', 'Monthly Fee', 'Colour'];
+  const rows = Array.from({ length: 20 }, (_, n) => {
+    const seats = n === 3 ? 'many' : 4 + n;
+    return [`N-${n}`, `Quayside Joinery ${n}`, n % 2 ? 'None' : 'Full', seats, '2025-03-14', 300 + n, 'red'];
+  });
+  await pick.setInputFiles(workbook('new leads.xlsx', { Leads: [head, ...rows] }));
+  await expect(dialog(page).getByText('19 of 20 rows scored')).toBeVisible(scored);
+  await expect(dialog(page).getByText(/“Colour” is not in your main table/)).toBeVisible();
+  await expect(
+    dialog(page).getByRole('region', { name: 'Not scored' }).getByText('Seats: Enter a number.'),
+  ).toBeVisible();
+  await looksRight(page);
+  const saved = page.waitForEvent('download');
+  await dialog(page).getByRole('button', { name: 'Download as CSV' }).click();
+  expect((await saved).suggestedFilename()).toMatch(/^churngrid-scored-20\d\d-\d\d-\d\d\.csv$/);
+  await dialog(page).getByRole('button', { name: 'Close', exact: true }).last().click();
+  const files = main(page).getByRole('region', { name: 'Files and batches' });
+  await expect(files.getByText('Scored', { exact: true })).toBeVisible();
+  await looksRight(page);
+  await files.getByRole('button', { name: 'new leads.xlsx' }).click();
+  await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText(/^The rows and their scores are deleted for everyone/)).toBeVisible();
+  await looksRight(page);
+  await dialog(page).last().getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(files).toBeHidden();
+}
 
 /** From the page of one client: a what-if about them, a score of their own, and one for somebody new. */
 async function scoreOne(page: Page) {
