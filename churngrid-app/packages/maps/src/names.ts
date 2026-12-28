@@ -38,8 +38,8 @@ const others = (map: DataMap) => {
 
 const state = sql<NameState>`case when ${nameLinks.id} is null then case when ${nameGuesses.close} = 'none' then 'no' else 'wait' end
   when ${nameLinks.record} is null then 'no' else 'yes' end`;
-/** Every name in a joined table, beside what was decided about it. */
-async function guesses(tx: Tx, goalId: string, map: DataMap, join: Join) {
+/** Every name in a joined table, beside what was decided about it: in the draft, or in one version. */
+async function guesses(tx: Tx, goalId: string, map: DataMap, join: Join, version?: number) {
   // Straight after a hundred thousand decisions PostgreSQL still thinks there is one, and would compare each with each
   await tx.execute(sql`set local enable_nestloop = off`);
   return {
@@ -47,14 +47,20 @@ async function guesses(tx: Tx, goalId: string, map: DataMap, join: Join) {
       eq(nameLinks.goalId, goalId),
       eq(nameLinks.about, aboutOf(map, join)),
       eq(nameLinks.name, nameGuesses.name),
-      now,
+      version === undefined ? now : ofVersion(version),
     ),
     here: eq(nameGuesses.what, whatOf(map, join)),
   };
 }
 
-export async function countNames(tx: Tx, goalId: string, map: DataMap, join: Join): Promise<NameCounts> {
-  const { link, here } = await guesses(tx, goalId, map, join);
+export async function countNames(
+  tx: Tx,
+  goalId: string,
+  map: DataMap,
+  join: Join,
+  version?: number,
+): Promise<NameCounts> {
+  const { link, here } = await guesses(tx, goalId, map, join, version);
   const rows = await tx
     .select({ state, names: count(), rows: sql<string>`sum(${nameGuesses.rows})` })
     .from(nameGuesses)

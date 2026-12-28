@@ -9,6 +9,7 @@ import hashlib
 import io
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from typing import IO, Any
 from zlib import crc32
 
@@ -142,15 +143,20 @@ class Counts:
 
 
 class _Stats:
-    """How many values of one column are blank, and how many are different, up to a limit."""
+    """How many values of one column are blank, how many are different, up to a limit, and the latest date up to
+    today. One that is still to come, or is mistyped, says nothing about when rows stopped."""
 
     def __init__(self) -> None:
         self.blank = 0
         self.values: set[Any] = set()
         self.more = False
+        self.last: date | None = None
 
     def add(self, column: pa.Array) -> None:
         self.blank += column.null_count
+        if pa.types.is_date32(column.type):
+            last = pc.max(column.filter(pc.less_equal(column, datetime.now(UTC).date()))).as_py()
+            self.last = max(filter(None, (self.last, last)), default=None)
         if not self.more:
             self.values.update(pc.unique(column.drop_null()).to_pylist())
             if len(self.values) > COUNTED:
@@ -217,7 +223,13 @@ class Copy:
     def columns(self) -> list[dict[str, Any]]:
         """What the source page says about each column that was copied."""
         return [
-            {"name": name, "blank": s.blank, "distinct": COUNTED if s.more else len(s.values), "more": s.more}
+            {
+                "name": name,
+                "blank": s.blank,
+                "distinct": COUNTED if s.more else len(s.values),
+                "more": s.more,
+                "last": s.last,
+            }
             for name, s in self._stats.items()
         ]
 

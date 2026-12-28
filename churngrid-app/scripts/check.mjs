@@ -66,7 +66,7 @@ const withDocker = fast
         'packages/recipes',
       ],
       'Training and versions tests': ['vitest', 'run', 'packages/models'],
-      'Scoring tests': ['vitest', 'run', 'packages/scores'],
+      'Scoring and data health tests': ['vitest', 'run', 'packages/scores', 'packages/health'],
     };
 // A package whose tests nobody runs looks just like one whose tests pass
 const named = Object.values({ ...checks, ...withDocker }).flat();

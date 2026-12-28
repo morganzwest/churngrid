@@ -716,7 +716,7 @@ export function renewal(start: string, term: number, today: string): string | nu
   return null;
 }
 /** Something that begins like a formula would be run by a spreadsheet. */
-const cell = (value: string) => {
+export const cell = (value: string) => {
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };

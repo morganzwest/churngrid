@@ -79,7 +79,7 @@ def copy(body: dict[str, Any], report: Report) -> dict[str, Any]:
         found = _copy(asked, report)
     except RefusedError as error:
         found = {"refused": {"title": error.title, "text": error.text}}
-    return CopyResult.model_validate(found).model_dump(exclude_unset=True)
+    return CopyResult.model_validate(found).model_dump(mode="json", exclude_unset=True)
 
 
 def _copy(asked: CopyRequest, report: Report) -> dict[str, Any]:

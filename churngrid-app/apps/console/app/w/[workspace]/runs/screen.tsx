@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused } from '../../../../lib/ask.ts';
+import { saveCsv } from '../../../../lib/csv.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
@@ -121,10 +122,7 @@ function OneRun({ run, noun, onClose }: { run: RunRow | undefined; noun: string;
         { run: id },
         me.token,
       );
-      // The mark at the start tells Excel that the letters are UTF-8
-      const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv' }));
-      Object.assign(document.createElement('a'), { href: url, download: `churngrid-scores-${run?.day}.csv` }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      saveCsv(csv, `churngrid-scores-${run?.day}.csv`);
       say(
         rows < all
           ? `Downloaded the first ${number(rows)} of ${number(all)}. The audit trail says so too`

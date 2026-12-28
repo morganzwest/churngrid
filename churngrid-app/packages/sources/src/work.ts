@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   type ColumnPlan,
   type ConnectProblem,
@@ -565,7 +566,9 @@ async function copyTable(
   const added = shape ? noted(shape.added) : null;
   const kept = columns.filter((c) => c.keep).map((c) => [c.name, c.type]);
   const fingerprint = hash([kept, parts.map((p) => p.fingerprint)]).toString('hex');
-  if (a.before !== undefined && copied.parts.every((p) => p.size === null) && parts.length === last.length)
+  // The same rows, unless the file of now says more about them, or a value that did not fit has been put right
+  const same = isDeepStrictEqual(before?.misfits, copied.misfits) && !before?.columns.some((c) => c.last === undefined);
+  if (a.before !== undefined && same && copied.parts.every((p) => p.size === null) && parts.length === last.length)
     return { done: { rows: copied.rows, fingerprint, at: a.before, mark, whole, asked, added } };
   const { rows, no_key, skipped, shortened, misfits } = copied;
   const manifest: Manifest = {

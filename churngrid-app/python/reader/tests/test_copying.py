@@ -2,6 +2,7 @@
 
 import base64
 import io
+import json
 import random
 import tempfile
 from typing import Any
@@ -114,6 +115,12 @@ def test_a_sheet_is_copied_by_its_name(storage) -> None:  # noqa: F811
     ]
 
 
+def test_a_date_that_is_still_to_come_is_not_the_latest(storage) -> None:  # noqa: F811
+    body = f"{HEAD}\nT-1,C-1,03/04/2025,1,yes\nT-2,C-1,01/01/2999,1,yes\n"
+    made = Made(storage, body.encode(), plan(TICKETS), "client_id", "a")
+    assert [c["last"] for c in made.answer["copied"]["columns"] if c["last"]] == ["2025-04-03"]
+
+
 def test_every_column_has_its_type(storage) -> None:  # noqa: F811
     body = f'{HEAD}\nT-1, C-1 ,03/04/2025,"£1,200.50",yes\nT-2,C-1,31/02/2025,n/a,maybe\nT-3,,,,\n'
     made = Made(storage, body.encode(), plan(TICKETS), "client_id", "a")
@@ -127,6 +134,9 @@ def test_every_column_has_its_type(storage) -> None:  # noqa: F811
     copied = made.answer["copied"]
     assert (copied["rows"], copied["no_key"]) == (3, 1)
     assert copied["misfits"] == [{"column": c, "count": 1} for c in ("opened_on", "hours", "urgent")]
+    # The page about the data says since when nothing new has come. The answer goes to the API as JSON
+    last = {c["name"]: c["last"] for c in json.loads(json.dumps(copied))["columns"]}
+    assert last == dict.fromkeys(TICKETS) | {"opened_on": "2025-04-03"}
     assert made.answer["shape"] == {"missing": [], "added": []}
 
 

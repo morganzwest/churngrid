@@ -9,6 +9,8 @@ const { sources, sourceTables, schemaVersions, snapshots } = schema;
 export interface Copied extends Table {
   source: { id: string; name: string };
   place: Place;
+  /** Values that did not fit the type of their column, and are blank in the copy. */
+  misfits: { column: string; count: number }[];
   /** Changes when a single value does. */
   fingerprint: string;
 }
@@ -69,13 +71,14 @@ export async function tablesNow(o: Pick<Parts, 'db' | 'store'>, tenant: Workspac
   const called = apart(found.map(({ table: { id, label }, source }) => ({ id, label, source: source.name })));
   return Promise.all(
     found.map(async ({ source, table, kept, columns }) => {
-      const { rows, key, parts, columns: stats } = await readManifest(o.store, tenant, table.id, kept.at);
+      const { rows, key, parts, misfits, columns: stats } = await readManifest(o.store, tenant, table.id, kept.at);
       return {
         id: table.id,
         label: called.get(table.id) ?? table.label,
         rows,
         source: { id: source.id, name: source.name },
         place: { table: table.id, key, parts },
+        misfits,
         fingerprint: kept.fingerprint,
         columns: stats.map((c) => ({ ...c, type: columns.find((p) => p.name === c.name)?.type ?? 'text' })),
       };

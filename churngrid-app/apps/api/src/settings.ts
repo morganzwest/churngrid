@@ -3,6 +3,7 @@ import { Auth, breachedList } from '@churngrid/auth';
 import { connect } from '@churngrid/db';
 import { Inside, isAddress, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
+import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
@@ -204,6 +205,7 @@ export function makeParts(s: Settings) {
     goingLive: new GoingLive({ db }, afterLive),
     scores: new Scores({ db, store }, copies),
     lists: new Lists({ db }),
+    health: new Health({ db, store }, copies),
     notifications: new Notifications({ db }),
     anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),

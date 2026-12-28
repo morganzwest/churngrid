@@ -13,6 +13,7 @@ import {
   Database,
   Flow,
   History,
+  Inspect,
   Key,
   Ledger,
   Link as LinkIcon,
@@ -108,6 +109,7 @@ export function Inside({ children }: { children: ReactNode }) {
               { title: 'Sources', href: `${at}/sources`, icon: Database },
               { title: 'Data map', href: `${at}/map`, icon: LinkIcon },
               { title: 'Recipe', href: `${at}/recipe`, icon: Recipe },
+              { title: 'Data health', href: `${at}/health`, icon: Inspect },
             ],
           },
           {

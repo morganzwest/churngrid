@@ -214,6 +214,9 @@ importers:
       '@churngrid/enrich':
         specifier: workspace:*
         version: link:../../packages/enrich
+      '@churngrid/health':
+        specifier: workspace:*
+        version: link:../../packages/health
       '@churngrid/hubspot':
         specifier: workspace:*
         version: link:../../packages/hubspot
@@ -434,6 +437,33 @@ importers:
       '@churngrid/tokens':
         specifier: workspace:*
         version: link:../tokens
+
+  packages/health:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+      '@churngrid/maps':
+        specifier: workspace:*
+        version: link:../maps
+      '@churngrid/recipes':
+        specifier: workspace:*
+        version: link:../recipes
+      '@churngrid/scores':
+        specifier: workspace:*
+        version: link:../scores
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
+      '@churngrid/sources':
+        specifier: workspace:*
+        version: link:../sources
 
   packages/hubspot:
     dependencies:

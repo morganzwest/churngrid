@@ -7,6 +7,7 @@ import { Auth, type Mail, type Place } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import type { Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
+import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
@@ -68,6 +69,7 @@ beforeAll(async () => {
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
     lists: new Lists(parts),
+    health: new Health(parts, copies),
     notifications: new Notifications(parts),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });

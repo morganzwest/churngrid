@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
 import { Inside, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
+import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
@@ -191,6 +192,7 @@ const services = {
   goingLive: new GoingLive(parts, afterLive),
   scores: new Scores(parts, copies),
   lists: new Lists(parts),
+  health: new Health(parts, copies),
   notifications: new Notifications(parts),
 };
 const api = makeApi({ ...services, address, log: say });

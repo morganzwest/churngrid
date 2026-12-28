@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FilePass, Fingerprint } from './engine.ts';
+import { Day, FilePass, Fingerprint } from './engine.ts';
 
 /** What a column holds (FR-41). */
 export const ColumnType = z
@@ -173,9 +173,16 @@ export const CopiedPart = z
   .meta({ id: 'CopiedPart' });
 export type CopiedPart = z.infer<typeof CopiedPart>;
 
-/** What the source page says about a column. It holds nothing out of the rows themselves. */
+/** What the source page says about a column. Of the rows themselves it holds nothing but the latest of their dates. */
 export const ColumnStats = z
-  .strictObject({ name: ColumnName, blank: count, distinct: count, more: z.boolean() })
+  .strictObject({
+    name: ColumnName,
+    blank: count,
+    distinct: count,
+    more: z.boolean(),
+    // Only of a column of dates that has any
+    last: Day.nullable().optional(),
+  })
   .meta({ id: 'ColumnStats' });
 export type ColumnStats = z.infer<typeof ColumnStats>;
 

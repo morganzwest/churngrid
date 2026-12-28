@@ -16,6 +16,8 @@ export interface Column {
   distinct: number;
   /** There are more different values than were counted. */
   more: boolean;
+  /** Of dates, the latest. */
+  last?: string | null | undefined;
 }
 export interface Table {
   id: string;

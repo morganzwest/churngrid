@@ -4,6 +4,7 @@ import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
 import type { Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
+import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
@@ -60,6 +61,7 @@ const services = () => {
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
     lists: new Lists(parts),
+    health: new Health(parts, copies),
     notifications: new Notifications(parts),
   };
 };
@@ -403,6 +405,9 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/clients': 'read',
       'GET /workspaces/:workspace/clients/one': 'read',
       'GET /workspaces/:workspace/clients/rows': 'read',
+      'GET /workspaces/:workspace/health': 'read',
+      'GET /workspaces/:workspace/health/list': 'read',
+      'POST /workspaces/:workspace/health/copy': 'read',
       'GET /workspaces/:workspace/runs': 'read',
       'GET /workspaces/:workspace/runs/one': 'read',
       'POST /workspaces/:workspace/runs': 'promote',
@@ -483,7 +488,9 @@ describe('every route in an organisation', () => {
       for (const [route, { needs }] of Object.entries(ROUTES).filter(([r]) => r !== 'POST /leave')) {
         const { status } = await call(route, org, headers, { wrong: true }, workspace);
         // Those that read one thing are asked without saying which
-        const good = route.startsWith('GET') && !/\/(one|rows)$/.test(route) ? 200 : 422;
+        const read = route.startsWith('GET') && !/\/(one|rows)$/.test(route);
+        // Nobody is on a list of data health before there is a data map
+        const good = route.endsWith('/health/list') ? 404 : read ? 200 : 422;
         expect(status, `${role} ${route}`).toBe(can(role, needs) ? good : 403);
       }
     }

@@ -17,6 +17,7 @@ import {
   Writing,
 } from '@churngrid/contract';
 import { z } from 'zod';
+import { health } from './health.ts';
 import { hubspot } from './hubspot.ts';
 import { maps } from './maps.ts';
 import { models } from './models.ts';
@@ -426,6 +427,7 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(recipes),
   ...inWorkspace(models),
   ...inWorkspace(scores),
+  ...inWorkspace(health),
   ...inWorkspace(outside),
   ...inWorkspace(notifications),
 };

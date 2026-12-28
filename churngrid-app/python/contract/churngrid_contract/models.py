@@ -134,6 +134,7 @@ class ColumnStats(Message):
     blank: Annotated[int, Field(ge=0, le=9007199254740991)]
     distinct: Annotated[int, Field(ge=0, le=9007199254740991)]
     more: bool
+    last: date_aliased | None = None
 
 
 class ColumnType(

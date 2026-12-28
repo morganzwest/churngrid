@@ -34,6 +34,7 @@ const NAMES = {
   Flow: 'flow',
   History: 'recently-viewed',
   Info: 'information',
+  Inspect: 'search--locate',
   Key: 'password',
   Layers: 'layers',
   Ledger: 'catalog',

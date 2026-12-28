@@ -65,7 +65,7 @@ def copy_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
         found = {"failed": error.problem}
     except RefusedError as error:
         found = {"refused": {"title": error.title, "text": error.text}}
-    return TableCopyResult.model_validate(found).model_dump(exclude_unset=True)
+    return TableCopyResult.model_validate(found).model_dump(mode="json", exclude_unset=True)
 
 
 def compare_table(body: dict[str, Any], report: Report) -> dict[str, Any]:

@@ -46,6 +46,8 @@ The tests need a few small servers in Docker: a database, object storage and a k
 | `packages/maps`          | What the columns mean, and which rows of other tables belong to which record                                        |
 | `packages/recipes`       | The steps that turn tables into facts, and what the engine is given to work them out                                |
 | `packages/models`        | Checks the data, trains versions, and puts them live or back                                                        |
+| `packages/scores`        | Scores everyone, and shows who to contact first and why                                                             |
+| `packages/health`        | Says what is wrong with the data, and which fix would help the scores most                                          |
 | `packages/ui`            | Every control on every screen, and the frame around them                                                            |
 | `packages/auth`          | Accounts, passwords, second steps and sessions. The only package that can read who people are                       |
 | `packages/mail`          | Sends plain-text email through your own mail server                                                                 |
