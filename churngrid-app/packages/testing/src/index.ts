@@ -9,6 +9,7 @@ export { PASSWORD, SQL_PASSWORD, strangersCertificate, THEIR_HOST, vaultServer }
 export { type StandInHubSpot, startHubSpot } from './hubspot.ts';
 export { type JevAsked, startJev } from './jev.ts';
 export { type OidcFaults, type SamlFaults, type SamlSaid, StandInOidc, StandInSaml } from './providers.ts';
+export { type MadeUpPayment, numberOf, startQuickBooks } from './quickbooks.ts';
 export { type Received, startReceiver } from './receiver.ts';
 export { startEngine, startObjects, startReader } from './services.ts';
 export { SoftKey, type SoftKeyFaults } from './soft-key.ts';

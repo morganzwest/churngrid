@@ -160,7 +160,7 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 "MySQL or MariaDB", "SQL Server" and "Amazon S3 or compatible" are there too, but the made-up firm has nothing there. To try one, use one of your own that has an address on the internet and TLS. SQL Server has to be 2016 or later, or Azure SQL. For a bucket at Amazon the form asks for an access key, unless the installation has an identity of its own there in `CHURNGRID_AWS_ACCESS`. Then it asks for a role.
 
-For accounts, choose "Xero" and "Connect with Xero". A page of ours stands in for the real one, and the company on it is made up. Approve it and you are back in ChurnGrid, with 540 invoices to add. The real ones need an app of their own: [what accounting systems do](ACCOUNTING.md).
+For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBooks Online". A page of ours stands in for the real one, and the company on it is made up. Approve it and you are back in ChurnGrid, with 540 invoices to add. The real ones need an app of their own: [what accounting systems do](ACCOUNTING.md).
 
 ## 12. Invite somebody
 

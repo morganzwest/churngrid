@@ -71,6 +71,23 @@ test('Xero is approved, its invoices are copied, and it is connected again after
   await expect(page.getByText('No sources yet')).toBeVisible();
 });
 
+test('QuickBooks says what its approval allows, and gives the same table', async ({ page }) => {
+  const company = `Harbour ledger ${randomUUID().slice(0, 6)}`;
+  await started(page);
+  await page.getByRole('button', { name: 'Add a source' }).click();
+  await dialog(page)
+    .getByRole('button', { name: /^QuickBooks/ })
+    .click();
+  await expect(dialog(page)).toContainText('QuickBooks has no approval that only reads');
+  await looksRight(page);
+  await approve(page, company, 'QuickBooks Online');
+  await expect(dialog(page).getByText('540 rows')).toBeVisible(slow);
+  await dialog(page).getByRole('button', { name: 'Add 1 table' }).click();
+  await expect(title(page)).toHaveText(company, slow);
+  await expect(page.getByText('Working', { exact: true })).toBeVisible(slow);
+  await looksRight(page);
+});
+
 test('coming back from Xero without an approval says what to do', async ({ page }) => {
   await started(page);
   const sources = page.url();

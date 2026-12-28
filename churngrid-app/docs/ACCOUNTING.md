@@ -20,7 +20,8 @@ Written on 28 December 2026 from public documentation. **Nothing here has been t
 
 ```json
 {
-  "xero": { "id": "…", "secret": "…" }
+  "xero": { "id": "…", "secret": "…" },
+  "quickbooks": { "id": "…", "secret": "…" }
 }
 ```
 
@@ -52,6 +53,40 @@ Still to be tried with a test company:
 6. Is a refresh token that was already used refused at once, or does it work a little longer?
 7. Compare 20 invoices with their pages in Xero: some paid late, one paid in two parts, one covered by a credit note, one in another currency, one made void.
 
+## QuickBooks Online
+
+Intuit [publishes its pages for developers][intuit] where a program can read them too, except the reference of the fields. Those come from answers that others have recorded in public.
+
+| Question           | Answer                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Approval           | OAuth 2.0 at `appcenter.intuit.com/connect/oauth2`, and tokens from `oauth.platform.intuit.com/oauth2/v1/tokens/bearer` ([OAuth 2.0][intuit-oauth])                                                                                                                                                                                                            |
+| Permissions        | `com.intuit.quickbooks.accounting`. [There is none that only reads][intuit-scopes], so the approval allows more than ChurnGrid uses. The dialog says so, and ChurnGrid refuses to send anything there but questions                                                                                                                                            |
+| How long it lasts  | An access token 60 minutes. A refresh token 100 days since it was last used, and five years at most. Its value changes, and then the one before ends                                                                                                                                                                                                           |
+| Which company      | One, chosen there. Its number (`realmId`) comes back with the code. The token fits only that company, so another number typed into the address opens nothing                                                                                                                                                                                                   |
+| Invoices           | `GET /v3/company/{number}/query` with `select * from Invoice`, 500 to a page, half of what is allowed, because every line comes with them ([queries][intuit-queries]). They are counted before each page and after the last one. If there are fewer than before, the copy stops and has to begin again                                                         |
+| Paid when          | An invoice says only what is still open (`Balance`). The day comes from the latest payment that is linked to it, so all payments are read too, and only their day and their links are used. After each page of invoices the newest payments are read again, for what was paid in the meantime. A credit note is set against an invoice by a payment of nothing |
+| Made void          | The invoice stays, with an amount of nothing. ChurnGrid leaves out every invoice of nothing                                                                                                                                                                                                                                                                    |
+| A contact's number | There is none in QuickBooks Online, so contacts can only be matched by name                                                                                                                                                                                                                                                                                    |
+| Limits             | For each company 500 calls a minute, and 10 a second ([limits][intuit-limits]). ChurnGrid makes one call at a time, and waits a minute when it is told to stop. 100,000 invoices with as many payments take about a thousand calls                                                                                                                             |
+| Giving it back     | `POST developer.api.intuit.com/v2/oauth2/tokens/revoke`                                                                                                                                                                                                                                                                                                        |
+
+Sales receipts, which are paid on the spot, are no invoices and are not copied. An invoice that is covered by a deposit on the invoice itself has no payment, so it is Paid without a day.
+
+Still to be tried with a test company. Keys for development open only Intuit's own test companies at `sandbox-quickbooks.api.intuit.com`, an address that ChurnGrid does not use. Either a person gets keys for production and connects a company of their own, or the address is changed for the trial.
+
+1. Does `orderby Id` work for invoices and payments, and does the order stay the same from page to page?
+2. Is `Balance` always there, also when nothing is open?
+3. Is `CurrencyRef` there when a company uses only one currency? Without it, the column `currency` is empty.
+4. Two people approve ChurnGrid for the same company. Do the first person's tokens go on working?
+5. Disconnect ChurnGrid in QuickBooks under "Apps". Is the next question answered with 401, and the renewal with `invalid_grant`? Intuit says that a fault on its own side may be answered with `invalid_grant` too. ChurnGrid cannot tell the two apart. One such answer is enough for it to stop, and to ask somebody to connect again.
+6. How long a pause does an answer of 429 ask for?
+7. Compare 20 invoices with their pages in QuickBooks: some paid late, one paid in two parts, one covered by a credit note, one paid by a deposit from before, one in another currency, one made void.
+
+[intuit]: https://static.developer.intuit.com/output_html/qbo/docs/develop/authentication-and-authorization/faq.html
+[intuit-limits]: https://static.developer.intuit.com/output_html/qbo/docs/learn/limits-and-throttles.html
+[intuit-oauth]: https://static.developer.intuit.com/output_html/qbo/docs/develop/authentication-and-authorization/oauth-2.0.html
+[intuit-queries]: https://static.developer.intuit.com/output_html/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries.html
+[intuit-scopes]: https://static.developer.intuit.com/output_html/qbo/docs/learn/scopes.html
 [xero]: https://developer.xero.com/documentation/api/accounting/invoices
 [xero-limits]: https://developer.xero.com/faq/limits
 [xero-openapi]: https://github.com/XeroAPI/Xero-OpenAPI

@@ -18,6 +18,7 @@ export const cameFor = () => {
 
 const ALSO_READS: Record<BooksKind, string> = {
   xero: 'The number you gave each contact, if you use one',
+  quickbooks: 'Payments, for the day on which each invoice was paid',
 };
 
 /** What ChurnGrid does in an accounting system, and the way there to approve it (FR-139). */
@@ -90,6 +91,12 @@ export function BooksForm(props: {
           ['Never writes', `Nothing in ${name} is changed`],
         ]}
       />
+      {kind === 'quickbooks' && (
+        <Message tone="info">
+          QuickBooks has no approval that only reads. Its page will ask you to let ChurnGrid change your accounts too.
+          ChurnGrid never changes anything there, and stops any request of its own that would.
+        </Message>
+      )}
       <div className="row">
         <Button kind="primary" busy={busy} why={why} onClick={go}>
           Connect with {name}
