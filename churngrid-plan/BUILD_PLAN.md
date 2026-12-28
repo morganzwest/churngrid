@@ -495,8 +495,8 @@ An ordered list of steps in five groups. Each has a plain title, a reason, a swi
 | **Jev** (`jev`) | A set question asked of each note or message, summed up over the 90 days before each reference date |
 
 - **FR-54** Blanks are never filled with an average or a guess. The model is told the value is unknown and learns what that means.
-- **FR-55** "Tidy spellings" shows every change as was and becomes. Merging uses case, spaces and punctuation, and a list of known alternatives. Anything else is offered, not applied.
-- **FR-56** Saving a recipe makes a new version tied to the map version it was made for. A live version keeps the recipe it was trained with until it is replaced.
+- **FR-55** "Tidy spellings" shows every change as was and becomes. Merging uses case, spaces and punctuation, and a list of known alternatives. Anything else is offered, not applied. A person can keep a merged spelling apart, or merge one that is offered, and undo either. ChurnGrid does not suggest the opposite again, not even when another spelling has become the most frequent.
+- **FR-56** Saving a recipe makes a new version tied to the map version it was made for. A live version keeps the recipe it was trained with until it is replaced. When a new data map is saved, the steps are suggested again for it and saved as the next version. Spellings that a person kept apart or merged stay as they left them while the column is used, and a step that is still suggested stays switched as it was. A step whose join is off says that nothing comes of it. Reading dates and marking blanks cannot be switched off.
 
 ### 7.3 Outside data
 
