@@ -996,8 +996,10 @@ Errors all have one shape (RFC 9457, `application/problem+json`):
 | `source.drift` | A source changes shape |
 | `model.suggested` | Monitoring suggests a new version |
 
+A webhook has one address and any of these events. A workspace can have 20.
+
 - **FR-128** Sent by HTTPS with `ChurnGrid-Event`, `ChurnGrid-Timestamp` and `ChurnGrid-Signature`, which is HMAC-SHA256 of `timestamp.body` with the webhook's own secret. Receivers should refuse anything over 5 minutes old. The Guide has checking code in Python and JavaScript.
-- **FR-129** Tried again with growing waits for 24 hours, then paused and someone is told. Addresses pass the outbound guard every time, not only when saved. Redirects are not followed.
+- **FR-129** Tried again with growing waits for 24 hours. The webhook is paused, and someone is told, if nothing at all arrived there meanwhile: one call that fails alone may be the fault of the receiver's code. What waits while it is paused is not sent later. Addresses pass the outbound guard every time, not only when saved. Redirects are not followed.
 
 ### 13.4 HubSpot
 
