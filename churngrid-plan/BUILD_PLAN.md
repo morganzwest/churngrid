@@ -272,7 +272,7 @@ The prototype really does the cleaning, joining, point-in-time facts, training, 
 | Xero, QuickBooks and Sage | Simulated approval. Made-up invoices arrive | Real connections, section 6.1 |
 | Whether a version is as good for everyone | The same sums, on the prototype's own data. In one company the builders pay late for a reason that no column knows | The same, by the engine (FR-172) |
 | Weekly digest | Shown on the page. Nothing is sent | Sent by email, with refused addresses and opt-outs handled (FR-149, FR-171) |
-| Monthly report | The PDF is really made, in the browser | Made by the worker, and kept in encrypted storage |
+| Monthly report | The PDF is really made, in the browser | Made by the worker, and kept in encrypted storage. It can also be read aloud (FR-160) |
 | Past contacts in "Did it work?" | Made up, with a known effect built in | Your own finished actions |
 | Scoring a file | At once, up to 2,000 rows, and gone when the window closes | In the background, up to 100,000 rows, and there for 7 days (FR-91) |
 | Exports | Copy to the clipboard | Copy, or a file download |
@@ -661,11 +661,19 @@ A version can be good on the whole and poor for a part: one sector, new clients,
 
 ### 9.7 The digest and the report
 
-- **FR-171** **Notifications.** People are told when a source stops, new spellings of names wait, training ends, a version waits for them or was decided on, scoring everyone did not finish, ChurnGrid paused a webhook, Jev reached its monthly limit or refused the key, or erasing a record ended or did not finish. When a mail server refuses somebody's address for good, the page Team and their own account say so. An email that comes back later goes to the sender's mailbox, and ChurnGrid does not see it. Only those whose role can do something about it are told, once until it is put right. The bell on every page of a workspace holds them for 90 days. About two minutes later they also go by email, all that waits for a person in a workspace in one, unless it was read or put right by then. An email says in general what happened, names nobody and nothing, and links to the page. Everyone chooses in Your account which kinds they get by email, for each organisation.
+- **FR-171** **Notifications.** People are told when a source stops, new spellings of names wait, training ends, a version waits for them or was decided on, scoring everyone did not finish, ChurnGrid paused a webhook, Jev reached its monthly limit or refused the key, erasing a record ended or did not finish, or a monthly report is ready or could not be made. When a mail server refuses somebody's address for good, the page Team and their own account say so. An email that comes back later goes to the sender's mailbox, and ChurnGrid does not see it. Only those whose role can do something about it are told, and of a finished report only those who were chosen (FR-160), once until it is put right. The bell on every page of a workspace holds them for 90 days. About two minutes later they also go by email, all that waits for a person in a workspace in one, unless it was read or put right by then. An email says in general what happened, names nobody and nothing, and links to the page. Everyone chooses in Your account which kinds they get by email, for each organisation.
 - **FR-149** **Weekly digest.** Off until someone switches it on. Each manager gets their own riskiest clients, with the chance, the value at risk, what changed and two reasons. Managers are matched to people by name, and anyone unmatched is listed as getting nothing until someone chooses. Whoever gets the lists of two managers gets one email with both. It goes only to active members of the organisation, on a chosen day and time, and can be skipped when there is nothing to say. Everyone can stop theirs in Your account.
 - **FR-159** The digest can show IDs instead of names. Its link needs a sign-in. ChurnGrid records who it was sent to and how many clients it listed, and does not keep the contents.
-- **FR-160** **Monthly report.** Two pages: a summary in plain sentences, four headline figures, how the month went, who left and what their last score said, the ten highest values at risk, the forecast, whether contact worked and whether past scores came true. Made by hand for any month with a scoring run near its end, or on the 2nd of each month. The people chosen get a link, never the file. The PDF is for board members without an account.
-- **FR-161** A report never changes once made, and has a fingerprint. The only exception is erasure (FR-153), which removes the record, makes a new fingerprint and says so on the report.
+- **FR-160** **Monthly report.** Two pages: a summary in plain sentences, four headline figures, how the month went, who left and what their last score said, the ten highest values at risk, the forecast, whether contact worked and whether past scores came true. Rules:
+  - It is made by hand for any of the last 12 months with a scoring run at most 45 days before its end, or on the 2nd of each month at 08:00.
+  - Everybody who left is counted, and the ten who paid the most are listed. A comparison names the day it compares with.
+  - The forecast is the newest one, and says its day. With one very large client it gives two figures, as the forecast's page does (FR-144).
+  - "Did it work?" gives an answer only when two months in a row say the same. Until then the report says that there is none yet.
+  - It can show IDs instead of names.
+  - The people chosen are told by a notification (FR-171) with a link, and never get the file. The PDF is for board members without an account. Whoever may read the workspace can download it, and the audit trail says so.
+  - The PDF follows PDF/UA: a title, the language, headings, tables with headers, and the chart in words, so that a screen reader can read it aloud.
+  - A question answered by a yes or no without a day has no monthly report, because nobody can say in which month somebody left.
+- **FR-161** A report never changes once made, and has a fingerprint, printed on every page. Its data and its PDF are kept, and the same data always gives the same PDF. The only exception is erasure (FR-153), which removes the record from the lists and from the figures beside them, leaves out a forecast that was mostly about it, makes the PDF and the fingerprint again and says so on the report. The totals still count a record that no list named. A PDF that somebody has saved stays as it is, and the page says so before anyone confirms an erasure.
 
 ---
 
@@ -888,7 +896,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `actions` | Follow-ups, the score each was made for, the day of the contact and what happened |
 | `watches` | For each question the last forecast, change check, look at past scores and "Did it work?", with the run and version it was about |
 | `digests`, `digest_people`, `digest_sends` | Weekly digest settings, which person gets which manager's list, and what was sent to whom. No contents |
-| `reports` | Monthly reports: month, address, fingerprint, version, who made it, and when a record was erased from it |
+| `reports`, `report_settings`, `report_people` | Monthly reports: number, month, version, fingerprint, who made it, what it said about contact, and when a record was erased from it. How they are made, and who is told |
 | `api_keys`, `webhooks`, `webhook_calls` | Outside access. Keys as hashes, secrets and addresses sealed |
 | `hubspot_connections`, `hubspot_maps`, `hubspot_calls` | HubSpot account, record type to question, and log |
 | `approval_trips` | Somebody on their way to approve ChurnGrid in an accounting system, for half an hour. The approval itself is a row of `connections`: company, sealed tokens, when it is looked at next |
@@ -1229,9 +1237,10 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | Records scored together, or from a file | 7 days | Fixed | Sooner when somebody deletes them |
 | Answers to HubSpot | 4 days | Fixed | For a repeat of the same request (FR-136) |
 | Actions, and what monitoring found last | As long as the question is there | Fixed | Needed for "Did it work?". Erasure covers both (FR-153) |
+| Monthly reports | As long as the question is there | Fixed | They are the record of what was said. Erasure takes a record out of them (FR-161) |
 | Backups | 35 days | Set for each installation | Erased records leave backups when they expire |
 
-- **FR-152** **Export.** Everything held about one record: rows and related rows of every copy, scores with their reasons, single scores, actions, what other systems sent, links by name and which versions learned from it, as one JSON file. The page first says how much there is. The file goes when the page is closed, and otherwise in the coming night.
+- **FR-152** **Export.** Everything held about one record: rows and related rows of every copy, scores with their reasons, single scores, actions, what other systems sent, links by name, which monthly reports name it and which versions learned from it, as one JSON file. The page first says how much there is. The file goes when the page is closed, and otherwise in the coming night.
 - **FR-153** **Erasure.** Only an Owner or an Admin can ask, after proving again who they are (FR-18). ChurnGrid finds the record by its ID or its exact name, looks through everything and says what will be erased, what stays, and what is left for the person to do in other systems. Then someone types the ID to confirm, and ChurnGrid:
   1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased". Copies taken before the names were approved are included;
   2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, actions with their notes, what monitoring found last, its links by name in every map version, kept Jev answers and lookups, the last comparison of two versions, kept answers to HubSpot, and what other systems sent about it since the last copy. Files and batches of the last week that it was in go whole. Its name is taken out of merged spellings in every recipe version and out of notes that people wrote;
