@@ -944,7 +944,9 @@ The answer has the same shape either way:
 ```json
 {
   "score_id": "scr_01JG0V7Q5M",
+  "run_id": null,
   "record_id": "C-1002",
+  "at": "2026-12-28T09:12:03.518Z",
   "model_version": 2,
   "recipe_version": 2,
   "data_up_to": "2026-12-26",
@@ -962,8 +964,10 @@ The answer has the same shape either way:
 }
 ```
 
-- **FR-120** The five strongest reasons are sent. `?reasons=all` sends every one, and together with `starting_point` they add up to `probability`. `chances` holds the chance within each window the version learned, and is left out if it learned none.
-- **FR-121** An `Idempotency-Key` makes a retry safe for 24 hours: the same key and body give the same answer, and the same key with a different body gives 409.
+The latest score of a record has this shape too. When it comes from a scoring run, `run_id` names the run, `score_id` is null and `took_ms` is left out.
+
+- **FR-120** The five strongest reasons are sent. `?reasons=all` sends every one, and together with `starting_point` they add up to `probability`, but for rounding. `chances` holds the chance within each window the version learned, and is left out if it learned none.
+- **FR-121** An `Idempotency-Key` makes a retry safe for 24 hours: the same key and request give the same answer, and the same key with a different request gives 409.
 - **FR-122** Lists use a cursor and return at most 200 at a time.
 - **FR-123** Everything within `/v1` only gains fields. A breaking change gets a new version, and the old one runs for 12 months.
 - **FR-124** The OpenAPI description is generated from the contract, and the Guide and Try it pages are built from it. It is at `/v1/openapi.json`, which needs no key.
