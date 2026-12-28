@@ -1,4 +1,13 @@
-import { type ColumnPlan, type ColumnType, Fault, newId, PORTS, type Refusal } from '@churngrid/contract';
+import {
+  BOOKS,
+  type ColumnPlan,
+  type ColumnType,
+  Fault,
+  isBooks,
+  newId,
+  PORTS,
+  type Refusal,
+} from '@churngrid/contract';
 import { and, asc, desc, eq, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { over } from '@churngrid/notifications';
@@ -12,6 +21,7 @@ import type { Copies, Row } from './copies.ts';
 import { guessKeys } from './keys.ts';
 import { type Manifest, placeOf, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
+import { problemOf } from './problems.ts';
 import { lookOf, mine } from './uploads.ts';
 import { gone, wrong } from './wrong.ts';
 
@@ -65,6 +75,8 @@ export interface SourcePage extends Omit<SourceRow, 'tables'> {
   every: Every;
   /** Null when nothing is planned, also because something has to be put right first. */
   dueAt: Date | null;
+  /** An accounting system does not let ChurnGrid in, so somebody has to approve it again. */
+  ended: boolean;
   /** What has to be settled before it is copied again. */
   change: { id: string; tables: ({ id: string; label: string } & TableChange)[] } | null;
   tables: SourceTable[];
@@ -74,9 +86,9 @@ export interface SourcePage extends Omit<SourceRow, 'tables'> {
 
 /** Everything the console asks about sources. */
 export class Sources {
-  readonly #o: Pick<Parts, 'db' | 'store' | 'vault'>;
+  readonly #o: Pick<Parts, 'db' | 'store' | 'vault' | 'approvals'>;
   readonly #copies: Copies;
-  constructor(o: Pick<Parts, 'db' | 'store' | 'vault'>, copies: Copies) {
+  constructor(o: Pick<Parts, 'db' | 'store' | 'vault' | 'approvals'>, copies: Copies) {
     this.#o = o;
     this.#copies = copies;
   }
@@ -121,7 +133,7 @@ export class Sources {
       const uses = await usesIn(tx, tables);
       return { source, base: await row(tx, source, copies[0]), tables, shapes, copies, uses };
     });
-    const { every, dueAt, changed } = found.source;
+    const { kind, every, dueAt, changed } = found.source;
     const last = found.copies[0];
     // The columns as they are in the copy that is in use, or as they were chosen when there is none yet
     const shape = found.shapes.find((s) => s.number === last?.shape) ?? found.shapes[0];
@@ -137,6 +149,9 @@ export class Sources {
       ...found.base,
       every,
       dueAt,
+      ended:
+        isBooks(kind) &&
+        found.source.problem?.title === problemOf('sign-in-refused', { kind, username: '' }).refusal.title,
       change:
         changed &&
         (await this.#changes(tenant, id, changed, found.tables).then(
@@ -265,6 +280,7 @@ export class Sources {
     return {
       kind: row.kind,
       detail: where(row),
+      company: row.username,
       found: await foundIn(this.#o, tenant, id),
       take: (tx: Tx, source: string) => this.#use(tx, tenant, row, source),
     };
@@ -299,6 +315,9 @@ export class Sources {
       const source = await held(tx, form.id);
       if (source.kind === 'file') throw gone();
       if (source.every === form.every) return;
+      // All invoices come every time, and each service only takes so many calls in a day
+      if (isBooks(source.kind) && form.every === 'hour')
+        throw wrong('every', 'An accounting system is copied once a day at most.');
       // While something has to be put right first, nothing is planned
       const paused = source.every !== 'hand' && !source.dueAt;
       await tx
@@ -413,12 +432,22 @@ export class Sources {
         .select()
         .from(connections)
         .where(eq(connections.id, source.connectionId ?? ''));
+      if (old && isBooks(old.kind) && old.username !== next.company)
+        throw new Fault(
+          'not-allowed',
+          `This source is “${old.database}” in ${BOOKS[old.kind]}, and you approved “${next.detail}”. Connect the same company, or add the other one as a source of its own.`,
+        );
       await tx.update(sources).set({ detail: next.detail }).where(eq(sources.id, form.id));
       // It may be another database, where the last copy says nothing about what has changed
       await tx.update(sourceTables).set({ synced: null }).where(eq(sourceTables.sourceId, form.id));
       await next.take(tx, form.id);
+      // The approval is the same one over there, so it is not given back
       if (old) await forget(this.#o, tx, tenant, old);
-      await append(tx, tenant, { type: 'source.changed', text: 'Sign-in changed', ref: form.id });
+      await append(tx, tenant, {
+        type: 'source.changed',
+        text: isBooks(source.kind) ? `${BOOKS[source.kind]} connected again` : 'Sign-in changed',
+        ref: form.id,
+      });
     });
   }
 
@@ -461,7 +490,7 @@ export class Sources {
 
   /** Out of sight at once. Its copies are deleted 30 days later (FR-48). */
   async remove(tenant: Workspace, id: string): Promise<void> {
-    await this.#in(tenant, async (tx) => {
+    const after = await this.#in(tenant, async (tx) => {
       const source = await here(tx, id);
       const [use] = [...(await usesIn(tx, await tables_(tx, id))).values()].flat();
       if (use)
@@ -481,13 +510,15 @@ export class Sources {
         .from(connections)
         .where(eq(connections.id, source.connectionId ?? ''));
       // The copies stay for a while, and the password does not
-      if (connection) await forget(this.#o, tx, tenant, connection);
+      const after = connection && (await forget(this.#o, tx, tenant, connection));
       await append(tx, tenant, {
         type: 'source.removed',
         text: 'Source removed. Its copies are deleted in 30 days',
         ref: id,
       });
+      return after;
     });
+    await after?.();
   }
 
   /** The upload now belongs to the source, and is deleted once it has been copied. */
@@ -549,13 +580,12 @@ function nameOf(given: string): string {
   if (name.length > 120) throw wrong('name', 'Use at most 120 characters.');
   return name;
 }
-const where = (c: Connection) =>
-  (c.kind === 's3'
-    ? `s3://${c.database}/${c.folder}`
-    : c.kind === 'hubspot'
-      ? `${c.username} (account ${c.database})`
-      : `${c.host}${c.port === PORTS[c.kind] ? '' : `:${c.port}`} / ${c.database}`
-  ).slice(0, 300);
+const where = (c: Connection) => {
+  if (isBooks(c.kind)) return c.database;
+  if (c.kind === 's3') return `s3://${c.database}/${c.folder}`.slice(0, 300);
+  if (c.kind === 'hubspot') return `${c.username} (account ${c.database})`.slice(0, 300);
+  return `${c.host}${c.port === PORTS[c.kind] ? '' : `:${c.port}`} / ${c.database}`.slice(0, 300);
+};
 const stem = (file: string) => file.replace(/\.[A-Za-z0-9]{1,8}$/, '') || file;
 /** For whoever is about to change it. Two people at once then take turns. */
 async function held(tx: Tx, id: string): Promise<Source> {

@@ -18,6 +18,8 @@ export type Item =
   | { kind: 'upload'; upload: string }
   /** What was found in an upload or a database, with another after each correction, or in a table that changed. */
   | { kind: 'look'; of: string; number: number }
+  /** Invoices on their way from an accounting system to the reader, one on each line. Only there while they are copied. */
+  | { kind: 'invoices'; connection: string }
   /** Which records the names in a table might be. Only there while they are carried from the reader to the database. */
   | { kind: 'names'; job: string; number: number };
 
@@ -71,6 +73,9 @@ export function pathOf(tenant: Tenant, item: Item): string {
       if (!Number.isInteger(item.number) || item.number < 1 || item.number > 1000)
         throw new Error('There is no such look');
       return `${folder}looks/${looked(item.of)}/${item.number}.json`;
+    case 'invoices':
+      // Beside what was found, so that it goes with it if nobody could tidy up
+      return `${folder}looks/${id('connection', item.connection)}/invoices.jsonl`;
     case 'names':
       if (!Number.isInteger(item.number) || item.number < 0 || item.number > 50)
         throw new Error('There are no such names');

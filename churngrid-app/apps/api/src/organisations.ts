@@ -2,6 +2,7 @@ import { GROUP_ROLES, type Trip } from '@churngrid/auth';
 import {
   AUDIT_GROUPS,
   type AuditGroup,
+  BOOKS_KINDS,
   ColumnType,
   FIRST_ROLES,
   FileChoices,
@@ -246,6 +247,16 @@ const sources: Record<string, Route<unknown>> = {
       folder: z.string().max(1000).optional(),
     }),
     ({ connections }, place, form) => connections.start(inside(place), form),
+  ),
+  'POST /connections/approve': route(
+    'build',
+    z.strictObject({ kind: z.enum(BOOKS_KINDS) }),
+    ({ approvals }, place, form) => approvals.begin(inside(place), form.kind),
+  ),
+  'POST /connections/approved': route(
+    'build',
+    z.strictObject({ code: z.string().min(1).max(2000), state: text, company: text.optional() }),
+    ({ approvals }, place, form) => approvals.finish(inside(place), form),
   ),
   'GET /connections/one': route('build', source, ({ connections }, place, form) =>
     connections.state(inside(place), form.id),

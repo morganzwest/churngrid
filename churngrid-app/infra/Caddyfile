@@ -1,6 +1,20 @@
 {
 	admin off
 	persist_config off
+	# If something breaks, the address is written down. What somebody brings back from a sign-in or an approval is a secret
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>headers>Referer delete
+				request>uri query {
+					delete code
+					delete state
+					delete realmId
+				}
+			}
+		}
+	}
 }
 
 {$CHURNGRID_ADDRESS} {

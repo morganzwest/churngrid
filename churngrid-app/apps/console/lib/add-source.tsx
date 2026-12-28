@@ -1,5 +1,6 @@
 'use client';
-import type { ColumnType, FileChoices, FileProfile, TableProfile } from '@churngrid/contract';
+import type { FileChoices, FileProfile, TableProfile } from '@churngrid/contract';
+import { BOOKS_KINDS, type ColumnType, isBooks } from '@churngrid/contract';
 import {
   Badge,
   Button,
@@ -15,12 +16,13 @@ import {
   TextField,
   useToast,
 } from '@churngrid/ui';
-import { Box, Database, FileUp, Flow } from '@churngrid/ui/icons';
+import { Box, Database, FileUp, Flow, Receipt } from '@churngrid/ui/icons';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { DatabaseForm, useDatabase } from './add-database.tsx';
 import { FileSteps, useAt, useFile } from './add-file.tsx';
-import { ask, useForm } from './ask.ts';
+import { ask, type Refused, useForm } from './ask.ts';
+import { BooksForm } from './books.tsx';
 import { useHere } from './inside.tsx';
 import { FLAGS, KINDS, many, number, share, TYPES } from './sources.ts';
 
@@ -45,22 +47,45 @@ const suggested = (found: FileProfile): ChosenTable[] =>
     columns: t.columns.map(({ name, type, writing, flag }) => ({ name, type, writing, keep: !flag })),
   }));
 
+/** One that was just approved in an accounting system, as the address says it. */
+export const approvedIn = (query: URLSearchParams) => {
+  const [id, kind] = [query.get('connection') ?? '', query.get('kind') ?? ''];
+  return id && isBooks(kind) ? { id, kind } : undefined;
+};
+
 /** The four moves of adding a source: its kind, the way in, the tables and a name (FR-32). */
-export function AddSource({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AddSource(props: {
+  open: boolean;
+  onClose: () => void;
+  /** Somebody is back from an accounting system, and goes on with this one. */
+  approved?: ReturnType<typeof approvedIn>;
+}) {
+  const { open, onClose, approved } = props;
   const [kind, setKind] = useState<keyof typeof KINDS>();
   const file = useFile();
   const database = useDatabase();
+  const [after, setAfter] = useState('');
+  const { resume } = database;
+  useEffect(() => {
+    if (!approved) return;
+    setKind(approved.kind);
+    resume(approved.id).catch((e: Refused) => setAfter(e.message));
+  }, [approved, resume]);
   const close = (used = false) => {
     file.drop(used);
     database.drop(used);
     setKind(undefined);
+    setAfter('');
     onClose();
   };
   const back = () => {
     // From the tables to the way in, and from there to the kinds
     if (file.sending || file.upload) file.drop();
-    else if (database.connection) database.drop();
-    else setKind(undefined);
+    else if (database.connection || database.looking) database.drop();
+    else {
+      setKind(undefined);
+      setAfter('');
+    }
   };
   const upload = file.upload?.status === 'ready' && file.upload.found ? file.upload : undefined;
   const connection = database.connection?.status === 'ready' ? database.connection : undefined;
@@ -87,6 +112,10 @@ export function AddSource({ open, onClose }: { open: boolean; onClose: () => voi
             { value: 'sqlserver', icon: Database, title: KINDS.sqlserver, note: '2016 or later, or Azure SQL' },
             { value: 's3', icon: Box, title: KINDS.s3, note: 'Files in a bucket, also at R2 or MinIO' },
             { value: 'hubspot', icon: Flow, title: KINDS.hubspot, note: 'Companies, deals, contacts and tickets' },
+            ...BOOKS_KINDS.map((value) => ({
+              ...{ value, icon: Receipt, title: KINDS[value] },
+              note: 'Sales invoices and when they were paid',
+            })),
             { value: 'file', icon: FileUp, title: 'Upload a file', note: 'XLSX, CSV, TSV, Parquet or JSON Lines' },
           ]}
         />
@@ -103,7 +132,11 @@ export function AddSource({ open, onClose }: { open: boolean; onClose: () => voi
           <ReadAgain found={upload.found} choices={upload.choices} again={file.again} />
         </Choose>
       )}
-      {kind && kind !== 'file' && (
+      <p className="sr" role="status">
+        {kind && isBooks(kind) && connection && 'The invoices are here. Choose what to copy.'}
+      </p>
+      {kind && isBooks(kind) && !connection && <BooksForm kind={kind} database={database} after={after} />}
+      {kind && kind !== 'file' && !isBooks(kind) && (
         // Kept behind the tables, so that going back does not mean typing everything again
         <div hidden={Boolean(connection)}>
           <DatabaseForm kind={kind} database={database} />

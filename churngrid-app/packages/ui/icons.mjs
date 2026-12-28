@@ -49,6 +49,7 @@ const NAMES = {
   Moon: 'asleep',
   Pencil: 'edit',
   Plus: 'add',
+  Receipt: 'receipt',
   Recipe: 'data-refinery',
   Refresh: 'renew',
   Save: 'save',

@@ -7,7 +7,13 @@ import type { TokenMaker } from '@churngrid/tokens';
 import { LONGER_THAN_THE_GUARD, type Refusal, TEXTS } from './guard.ts';
 
 export type EgressProblem =
-  Refusal | 'guard-unreachable' | 'address-not-valid' | 'redirect-refused' | 'answer-too-large' | 'certificate-refused';
+  | Refusal
+  | 'guard-unreachable'
+  | 'address-not-valid'
+  | 'would-write'
+  | 'redirect-refused'
+  | 'answer-too-large'
+  | 'certificate-refused';
 /** Names what went wrong and never what was sent or answered. */
 export class EgressError extends Error {
   override readonly name = 'EgressError';
@@ -34,6 +40,16 @@ export interface Answer {
   headers: Record<string, string | string[] | undefined>;
   body: string;
 }
+
+/**
+ * Somebody's books are only ever read, whatever an approval would allow (FR-139). The guard cannot see inside a
+ * connection, so this is where a call that would write is stopped, whoever wrote it.
+ */
+const BOOKS = /(^|\.)xero\.com\.?$/;
+/** Asks for tokens or gives an approval back, which is no part of the books. */
+const APPROVALS = [/^POST identity\.xero\.com\/connect\/token$/, /^DELETE api\.xero\.com\/Connections\/[0-9a-f-]{36}$/];
+const wouldWrite = (method: string, host: string, path: string) =>
+  BOOKS.test(host) && method !== 'GET' && !APPROVALS.some((one) => one.test(`${method} ${host}${path}`));
 
 /** The way out for the API and the worker. Everything goes through the guard. */
 export class Outside {
@@ -108,6 +124,8 @@ export class Outside {
     } catch {
       throw new EgressError('connection-failed');
     }
+    const method = r.method ?? 'POST';
+    if (wouldWrite(method, host, url.pathname)) throw new EgressError('would-write');
     const socket = await this.connect(behalf, 'web', host, Number(url.port || 443));
     return new Promise((done, fail) => {
       let sent = false;
@@ -129,7 +147,7 @@ export class Outside {
         sent = true;
       });
       tls.on('error', () => stop('certificate-refused'));
-      const asked = httpsRequest(url, { method: r.method ?? 'POST', headers: r.headers, createConnection: () => tls });
+      const asked = httpsRequest(url, { method, headers: r.headers, createConnection: () => tls });
       asked.on('response', (answer) => {
         const status = answer.statusCode ?? 0;
         if (status >= 300 && status < 400) return stop('redirect-refused');

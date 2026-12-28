@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
-import { AddSource } from '../../../../lib/add-source.tsx';
+import { AddSource, approvedIn } from '../../../../lib/add-source.tsx';
 import { ask, type Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
@@ -20,6 +20,15 @@ export function Screen() {
   const [sources, setSources] = useState<SourceRow[]>();
   const [problem, setProblem] = useState('');
   const [adding, setAdding] = useState(false);
+  const [approved, setApproved] = useState<ReturnType<typeof approvedIn>>();
+  useEffect(() => {
+    const back = approvedIn(new URLSearchParams(location.search));
+    if (!back) return;
+    // It can be used once
+    history.replaceState(null, '', location.pathname);
+    setApproved(back);
+    setAdding(true);
+  }, []);
   const read = useCallback(
     () =>
       ask<{ sources: SourceRow[] }>(`${at}/sources`).then(
@@ -66,8 +75,8 @@ export function Screen() {
                 </Button>
               }
             >
-              Connect a database or HubSpot, or upload a spreadsheet or an export. Any table works, and a source is only
-              ever read.
+              Connect a database, HubSpot or an accounting system, or upload a spreadsheet or an export. Any table
+              works, and ChurnGrid only ever reads it.
             </Empty>
           ) : (
             <Table<SourceRow>
@@ -108,7 +117,14 @@ export function Screen() {
           )}
         </Card>
       )}
-      <AddSource open={adding} onClose={() => setAdding(false)} />
+      <AddSource
+        open={adding}
+        approved={approved}
+        onClose={() => {
+          setAdding(false);
+          setApproved(undefined);
+        }}
+      />
     </>
   );
 }

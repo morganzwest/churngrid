@@ -17,11 +17,13 @@ import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/no
 import { Worker } from '@churngrid/queue';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, allWork, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
-import { Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
+import { Approvals, Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
   ACTOR,
   fillTheirs,
+  type MadeUpBooks,
+  madeUpBooks,
   QUICK,
   ROLES,
   startBucket,
@@ -35,6 +37,7 @@ import {
   startPostgres,
   startReader,
   startReceiver,
+  startXero,
   THEIR_HOST,
 } from '@churngrid/testing';
 import { sampleDatabase } from '@churngrid/testing/sample-database';
@@ -43,7 +46,7 @@ import { LocalKey, Vault } from '@churngrid/vault';
 import { sendDue, Webhooks } from '@churngrid/webhooks';
 import { serve } from '@hono/node-server';
 import { makeApi } from '../src/app.ts';
-import { approvalPage, customerPage, mailPage, workflowPage } from './pages.ts';
+import { approvalPage, booksPage, customerPage, mailPage, workflowPage } from './pages.ts';
 
 const [address = '', port = '', mailPort = '', sample = ''] = process.argv.slice(2);
 const keys = makeTokenKeys();
@@ -55,7 +58,7 @@ const bucket = await startBucket(async (id) => {
 const HOOKS = 'hooks.harbour.example';
 const there = await startHubSpot();
 there.fill(240);
-const [t, objects, reader, engine, guard, theirs, receiver, house, jev] = await Promise.all([
+const [t, objects, reader, engine, guard, theirs, receiver, house, jev, xero] = await Promise.all([
   startDatabase(),
   startObjects(),
   startReader(keys.publicKey, [bucket.certificate, there.ca].join('\n')),
@@ -65,13 +68,19 @@ const [t, objects, reader, engine, guard, theirs, receiver, house, jev] = await 
   startReceiver(HOOKS),
   startCompaniesHouse(),
   startJev(),
+  startXero(),
 ]);
+/** Accounting systems, with the name that each has over there. */
+const accounts = {
+  xero: { name: 'Xero', there: xero },
+};
 guard.names[HOOKS] = guard.names[THEIR_HOST] ?? [];
 guard.open(receiver.port, 8443);
-/** Stand-ins for Companies House and HubSpot, where every company is made up, and for Jev, which goes by a few words. */
+/** Stand-ins for Companies House, HubSpot and accounting systems, where every company is made up, and for Jev. */
 guard.serve(house);
 guard.serve(there);
 guard.serve(jev);
+for (const { there } of Object.values(accounts)) for (const service of there.services) guard.serve(service);
 receiver.answer = async ({ path }) => {
   if (!path.startsWith('/broken')) return 200;
   await new Promise((done) => setTimeout(done, 1500));
@@ -127,6 +136,15 @@ const toHubSpot = {
   outside: new Outside({ guard: guard.address, tokens: tokens, ca: there.ca, wait: 3000 }),
 };
 const hubspot = new HubSpot(toHubSpot);
+const outside = new Outside({
+  guard: guard.address,
+  tokens,
+  ca: [house.ca, jev.ca, xero.ca].join('\n'),
+});
+const approvals = new Approvals({
+  ...{ db: t.db, vault, outside, address, apps: { xero: xero.app } },
+  page: `http://localhost:${mailPort}/books`,
+});
 const parts = {
   db: t.db,
   store,
@@ -142,7 +160,8 @@ const parts = {
     credentials: { accessKeyId: 'made-up', secretAccessKey: 'made-up' },
     outside: { send: bucket.lend },
   }),
-  outside: new Outside({ guard: guard.address, tokens: new TokenMaker(keys.privateKey), ca: `${house.ca}\n${jev.ca}` }),
+  outside,
+  approvals,
 };
 const hooks = {
   db: t.db,
@@ -175,6 +194,7 @@ new Worker({
       everySeconds: 2,
       run: (signal) => sendDigests({ ...letters, send: async (mail) => void box.push(mail) }, signal),
     },
+    'check-approvals': { everySeconds: 1, run: (signal) => approvals.checkDue(signal) },
     'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
     'renew-hubspot': { everySeconds: 1, run: (signal) => hubspot.renewDue(say, signal) },
     'answer-hubspot': { everySeconds: 1, run: (signal) => evaluations.finishDue(say, signal) },
@@ -187,6 +207,7 @@ new Worker({
 const copies = new Copies(store);
 const services = {
   auth,
+  approvals,
   keys: new Keys(t.db),
   connections: new Connections(parts, ['203.0.113.10', '203.0.113.11']),
   uploads: new Uploads(parts),
@@ -215,6 +236,8 @@ serve({
   serverOptions: { keepAliveTimeout: 130_000 },
 });
 
+/** The made-up companies in the books, by their names. */
+const companies = new Map<string, MadeUpBooks>();
 createServer(async (request, response) => {
   const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
   const reads = request.headers.accept?.includes('text/html');
@@ -295,6 +318,26 @@ createServer(async (request, response) => {
   }
   // What somebody would copy from its site for developers
   if (pathname === '/companies-house') return void response.end(JSON.stringify({ key: house.key, asked: house.asked }));
+  const [, kind = ''] = /^\/books\/(\w+)$/.exec(pathname) ?? [];
+  if (kind === 'xero') {
+    const { name, there } = accounts[kind];
+    const company = searchParams.get('company') ?? '';
+    if (request.headers['x-churngrid-test']) {
+      // Somebody takes ChurnGrid out of that company, and the daily look is due
+      there.withdraw(company);
+      await t.asAdmin((sql) => sql`update churngrid.connections set check_at = now() where database = ${company}`);
+      return void response.end();
+    }
+    if (!company) return void show(booksPage(name, searchParams));
+    const books = companies.get(company) ?? madeUpBooks(30, 18, company);
+    companies.set(company, books);
+    there.books = [books];
+    const { code, company: number }: { code: string; company?: string } = there.approve();
+    const back = new URLSearchParams({ code, state: searchParams.get('state') ?? '' });
+    // QuickBooks says here which company it was
+    if (number) back.set('realmId', number);
+    return void response.writeHead(302, { location: `${address}/books/connected?${back}` }).end();
+  }
   if (pathname === '/jev') return void response.end(JSON.stringify({ key: jev.key, asked: jev.asked }));
   const to = searchParams.get('to');
   await auth.sendWaiting(async (mail) => void box.push(mail));

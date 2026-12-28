@@ -16,7 +16,7 @@ import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
 import { Lists, Scores, SingleScores } from '@churngrid/scores';
-import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
+import { Approvals, Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
 import type { TokenMaker } from '@churngrid/tokens';
@@ -57,6 +57,7 @@ beforeAll(async () => {
   const toHubSpot = { ...parts, outside: {} as Outside, address: HOME };
   const hubspot = new HubSpot(toHubSpot);
   const services = {
+    approvals: new Approvals({ ...parts, outside: {} as Outside, address: 'http://localhost', apps: {} }),
     connections: new Connections(parts),
     uploads: new Uploads(parts),
     sources: new Sources(parts, copies),

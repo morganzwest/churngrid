@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
+import { COLUMNS, type Invoice } from '@churngrid/books';
 import {
   type ColumnPlan,
   type ConnectProblem,
   ConnectResult,
   type FilePass,
   type FileProfile,
+  isBooks,
   type JobClaims,
   LookResult,
   MOST_PARTS,
@@ -27,6 +30,7 @@ import { nextDue } from './begin.ts';
 import { many } from './catalogue.ts';
 import { changeOf, noted, retyped, type TableChange } from './changes.ts';
 import { type Connection, countTry, leftAlone, passFor, removeConnection } from './connections.ts';
+import { gather, INVOICES } from './invoices.ts';
 import { type Manifest, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
 import { problemOf } from './problems.ts';
@@ -58,6 +62,23 @@ export async function askService(
 }
 export const ask = (o: Parts, work: Work, input: object, progress: (percent: number) => void) =>
   askService(o.reader, o.tokens, work, { for: 'reader', kind: 'read' }, input, progress);
+/**
+ * The same, about invoices that were fetched a moment ago. It waits here for a place, because a job that begins again
+ * would fetch them all again, and could use up every call that the service allows in a day.
+ */
+const askOfBooks: typeof ask = async (o, work, input, progress) => {
+  // They come first, and this is the second half
+  const half = (percent: number) => progress(50 + percent / 2);
+  for (const until = Date.now() + WAITING; ; )
+    try {
+      return await ask(o, work, input, half);
+    } catch (error) {
+      if (!(error instanceof NotYet) || Date.now() > until) throw error;
+      await pause(2000, undefined, { signal: work.signal });
+    }
+};
+/** Less than the hour for which the reader may open their file. */
+const WAITING = 45 * 60 * 1000;
 const text = (value: Json | undefined) => String(value ?? '');
 
 /** A first look at an upload, for the preview. */
@@ -104,10 +125,8 @@ const connect = (o: Parts): Handler => ({
     const id = text(refs.connection);
     const [row] = await o.db.withTenant(tenant, (tx) => tx.select().from(connections).where(eq(connections.id, id)));
     if (row?.status !== 'testing') throw new CannotDo('This connection is no longer here.');
-    const database = await passFor(o, tenant, row, work.id, true).catch(noConnection);
-    const { found, failed } = ConnectResult.parse(
-      'failed' in database ? database : await ask(o, work, { do: 'connect', database }, work.progress),
-    );
+    const looked = isBooks(row.kind) ? newest(o, work, row) : signIn(o, work, row);
+    const { found, failed }: ConnectResult = await looked.catch(noConnection);
     const problem = failed && problemOf(failed, row);
     if (found) await write(o, tenant, { kind: 'look', of: id, number: 1 }, found);
     return {
@@ -139,8 +158,30 @@ const connect = (o: Parts): Handler => ({
       .where(eq(connections.id, id));
   },
 });
+async function signIn(o: Parts, work: Work, row: Connection): Promise<ConnectResult> {
+  const database = await passFor(o, work.tenant, row, work.id, true);
+  return ConnectResult.parse(await ask(o, work, { do: 'connect', database }, work.progress));
+}
+/** The newest invoices, to show what there is. */
+async function newest(o: Parts, work: Work, row: Connection): Promise<ConnectResult> {
+  const { file, of } = await gather(o, work, row, true);
+  const { found } = LookResult.parse(await askOfBooks(o, work, { do: 'look', file, choices: {} }, work.progress));
+  await arrived(o, work, row);
+  const [table] = found?.tables ?? [];
+  if (!found || !table) throw new Error('Our own file could not be read');
+  const about = of > table.rows ? { rows: of, about: true } : {};
+  const columns = table.columns.map((c) => ({
+    ...c,
+    ...{ type: COLUMNS[c.name as keyof Invoice], writing: {}, flag: null },
+    ...{ assumed: false, misfits: 0, misfit_examples: [] },
+  }));
+  return { found: { ...found, tables: [{ ...table, name: INVOICES, columns, ...about }] } };
+}
+/** The reader has them, and nothing of them stays outside the copy. */
+const arrived = (o: Parts, work: Work, row: Connection) =>
+  o.store.remove(work.tenant, { kind: 'invoices', connection: row.id });
 /** When it had failed before anybody asked the reader. */
-const noConnection = (error: unknown) => {
+const noConnection = (error: unknown): { failed: ConnectProblem } => {
   if (error instanceof CannotConnect) return { failed: error.failed };
   throw error;
 };
@@ -182,6 +223,7 @@ type Table = typeof sourceTables.$inferSelect;
 interface Ask {
   copy(table: Table, plan: TablePlan, before: Manifest | undefined): Promise<object>;
   compare(table: Table, how: object): Promise<object>;
+  ask: typeof ask;
 }
 
 const fromFile = (o: Parts, tenant: Workspace, upload: typeof uploads.$inferSelect, refs: Work['refs']): Ask => {
@@ -193,6 +235,7 @@ const fromFile = (o: Parts, tenant: Workspace, upload: typeof uploads.$inferSele
   return {
     copy: async (table, plan) => ({ do: 'copy', ...(await which(table)), plan }),
     compare: async (table, how) => ({ do: 'compare', ...(await which(table)), ...how }),
+    ask,
   };
 };
 
@@ -230,7 +273,20 @@ const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean,
     table: table.name,
     ...how,
   }),
+  ask,
 });
+const fromBooks = (o: Parts, work: Work, row: Connection): Ask => {
+  let file: FilePass | undefined;
+  return {
+    async copy(_, plan) {
+      ({ file } = await gather(o, work, row));
+      return { do: 'copy', file, choices: {}, table: null, plan };
+    },
+    // Of the same rows
+    compare: async (_, how) => ({ do: 'compare', file, choices: {}, table: null, ...how }),
+    ask: askOfBooks,
+  };
+};
 /** For the reader, to look into parts of an earlier copy. */
 const passes = (o: Parts, tenant: Workspace, { table, parts }: Manifest, from: number, to: number) =>
   Promise.all(
@@ -260,7 +316,9 @@ const copy = (o: Parts, copied: Copied): Handler => ({
       const before = last?.tables[table.id]?.at;
       const how = upload
         ? fromFile(o, tenant, upload, refs)
-        : fromDatabase(o, work, connection, last?.shape === from.shape.number, before);
+        : isBooks(connection.kind)
+          ? fromBooks(o, work, connection)
+          : fromDatabase(o, work, connection, last?.shape === from.shape.number, before);
       const outcome = await work.stage<Outcome>(table.id, async () => {
         const made = await copyTable(o, work, {
           snapshot,
@@ -271,7 +329,9 @@ const copy = (o: Parts, copied: Copied): Handler => ({
           accepted: accept[table.id] ?? [],
           change: { kind: 'look', of: id, number: i + 1 },
           progress: (percent) => work.progress((100 * i + percent) / from.tables.length),
-        }).catch(noConnection);
+        })
+          .catch(noConnection)
+          .finally(() => connection && isBooks(connection.kind) && arrived(o, work, connection));
         if (refs.auto && 'failed' in made && PASSING.includes(made.failed)) {
           // For whoever looks at the source meanwhile, and for the end if it never works
           const { refusal: problem } = problemOf(made.failed, connection);
@@ -546,7 +606,7 @@ async function copyTable(
     mark = null,
     whole = true,
     asked = copied?.rows ?? 0,
-  } = TableCopyResult.parse(await ask(o, work, await a.how.copy(table, plan, before), a.progress));
+  } = TableCopyResult.parse(await a.how.ask(o, work, await a.how.copy(table, plan, before), a.progress));
   if (failed) return { failed };
   if (refused) return { refused };
   if (!copied || retyped(copied, before, a.accepted).length > 0) {
@@ -599,7 +659,7 @@ async function whatChanged(
     rows += before.parts[most]?.rows ?? 0;
   const last = before ? await passes(o, work.tenant, before, 0, most) : [];
   const how = await a.how.compare(a.table, { plan: a.columns, key: a.table.key, last });
-  const { found, failed, refused } = TableCompareResult.parse(await ask(o, work, how, a.progress));
+  const { found, failed, refused } = TableCompareResult.parse(await a.how.ask(o, work, how, a.progress));
   if (failed) return { failed };
   if (!found) return { refused: refused ?? UNREADABLE };
   return changeOf(a.columns, found, before, a.accepted);
@@ -634,7 +694,7 @@ export const handlers = (o: Parts, copied: Copied): Record<string, Handler> => (
 });
 
 /** Deletes uploads and sign-ins nobody uses after a day, and the copies of a source 30 days after it was removed (FR-48). */
-export async function tidy(o: Pick<Parts, 'db' | 'store' | 'vault'>, signal: AbortSignal): Promise<void> {
+export async function tidy(o: Pick<Parts, 'db' | 'store' | 'vault' | 'approvals'>, signal: AbortSignal): Promise<void> {
   const due = await o.db.withoutTenant((tx) =>
     tx.execute<{ org_id: string; workspace_id: string }>(sql`select * from churngrid.sources_to_tidy(100)`),
   );
@@ -659,7 +719,8 @@ export async function tidy(o: Pick<Parts, 'db' | 'store' | 'vault'>, signal: Abo
         await removeConnection(o, tenant, row);
         continue;
       }
-      await o.store.removeLooks(tenant, row.id);
+      // Only what was found. Invoices may be on their way to the reader at this moment
+      await o.store.remove(tenant, { kind: 'look', of: row.id, number: 1 });
       await o.db.withTenant(tenant, (tx) =>
         tx.update(connections).set({ expiresAt: null }).where(eq(connections.id, row.id)),
       );

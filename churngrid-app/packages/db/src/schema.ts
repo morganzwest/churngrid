@@ -1,4 +1,6 @@
 import {
+  BOOKS_KINDS,
+  CONNECTED,
   type ColumnPlan,
   type CompanyAnswer,
   type DigestSettings,
@@ -15,7 +17,6 @@ import {
   type Refusal,
   ROLES,
   type RowsKept,
-  SIGN_INS,
   type TableShape,
   type Value,
   type WebhookEvent,
@@ -248,11 +249,11 @@ export const connections = churngrid.table('connections', {
   id: text('id').primaryKey(),
   ...inWorkspace,
   person: text('person').notNull(),
-  kind: text('kind', { enum: SIGN_INS }).notNull(),
+  kind: text('kind', { enum: CONNECTED }).notNull(),
   host: text('host').notNull(),
   port: integer('port').notNull(),
   database: text('database').notNull(),
-  /** For files, the ID of a key, or the name of a role that is borrowed. */
+  /** For files, the ID of a key, or the name of a role that is borrowed. In an accounting system, the company. */
   username: text('username').notNull(),
   region: text('region'),
   folder: text('folder'),
@@ -266,6 +267,16 @@ export const connections = churngrid.table('connections', {
   jobId: text('job_id'),
   createdAt: when('created_at').defaultNow(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).default(sql`now() + interval '24 hours'`),
+  /** For an approval in an accounting system, when to look whether it still stands. */
+  checkAt: timestamp('check_at', { withTimezone: true }),
+});
+/** Somebody is on the way to an accounting system and back. */
+export const approvalTrips = churngrid.table('approval_trips', {
+  hash: bytes('hash').primaryKey(),
+  ...inWorkspace,
+  person: text('person').notNull(),
+  kind: text('kind', { enum: BOOKS_KINDS }).notNull(),
+  createdAt: when('created_at').defaultNow(),
 });
 export const connectionTries = churngrid.table('connection_tries', {
   orgId: text('org_id').notNull(),
@@ -277,7 +288,7 @@ export const connectionTries = churngrid.table('connection_tries', {
 export const sources = churngrid.table('sources', {
   id: text('id').primaryKey(),
   ...inWorkspace,
-  kind: text('kind', { enum: ['file', ...SIGN_INS] }).notNull(),
+  kind: text('kind', { enum: ['file', ...CONNECTED] }).notNull(),
   name: text('name').notNull(),
   detail: text('detail').notNull().default(''),
   settings: jsonb('settings').notNull().default({}),

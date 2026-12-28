@@ -1,4 +1,11 @@
-import type { ConnectProblem, Refusal, SignInKind } from '@churngrid/contract';
+import {
+  BOOKS,
+  type BooksKind,
+  type ConnectProblem,
+  isBooks,
+  type Refusal,
+  type SignInKind,
+} from '@churngrid/contract';
 
 /** Each way a connection can fail, in words for a person, and the part of the form it is about (FR-33). */
 export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
@@ -205,8 +212,40 @@ const HUBSPOT: typeof FILES = {
     text: 'Its permissions there have changed. An Owner or an Admin can disconnect HubSpot on the HubSpot page, and connect it again.',
   },
 };
+/** And in an accounting system, where there is no form at all. */
+const books = (name: string): Partial<Record<ConnectProblem, Refusal>> => ({
+  'sign-in-refused': {
+    title: `${name} does not let ChurnGrid in`,
+    text: 'The approval was taken back or has run out, or whoever gave it may not see sales invoices there. Connect it again, as somebody who can see them.',
+  },
+  'no-answer': { title: `${name} did not answer`, text: 'Try again in a few minutes.' },
+  'too-many-connections': {
+    title: `${name} takes no more questions for now`,
+    text: 'It limits how often ChurnGrid may ask. Try again in an hour. If it still says this, wait until tomorrow.',
+  },
+  'nothing-readable': {
+    title: `There are no sales invoices in ${name} yet`,
+    text: 'Drafts do not count, nor do invoices that were deleted or made void. Try again once there is one that you sent.',
+  },
+  'may-not-read': {
+    title: `${name} gave an answer that ChurnGrid does not understand`,
+    text: `Tell whoever runs ChurnGrid for you. What they set up at ${name} may be wrong, or ${name} has changed something.`,
+  },
+  'too-many-files': {
+    title: 'There are too many invoices',
+    text: `ChurnGrid reads up to 500,000. Export the ones you need from ${name}, and add them as a file instead.`,
+  },
+  'broken-off': {
+    title: 'The invoices could not be read to the end',
+    text: `They may have changed in ${name} meanwhile. ChurnGrid stopped, so that none is missed. Try again now.`,
+  },
+});
 /** What to say about a failure, and beside which part of the form. */
-export function problemOf(failed: ConnectProblem, c: { kind: SignInKind; username: string } | undefined) {
+export function problemOf(
+  failed: ConnectProblem,
+  c: { kind: SignInKind | BooksKind; username: string } | undefined,
+): { field: string; refusal: Refusal } {
+  if (c && isBooks(c.kind)) return { field: '', refusal: books(BOOKS[c.kind])[failed] ?? CONNECT['broken-off'] };
   const own = c?.kind === 'hubspot' ? HUBSPOT : c?.kind === 's3' ? (isRole(c.username) ? ROLE : FILES) : {};
   const { field, ...refusal } = own[failed] ?? CONNECT[failed];
   return { field, refusal };

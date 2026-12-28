@@ -10,13 +10,14 @@ import type { GoingLive, Models } from '@churngrid/models';
 import type { Notifications } from '@churngrid/notifications';
 import type { Recipes } from '@churngrid/recipes';
 import type { Lists, Scores, SingleScores } from '@churngrid/scores';
-import type { Connections, Sources, Uploads } from '@churngrid/sources';
+import type { Approvals, Connections, Sources, Uploads } from '@churngrid/sources';
 import type { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
 import { PerMinute } from './answers.ts';
 
 /** What the routes are made of. */
 export interface Services {
+  approvals: Approvals;
   auth: Auth;
   connections: Connections;
   digests: Digests;

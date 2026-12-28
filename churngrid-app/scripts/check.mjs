@@ -25,7 +25,14 @@ const checks = {
   'Python tests: contract': uv('contract', 'pytest', 'python/contract'),
   'Python tests: service': uv('service', 'pytest', 'python/service'),
   'Python tests: reader': uv('reader', 'pytest', '-c', 'python/reader/pyproject.toml', 'python/reader'),
-  'Contract, token and guard tests': ['vitest', 'run', 'packages/contract', 'packages/tokens', 'packages/egress'],
+  'Contract, token, guard and accounting tests': [
+    'vitest',
+    'run',
+    'packages/contract',
+    'packages/tokens',
+    'packages/egress',
+    'packages/books',
+  ],
   'Interface and sample tests': ['vitest', 'run', 'packages/ui', 'packages/testing'],
   'Console in a browser': [
     'node',

@@ -1,5 +1,5 @@
 'use client';
-import { can, whoCan } from '@churngrid/contract';
+import { BOOKS, can, isBooks, whoCan } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -21,7 +21,9 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DatabaseForm, OpenHubSpot, useDatabase } from '../../../../../lib/add-database.tsx';
 import { FileSteps, useAt, useFile } from '../../../../../lib/add-file.tsx';
+import { approvedIn } from '../../../../../lib/add-source.tsx';
 import { ask, Refused, useForm, valuesOf } from '../../../../../lib/ask.ts';
+import { BooksForm } from '../../../../../lib/books.tsx';
 import { Changed, Noted } from '../../../../../lib/changed.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
@@ -49,6 +51,15 @@ export function Screen() {
   const [problem, setProblem] = useState<Refused>();
   const [open, setOpen] = useState<'file' | 'sign-in' | 'rename' | 'remove'>();
   const [busy, setBusy] = useState(false);
+  const [approved, setApproved] = useState('');
+  useEffect(() => {
+    const back = approvedIn(new URLSearchParams(location.search));
+    if (!back) return;
+    // It can be used once
+    history.replaceState(null, '', location.pathname);
+    setApproved(back.id);
+    setOpen('sign-in');
+  }, []);
   const read = useCallback(
     () =>
       ask<SourcePage>(`${at}/sources/one?id=${encodeURIComponent(id)}`).then(
@@ -118,6 +129,7 @@ export function Screen() {
     }
     setBusy(false);
   };
+  const books = isBooks(source.kind) ? BOOKS[source.kind] : undefined;
   const maps = questionsOf(source.tables).join(' and ');
   const wait = why ?? (syncing ? 'Wait until this copy has finished.' : undefined);
   return (
@@ -145,7 +157,14 @@ export function Screen() {
                   ? []
                   : source.kind === 'hubspot'
                     ? [{ label: 'Open HubSpot', icon: Flow, onSelect: () => router.push(`/w/${workspace.id}/hubspot`) }]
-                    : [{ label: 'Change the sign-in', icon: Key, onSelect: () => setOpen('sign-in'), why: wait }]),
+                    : [
+                        {
+                          label: books ? 'Connect again' : 'Change the sign-in',
+                          icon: Key,
+                          onSelect: () => setOpen('sign-in'),
+                          why: wait,
+                        },
+                      ]),
                 'line',
                 {
                   label: 'Remove source',
@@ -175,12 +194,17 @@ export function Screen() {
             tone={source.status === 'failed' ? 'bad' : 'warn'}
             title={`${source.problem.title}.`}
             actions={
-              waiting ? (
+              waiting || (books && !source.ended) ? (
                 <Button small why={why} busy={busy && !open} onClick={sync}>
                   Try now
                 </Button>
               ) : (
-                source.kind === 'hubspot' && <OpenHubSpot small />
+                (source.kind === 'hubspot' && <OpenHubSpot small />) ||
+                (source.ended && (
+                  <Button small why={why} onClick={() => setOpen('sign-in')}>
+                    Connect again
+                  </Button>
+                ))
               )
             }
           >
@@ -244,13 +268,22 @@ export function Screen() {
       </div>
       {source.kind !== 'file' && <Schedule source={source} done={read} />}
       <Replace open={open === 'file'} source={source} onClose={() => setOpen(undefined)} done={read} />
-      <Reconnect open={open === 'sign-in'} source={source} onClose={() => setOpen(undefined)} done={read} />
+      <Reconnect
+        open={open === 'sign-in'}
+        source={source}
+        approved={approved}
+        onClose={() => {
+          setOpen(undefined);
+          setApproved('');
+        }}
+        done={read}
+      />
       <Rename open={open === 'rename'} source={source} onClose={() => setOpen(undefined)} done={read} />
       <Dialog
         open={open === 'remove'}
         onClose={() => setOpen(undefined)}
         title={`Remove ${source.name}?`}
-        about="Its copies are deleted after 30 days. The audit trail stays."
+        about={`Its copies are deleted after 30 days. ${books ? `ChurnGrid can no longer read ${books} through it, and ends its approval there unless another source uses the same company. ` : ''}The audit trail stays.`}
         footer={
           <>
             <Button onClick={() => setOpen(undefined)}>Cancel</Button>
@@ -313,7 +346,7 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
             ? 'Paused until the change is settled.'
             : kind === 'hubspot'
               ? 'Paused until it can be read again. Press “Sync now” once HubSpot is connected.'
-              : 'Paused until it can be read again. Change the sign-in, or press “Sync now” once it works.';
+              : `Paused until it can be read again. ${isBooks(source.kind) ? 'Connect it again' : 'Change the sign-in'}, or press “Sync now” once it works.`;
   return (
     <Card title="Schedule">
       <div className="fields even">
@@ -322,7 +355,10 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
             value={every}
             disabled={busy}
             why={can(organisation.role, 'build') ? undefined : whoCan('build')}
-            options={Object.entries(EVERY).map(([value, label]) => ({ value, label }))}
+            options={Object.entries(EVERY)
+              // Accounting systems allow only so many calls in a day
+              .filter(([value]) => value !== 'hour' || !isBooks(source.kind))
+              .map(([value, label]) => ({ value, label }))}
             onChange={change}
           />
         </Field>
@@ -428,15 +464,19 @@ function Rename({ open, source, onClose, done }: Part) {
 }
 
 /** Another address or another sign-in. Its tables were settled before, so it is used as soon as it works. */
-function Reconnect({ open, source, onClose, done }: Part) {
+function Reconnect({ open, source, approved, onClose, done }: Part & { approved: string }) {
   const { me } = useHere();
   const at = useAt();
   const say = useToast();
   const database = useDatabase();
   const [after, setAfter] = useState<{ field: string; message: string }>();
-  const { connection, drop } = database;
+  const { connection, resume, drop } = database;
+  useEffect(() => {
+    if (approved) resume(approved).catch((e: Refused) => setAfter({ field: '', message: e.message }));
+  }, [approved, resume]);
   const ready = open && connection?.status === 'ready' ? connection.id : '';
   const id = source.id;
+  const books = isBooks(source.kind) ? BOOKS[source.kind] : undefined;
   const asked = useRef('');
   useEffect(() => {
     if (!ready || asked.current === ready) return;
@@ -446,7 +486,11 @@ function Reconnect({ open, source, onClose, done }: Part) {
         drop(true);
         setAfter(undefined);
         onClose();
-        say('The new sign-in works, and the tables are being copied');
+        say(
+          books
+            ? `${books} is connected again, and the invoices are being copied`
+            : 'The new sign-in works, and the tables are being copied',
+        );
         await done();
       },
       (e: Refused) => {
@@ -454,7 +498,7 @@ function Reconnect({ open, source, onClose, done }: Part) {
         setAfter(e.problem.errors?.[0] ?? { field: 'host', message: e.message });
       },
     );
-  }, [ready, at, id, me.token, drop, onClose, say, done]);
+  }, [ready, at, id, books, me.token, drop, onClose, say, done]);
   const close = () => {
     drop();
     setAfter(undefined);
@@ -465,11 +509,15 @@ function Reconnect({ open, source, onClose, done }: Part) {
       open={open}
       onClose={close}
       wide
-      title="Change the sign-in"
-      about="It is tried first, and must lead to the same tables. The copies so far stay as they are."
+      title={books ? `Connect ${books} again` : 'Change the sign-in'}
+      about={`${books ? `Choose “${source.detail}” there.` : 'It is tried first, and must lead to the same tables.'} The copies so far stay as they are.`}
       footer={<Button onClick={close}>Close</Button>}
     >
-      {source.kind !== 'file' && <DatabaseForm kind={source.kind} database={database} source={id} after={after} />}
+      {isBooks(source.kind) ? (
+        <BooksForm kind={source.kind} database={database} source={id} after={after?.message} />
+      ) : (
+        source.kind !== 'file' && <DatabaseForm kind={source.kind} database={database} source={id} after={after} />
+      )}
     </Dialog>
   );
 }

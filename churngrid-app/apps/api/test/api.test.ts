@@ -13,7 +13,7 @@ import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
 import { Lists, Scores, SingleScores } from '@churngrid/scores';
-import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
+import { Approvals, Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
 import type { TokenMaker } from '@churngrid/tokens';
@@ -48,6 +48,7 @@ const services = () => {
   const toHubSpot = { ...parts, outside: {} as Outside, address: HOME, app: APP };
   const hubspot = new HubSpot(toHubSpot);
   return {
+    approvals: new Approvals({ ...parts, outside: {} as Outside, address: 'http://localhost', apps: {} }),
     connections: new Connections(parts),
     keys: new Keys(t.db),
     uploads: new Counted(parts),
@@ -364,6 +365,8 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/connections': 'build',
       'POST /workspaces/:workspace/connections': 'build',
       'GET /workspaces/:workspace/connections/one': 'build',
+      'POST /workspaces/:workspace/connections/approve': 'build',
+      'POST /workspaces/:workspace/connections/approved': 'build',
       'POST /workspaces/:workspace/connections/drop': 'build',
       'POST /workspaces/:workspace/sources/sync': 'build',
       'POST /workspaces/:workspace/sources/schedule': 'build',

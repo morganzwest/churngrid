@@ -14,7 +14,6 @@ export type Purpose =
   | 'webhook.secret'
   | 'webhook.address'
   | 'hubspot.token'
-  | 'accounting.token'
   | 'connection.key'
   | 'sso.secret'
   | 'authenticator.key';

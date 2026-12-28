@@ -1,6 +1,6 @@
 /**
  * Plain pages for somebody trying ChurnGrid: the emails it would have sent, a customer's database, and what stands in for
- * the page where HubSpot asks about an app.
+ * the page where another service asks about an app.
  */
 import type { Mail } from '@churngrid/auth';
 
@@ -42,6 +42,20 @@ export function approvalPage(asked: URLSearchParams) {
 nothing leaves this computer.</p>
 <section><h2>ChurnGrid asks for access to an account</h2><p>${scopes.map((s) => `<code>${safe(s)}</code>`).join(', ')}</p>
 <form>${kept.join('')}<label>Account number<input name="account" value="20260041" inputmode="numeric" pattern="[1-9][0-9]{0,11}" required></label>
+<button>Approve</button></form>
+<p><a href="${safe(`${asked.get('redirect_uri')}?error=access_denied&state=${asked.get('state')}`)}">Do not approve</a></p></section>`,
+  );
+}
+
+/** Stands in for the page on which somebody approves an app in their accounting system. */
+export function booksPage(name: string, asked: URLSearchParams) {
+  const kept = [...asked].map(([key, value]) => `<input type="hidden" name="${safe(key)}" value="${safe(value)}">`);
+  return page(
+    `A stand-in for ${name}`,
+    `<p>This is not ${name}. The real one would ask you to sign in and choose a company here. The company is made up, and
+nothing leaves this computer.</p>
+<section><h2>ChurnGrid asks to read the books of a company</h2><p><code>${safe(asked.get('scope') ?? '')}</code></p>
+<form>${kept.join('')}<label>Company<input name="company" value="Harbour IT Support (made up)" required></label>
 <button>Approve</button></form>
 <p><a href="${safe(`${asked.get('redirect_uri')}?error=access_denied&state=${asked.get('state')}`)}">Do not approve</a></p></section>`,
   );

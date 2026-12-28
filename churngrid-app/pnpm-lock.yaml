@@ -368,6 +368,25 @@ importers:
         specifier: workspace:*
         version: link:../testing
 
+  packages/books:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/egress':
+        specifier: workspace:*
+        version: link:../egress
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@churngrid/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+
   packages/contract:
     dependencies:
       zod:
@@ -803,6 +822,9 @@ importers:
 
   packages/sources:
     dependencies:
+      '@churngrid/books':
+        specifier: workspace:*
+        version: link:../books
       '@churngrid/contract':
         specifier: workspace:*
         version: link:../contract

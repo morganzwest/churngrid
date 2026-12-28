@@ -35,6 +35,7 @@ export function useDatabase() {
   const { me } = useHere();
   const at = useAt();
   const [connection, setConnection] = useState<ConnectionState>();
+  const [looking, setLooking] = useState(false);
   const going = useRef<AbortController>(undefined);
   /** The sign-in that nobody has used yet. */
   const open = useRef('');
@@ -45,10 +46,24 @@ export function useDatabase() {
       const id = open.current;
       open.current = '';
       setConnection(undefined);
+      setLooking(false);
       // It would go by itself within a day. This is only sooner
       if (id && !used) ask(`${at}/connections/drop`, { id }, me.token).catch(() => {});
     },
     [at, me.token],
+  );
+  const follow = useCallback(
+    async (id: string, mine: AbortController) => {
+      open.current = id;
+      for (;;) {
+        const state = await ask<ConnectionState>(`${at}/connections/one?id=${id}`);
+        if (mine.signal.aborted) return;
+        if (state.status !== 'testing') return setConnection(state);
+        await wait(500, mine.signal);
+        if (mine.signal.aborted) return;
+      }
+    },
+    [at],
   );
   const test = async (kind: SignInKind, form: Record<string, string>) => {
     drop();
@@ -60,17 +75,28 @@ export function useDatabase() {
     const { id } = await ask<{ id: string }>(`${at}/connections`, given, me.token);
     // Closed before the answer came. Its password does not stay for the rest of the day
     if (mine.signal.aborted) return void ask(`${at}/connections/drop`, { id }, me.token).catch(() => {});
-    open.current = id;
-    for (;;) {
-      const state = await ask<ConnectionState>(`${at}/connections/one?id=${id}`);
-      if (mine.signal.aborted) return;
-      if (state.status !== 'testing') return setConnection(state);
-      await wait(500, mine.signal);
-      if (mine.signal.aborted) return;
-    }
+    await follow(id, mine);
   };
+  /** Goes on with one that somebody approved in an accounting system. */
+  const resume = useCallback(
+    async (id: string) => {
+      // React may run an effect twice, and this one is not to be dropped
+      if (open.current === id) going.current?.abort();
+      else drop();
+      open.current = id;
+      const mine = new AbortController();
+      going.current = mine;
+      setLooking(true);
+      try {
+        await follow(id, mine);
+      } finally {
+        if (!mine.signal.aborted) setLooking(false);
+      }
+    },
+    [drop, follow],
+  );
   useEffect(() => () => going.current?.abort(), []);
-  return { connection, test, drop };
+  return { connection, looking, test, resume, drop };
 }
 
 /** Where a database is and how to sign in to it. A password is never shown again, so it is always entered (FR-34). */
@@ -102,7 +128,7 @@ export function DatabaseForm(props: {
     ask<AboutSignIn>(`${at}/connections${source ? `?source=${encodeURIComponent(source)}` : ''}`).then(
       setAbout,
       (e) => {
-        setAbout({ addresses: [], trust: null, hubspot: { app: false, connected: null }, now: null });
+        setAbout({ addresses: [], trust: null, hubspot: { app: false, connected: null }, now: null, books: [] });
         setLost((e as Error).message);
       },
     );

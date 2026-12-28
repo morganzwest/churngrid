@@ -1,0 +1,18 @@
+{
+  "name": "@churngrid/books",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@churngrid/contract": "workspace:*",
+    "@churngrid/egress": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@churngrid/testing": "workspace:*",
+    "@churngrid/tokens": "workspace:*"
+  }
+}

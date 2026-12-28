@@ -28,6 +28,7 @@ const worker = new Worker({
     'tidy-people': { everySeconds: 3600, run: () => auth.tidy() },
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
     'ask-companies-again': { everySeconds: 3600, run: (signal) => lookupsDue(db, signal) },
+    'check-approvals': { everySeconds: 300, run: (signal) => parts.approvals.checkDue(signal) },
     'tidy-sources': { everySeconds: 300, run: (signal) => tidy(parts, signal) },
     ...(mailer
       ? {

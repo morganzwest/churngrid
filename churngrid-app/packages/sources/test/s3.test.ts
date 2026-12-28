@@ -73,7 +73,7 @@ describe('a bucket', () => {
       // The form shows what is used now, but for the secret
       const { now } = await their.s.connections.about(who, page.id);
       expect(now).toEqual({
-        ...{ kind: 's3', host: form.host && THEIR_HOST, port: form.host ? port : 443, database: b.bucket },
+        ...{ host: form.host && THEIR_HOST, port: form.host ? port : 443, database: b.bucket },
         ...{
           user: form.user,
           authority: form.authority && `${b.certificate.trim()}\n`,

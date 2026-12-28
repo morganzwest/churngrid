@@ -1,32 +1,33 @@
 import { X509Certificate } from 'node:crypto';
 import {
+  BOOKS,
+  type BooksKind,
   type ConnectProblem,
   type DatabasePass,
   Fault,
   FileProfile,
+  isBooks,
   newId,
   type Refusal,
   type SignInKind,
 } from '@churngrid/contract';
 import { and, eq, gt, ne, schema, sql, type Tx } from '@churngrid/db';
 import { isAddress, portOk } from '@churngrid/egress';
+import { append } from '@churngrid/ledger';
 import { enqueue, job } from '@churngrid/queue';
 import type { Parts, Workspace } from './parts.ts';
 import { isRole } from './problems.ts';
 import { CannotConnect } from './roles.ts';
-import { addTry, forgetTries, tried } from './tries.ts';
+import { addTry, countTest, forgetTries, tried } from './tries.ts';
 import { gone, wrong } from './wrong.ts';
 
 const { connections, sources } = schema;
 export type Connection = typeof connections.$inferSelect;
-/** For a whole organisation in an hour, so that nobody can look for servers with it. */
-const MOST_TESTS = 30;
 const MOST_REFUSED = 5;
 const WAIT = 15 * 60;
 const HOUR = 3600;
 /** The reader stops with a table from HubSpot after 25 minutes. */
 const HALF_HOUR = 1800;
-const TESTS = ['tests'];
 
 /**
  * What somebody filled in. The password is sealed at once, and never comes back (FR-34). For files the database is a
@@ -44,7 +45,7 @@ export interface SignIn {
   region?: string | undefined;
   folder?: string | undefined;
 }
-type Known = Omit<SignIn, 'password'>;
+type Known = Omit<SignIn, 'password' | 'kind'>;
 export interface ConnectionState {
   id: string;
   kind: Connection['kind'];
@@ -58,9 +59,9 @@ export interface ConnectionState {
 
 /** Sign-ins to somebody's own database, on their way to becoming a source. Each belongs to whoever made it. */
 export class Connections {
-  readonly #o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles' | 'hubspot'>;
+  readonly #o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles' | 'hubspot' | 'approvals'>;
   readonly #outgoing: string[];
-  constructor(o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles' | 'hubspot'>, outgoing: string[] = []) {
+  constructor(o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles' | 'hubspot' | 'approvals'>, outgoing: string[] = []) {
     this.#o = o;
     this.#outgoing = outgoing;
   }
@@ -73,7 +74,8 @@ export class Connections {
     const trust = this.#o.roles ? { arn: this.#o.roles.arn, externalId: tenant.orgId } : null;
     const own = this.#o.hubspot;
     const hubspot = { app: own?.ready ?? false, connected: (await own?.account(tenant)) ?? null };
-    const known = { addresses: this.#outgoing, trust, hubspot, now: null as Known | null };
+    const books: BooksKind[] = this.#o.approvals?.kinds ?? [];
+    const known = { addresses: this.#outgoing, trust, hubspot, books, now: null as Known | null };
     if (source === undefined) return known;
     const [row] = await this.#in(tenant, (tx) =>
       tx
@@ -84,11 +86,11 @@ export class Connections {
         ),
     );
     if (!row) throw gone();
-    const { kind, host, port, database, username: user, authority, region, folder } = row;
+    const { host, port, database, username: user, authority, region, folder } = row;
     const where = region === null || folder === null ? {} : { region, folder };
     // Whoever uses a key at Amazon gave its address, and the form asks for a key because of that
     const at = region !== null && isRole(user) ? '' : host;
-    return { ...known, now: { kind, host: at, port, database, user, authority: authority ?? '', ...where } };
+    return { ...known, now: { host: at, port, database, user, authority: authority ?? '', ...where } };
   }
 
   /** Seals the password and asks for a first look, which signs in and lists the tables. */
@@ -103,12 +105,7 @@ export class Connections {
     const { orgId, workspaceId } = tenant;
     await this.#in(tenant, async (tx) => {
       await mayTry(tx, given);
-      if ((await addTry(tx, orgId, TESTS, 3600)) > MOST_TESTS)
-        throw new Fault(
-          'too-many-requests',
-          'Your organisation has tested many connections in the last hour. Try again in an hour.',
-          { wait: 3600 },
-        );
+      await countTest(tx, orgId);
       const { kind, host, port, database, user, password, authority, region, folder } = given;
       const credential = password ? await this.#o.vault.seal(tx, tenant, 'source.credential', password) : null;
       const jobId = await enqueue(tx, tenant, { kind: 'connect', refs: { connection: id } });
@@ -175,22 +172,38 @@ export async function foundIn(o: Pick<Parts, 'store'>, tenant: Workspace, id: st
 
 /** Everything about a sign-in nobody uses, its password included. */
 export async function removeConnection(
-  o: Pick<Parts, 'db' | 'store' | 'vault'>,
+  o: Pick<Parts, 'db' | 'store' | 'vault' | 'approvals'>,
   tenant: Workspace,
-  row: Pick<Connection, 'id' | 'credential'>,
+  row: Connection,
 ): Promise<void> {
-  await o.db.withTenant(tenant, (tx) => forget(o, tx, tenant, row));
+  const after = await o.db.withTenant(tenant, async (tx) => {
+    const after = await forget(o, tx, tenant, row);
+    if (isBooks(row.kind))
+      await append(tx, tenant, {
+        type: 'source.removed',
+        text: `Approval of ${BOOKS[row.kind]} forgotten, because no source used it`,
+        ref: row.id,
+      });
+    return after;
+  });
+  await after();
 }
+/** Gives back what is left to do once the transaction is over: an accounting system hears that the approval has ended. */
 export async function forget(
-  o: Pick<Parts, 'store' | 'vault'>,
+  o: Pick<Parts, 'store' | 'vault' | 'approvals'>,
   tx: Tx,
   tenant: Workspace,
-  row: Pick<Connection, 'id' | 'credential'>,
-): Promise<void> {
+  { id }: Pick<Connection, 'id'>,
+): Promise<() => Promise<void>> {
+  // Its keys may be renewed at this moment, and then others have to go than those that were there before
+  const [row] = await tx.select().from(connections).where(eq(connections.id, id)).for('update');
+  if (!row) return async () => {};
+  const after = isBooks(row.kind) && o.approvals ? await o.approvals.leaving(tx, tenant, row) : async () => {};
   // The files first. If this stops half way, the row is still there to say what is left
   await o.store.removeLooks(tenant, row.id);
   await tx.delete(connections).where(eq(connections.id, row.id));
   if (row.credential) await o.vault.discard(tx, row.credential);
+  return after;
 }
 
 /**
@@ -205,6 +218,7 @@ export async function passFor(
   first = false,
 ): Promise<DatabasePass> {
   const { kind, host, port, database, username: user, credential, authority, region, folder } = row;
+  if (isBooks(kind)) throw new Error('Nobody signs in to an accounting system');
   const files = region !== null && folder !== null;
   const behalf = { org: tenant.orgId, job: jobId };
   const [use, lasts] =
@@ -256,8 +270,8 @@ const waiting = (c: Pick<Connection, 'kind'>, seconds: number) => {
   return `The ${whose} refused this sign-in five times. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, so that the account is not locked.`;
 };
 export async function countTry(tx: Tx, tenant: Workspace, c: Connection, failed?: ConnectProblem): Promise<void> {
-  // A role has no secret that somebody could guess, and nothing that could be locked
-  if (isRole(c.username)) return;
+  // A role or an approval has no secret that somebody could guess, and nothing that could be locked
+  if (isRole(c.username) || isBooks(c.kind)) return;
   const what = account(c, c.username);
   if (failed === 'sign-in-refused') await addTry(tx, tenant.orgId, what, WAIT, true);
   // Only a sign-in that worked says that the password is right

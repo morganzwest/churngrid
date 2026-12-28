@@ -1,3 +1,4 @@
+export { type ApprovalParts, Approvals } from './approvals.ts';
 export type { Every } from './begin.ts';
 export { type Chosen, type SourcePage, type SourceRow, Sources, type SourceTable } from './catalogue.ts';
 export type { Decision, TableChange } from './changes.ts';

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { Auth, breachedList } from '@churngrid/auth';
+import { BOOKS_KINDS } from '@churngrid/contract';
 import { connect } from '@churngrid/db';
 import { Digests } from '@churngrid/digest';
 import { Inside, isAddress, Outside } from '@churngrid/egress';
@@ -13,7 +14,7 @@ import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
 import { afterLive, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
-import { Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
+import { Approvals, Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
 import {
@@ -33,6 +34,19 @@ import { z } from 'zod';
 
 const secret = z.string().min(1);
 const Identity = z.object({ arn: secret, accessKeyId: secret, secretAccessKey: secret });
+const Apps = z.partialRecord(z.enum(BOOKS_KINDS), z.strictObject({ id: secret, secret }));
+const json = <T>(shape: z.ZodType<T>) =>
+  secret
+    .transform((text, ctx) => {
+      try {
+        return shape.parse(JSON.parse(text));
+      } catch {
+        // Without its value, which is a secret
+        ctx.addIssue('Not in the shape it should have');
+        return z.NEVER;
+      }
+    })
+    .optional();
 /** Every setting of an installation. A secret may be given as a file instead, by adding _FILE to its name. */
 const Settings = z
   .object({
@@ -71,17 +85,10 @@ const Settings = z
     CHURNGRID_KEY_ACCESS: secret.optional(),
     // JSON with `arn`, `accessKeyId` and `secretAccessKey`: who this installation is at Amazon, to borrow the roles that
     // customers give it for their files. It needs no rights of its own but `sts:AssumeRole`
-    CHURNGRID_AWS_ACCESS: secret
-      .transform((text, ctx) => {
-        try {
-          return Identity.parse(JSON.parse(text));
-        } catch {
-          // Without its value, which is a secret
-          ctx.addIssue('Not an identity');
-          return z.NEVER;
-        }
-      })
-      .optional(),
+    CHURNGRID_AWS_ACCESS: json(Identity),
+    // JSON such as {"xero":{"id":"…","secret":"…"}}: the app that this installation has made at each accounting system.
+    // Without one, nobody can connect that system
+    CHURNGRID_BOOKS_APPS: json(Apps),
     // The key that wrapped older data, while it is being replaced. Local keys only
     CHURNGRID_EARLIER_KEY: secret.optional(),
     // The app at HubSpot, made from `hubspot-app/`. Without both, nobody can connect HubSpot
@@ -184,6 +191,8 @@ export function makeParts(s: Settings) {
         : undefined,
   };
   const hubspot = new HubSpot(toHubSpot);
+  const apps = s.CHURNGRID_BOOKS_APPS ?? {};
+  const approvals = new Approvals({ db, vault, outside, address: s.CHURNGRID_ADDRESS, apps });
   return {
     db,
     auth,
@@ -194,15 +203,16 @@ export function makeParts(s: Settings) {
     vault,
     store,
     roles,
+    approvals,
     guard: s.CHURNGRID_GUARD,
     keys: new Keys(db),
     webhooks: new Webhooks({ db, vault, outside: hooksOutside }),
     hubspot,
     evaluations: new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(db, tenant, asked)),
     hooksOutside,
-    connections: new Connections({ db, store, vault, roles, hubspot }, s.CHURNGRID_OUTGOING),
+    connections: new Connections({ db, store, vault, roles, hubspot, approvals }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),
-    sources: new Sources({ db, store, vault }, copies),
+    sources: new Sources({ db, store, vault, approvals }, copies),
     maps: new Maps({ db, store }, copies, queueUpdate),
     recipes: new Recipes({ db, store, vault, outside }),
     enrich: new Enrich({ db, vault, outside }),

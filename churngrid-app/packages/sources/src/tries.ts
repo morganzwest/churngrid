@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Fault } from '@churngrid/contract';
 import { and, eq, gt, schema, sql, type Tx } from '@churngrid/db';
 
 const { connectionTries: tries } = schema;
@@ -33,6 +34,18 @@ export async function addTry(tx: Tx, orgId: string, what: string[], seconds: num
     })
     .returning({ count: tries.count });
   return row?.count ?? 1;
+}
+
+/** For a whole organisation in an hour, so that nobody can look for servers with it. */
+const MOST_TESTS = 30;
+/** Counts one more test of a connection, unless there were too many. */
+export async function countTest(tx: Tx, orgId: string): Promise<void> {
+  if ((await addTry(tx, orgId, ['tests'], 3600)) > MOST_TESTS)
+    throw new Fault(
+      'too-many-requests',
+      'Your organisation has tested many connections in the last hour. Try again in an hour.',
+      { wait: 3600 },
+    );
 }
 
 export async function forgetTries(tx: Tx, what: string[]): Promise<void> {
