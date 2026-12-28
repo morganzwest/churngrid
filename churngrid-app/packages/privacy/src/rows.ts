@@ -1,9 +1,9 @@
 import type { DataMap, Recipe } from '@churngrid/contract';
 import { and, eq, inArray, isNotNull, isNull, ne, or, schema, sql, type Tx } from '@churngrid/db';
-import { companyNumber, noteKey } from '@churngrid/enrich';
+import { companyNumber } from '@churngrid/enrich';
 import { namesFingerprint } from '@churngrid/maps';
 import { fingerprintOf } from '@churngrid/settings';
-import type { Traced } from './find.ts';
+import { sentAbout, type Traced } from './find.ts';
 import { without, withoutSpellings } from './words.ts';
 
 const {
@@ -31,15 +31,15 @@ const {
 const LONGEST = 400;
 const list = (values: string[]) => sql`${sql.param(values)}::text[]`;
 
+/** Scores of runs, and those that were asked for one at a time. */
 export interface Went {
   scores: number;
   single: number;
-  links: number;
-  calls: number;
 }
 /** What the application itself can never change. Run by the keeper. Doing it again does no harm. */
-export async function eraseKept(tx: Tx, { ids, words }: Pick<Traced, 'ids' | 'words'>): Promise<Went> {
-  const went: Went = { scores: 0, single: 0, links: 0, calls: 0 };
+export async function eraseKept(tx: Tx, record: Pick<Traced, 'ids' | 'words' | 'identifying'>): Promise<Went> {
+  const { ids, words, identifying } = record;
+  const went: Went = { scores: 0, single: 0 };
   for (const [goal, its] of ids) {
     // The counts of each run go with its scores, so that they are never half right
     const [gone] = await tx.execute<{ n: number }>(sql`
@@ -59,15 +59,20 @@ export async function eraseKept(tx: Tx, { ids, words }: Pick<Traced, 'ids' | 'wo
           from sums s where r.id = s.id
       ) select count(*)::integer as n from gone`);
     went.scores += gone?.n ?? 0;
-    const about = (of: typeof singleScores | typeof hubspotCalls) =>
-      and(eq(of.goalId, goal), inArray(of.recordId, its));
-    went.single += (await tx.delete(singleScores).where(about(singleScores))).count;
-    went.calls += (await tx.delete(hubspotCalls).where(about(hubspotCalls))).count;
-    const { count: links } = await tx
-      .delete(nameLinks)
-      .where(and(eq(nameLinks.goalId, goal), inArray(nameLinks.record, its)));
-    went.links += links;
-    await cleanSettings(tx, goal, words, links > 0);
+    const { count } = await tx
+      .delete(singleScores)
+      .where(and(eq(singleScores.goalId, goal), inArray(singleScores.recordId, its)));
+    went.single += count;
+    // The ID can be HubSpot's own, and one that is still waiting has no other
+    await tx
+      .delete(hubspotCalls)
+      .where(
+        and(
+          eq(hubspotCalls.goalId, goal),
+          or(inArray(hubspotCalls.recordId, its), inArray(hubspotCalls.objectId, its)),
+        ),
+      );
+    await cleanSettings(tx, goal, 'recipe', (body) => withoutSpellings(body as Recipe, words, identifying));
   }
   const clean = (text: string) => without(text, words).slice(0, LONGEST);
   for (const row of await tx.select().from(settingVersions)) {
@@ -99,21 +104,33 @@ export async function eraseKept(tx: Tx, { ids, words }: Pick<Traced, 'ids' | 'wo
   return went;
 }
 
-/** The names that a map was saved with, and the spellings that a recipe puts right. Each with its fingerprint. */
-async function cleanSettings(tx: Tx, goal: string, words: string[], linked: boolean): Promise<void> {
+/** The links by name, and what each data map was saved with. They come last, because they say whose rows are whose. */
+export async function eraseLinks(tx: Tx, { ids }: Pick<Traced, 'ids'>): Promise<void> {
+  for (const [goal, its] of ids) {
+    const { count } = await tx.delete(nameLinks).where(and(eq(nameLinks.goalId, goal), inArray(nameLinks.record, its)));
+    // Others may have gone long ago, with the source that they were about
+    if (count > 0)
+      await cleanSettings(tx, goal, 'map', async (body, number) => {
+        const saved = body as { map: DataMap; names: string | null };
+        const names = await namesFingerprint(tx, goal, saved.map, number);
+        return names === saved.names ? undefined : { ...saved, names };
+      });
+  }
+}
+
+/** Puts something else in every version of one kind, with its fingerprint. Undefined leaves one as it is. */
+async function cleanSettings(
+  tx: Tx,
+  goal: string,
+  kind: 'map' | 'recipe',
+  clean: (body: unknown, number: number) => unknown,
+): Promise<void> {
   const all = await tx
     .select()
     .from(settingVersions)
-    .where(and(eq(settingVersions.goalId, goal), inArray(settingVersions.kind, ['map', 'recipe'])));
-  for (const { goalId, kind, number, body } of all) {
-    let now: unknown;
-    if (kind === 'recipe') now = withoutSpellings(body as Recipe, words);
-    // Others may have gone long ago, with the source that they were about
-    else if (linked) {
-      const saved = body as { map: DataMap; names: string | null };
-      const names = await namesFingerprint(tx, goalId, saved.map, number);
-      if (names !== saved.names) now = { ...saved, names };
-    }
+    .where(and(eq(settingVersions.goalId, goal), eq(settingVersions.kind, kind)));
+  for (const { goalId, number, body } of all) {
+    const now = await clean(body, number);
     if (now)
       await tx
         .update(settingVersions)
@@ -126,7 +143,7 @@ async function cleanSettings(tx: Tx, goal: string, words: string[], linked: bool
 
 /** What the application can delete by itself: what others answered, what is worked out again, and what waits. */
 export async function eraseRest(tx: Tx, request: string, record: Traced): Promise<void> {
-  const { ids, words, companies, notes, tables } = record;
+  const { ids, words, identifying, companies, notes, tables } = record;
   const goals = [...ids.keys()];
   const every = [...new Set([...ids.values()].flat())];
   await tx
@@ -139,10 +156,11 @@ export async function eraseRest(tx: Tx, request: string, record: Traced): Promis
     );
   const numbers = companies.flatMap((c) => companyNumber(c) ?? []);
   if (numbers.length > 0) await tx.delete(companyAnswers).where(inArray(companyAnswers.number, numbers));
-  const keys = [...new Set(notes.map(noteKey))];
+  const keys = [...new Set(notes)];
   for (let from = 0; from < keys.length; from += 1000)
     await tx.delete(jevAnswers).where(inArray(jevAnswers.note, keys.slice(from, from + 1000)));
-  for (const { table, record: id } of record.later)
+  // Looked for again: another system could send something until the record was blocked, a moment ago
+  for (const { table, record: id } of await sentAbout(tx, tables))
     await tx.delete(recordChanges).where(and(eq(recordChanges.tableId, table), eq(recordChanges.recordId, id)));
   // Its guesses of names go with a count
   const touched = [...tables.keys()];
@@ -163,7 +181,7 @@ export async function eraseRest(tx: Tx, request: string, record: Traced): Promis
         .set({ note: without(note, words).slice(0, 500) })
         .where(eq(actions.id, id));
   for (const { goalId, body } of await tx.select().from(settingDrafts).where(eq(settingDrafts.kind, 'recipe'))) {
-    const now = withoutSpellings(body as Recipe, words);
+    const now = withoutSpellings(body as Recipe, words, identifying);
     if (now)
       await tx
         .update(settingDrafts)
@@ -174,7 +192,7 @@ export async function eraseRest(tx: Tx, request: string, record: Traced): Promis
     if (about && without(about, words) !== about)
       await tx
         .update(workspaces)
-        .set({ about: without(about, words) })
+        .set({ about: without(about, words).slice(0, 200) })
         .where(eq(workspaces.id, id));
   for (const { id, refs } of await tx
     .select({ id: jobs.id, refs: jobs.refs })

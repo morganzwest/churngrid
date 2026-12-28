@@ -5,6 +5,8 @@ the tidied one, and never a value that two records share. Names only count where
 """
 
 import base64
+import hashlib
+import json
 from collections.abc import Callable, Iterable, Mapping
 from datetime import date
 from typing import Any
@@ -24,6 +26,11 @@ from .tidying import is_id, tidy_id
 
 type Report = Callable[[int], None]
 MOST_VALUES = 20_000
+MOST_NOTES = 200_000
+# All that is said crosses in one line, which has a limit
+MOST_SHOWN = 4 * 1024 * 1024
+# What Unicode calls white space. `str.strip` alone takes away more
+_SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 
 
 def _meant(given: Iterable[Meant]) -> dict[str, tuple[frozenset[str], frozenset[str]]]:
@@ -43,8 +50,9 @@ def _open(given: FilePass, columns: Iterable[str] | None = None) -> tuple[pa.Tab
 
 
 def trace(asked: TraceRequest, report: Report) -> dict[str, Any]:
-    """The values of one record in some columns, and which of the known ones another record has too."""
-    plain = asked.model_dump(include={"id", "record", "columns"})
+    """The values of some records in some columns, and which of the known ones any other record has too."""
+    plain = asked.model_dump(include={"id", "records", "columns"})
+    wanted = pa.array(plain["records"], pa.string())
     columns = list(dict.fromkeys([plain["id"], *plain["columns"]]))
     known = _meant(asked.known)
     rows = 0
@@ -54,7 +62,7 @@ def trace(asked: TraceRequest, report: Report) -> dict[str, Any]:
     for i, given in enumerate(asked.parts):
         table, _, _ = _open(given, columns)
         if plain["id"] in table.schema.names:
-            mine = pc.fill_null(pc.equal(as_text(table[plain["id"]]), plain["record"]), False)
+            mine = pc.is_in(as_text(table[plain["id"]]), value_set=wanted)
             rows += pc.sum(mine).as_py() or 0
             for name in table.schema.names:
                 values = as_text(table[name])
@@ -79,11 +87,14 @@ def trace(asked: TraceRequest, report: Report) -> dict[str, Any]:
 
 
 def erase(asked: EraseRequest, report: Report) -> dict[str, Any]:
-    plain = asked.model_dump(include={"key", "tell", "show"})
+    plain = asked.model_dump(include={"key", "tell", "notes", "show"})
     fits = {name: means(*values) for name, values in _meant(asked.meant).items()}
     told: dict[str, set[str]] = {name: set() for name in plain["tell"]}
     files: list[dict[str, Any]] = []
-    shown: list[dict[str, Any]] = []
+    notes: set[str] = set()
+    # A row that did not change is in the files of many copies
+    shown: dict[str, dict[str, Any]] = {}
+    size, cut = 0, False
     for i, one in enumerate(asked.files):
         found, gone = _one(one, plain["key"], fits)
         files.append(found)
@@ -92,13 +103,27 @@ def erase(asked: EraseRequest, report: Report) -> dict[str, Any]:
                 if name in gone.schema.names:
                     fresh = filter(None, pc.unique(as_text(gone[name])).to_pylist())
                     values.update(list(fresh)[: MOST_VALUES - len(values)])
-            some = gone.slice(0, plain["show"] - len(shown)).to_pylist()
-            shown += [{"file": i, "row": {name: _said(value) for name, value in row.items()}} for row in some]
+            for name in plain["notes"]:
+                if name in gone.schema.names and len(notes) < MOST_NOTES:
+                    fresh = filter(None, pc.unique(as_text(gone[name])).to_pylist())
+                    notes.update([note_key(text) for text in fresh][: MOST_NOTES - len(notes)])
+            for row in gone.to_pylist() if plain["show"] and not cut else []:
+                said = {name: _said(value) for name, value in row.items()}
+                as_one = json.dumps(said)
+                if as_one in shown:
+                    continue
+                size += len(as_one)
+                cut = len(shown) == plain["show"] or size > MOST_SHOWN
+                if cut:
+                    break
+                shown[as_one] = {"file": i, "row": said}
         report(100 * (i + 1) // len(asked.files))
     return {
         "files": files,
         "told": [{"column": name, "values": sorted(values)} for name, values in told.items()],
-        "shown": shown,
+        "notes": sorted(notes),
+        "shown": list(shown.values()),
+        "cut": cut,
     }
 
 
@@ -114,6 +139,11 @@ def _one(one: EraseFile, key: str | None, fits: Mapping[str, Fits]) -> tuple[dic
     written = send(one.into, parquet(left, key, group)) if erased and one.into else None
     said = {"rows": left.num_rows, "erased": erased, "fingerprint": fingerprint(left), "written": written}
     return said, table.filter(pa.array(found)) if erased else None
+
+
+def note_key(text: str) -> str:
+    """What an answer about a note is kept under. `packages/enrich` and the engine work out the same."""
+    return hashlib.sha256(text.strip(_SPACE).encode()).hexdigest()[:16]
 
 
 def _said(value: Any) -> Any:

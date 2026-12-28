@@ -96,6 +96,23 @@ export async function oneAtATime(admin: string, work: () => Promise<unknown>): P
   }
 }
 
+/** An audit trail as it would be had everything in it happened so many days earlier. It still fits. */
+export async function ageTrail(t: TestDatabase, chain: string, days: number): Promise<void> {
+  await t.asAdmin((admin) =>
+    admin.begin(async (tx) => {
+      const entries = await tx`select seq, prev from churngrid.ledger_entries where chain = ${chain} order by seq`;
+      let prev: Buffer = entries[0]?.prev;
+      for (const { seq } of entries) {
+        await tx`update churngrid.ledger_entries set at = at - ${days} * interval '1 day', prev = ${prev}
+                  where chain = ${chain} and seq = ${seq}`;
+        const [now] = await tx`update churngrid.ledger_entries l set hash = churngrid.ledger_hash(l)
+                                where chain = ${chain} and seq = ${seq} returning hash`;
+        prev = now?.hash;
+      }
+    }),
+  );
+}
+
 /** Somebody who belongs to it, for what looks at who people are. Gives their ID. */
 export async function makeMember(t: TestDatabase, orgId: string, role: Role, id: string = newId('user')) {
   await t.asAdmin(async (admin) => {

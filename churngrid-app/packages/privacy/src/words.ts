@@ -21,12 +21,20 @@ interface Fix {
   becomes: string;
   suggested?: string | null | undefined;
 }
-/** Spellings that a recipe puts right, without those of the record (FR-55). Undefined when none is about it. */
-export function withoutSpellings<T>(body: T, words: string[]): T | undefined {
+export const placeOf = (table: string, column: string) => JSON.stringify([table, column]);
+/**
+ * Spellings that a recipe puts right, without those of the record (FR-55). Only in the columns that say who it is: a
+ * sector that is called like a client is not about that client. Undefined when none is about it.
+ */
+export function withoutSpellings<T>(body: T, words: string[], identifying: Set<string>): T | undefined {
   const gone = new Set(words.map((w) => w.trim().toLowerCase()));
   const about = ({ was, becomes, suggested }: Fix) =>
     [was, becomes, suggested].some((v) => v && gone.has(v.trim().toLowerCase()));
-  const { steps } = body as { steps: { kind: string; fix?: Fix[] }[] };
-  if (!steps.some((s) => s.fix?.some(about))) return;
-  return { ...body, steps: steps.map((s) => (s.fix ? { ...s, fix: s.fix.filter((f) => !about(f)) } : s)) };
+  const { steps } = body as { steps: { table: string; column?: string; fix?: Fix[] }[] };
+  const its = steps.map((s) => (identifying.has(placeOf(s.table, s.column ?? '')) ? (s.fix ?? []).filter(about) : []));
+  if (its.every((fixes) => fixes.length === 0)) return;
+  return {
+    ...body,
+    steps: steps.map((s, i) => (s.fix ? { ...s, fix: s.fix.filter((f) => !its[i]?.includes(f)) } : s)),
+  };
 }

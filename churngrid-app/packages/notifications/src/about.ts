@@ -1,9 +1,9 @@
-import type { NoticeKind } from '@churngrid/contract';
+import { erasureName, type NoticeKind } from '@churngrid/contract';
 import { inArray, schema, type Tx } from '@churngrid/db';
 
-const { modelVersions, sources, sourceTables } = schema;
+const { modelVersions, recordRequests, sources, sourceTables } = schema;
 
-/** What each notice is about, in words: the name of a source or a table, or the number of a version. */
+/** What each notice is about, in words: the name of a source or a table, or the number of a version or an erasure. */
 export async function aboutOf(tx: Tx, rows: { kind: NoticeKind; ref: string }[]): Promise<Map<string, string>> {
   const refs = (prefix: string) => rows.map((r) => r.ref).filter((ref) => ref.startsWith(`${prefix}_`));
   const found = [
@@ -19,6 +19,12 @@ export async function aboutOf(tx: Tx, rows: { kind: NoticeKind; ref: string }[])
       .select({ id: modelVersions.id, name: modelVersions.number })
       .from(modelVersions)
       .where(inArray(modelVersions.id, refs('mv')))),
+    ...(
+      await tx
+        .select({ id: recordRequests.id, number: recordRequests.number })
+        .from(recordRequests)
+        .where(inArray(recordRequests.id, refs('prq')))
+    ).map(({ id, number }) => ({ id, name: erasureName(number) })),
   ];
   return new Map(found.map(({ id, name }) => [id, String(name)]));
 }

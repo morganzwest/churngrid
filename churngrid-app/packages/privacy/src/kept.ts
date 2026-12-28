@@ -6,12 +6,6 @@ export interface Rules {
   trailMonths: number;
 }
 export const STANDARD: Rules = { singleDays: 365, runMonths: 24, copyMonths: 24, trailMonths: 84 };
-export const LIMITS = {
-  singleDays: [30, 1095],
-  runMonths: [3, 84],
-  copyMonths: [3, 84],
-  trailMonths: [12, 120],
-} as const satisfies Record<keyof Rules, readonly [number, number]>;
 /** After so many days only the last run of each day stays. */
 const EVERY_RUN = 30;
 

@@ -107,20 +107,25 @@ export interface Evaluation {
   missed: Call['missed'];
 }
 
+/** Whether a record was erased here (FR-153). Nobody else begins to erase it before the transaction ends. */
+export type IsErased = (tx: Tx, tenant: Workspace, asked: { goal: string; record: string }) => Promise<boolean>;
+
 /** The workflow action "Send record for evaluation", from request to answer (FR-131 to FR-137). */
 export class Evaluations {
   readonly #o: HubSpotParts;
   readonly #hubspot: HubSpot;
   readonly #score: ScoreOne;
+  readonly #isErased: IsErased;
   readonly #api: HubSpotApi | undefined;
   /** The account of each record that is being scored while HubSpot waits. */
   readonly #atWork: number[] = [];
   /** Properties that are being made in HubSpot at this moment. */
   readonly #making = new Map<string, Promise<void>>();
-  constructor(o: HubSpotParts, hubspot: HubSpot, score: ScoreOne) {
+  constructor(o: HubSpotParts, hubspot: HubSpot, score: ScoreOne, isErased: IsErased) {
     this.#o = o;
     this.#hubspot = hubspot;
     this.#score = score;
+    this.#isErased = isErased;
     this.#api = o.app && new HubSpotApi(o.outside, o.app);
   }
 
@@ -232,21 +237,26 @@ export class Evaluations {
   async #work(tenant: Workspace, call: Call): Promise<Call> {
     const found = await this.#find(tenant, call);
     const outcome = 'problem' in found ? found : await this.#score(tenant, found);
-    const recordId = 'record' in found ? found.record : null;
     return this.#o.db.withTenant(tenant, async (tx) => {
       const now = await read(tx, call, true);
       if (!now) throw new Error('A call that is gone');
       // Somebody else was quicker
       if (isDone(now)) return now;
       const connection = await connected(tx, call);
-      const scored = 'problem' in outcome ? null : outcome;
+      // It may have been erased while it was being scored, and nothing about it is kept again
+      const erased = 'record' in found && (await this.#isErased(tx, tenant, found));
+      const recordId = 'record' in found && !erased ? found.record : null;
+      const problem = erased ? 'This record was erased in ChurnGrid.' : 'problem' in outcome ? outcome.problem : null;
+      const scored = problem || 'problem' in outcome ? null : outcome;
       const saving = Boolean(scored && connection?.save);
       const [kept] = await tx
         .update(calls)
         .set({
           recordId,
           answer: scored,
-          problem: 'problem' in outcome ? outcome.problem : null,
+          problem,
+          // It can be the ID itself
+          ...(erased ? { objectId: null } : {}),
           saving,
           runAt: now.waiting || saving ? new Date(Date.now() + HEARD) : null,
         })

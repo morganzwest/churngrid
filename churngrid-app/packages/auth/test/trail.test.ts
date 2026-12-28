@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { newId } from '@churngrid/contract';
 import { connect, schema, sql } from '@churngrid/db';
 import { anchorAll, append, beginning, FileAnchors, read } from '@churngrid/ledger';
+import { ageTrail } from '@churngrid/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Place } from '../src/index.ts';
 import { start } from './start.ts';
@@ -59,10 +60,15 @@ describe('the audit trail', () => {
     const keeper = connect(on.t.urls.privacy, { max: 1 });
     const clear = (seq: number) =>
       keeper.withTenant(tenant, (tx) => tx.execute(sql`select churngrid.ledger_clear(${seq}, ${version}, ${mark})`));
+    await expect(clear(last.seq)).rejects.toMatchObject({
+      cause: { message: 'Entries of the last 12 months stay' },
+    });
+    await ageTrail(on.t, tenant.orgId, 400);
     await clear(last.seq);
     expect(await on.auth.trail.check(place)).toMatchObject({ ok: true });
     await expect(clear(last.seq + 100)).rejects.toThrow();
     // As somebody could who has the database and not the key
+    await ageTrail(on.t, tenant.orgId, 400);
     await clear(last.seq + 1);
     await keeper.close();
     expect(await on.auth.trail.check(place)).toMatchObject({

@@ -1,8 +1,10 @@
 /** What a night of clearing leaves, and an erasure by way of names. No version is trained here, so nobody is scored. */
+import { newId } from '@churngrid/contract';
 import { eq, schema } from '@churngrid/db';
-import { append, check } from '@churngrid/ledger';
-import { enqueue } from '@churngrid/queue';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { append, check, read } from '@churngrid/ledger';
+import { CannotDo, enqueue } from '@churngrid/queue';
+import { ageTrail, makeMember } from '@churngrid/testing';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { COLUMNS, calls, clients, csv, startMaps } from '../../maps/test/start.ts';
 import { twoRuns } from '../../scores/test/runs.ts';
 import { looked, send, settled, somebody, type Workspace } from '../../sources/test/start.ts';
@@ -10,7 +12,18 @@ import { clearDue, STANDARD } from '../src/index.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
 
-const { jobs, ledgerEntries, nameLinks, privacyRules, runs, scores, settingVersions, snapshots } = schema;
+const {
+  jobs,
+  ledgerEntries,
+  nameLinks,
+  notifications,
+  privacyRules,
+  recordRequests,
+  runs,
+  scores,
+  settingVersions,
+  snapshots,
+} = schema;
 let a: Awaited<ReturnType<typeof startMaps>>;
 let p: ReturnType<typeof startPrivacy>;
 let now = new Date();
@@ -40,14 +53,35 @@ describe('erasing by way of names', () => {
     await a.maps.suggest(who, { goal });
     await a.ready(who);
     await a.maps.approveSame(who, await a.naming(who, goal, other.table));
-    await a.maps.decide(who, { ...(await a.naming(who, goal, other.table)), name: 'Zzyzx Quarry', record: 'C-1059' });
-    await a.ready(who);
+    const decide = async (name: string, record: string) => {
+      await a.maps.decide(who, { ...(await a.naming(who, goal, other.table)), name, record });
+      await a.ready(who);
+    };
+    await decide('Zzyzx Quarry', 'C-1059');
+    await decide('Birchalderr', 'C-1001');
     await a.maps.save(who, { goal, note: 'Checked with Juniperfern Ltd' });
+    await decide('Birchalderr', 'C-1000');
+    await a.maps.save(who, { goal, note: 'That one was somebody else' });
     expect(await places(a.s, who, words)).toEqual(expect.arrayContaining(['name_links', 'setting_versions']));
   }, 60_000);
   const words = ['C-1059', 'Juniperfern', 'Zzyzx', 'ACC559'];
 
-  it('takes those names, and the rows under them', async () => {
+  it('stops half way when a list of parts cannot be written, and says so', async () => {
+    const user = await makeMember(a.s.t, who.orgId, 'admin');
+    // A copy that got as far as its first table, and waits to go on
+    const snapshot = newId('snapshot');
+    const copy = await inside(who, async (tx) => {
+      const id = await enqueue(tx, who, { kind: 'copy' });
+      const runAfter = new Date(Date.now() + 86_400_000);
+      await tx
+        .update(jobs)
+        .set({ runAfter, stages: { start: { snapshot } } })
+        .where(eq(jobs.id, id));
+      return id;
+    });
+    const part = { kind: 'snapshot', snapshot, table: newId('table'), part: 0 } as const;
+    await a.s.store.write(who, part, Buffer.from('Juniperfern Ltd'));
+
     const request = await p.found(who, goal, 'C-1059');
     expect(request.found).toMatchObject({
       name: 'Juniperfern Ltd',
@@ -57,13 +91,42 @@ describe('erasing by way of names', () => {
       ],
       versions: [],
     });
+    const write = a.s.store.write.bind(a.s.store);
+    const spy = vi.spyOn(a.s.store, 'write').mockImplementation((to, item, ...more) => {
+      if (item.kind !== 'manifest') return write(to, item, ...more);
+      spy.mockRestore();
+      throw new CannotDo('Storage did not answer.');
+    });
     await p.privacy.confirm(who, { id: request.id, typed: 'C-1059' });
-    expect(await p.ended(who, request.id)).toMatchObject({ state: 'done', problem: null, counts: { rows: 2 } });
+    expect(await p.ended(who, request.id)).toMatchObject({
+      ...{ state: 'failed', record: 'C-1059', counts: null, problem: 'Storage did not answer.' },
+    });
+    const [begun] = await inside(who, (tx) => tx.select().from(jobs).where(eq(jobs.id, copy)));
+    expect(begun).toMatchObject({ status: 'waiting', stages: {} });
+    expect((await places(a.s, who, words)).join()).not.toContain(snapshot);
+    // A second request would begin where nobody knows any more what the first one was looking for
+    await expect(p.privacy.look(who, { goal, record: 'C-1059', kind: 'erasure' })).rejects.toThrow('did not finish');
+    const told = () =>
+      inside(who, (tx) => tx.select().from(notifications).where(eq(notifications.userId, user))).then((all) =>
+        all.map((n) => [n.kind, n.ref === request.id, n.overAt !== null]),
+      );
+    expect(await told()).toEqual([['erasure.failed', true, false]]);
+    await p.privacy.again(who, request.id);
+    expect(await p.ended(who, request.id)).toMatchObject({ state: 'done', problem: null, record: null });
+    expect((await told()).sort()).toEqual([
+      ['erasure.done', true, false],
+      ['erasure.failed', true, true],
+    ]);
+  }, 60_000);
+  it('takes those names and the rows under them, and counts what went before it stopped', async () => {
+    expect((await p.privacy.page(who)).erasures).toMatchObject([{ name: 'ERA-001', counts: { rows: 2, tables: 2 } }]);
     await a.ready(who);
     expect(await places(a.s, who, words)).toEqual(['ledger_entries']);
-    const [saved] = await inside(who, (tx) => tx.select().from(settingVersions).where(eq(settingVersions.kind, 'map')));
+    const [saved] = await inside(who, (tx) =>
+      tx.select().from(settingVersions).where(eq(settingVersions.kind, 'map')).orderBy(settingVersions.number),
+    );
     expect(saved?.note).toBe('Checked with [erased]');
-    expect(await inside(who, (tx) => tx.$count(nameLinks))).toBe(calls.length - 3);
+    expect(await inside(who, (tx) => tx.$count(nameLinks))).toBe(calls.length - 1);
   });
   it('knows the same name in the next copy', async () => {
     const upload = await send(a.s, who, 'Calls.csv', csv(CALLS, calls), 2);
@@ -76,10 +139,18 @@ describe('erasing by way of names', () => {
     );
     expect(copies.at(-1)?.rows).toBe(calls.length - 1);
   });
-  it('can erase the next one with a number of its own', async () => {
-    const { id } = await p.found(who, goal, 'C-1001');
+  it('can erase the next one, without the rows of a name that was given to somebody else', async () => {
+    const { id, found } = await p.found(who, goal, 'C-1001');
+    expect(found?.tables).toMatchObject([
+      { name: 'Clients', rows: 1 },
+      { name: 'Calls', rows: 1 },
+    ]);
     await p.privacy.confirm(who, { id, typed: 'C-1001' });
     expect(await p.ended(who, id)).toMatchObject({ state: 'done', name: 'ERA-002' });
+    expect(await places(a.s, who, ['C-1001', 'BIRCHALDER LTD'])).toEqual(['ledger_entries']);
+    expect((await places(a.s, who, ['Birchalderr'])).join()).toContain('snapshots/');
+    // What was confirmed stays in the list, whoever asks
+    await inside(who, (tx) => tx.delete(recordRequests));
     expect((await p.privacy.page(who)).erasures.map((e) => e.name)).toEqual(['ERA-002', 'ERA-001']);
   });
 });
@@ -122,16 +193,35 @@ describe('a night of clearing', () => {
     expect(await places(a.s, who, ['C-1000'])).toEqual([]);
     expect((await places(a.s, who, ['C-1001'])).join()).toContain('snapshots/');
   });
-  it('shortens the audit trail, which can still be checked', async () => {
+  it('shortens the audit trail, which can still be checked, but not one that does not fit', async () => {
     const who = await somebody(a.s.t.db);
+    const aged = () => ageTrail(a.s.t, who.workspaceId, 2700);
+    const texts = async () => (await inside(who, (tx) => read(tx))).map((e) => e.text);
     for (let i = 0; i < 3; i++)
       await inside(who, (tx) => append(tx, who, { type: 'bands.saved', text: `High risk now starts at ${i}%` }));
-    expect(await cleared(who, later(2700))).toMatchObject({ entries: 2 });
+    await aged();
+    expect(await cleared(who, new Date())).toMatchObject({ entries: 2 });
     expect(await inside(who, check)).toMatchObject({ ok: true, entries: 2 });
     const [first] = await inside(who, (tx) => tx.select().from(ledgerEntries).orderBy(ledgerEntries.seq));
     expect(first).toMatchObject({ seq: 3 });
-    const texts = await inside(who, (tx) => tx.select({ text: ledgerEntries.text }).from(ledgerEntries));
-    expect(texts.at(-1)?.text).toBe('Cleared what is older than its time: 2 audit entries');
+    expect((await texts())[0]).toBe('Cleared what is older than its time: 2 audit entries');
+
+    await aged();
+    // As somebody could who has the database and not the key
+    await a.s.t.asAdmin(
+      (admin) =>
+        admin`update churngrid.ledger_starts set signature = ${Buffer.alloc(32)} where chain = ${who.workspaceId}`,
+    );
+    expect(await cleared(who, new Date())).toMatchObject({ entries: 0 });
+    expect((await texts())[0]).toBe(
+      'The audit trail was not shortened, because its beginning was not cut by ChurnGrid',
+    );
+    await a.s.t.asAdmin(
+      (admin) => admin`update churngrid.ledger_entries set text = 'x' where chain = ${who.workspaceId} and seq = 3`,
+    );
+    expect(await cleared(who, new Date())).toMatchObject({ entries: 0 });
+    expect(await texts()).toHaveLength(4);
+    expect((await texts())[0]).toBe('The audit trail was not shortened, because entry 3 does not fit');
   });
   it('goes to every workspace once a day, and takes the times that were set for it', async () => {
     const who = await somebody(a.s.t.db);

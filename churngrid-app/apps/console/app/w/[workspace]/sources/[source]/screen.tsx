@@ -393,6 +393,8 @@ function Columns({ source, table: t, done }: { source: SourcePage; table: Source
     t.skipped > 0 &&
       `${many(t.skipped, 'row')} had more values than headings and ${t.skipped === 1 ? 'was' : 'were'} left out.`,
     t.shortened > 0 && `${many(t.shortened, 'long value')} cut to 4,000 characters.`,
+    t.blocked > 0 &&
+      `${many(t.blocked, 'row')} left out because ${t.blocked === 1 ? 'it is' : 'they are'} about somebody who was erased here. Delete ${t.blocked === 1 ? 'it' : 'them'} in the source too.`,
     t.later > 0 &&
       `Another system has sent changes to ${many(t.later, 'record')} since the last copy. They count in scores, but are not shown here. The next copy replaces them, so make them in the source too.`,
   ].filter(Boolean);

@@ -88,15 +88,18 @@ it('finds everything about a client, before anybody confirms', async () => {
   for (const table of [...tables, 'watches']) expect(found).toContain(table);
   for (const folder of ['snapshots/', 'datasets/', 'runs/', 'batches/']) expect(found.join()).toContain(folder);
 
-  expect((await p.found(who, goal, 'C-0')).problem).toMatch(/^Nothing with this ID/);
+  expect((await p.found(who, goal, 'C-0')).problem).toMatch(/^No client here has this as its ID or its name/);
+  const named = await p.found(who, goal, gone.name);
+  expect(named).toMatchObject({ state: 'ready', record: gone.id });
+  await p.privacy.close(who, named.id);
   const request = await p.found(who, goal, gone.id);
   expect(request).toMatchObject({
     ...{ state: 'ready', name: null, record: gone.id },
     found: {
       name: gone.name,
       tables: [
-        { name: 'Clients', rows: 1, all: 1 },
-        { name: 'Calls', rows: 4, all: 4 },
+        { name: 'Clients', rows: 1, all: 1, by: ['Client ID'] },
+        { name: 'Calls', rows: 4, all: 4, by: ['Client Ref'] },
       ],
       ...{ scores: 1, single: 1, actions: 1, later: 1, batches: 1, similar: [] },
       versions: [{ number: 1, stage: 'live' }],

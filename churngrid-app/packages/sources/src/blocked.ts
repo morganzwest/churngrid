@@ -1,9 +1,9 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { Blocked, DataMap } from '@churngrid/contract';
-import { and, eq, inArray, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { and, desc, eq, inArray, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import type { Vault } from '@churngrid/vault';
 
-const { privacyRules, settingDrafts, settingVersions, sourceTables, suppressedIds } = schema;
+const { privacyRules, settingVersions, sourceTables, suppressedIds } = schema;
 const PURPOSE = 'privacy.blocked';
 
 /** Values of one column that meant an erased record. */
@@ -113,15 +113,13 @@ export async function blockedIn(
   const key = await keyNow(tx, vault, tenant);
   if (!key) return;
   const rows = await tx.select().from(suppressedIds);
-  const bodies = await tx
-    .select({ map: sql<DataMap>`${settingVersions.body} -> 'map'` })
+  // Only the data maps of now. A wrong join that somebody has put right would leave out rows of others for ever
+  const newest = await tx
+    .selectDistinctOn([settingVersions.goalId], { map: sql<DataMap>`${settingVersions.body} -> 'map'` })
     .from(settingVersions)
-    .where(eq(settingVersions.kind, 'map'));
-  const drafts = await tx
-    .select({ map: sql<DataMap>`${settingDrafts.body} -> 'map'` })
-    .from(settingDrafts)
-    .where(eq(settingDrafts.kind, 'map'));
-  const maps = [...bodies, ...drafts].map((b) => b.map);
+    .where(eq(settingVersions.kind, 'map'))
+    .orderBy(settingVersions.goalId, desc(settingVersions.number));
+  const maps = newest.map((b) => b.map);
   const ids = [...new Set([...rows.map((r) => r.tableId), ...maps.map((m) => m.main)])];
   const named = await tx
     .select({ id: sourceTables.id, name: called })

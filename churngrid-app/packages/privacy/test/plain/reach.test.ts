@@ -1,6 +1,6 @@
 import type { Join } from '@churngrid/contract';
 import { describe, expect, it } from 'vitest';
-import { meantIn, onlyIts, reachOf } from '../../src/reach.ts';
+import { meantIn, meantTogether, onlyApproved, onlyIts, reachOf } from '../../src/reach.ts';
 
 const join = (table: string, by: 'id' | 'name', column: string, main: string, on = true): Join => ({
   ...{ table, by, column, main, on },
@@ -28,12 +28,12 @@ describe('which tables have something about a record', () => {
         { table: 'bills', column: 'vat', main: 'vat' },
       ],
       names: [{ table: 'calls', column: 'who' }],
-      others: [{ goal: 'c', table: 'tickets', id: 'number' }],
     });
   });
-  it('knows another question about the same table by another ID', () => {
-    const others = [...maps, { goal: 'e', map: map('clients', 'email') }];
-    expect(reachOf('clients', 'id', others).others).toContainEqual({ goal: 'e', table: 'clients', id: 'email' });
+  it('is only about the questions with the same ID', () => {
+    const others = [...maps, { goal: 'e', map: map('clients', 'email', [join('mails', 'id', 'to', 'email')]) }];
+    expect(reachOf('clients', 'id', others)).toEqual(reachOf('clients', 'id', maps));
+    expect(reachOf('clients', 'email', others)).toMatchObject({ goals: ['e'], joins: [{ table: 'mails' }] });
   });
   it('never goes by a value that another record has too', () => {
     const own = [
@@ -53,5 +53,27 @@ describe('which tables have something about a record', () => {
       bills: [{ column: 'vat', exact: ['GB1'], tidy: ['gb1'] }],
       calls: [{ column: 'who', exact: ['Harbour IT'], tidy: [] }],
     });
+  });
+  it('puts what means it in one column together, once', () => {
+    expect(
+      meantTogether(
+        [{ column: 'client', exact: ['C-02', 'C-01'], tidy: [] }],
+        [
+          { column: 'client', exact: ['C-01'], tidy: ['c1'] },
+          { column: 'who', exact: ['Harbour IT'], tidy: [] },
+        ],
+      ),
+    ).toEqual([
+      { column: 'client', exact: ['C-01', 'C-02'], tidy: ['c1'] },
+      { column: 'who', exact: ['Harbour IT'], tidy: [] },
+    ]);
+  });
+  it('goes by a spelling only while every question says that it means this record', () => {
+    const said = (name: string, its: boolean, table = 'calls') => ({ table, name, its });
+    expect(onlyApproved([said('Harbour IT', true), said('Harbour', false)])).toEqual([
+      { table: 'calls', name: 'Harbour IT' },
+    ]);
+    expect(onlyApproved([said('Harbour IT', true), said('Harbour IT', false)])).toEqual([]);
+    expect(onlyApproved([said('Harbour IT', true), said('Harbour IT', false, 'mails')])).toHaveLength(1);
   });
 });

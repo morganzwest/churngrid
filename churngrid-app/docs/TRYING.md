@@ -217,11 +217,11 @@ For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBo
 
 1. Open the page of a client and press "Export or erase". Privacy opens with its ID filled in.
 2. Press "See everything held". It says how many rows, scores and actions there are, and "Download" gives you all of it in one file.
-3. Press "Erase". Read what would go and which version learned from it, type the ID and confirm. The request is listed as `ERA-001`, first with the ID and then, once it is done, without.
+3. Press "Erase". Read what will be erased, what stays and what is still for you to do. Type the ID and confirm. Under "Requests to erase" there is now an `ERA-001`, first with the ID and then, once it is done, without. The bell says when that is.
 4. Look for the client everywhere: Clients, Scoring runs, Actions, Find. Press "Sync now" or bring in the same file again, and it stays away. The copy says that a record was erased.
 5. The version that learned from it now says by when it has to be replaced.
 
-**Try to break it:** type another ID to confirm, or score the erased client in **Score one client**.
+**Try to break it:** type a name instead of an ID, type another ID to confirm, keep scoring runs for a shorter time than before, or score the erased client in **Score one client**.
 
 ## 17. Read the audit trail
 

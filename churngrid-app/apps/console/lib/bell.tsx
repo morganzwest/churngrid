@@ -11,6 +11,7 @@ import {
   Layers,
   Link,
   Pencil,
+  Shield,
   Webhook,
 } from '@churngrid/ui/icons';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -29,6 +30,7 @@ const ICONS: Record<NoticeGroup, Icon> = {
   scores: Layers,
   webhooks: Webhook,
   jev: Chip,
+  privacy: Shield,
 };
 const EVERY = 60_000;
 

@@ -40,6 +40,7 @@ let portal = 20270040;
 /** What was scored, and how that goes. */
 const scored: string[] = [];
 let how: ScoreOne;
+let erased = '';
 const log: object[] = [];
 beforeAll(async () => {
   [t, guard, there] = await Promise.all([startDatabase(), startGuard(keys.publicKey), startHubSpot()]);
@@ -52,10 +53,15 @@ beforeAll(async () => {
     app: there.app,
   };
   hubspot = new HubSpot(parts);
-  evaluations = new Evaluations(parts, hubspot, (tenant, asked) => {
-    scored.push(asked.record);
-    return how(tenant, asked);
-  });
+  evaluations = new Evaluations(
+    parts,
+    hubspot,
+    (tenant, asked) => {
+      scored.push(asked.record);
+      return how(tenant, asked);
+    },
+    async (_, __, { record }) => record === erased,
+  );
 });
 afterAll(() => Promise.all([t?.stop(), guard?.stop(), there?.stop()]));
 beforeEach(async () => {
@@ -66,6 +72,7 @@ beforeEach(async () => {
   for (const kept of [there.records, there.added, there.waiting]) kept.clear();
   there.asked.length = scored.length = log.length = 0;
   how = async () => SCORE;
+  erased = '';
   harbour = await makeTenant(t.db);
   goal = await connect(harbour, portal);
   there.records.set('0-2/301', { name: 'Made-up Mills', client_id: 'C-17' });
@@ -160,6 +167,19 @@ describe('an evaluation', () => {
     expect(await evaluate(asked())).toEqual(ANSWER);
     expect(scored).toEqual(['301']);
     expect(there.asked).toEqual([]);
+  });
+  it('keeps nothing about a record that was erased while it was scored', async () => {
+    how = async () => {
+      erased = 'C-17';
+      return SCORE;
+    };
+    const request = asked();
+    expect(await evaluate(request)).toEqual(NONE);
+    expect(await recent()).toMatchObject({
+      ...{ id: null, object: null, answer: null, problem: 'This record was erased in ChurnGrid.' },
+    });
+    expect(await evaluate(request)).toEqual(NONE);
+    expect(scored).toHaveLength(1);
   });
   it('gives a repeat the same answer for four days without scoring again, and refuses it after that', async () => {
     const request = asked();

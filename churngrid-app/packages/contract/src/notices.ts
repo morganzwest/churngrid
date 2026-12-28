@@ -8,6 +8,7 @@ export const NOTICE_GROUPS = {
   scores: 'Scoring everyone does not finish',
   webhooks: 'ChurnGrid paused a webhook',
   jev: 'Jev reached its monthly limit or refused the key',
+  privacy: 'Erasing a record is done, or did not finish',
 } as const;
 export type NoticeGroup = keyof typeof NOTICE_GROUPS;
 /** Everything that somebody can choose to get by email from an organisation or not. */
@@ -35,6 +36,7 @@ const PAUSED =
   'Every call to it failed for 24 hours. What happens while it is paused is not sent later. Send a test, and resume it once that works.';
 const JEV_STOPPED =
   'It reached its monthly limit, or refused the key. New notes count as unknown until it goes on. Connections says which it is.';
+const STOPPED = 'A part of the record can still be here. Open Privacy and press Try again.';
 /** Everything that people are told about (T9.5 in the plan). */
 export const NOTICES = {
   'source.failed': {
@@ -165,6 +167,24 @@ export const NOTICES = {
     text: () => JEV_STOPPED,
     email: ['Jev reads no more notes', JEV_STOPPED],
     page: () => 'connections',
+  },
+  'erasure.done': {
+    group: 'privacy',
+    needs: 'privacy',
+    lasts: false,
+    title: (about) => `${about} is done`,
+    text: () => 'The record is erased here. Privacy says what is left for you to do elsewhere.',
+    email: ['A record is erased', 'Privacy says what is left for you to do elsewhere.'],
+    page: () => 'privacy',
+  },
+  'erasure.failed': {
+    group: 'privacy',
+    needs: 'privacy',
+    lasts: true,
+    title: (about) => `${about} did not finish`,
+    text: () => STOPPED,
+    email: ['Erasing a record did not finish', STOPPED],
+    page: () => 'privacy',
   },
 } as const satisfies Record<string, Notice>;
 export type NoticeKind = keyof typeof NOTICES;

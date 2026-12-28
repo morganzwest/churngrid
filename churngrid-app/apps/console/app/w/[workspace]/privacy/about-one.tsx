@@ -19,7 +19,7 @@ export function AboutOne(props: { page: PrivacyPage; guard: Guard; onConfirmed: 
   const [who, setWho] = useState(useSearchParams().get('record') ?? '');
   const [goal, setGoal] = useState(questions[0]?.id ?? '');
   const [kind, setKind] = useState<Kind>('export');
-  const [open, setOpen] = useState<{ id: string; kind: Kind; record: string }>();
+  const [open, setOpen] = useState<{ id: string; kind: Kind }>();
   const options = useSuggestions(who);
   const { noun } = questions.find((q) => q.id === goal) ?? { noun: 'record' };
 
@@ -29,7 +29,7 @@ export function AboutOne(props: { page: PrivacyPage; guard: Guard; onConfirmed: 
       const made = await props.guard(() =>
         ask<{ id: string }>(`${at}/privacy/look`, { goal, record: who, kind }, me.token),
       );
-      if (made) setOpen({ ...made, kind, record: who.trim() });
+      if (made) setOpen({ ...made, kind });
     });
   };
   return (
@@ -48,7 +48,11 @@ export function AboutOne(props: { page: PrivacyPage; guard: Guard; onConfirmed: 
             />
           </Field>
         )}
-        <Field label="ID" hint={`As your data has it. This also finds a ${noun} who has left.`} error={faults.record}>
+        <Field
+          label="ID or name"
+          hint={`The list has those who are active now. For a ${noun} who has left, type the ID or the whole name exactly as your data has it.`}
+          error={faults.record}
+        >
           <Suggest
             name="record"
             value={who}

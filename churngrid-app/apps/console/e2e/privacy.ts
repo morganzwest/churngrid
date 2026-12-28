@@ -16,7 +16,7 @@ export async function privacy(page: Page, base: string) {
   await main(page).getByRole('link', { name: 'Export or erase' }).click();
   await expect(title(page)).toHaveText('Privacy');
   await expect(main(page).getByText('Nothing has been erased')).toBeVisible();
-  const who = main(page).getByRole('combobox', { name: 'ID' });
+  const who = main(page).getByRole('combobox', { name: 'ID or name' });
   await expect(who).toHaveValue(id);
   await looksRight(page);
 
@@ -29,10 +29,13 @@ export async function privacy(page: Page, base: string) {
   await main(page).getByLabel('Single scores, in days').fill('90');
   await main(page).getByLabel('Audit trail, in months').fill('24');
   await main(page).getByRole('button', { name: 'Save' }).click();
+  await expect(dialog(page).getByText(/single scores older than 90 days/)).toBeVisible();
+  await looksRight(page);
+  await dialog(page).getByRole('button', { name: 'Save and delete' }).click();
   await expect(page.getByText('It applies from the coming night')).toBeVisible();
 
   await main(page).getByRole('button', { name: 'See everything held' }).click();
-  await expect(dialog(page).getByText(/1 row in Clients/)).toBeVisible(slow);
+  await expect(dialog(page).getByText(/1 row in Clients \(by Client ID\)/)).toBeVisible(slow);
   await looksRight(page);
   const [file] = await Promise.all([
     page.waitForEvent('download'),
@@ -43,7 +46,7 @@ export async function privacy(page: Page, base: string) {
 
   await who.fill('Nobody we know');
   await main(page).getByRole('button', { name: 'Erase' }).click();
-  await expect(dialog(page).getByText(/^Nothing with this ID is in any copy/)).toBeVisible(slow);
+  await expect(dialog(page).getByText(/^No client here has this as its ID or its name/)).toBeVisible(slow);
   await looksRight(page);
   await dialog(page).getByRole('button', { name: 'Close' }).last().click();
 
@@ -51,7 +54,7 @@ export async function privacy(page: Page, base: string) {
   await page.getByRole('option').first().click();
   await expect(who).toHaveValue(id);
   await main(page).getByRole('button', { name: 'Erase' }).click();
-  await expect(dialog(page).getByText(/Learned from it: version 1 \(live\)/)).toBeVisible(slow);
+  await expect(dialog(page).getByText(/What was learned from it, by version 1 \(live\)/)).toBeVisible(slow);
   await looksRight(page);
   await dialog(page).getByLabel(`Type ${id} to confirm`).fill('C-nobody');
   await dialog(page).getByRole('button', { name: 'Erase' }).click();
@@ -61,6 +64,7 @@ export async function privacy(page: Page, base: string) {
   const row = main(page).getByRole('row').filter({ hasText: 'ERA-001' });
   await expect(row.getByText('Version 1')).toBeVisible(slow);
   await expect(row.getByText(id)).toHaveCount(0);
+  await expect(main(page).getByText('Still for you to do.')).toBeVisible();
   await expect(main(page).getByText(/^Version 1 has to be replaced by/)).toBeVisible();
   await looksRight(page);
 

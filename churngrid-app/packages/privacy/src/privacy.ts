@@ -1,16 +1,16 @@
-import { Fault, newId } from '@churngrid/contract';
-import { and, type Db, desc, eq, isNotNull, schema, sql, type Tx } from '@churngrid/db';
+import { erasureName, Fault, KEEP_LIMITS, newId } from '@churngrid/contract';
+import { and, type Db, desc, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { cancel, enqueue, job } from '@churngrid/queue';
 import { goal, goals } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { rulesOf } from './clear.ts';
-import { type Counts, called, DAYS, ERASE, LOOK, type Request } from './erase.ts';
+import { type Counts, DAYS, ERASE, LOOK, type Request } from './erase.ts';
 import type { Found } from './find.ts';
-import { LIMITS, type Rules } from './kept.ts';
+import type { Rules } from './kept.ts';
 
-const { modelVersions, privacyRules, recordRequests } = schema;
+const { modelVersions, privacyRules, recordRequests, settingVersions } = schema;
 const DAY = 86_400_000;
 
 /** One request, for whoever looks at it. The record is only named until it is erased. */
@@ -71,7 +71,7 @@ export class Privacy {
         questions: questions.map(({ id, question }) => ({ id, name: question.name, noun: question.noun })),
         erasures: await Promise.all(rows.map((r) => shown(tx, r))),
         versions: versions.flatMap(({ goalId, number, stage, replaceBy: by }) =>
-          by && stage !== 'candidate'
+          by
             ? [
                 {
                   goal: goalId,
@@ -88,8 +88,8 @@ export class Privacy {
   }
 
   async keepFor(tenant: Workspace, form: Rules): Promise<void> {
-    const errors = (Object.keys(LIMITS) as (keyof Rules)[]).flatMap((field) => {
-      const [least, most] = LIMITS[field];
+    const errors = (Object.keys(KEEP_LIMITS) as (keyof Rules)[]).flatMap((field) => {
+      const [least, most] = KEEP_LIMITS[field];
       const unit = field === 'singleDays' ? 'days' : 'months';
       return Number.isInteger(form[field]) && form[field] >= least && form[field] <= most
         ? []
@@ -126,6 +126,7 @@ export class Privacy {
       });
     return this.#o.db.withTenant(tenant, async (tx) => {
       const question = await goal(tx, form.goal);
+      await nobodyIsAtIt(tx, question.id, record);
       const id = newId('recordRequest');
       const { orgId, workspaceId, actor } = tenant;
       const jobId = await enqueue(tx, tenant, { kind: LOOK, refs: { request: id } });
@@ -134,12 +135,9 @@ export class Privacy {
       });
       await append(tx, tenant, {
         type: form.kind === 'export' ? 'privacy.exported' : 'record.viewed',
-        text:
-          form.kind === 'export'
-            ? `A copy of everything about one ${question.question.noun} was asked for`
-            : `Everything about one ${question.question.noun} was looked up, before erasing it`,
+        // Without what was typed, which can be a name. The search writes the ID down once it has found one (FR-112)
+        text: `Somebody asked for everything about one ${question.question.noun}`,
         goal: question.id,
-        ref: record,
       });
       return { id };
     });
@@ -155,21 +153,18 @@ export class Privacy {
       const row = await here(tx, form.id, true);
       if (row.kind !== 'erasure' || row.state !== 'ready')
         throw new Fault('not-allowed', 'This was confirmed or closed already. Load the page again.');
+      const [saved] = await tx
+        .select({ at: sql<string>`max(${settingVersions.createdAt})` })
+        .from(settingVersions)
+        .where(eq(settingVersions.kind, 'map'));
+      // What goes was found by way of the data maps, and has to be what somebody has read
+      if (saved?.at && new Date(saved.at) > row.createdAt)
+        throw new Fault('not-allowed', 'A data map was saved since this search. Close this and search again.');
       if (form.typed.trim() !== row.recordId)
         throw new Fault('the-form-has-problems', 'Some of this needs changing.', {
           errors: [{ field: 'typed', message: 'This is not the ID. Type it exactly as it is above.' }],
         });
-      const [same] = await tx
-        .select({ id: recordRequests.id })
-        .from(recordRequests)
-        .where(
-          and(
-            eq(recordRequests.goalId, row.goalId),
-            eq(recordRequests.recordId, form.typed.trim()),
-            eq(recordRequests.state, 'waiting'),
-          ),
-        );
-      if (same) throw new Fault('not-allowed', 'Somebody is erasing this already.');
+      await nobodyIsAtIt(tx, row.goalId, row.recordId);
       // One after the other, so that no two have the same number
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`erasures ${tenant.workspaceId}`}, 0))`);
       const [last] = await tx
@@ -179,7 +174,7 @@ export class Privacy {
       await start(tx, tenant, row, { number, confirmedAt: sql`now()` });
       await append(tx, tenant, {
         type: 'privacy.erased',
-        text: `${called(number)} was confirmed`,
+        text: `${erasureName(number)} was confirmed`,
         goal: row.goalId,
         ref: row.recordId,
       });
@@ -194,7 +189,7 @@ export class Privacy {
       await start(tx, tenant, row, { problem: null, endedAt: null });
       await append(tx, tenant, {
         type: 'privacy.erased',
-        text: `${called(row.number)} was started again`,
+        text: `${erasureName(row.number)} was started again`,
         goal: row.goalId,
         ref: row.recordId,
       });
@@ -229,6 +224,27 @@ export class Privacy {
   }
 }
 
+/** One that stopped half way goes on where it was, and not beside itself. */
+async function nobodyIsAtIt(tx: Tx, goalId: string, record: string): Promise<void> {
+  const [same] = await tx
+    .select()
+    .from(recordRequests)
+    .where(
+      and(
+        eq(recordRequests.goalId, goalId),
+        eq(recordRequests.recordId, record),
+        isNotNull(recordRequests.number),
+        inArray(recordRequests.state, ['waiting', 'failed']),
+      ),
+    );
+  if (!same) return;
+  const name = erasureName(same.number);
+  const message =
+    same.state === 'waiting'
+      ? `This one is being erased already. See ${name} below.`
+      : `${name} is about this one and did not finish. Press “Try again” there.`;
+  throw new Fault('the-form-has-problems', message, { errors: [{ field: 'record', message }] });
+}
 async function start(
   tx: Tx,
   tenant: Workspace,
@@ -255,12 +271,13 @@ async function shown(tx: Tx, row: Request): Promise<RequestPage> {
   return {
     ...{ id: row.id, kind: row.kind, state: row.state, goal: row.goalId, person: row.person, at: row.createdAt },
     working: open,
-    name: row.number === null ? null : called(row.number),
+    name: row.number === null ? null : erasureName(row.number),
     question: question.name,
     noun: question.noun,
     record: row.recordId,
     found: row.found as Found | null,
-    counts: row.counts as Counts | null,
+    // One that did not finish knows some of them, for whoever tries again
+    counts: row.state === 'done' ? (row.counts as Counts) : null,
     problem: row.problem,
     ended: row.endedAt,
     progress: work ? { percent: work.progress, doing: work.doing } : null,

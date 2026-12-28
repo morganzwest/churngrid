@@ -2,11 +2,22 @@ import { z } from 'zod';
 import { FilePass, Fingerprint, Value } from './engine.ts';
 import { ColumnName } from './reading.ts';
 
+/** The shortest and the longest that each kind of data can be kept (FR-151). */
+export const KEEP_LIMITS = {
+  singleDays: [30, 1095],
+  runMonths: [3, 84],
+  copyMonths: [3, 84],
+  trailMonths: [12, 120],
+} as const satisfies Record<string, readonly [number, number]>;
+/** What an erasure is called wherever people see it (FR-153). It names nobody. */
+export const erasureName = (number: number | null) => `ERA-${String(number ?? 0).padStart(3, '0')}`;
+
 /** Finding everything about one record in the files, and taking it out of them (FR-152, FR-153). */
 const count = z.int().min(0);
 /** A key can be as long as a text. One that is not an ID at all is still found exactly. */
 const Text = z.string().min(1).max(4000);
-const MOST_VALUES = 20_000;
+export const MOST_VALUES = 20_000;
+const MOST_NOTES = 200_000;
 /** Files in one request. A table with more is asked about several times. */
 export const MOST_FILES = 256;
 
@@ -21,15 +32,15 @@ export const Meant = z
 export type Meant = z.infer<typeof Meant>;
 
 /**
- * Which values of the main table mean one record. Asked twice: first for its values, and then, with those, for the ones
- * that another record has too. Nothing is ever matched by a value that two records share.
+ * Which values of a table mean some of its records: one, or all that belong to one of another table. Asked twice: first for its values, and then, with those, for the ones
+ * that any other record has too. Nothing is ever matched by a value that is shared.
  */
 export const TraceRequest = z
   .strictObject({
     do: z.literal('trace'),
     parts: z.array(FilePass).min(1).max(MOST_FILES),
     id: ColumnName,
-    record: Text,
+    records: z.array(Text).min(1).max(MOST_VALUES),
     // The name, and whichever columns other tables are joined by
     columns: z.array(ColumnName).max(200),
     known: z.array(Meant).max(200),
@@ -39,7 +50,7 @@ export type TraceRequest = z.infer<typeof TraceRequest>;
 export const TraceResult = z
   .strictObject({
     rows: count,
-    // Its own values, and with `known` those of others as well
+    // Their own values, and with `known` those of others as well
     own: z.array(Meant).max(200),
     shared: z.array(Meant).max(200),
   })
@@ -69,7 +80,9 @@ export const EraseRequest = z
     meant: z.array(Meant).max(200),
     // Columns whose values in those rows are wanted, for what was kept about them elsewhere
     tell: z.array(ColumnName).max(200),
-    // How many of the rows themselves are wanted
+    // Columns with notes. Only the fingerprint that answers about a note are kept under comes back, never the text
+    notes: z.array(ColumnName).max(200),
+    // How many different rows are wanted as they are, from the first files on
     show: count.max(10_000),
   })
   .meta({ id: 'EraseRequest' });
@@ -95,9 +108,12 @@ export const EraseResult = z
         z.strictObject({ column: ColumnName, values: z.array(z.string()).max(MOST_VALUES) }).meta({ id: 'ToldColumn' }),
       )
       .max(200),
+    notes: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(MOST_NOTES),
     shown: z
       .array(z.strictObject({ file: count, row: z.record(z.string(), Value) }).meta({ id: 'ShownRow' }))
       .max(10_000),
+    // There were more different rows than are shown
+    cut: z.boolean(),
   })
   .meta({ id: 'EraseResult' });
 export type EraseResult = z.infer<typeof EraseResult>;

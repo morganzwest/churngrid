@@ -131,7 +131,11 @@ export function VersionTable({ versions, goal }: { versions: VersionRow[]; goal:
           cell: (v) => (
             <>
               <StageBadge stage={v.stage} />
-              {v.replaceBy && v.stage !== 'retired' && <div className="muted small">Replace by {day(v.replaceBy)}</div>}
+              {v.replaceBy && v.stage !== 'retired' && (
+                <div className="muted small">
+                  {v.stage === 'live' ? 'Replace by' : 'Can go live until'} {day(v.replaceBy)}
+                </div>
+              )}
             </>
           ),
         },

@@ -10,16 +10,18 @@ const manifest = {
 } as unknown as Manifest;
 
 it('lists a part that several copies share once', () => {
-  const second = { ...manifest, parts: [part('one', 4), part('three', 5)] };
+  // A try that stopped had written the second list, but not the first
+  const second = { ...manifest, parts: [part('one', 3), part('three', 5)] };
   const parts = partsOf([
     { at: 'two', manifest },
     { at: 'three', manifest: second },
   ]);
-  expect(parts.map((p) => p.item)).toMatchObject([
-    { snapshot: 'one', part: 0 },
-    { snapshot: 'two', part: 1 },
-    { snapshot: 'three', part: 1 },
-  ]);
+  const its = [
+    { item: { snapshot: 'one', part: 0 }, rows: 4 },
+    { item: { snapshot: 'two', part: 1 }, rows: 6 },
+    { item: { snapshot: 'three', part: 1 }, rows: 5 },
+  ];
+  expect(parts).toMatchObject(its);
 });
 it('never says more about a table than it has rows, and how many were left out', () => {
   expect(withParts(manifest, [part('one', 3), part('two', 5)])).toMatchObject({

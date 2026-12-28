@@ -19,7 +19,7 @@ import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/no
 import { clearDue, Privacy, privacyWork } from '@churngrid/privacy';
 import { Worker } from '@churngrid/queue';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, Batches, Comparing, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
+import { afterLive, Batches, Comparing, isErased, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
@@ -180,7 +180,12 @@ const hooks = {
   vault,
   outside: new Outside({ guard: guard.address, tokens: parts.tokens, ca: receiver.ca, wait: 3000 }),
 };
-const evaluations = new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(t.db, tenant, asked));
+const evaluations = new Evaluations(
+  toHubSpot,
+  hubspot,
+  (tenant, asked) => lastScore(t.db, tenant, asked),
+  (tx, tenant, asked) => isErased(tx, vault, tenant, asked),
+);
 const box: Mail[] = [];
 /** Addresses that the mail server does not take. */
 const refused = new Set<string>();

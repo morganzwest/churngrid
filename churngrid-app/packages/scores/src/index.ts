@@ -15,7 +15,7 @@ export {
   Scores,
   SORTS,
 } from './scores.ts';
-export { type OneScore, type ScoreOnePage, type Sent, SingleScores } from './single.ts';
+export { isErased, type OneScore, type ScoreOnePage, type Sent, SingleScores } from './single.ts';
 export type { Timeline, TimelineEvent } from './timeline.ts';
 export { bundleOf, settingsOf } from './with.ts';
 export { type Band, bandOf, cell, type Reason, reason } from './words.ts';

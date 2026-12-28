@@ -22,6 +22,7 @@ import {
   type Workspace,
 } from '@churngrid/sources';
 import type { Item } from '@churngrid/storage';
+import { meantTogether } from './reach.ts';
 
 const { schemaVersions, snapshots, sources } = schema;
 const HOUR = 3600;
@@ -67,24 +68,29 @@ export const heldOf = (o: WithEngine, tenant: Workspace, copies: Copy[], table: 
   }));
 
 const placeOf = (part: Part, at: number) => `${part.snapshot} ${at}`;
-/** Each part once, however many copies share it. */
+/**
+ * Each part once, however many copies share it. Where their lists do not say the same, an earlier try stopped between
+ * them. The larger number is of before, so the reader sees that the file has changed and says what it holds now.
+ */
 export function partsOf(held: Held[]): Kept[] {
   const all = new Map<string, Kept>();
   for (const { manifest } of held)
-    for (const [i, part] of manifest.parts.entries())
+    for (const [i, part] of manifest.parts.entries()) {
+      const rows = Math.max(part.rows, all.get(placeOf(part, i))?.rows ?? 0);
       all.set(placeOf(part, i), {
         item: { kind: 'snapshot', snapshot: part.snapshot, table: manifest.table, part: i },
-        rows: part.rows,
+        rows,
       });
+    }
   return [...all.values()];
 }
 
-/** The values of one record in some columns of its table, and which of them another record has as well. */
+/** The values of some records in some columns of their table, and which of them any other record has as well. */
 export async function trace(
   o: WithEngine,
   work: Work,
   files: Kept[],
-  asked: Pick<TraceRequest, 'id' | 'record' | 'columns'>,
+  asked: Pick<TraceRequest, 'id' | 'records' | 'columns'>,
 ): Promise<{ rows: number; own: Meant[]; shared: Meant[] }> {
   const once = async (known: Meant[]) => {
     const all: TraceResult[] = [];
@@ -93,40 +99,38 @@ export async function trace(
       all.push(TraceResult.parse(await askReader(o, work, { do: 'trace', parts, known, ...asked }, () => {})));
     }
     const merged = (which: 'own' | 'shared') =>
-      together(all.flatMap((r) => r[which])).filter((m) => m.exact.length + m.tidy.length > 0);
+      meantTogether(...all.map((r) => r[which])).filter((m) => m.exact.length + m.tidy.length > 0);
     return { rows: all.reduce((n, r) => n + r.rows, 0), own: merged('own'), shared: merged('shared') };
   };
   const { rows, own } = await once([]);
   return { rows, own, shared: own.length > 0 ? (await once(own)).shared : [] };
 }
-const together = (all: Meant[]): Meant[] =>
-  [...new Set(all.map((m) => m.column))].map((column) => {
-    const its = all.filter((m) => m.column === column);
-    return {
-      column,
-      exact: [...new Set(its.flatMap((m) => m.exact))],
-      tidy: [...new Set(its.flatMap((m) => m.tidy))],
-    };
-  });
 
 export interface Erased {
   files: EraseResult['files'];
   told: Map<string, string[]>;
+  /** What answers about notes in the rows are kept under. */
+  notes: string[];
   shown: Record<string, Value>[];
+  /** There are more different rows than are shown. */
+  cut: boolean;
 }
 /** Looks for the rows in some files, or takes them out of each, in its own place. */
 export async function rowsIn(
   o: WithEngine,
   work: Work,
   files: Kept[],
-  asked: { key: string | null; meant: Meant[]; tell?: string[]; show?: number; erase?: boolean },
+  asked: { key: string | null; meant: Meant[]; tell?: string[]; notes?: string[]; show?: number; erase?: boolean },
 ): Promise<Erased> {
   const { tenant } = work;
-  const { key, meant, tell = [], show = 0, erase = false } = asked;
-  const out: Erased = { files: [], told: new Map(tell.map((t) => [t, []])), shown: [] };
+  const { key, meant, tell = [], notes = [], show = 0, erase = false } = asked;
+  const out: Erased = { files: [], told: new Map(tell.map((t) => [t, []])), notes: [], shown: [], cut: false };
   if (meant.length === 0) return out;
-  for (let from = 0; from < files.length; from += MOST_FILES) {
-    const group = files.slice(from, from + MOST_FILES);
+  const known = new Set<string>();
+  // An answer has a largest size, so rows that are wanted come from a few files at a time
+  const most = show > 0 ? 16 : MOST_FILES;
+  for (let from = 0; from < files.length; from += most) {
+    const group = files.slice(from, from + most);
     const passes = await some(group, (f) => o.store.pass(tenant, f.item, HOUR));
     const into = erase
       ? await o.store.passesToWrite(
@@ -144,12 +148,18 @@ export async function rowsIn(
       }),
       key,
       meant,
-      tell: [...tell],
+      ...{ tell, notes },
       show: Math.max(0, show - out.shown.length),
     };
     const result = EraseResult.parse(await askReader(o, work, input, () => {}));
     out.files.push(...result.files);
-    out.shown.push(...result.shown.map((s) => s.row));
+    for (const { row } of result.shown) {
+      const text = JSON.stringify(row);
+      if (!known.has(text)) out.shown.push(row);
+      known.add(text);
+    }
+    out.cut ||= result.cut || (show > 0 && input.show === 0 && result.files.some((f) => f.erased > 0));
+    out.notes.push(...result.notes);
     for (const { column, values } of result.told)
       out.told.set(column, [...new Set([...(out.told.get(column) ?? []), ...values])]);
   }

@@ -7,7 +7,7 @@ export { clearDue } from './clear.ts';
 export type { Counts } from './erase.ts';
 export type { WithKeeper } from './files.ts';
 export type { Found } from './find.ts';
-export { LIMITS, type Rules, STANDARD } from './kept.ts';
+export { type Rules, STANDARD } from './kept.ts';
 export { FILES, type Rule, TABLES } from './places.ts';
 export { Privacy, type PrivacyPage, type RequestPage } from './privacy.ts';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { without, withoutSpellings } from '../../src/words.ts';
+import { placeOf, without, withoutSpellings } from '../../src/words.ts';
 
 describe('what somebody wrote', () => {
   it.each([
@@ -17,8 +17,18 @@ describe('what somebody wrote', () => {
       { was: 'harbour it', becomes: 'Harbour IT Support', suggested: 'Harbour IT Support' },
       { was: 'tidewel', becomes: 'Tidewell' },
     ];
-    const body = { steps: [{ kind: 'dedupe' }, { kind: 'spellings', fix }] };
-    expect(withoutSpellings(body, ['Harbour IT Support'])?.steps[1]?.fix).toEqual([fix[1]]);
-    expect(withoutSpellings(body, ['Somebody else'])).toBeUndefined();
+    const body = {
+      steps: [
+        { kind: 'dedupe', table: 'clients' },
+        { kind: 'spellings', table: 'clients', column: 'name', fix },
+        // A sector can be called the same
+        { kind: 'spellings', table: 'clients', column: 'sector', fix },
+      ],
+    };
+    const names = new Set([placeOf('clients', 'name')]);
+    const { steps } = withoutSpellings(body, ['Harbour IT Support'], names) ?? {};
+    expect(steps?.map((s) => s.fix)).toEqual([undefined, [fix[1]], fix]);
+    expect(withoutSpellings(body, ['Somebody else'], names)).toBeUndefined();
+    expect(withoutSpellings(body, ['Harbour IT Support'], new Set())).toBeUndefined();
   });
 });

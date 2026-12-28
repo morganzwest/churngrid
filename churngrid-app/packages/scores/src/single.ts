@@ -24,7 +24,7 @@ import { companyFacts, companyNumber, noteFacts, tidy } from '@churngrid/enrich'
 import { append } from '@churngrid/ledger';
 import { apart, newest } from '@churngrid/maps';
 import { asksAbout, asksJev, dayOf, type WithEngine } from '@churngrid/recipes';
-import { type Goal, goal, goalCalled, live } from '@churngrid/settings';
+import { type Goal, goal, goalCalled, live, version } from '@churngrid/settings';
 import { type Copies, erasedIn, sentLater, type Workspace } from '@churngrid/sources';
 import { NoSuchFile } from '@churngrid/storage';
 import { emit } from '@churngrid/webhooks';
@@ -477,6 +477,17 @@ export const noCompany = (field: string): Warning => ({
   field,
   message: 'Companies House has not answered about this company, so facts from there are unknown.',
 });
+/** The same for whoever has only the ID, such as a workflow in HubSpot. */
+export async function isErased(
+  tx: Tx,
+  vault: WithEngine['vault'],
+  tenant: Workspace,
+  { goal, record }: { goal: string; record: string },
+): Promise<boolean> {
+  const map = (await version(tx, goal, 'map'))?.body.map;
+  const erased = map && (await erasedIn(tx, vault, tenant, { table: map.main, column: map.id }));
+  return erased?.(record) ?? false;
+}
 export const wasErased = (field: string, noun: string) => ({
   field,
   message: `The ${noun} with this ID was erased here, so it cannot be scored.`,

@@ -12,27 +12,19 @@ export interface Reach {
   joins: { table: string; column: string; main: string }[];
   /** Where a person approves which spelling is which record. */
   names: { table: string; column: string }[];
-  /** Questions about something else, with one of these tables as their main one. */
-  others: { goal: string; table: string; id: string }[];
 }
 
 /**
- * Everywhere that rows about a record can be, over every version of every map and what is still a draft (FR-153). A join
+ * Everywhere that rows about a record can be, over every version of every map (FR-153). A join
  * that is switched off counts too: its rows are about the record all the same.
  */
 export function reachOf(main: string, id: string, maps: MapOf[]): Reach {
   const about = maps.filter(({ map }) => map.main === main && map.id === id);
   const joins = about.flatMap(({ map }) => map.joins);
-  const tables = new Set([main, ...joins.map((j) => j.table)]);
   return {
     goals: [...new Set(about.map((m) => m.goal))],
     joins: once(joins.filter((j) => j.by === 'id').map(({ table, column, main }) => ({ table, column, main }))),
     names: once(joins.filter((j) => j.by === 'name').map(({ table, column }) => ({ table, column }))),
-    others: once(
-      maps
-        .filter(({ map }) => tables.has(map.main) && !(map.main === main && map.id === id))
-        .map(({ goal, map }) => ({ goal, table: map.main, id: map.id })),
-    ),
   };
 }
 const once = <T>(all: T[]): T[] => [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
@@ -57,13 +49,8 @@ export function meantIn(
 ): Map<string, Meant[]> {
   const found = new Map<string, Meant[]>();
   const add = (table: string, column: string, exact: string[], tidy: string[]) => {
-    if (exact.length + tidy.length === 0) return;
-    const all = found.get(table) ?? [];
-    found.set(table, all);
-    const known = all.find((m) => m.column === column);
-    if (!known) return void all.push({ column, exact: [...new Set(exact)], tidy: [...new Set(tidy)] });
-    known.exact = [...new Set([...known.exact, ...exact])];
-    known.tidy = [...new Set([...known.tidy, ...tidy])];
+    if (exact.length + tidy.length > 0)
+      found.set(table, meantTogether(found.get(table) ?? [], [{ column, exact, tidy }]));
   };
   for (const { table, column, main } of reach.joins) {
     const values = its.find((m) => m.column === main);
@@ -77,4 +64,22 @@ export function meantIn(
       [],
     );
   return found;
+}
+/** Each column once, with everything that means the record in it. */
+export const meantTogether = (...all: Meant[][]): Meant[] => {
+  const every = all.flat();
+  return [...new Set(every.map((m) => m.column))].map((column) => {
+    const its = every.filter((m) => m.column === column);
+    return {
+      column,
+      exact: [...new Set(its.flatMap((m) => m.exact))].sort(),
+      tidy: [...new Set(its.flatMap((m) => m.tidy))].sort(),
+    };
+  });
+};
+/** Without a spelling that means somebody else, or nobody, in another question about the same records. */
+export function onlyApproved(last: { table: string; name: string; its: boolean }[]): { table: string; name: string }[] {
+  const key = ({ table, name }: { table: string; name: string }) => JSON.stringify([table, name]);
+  const others = new Set(last.filter((l) => !l.its).map(key));
+  return last.filter((l) => l.its && !others.has(key(l))).map(({ table, name }) => ({ table, name }));
 }

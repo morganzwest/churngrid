@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, lt, lte, schema, sql, type Tenant, type Tx } from '@churngrid/db';
-import { append, beginning } from '@churngrid/ledger';
-import { tell } from '@churngrid/notifications';
+import { append, beginning, beginsRight, check } from '@churngrid/ledger';
+import { over, tell } from '@churngrid/notifications';
 import { enqueue, type Handler } from '@churngrid/queue';
 import { dayOf } from '@churngrid/recipes';
 import type { Workspace } from '@churngrid/sources';
@@ -73,9 +73,17 @@ export const clear = (o: WithKeeper, clock = () => new Date()): Handler => ({
       copies.map((c) => c.id),
     );
     await sweep(o, tenant);
-    const entries = await clearTrail(o, tenant, trailBefore(now, rules));
+    const entries = await clearTrail(o, tenant, trailBefore(now, rules), now);
     // The trail of the organisation itself has the standard time, because it belongs to no workspace
-    await clearTrail(o, { orgId: tenant.orgId, actor: tenant.actor }, trailBefore(now, STANDARD));
+    const organisation = { orgId: tenant.orgId, actor: tenant.actor };
+    const general = await clearTrail(o, organisation, trailBefore(now, STANDARD), now);
+    if (general > 0)
+      await o.db.withTenant(organisation, (tx) =>
+        append(tx, organisation, {
+          type: 'privacy.retention',
+          text: `Cleared what is older than its time: ${many(general, 'audit entry', 'audit entries')}`,
+        }),
+      );
     const gone = { single, runs: old.length, copies: copies.length, entries };
     return {
       result: gone,
@@ -107,8 +115,9 @@ const said = (gone: { single: number; runs: number; copies: number; entries: num
     ] as const
   )
     .filter(([n]) => n > 0)
-    .map(([n, one, more]) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : more}`)
+    .map(([n, one, more]) => many(n, one, more))
     .join(', ');
+const many = (n: number, one: string, more: string) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : more}`;
 
 /** Looks that nobody went on with, and copies of everything about a record, are only there for a day. */
 async function closeOld(o: WithKeeper, tenant: Workspace, now: Date): Promise<void> {
@@ -126,23 +135,43 @@ async function remind(tx: Tx, tenant: Workspace, now: Date): Promise<void> {
     .select({ id: modelVersions.id })
     .from(modelVersions)
     .where(and(eq(modelVersions.stage, 'live'), lte(modelVersions.replaceBy, now)));
-  for (const { id } of late) await tell(tx, tenant, { kind: 'model.overdue', ref: id });
+  for (const { id } of late) {
+    // Nobody is told twice of the same, so the one of yesterday is over
+    await over(tx, id, 'model.overdue');
+    await tell(tx, tenant, { kind: 'model.overdue', ref: id });
+  }
 }
 
-/** The oldest entries go, and a signed note says where the trail begins now (FR-112). Gives how many went. */
-async function clearTrail(o: WithKeeper, tenant: Tenant, before: Date): Promise<number> {
+/** Copies of the newest entry are kept outside for so long to compare with, so that one stays (FR-110). */
+const COMPARED = 3;
+/**
+ * The oldest entries go, and a signed note says where the trail begins now (FR-112). Gives how many went. A trail that
+ * does not fit is evidence. Nothing of it goes, because the signature would say that all was well.
+ */
+async function clearTrail(o: WithKeeper, tenant: Tenant, before: Date, now: Date): Promise<number> {
   const last = await o.db.withTenant(tenant, async (tx) => {
     const [oldest] = await tx.select().from(ledgerEntries).orderBy(asc(ledgerEntries.seq)).limit(1);
     if (!oldest || oldest.at >= before) return;
-    const [newest] = await tx.select().from(ledgerEntries).orderBy(desc(ledgerEntries.seq)).limit(1);
+    const [stays] = await tx
+      .select()
+      .from(ledgerEntries)
+      .where(lt(ledgerEntries.at, daysAgo(now, COMPARED)))
+      .orderBy(desc(ledgerEntries.seq))
+      .limit(1);
     const [last] = await tx
       .select()
       .from(ledgerEntries)
-      // The next entry follows the newest, so that one stays
-      .where(and(lt(ledgerEntries.at, before), lt(ledgerEntries.seq, newest?.seq ?? 0)))
+      .where(and(lt(ledgerEntries.at, before), lt(ledgerEntries.seq, stays?.seq ?? 0)))
       .orderBy(desc(ledgerEntries.seq))
       .limit(1);
     if (!last) return;
+    const { ok, brokenAt } = await check(tx);
+    const begins = await beginsRight(tx, (text, by) => o.vault.isMarked(tx, tenant.orgId, text, by));
+    if (!ok || !begins) {
+      const why = ok ? 'its beginning was not cut by ChurnGrid' : `entry ${brokenAt} does not fit`;
+      await append(tx, tenant, { type: 'audit.checked', text: `The audit trail was not shortened, because ${why}` });
+      return;
+    }
     const { version, mark } = await o.vault.mark(tx, tenant.orgId, beginning(last.chain, last.seq, last.hash));
     return { seq: last.seq, version, mark };
   });

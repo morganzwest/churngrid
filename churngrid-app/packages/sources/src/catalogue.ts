@@ -68,6 +68,8 @@ export interface SourceTable {
   added: { name: string; type: ColumnType; personal: boolean }[];
   skipped: number;
   shortened: number;
+  /** Rows that the source still has of records that were erased here. */
+  blocked: number;
   /** Records that other systems sent since it was copied last. */
   later: number;
   /** Which questions use it in their data map, and which columns they cannot do without (6.4). */
@@ -645,6 +647,7 @@ function table(
     rows: manifest?.rows ?? null,
     skipped: manifest?.skipped ?? 0,
     shortened: manifest?.shortened ?? 0,
+    blocked: manifest?.blocked ?? 0,
     leftOut: columns.filter((c) => !c.keep).map((c) => c.name),
     added: t.added.map(({ name, type, personal }) => ({ name, type, personal })),
     columns: columns

@@ -1969,6 +1969,15 @@
             "maxLength": 80
           }
         },
+        "notes": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
         "show": {
           "type": "integer",
           "minimum": 0,
@@ -1981,6 +1990,7 @@
         "key",
         "meant",
         "tell",
+        "notes",
         "show"
       ],
       "additionalProperties": false
@@ -2002,18 +2012,31 @@
             "$ref": "#/$defs/ToldColumn"
           }
         },
+        "notes": {
+          "maxItems": 200000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          }
+        },
         "shown": {
           "maxItems": 10000,
           "type": "array",
           "items": {
             "$ref": "#/$defs/ShownRow"
           }
+        },
+        "cut": {
+          "type": "boolean"
         }
       },
       "required": [
         "files",
         "told",
-        "shown"
+        "notes",
+        "shown",
+        "cut"
       ],
       "additionalProperties": false
     },
@@ -6557,10 +6580,15 @@
           "minLength": 1,
           "maxLength": 80
         },
-        "record": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4000
+        "records": {
+          "minItems": 1,
+          "maxItems": 20000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
         },
         "columns": {
           "maxItems": 200,
@@ -6583,7 +6611,7 @@
         "do",
         "parts",
         "id",
-        "record",
+        "records",
         "columns",
         "known"
       ],

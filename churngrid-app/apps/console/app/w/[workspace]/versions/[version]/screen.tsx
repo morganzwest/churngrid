@@ -130,13 +130,13 @@ export function Warnings({ page }: { page: VersionPage }) {
               ? page.stage === 'live'
                 ? `Should have been replaced by ${day(page.replaceBy)}.`
                 : 'Too late to go live.'
-              : `To be replaced by ${day(page.replaceBy)}.`
+              : `${page.stage === 'live' ? 'To be replaced by' : 'Can go live until'} ${day(page.replaceBy)}.`
           }
         >
-          It learned from a {question.noun} that was erased, among all the others.{' '}
-          {over && page.stage !== 'live'
-            ? 'Train a new version.'
-            : 'Train a new version, and put that one live instead.'}
+          It learned from a {question.noun} that was erased.{' '}
+          {page.stage === 'live'
+            ? 'Train a new version, and put that one live instead.'
+            : 'It is better to train a new version.'}
         </Message>
       )}
       {quality === 'guessing' && (

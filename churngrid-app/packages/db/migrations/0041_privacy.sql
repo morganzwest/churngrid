@@ -62,8 +62,8 @@ create table churngrid.suppressed_ids (
   tidied       boolean not null,
   hash         bytea not null check (octet_length(hash) = 32),
   primary key (org_id, workspace_id, table_id, column_name, own, tidied, hash),
-  foreign key (org_id, workspace_id, request_id)
-    references churngrid.record_requests (org_id, workspace_id, id) on delete cascade,
+  -- Not to the request or its question: when those go, whoever was erased still stays away
+  foreign key (org_id, workspace_id) references churngrid.workspaces (org_id, id) on delete cascade,
   foreign key (org_id, workspace_id, table_id)
     references churngrid.source_tables (org_id, workspace_id, id) on delete cascade
 );
@@ -110,6 +110,8 @@ grant select, insert, update (single_days, run_months, copy_months, trail_months
   on churngrid.privacy_rules to churngrid_app;
 grant select, insert, delete, update (state, record_id, found, number, counts, problem, job_id, confirmed_at, ended_at)
   on churngrid.record_requests to churngrid_app;
+-- One that somebody has confirmed stays in the list
+create policy confirmed on churngrid.record_requests as restrictive for delete to churngrid_app using (number is null);
 grant select, insert on churngrid.suppressed_ids to churngrid_app;
 grant select, insert, delete on churngrid.old_copies to churngrid_app;
 -- What was seen by looking back and ahead is about everybody together, so it is worked out again without the record
@@ -220,6 +222,12 @@ begin
   if not exists (select 1 from churngrid.ledger_entries l
                   where l.chain = v_chain and l.org_id = churngrid.org_id() and l.seq > p_seq) then
     raise exception 'The newest entry of a trail stays';
+  end if;
+  -- The shortest time that a workspace can choose, whoever asks
+  if exists (select 1 from churngrid.ledger_entries l
+              where l.chain = v_chain and l.org_id = churngrid.org_id() and l.seq = p_seq
+                and l.at > now() - interval '12 months') then
+    raise exception 'Entries of the last 12 months stay';
   end if;
   insert into churngrid.ledger_starts (chain, org_id, seq, hash, key_version, signature)
   select l.chain, l.org_id, l.seq, l.hash, p_key_version, p_signature from churngrid.ledger_entries l

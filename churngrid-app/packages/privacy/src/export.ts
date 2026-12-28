@@ -1,5 +1,5 @@
-import type { Value } from '@churngrid/contract';
 import { and, asc, eq, inArray, schema } from '@churngrid/db';
+import { companyNumber } from '@churngrid/enrich';
 import { tableNames } from '@churngrid/maps';
 import type { WithEngine } from '@churngrid/recipes';
 import { goals } from '@churngrid/settings';
@@ -66,8 +66,9 @@ export async function exported(o: WithEngine, tenant: Workspace, record: Traced,
         answers_to_hubspot: calls.map((c) => ({ at: c.at, object: c.objectId, answer: c.answer })),
       });
     }
-    const companies = record.companies.length
-      ? await tx.select().from(companyAnswers).where(inArray(companyAnswers.number, record.companies))
+    const numbers = record.companies.flatMap((c) => companyNumber(c) ?? []);
+    const companies = numbers.length
+      ? await tx.select().from(companyAnswers).where(inArray(companyAnswers.number, numbers))
       : [];
     return {
       names,
@@ -75,15 +76,14 @@ export async function exported(o: WithEngine, tenant: Workspace, record: Traced,
       companies: companies.map((c) => ({ number: c.number, asked: c.askedAt, answer: c.answer })),
     };
   });
-  const tables = [...record.rows].reverse().map(([table, { shown, all: rows }]) => {
-    const different = once(shown);
-    return {
-      table: all.names.get(table) ?? '',
-      // A row that was the same in several copies comes once
-      rows: different,
-      ...(rows > shown.length ? { left_out: rows - shown.length } : {}),
-    };
-  });
+  const tables = [...record.rows].reverse().map(([table, { shown, cut }]) => ({
+    table: all.names.get(table) ?? '',
+    // A row that was the same in several copies comes once
+    rows: shown,
+    ...(cut
+      ? { note: 'There are older rows that are different and not in this file, because there are so many.' }
+      : {}),
+  }));
   return Buffer.from(
     JSON.stringify(
       {
@@ -104,4 +104,3 @@ export async function exported(o: WithEngine, tenant: Workspace, record: Traced,
     ),
   );
 }
-const once = (rows: Record<string, Value>[]) => [...new Map(rows.map((r) => [JSON.stringify(r), r])).values()];

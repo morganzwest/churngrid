@@ -1,19 +1,32 @@
 'use client';
-import { can, whoCan } from '@churngrid/contract';
-import { Badge, Button, Card, Empty, Field, Head, Message, Progress, Table, TextField, useToast } from '@churngrid/ui';
+import { can, KEEP_LIMITS, whoCan } from '@churngrid/contract';
+import {
+  Badge,
+  Button,
+  Card,
+  Dialog,
+  Empty,
+  Field,
+  Head,
+  Message,
+  Progress,
+  Table,
+  TextField,
+  useToast,
+} from '@churngrid/ui';
 import { CircleAlert, Lock, Shield } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import { Suspense, useRef } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { useAgain } from '../../../../lib/again.tsx';
-import { ask, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
+import { ask, keepFocus, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
-import { number } from '../../../../lib/sources.ts';
-import { ago, day } from '../../../../lib/time.ts';
+import { many } from '../../../../lib/sources.ts';
+import { day, moment } from '../../../../lib/time.ts';
 import { AboutOne } from './about-one.tsx';
-import type { Guard, PrivacyPage, RequestPage } from './request.tsx';
+import { type Guard, type PrivacyPage, type RequestPage, StillToDo } from './request.tsx';
 
 export function Screen() {
   const { organisation } = useHere();
@@ -62,20 +75,23 @@ function Replace({ page: { versions } }: { page: PrivacyPage }) {
   const { workspace } = useHere();
   return versions
     .filter((v) => v.stage === 'live')
-    .map((v) => (
-      <Message
-        key={`${v.goal} ${v.number}`}
-        tone={Date.parse(v.by) < Date.now() ? 'bad' : 'warn'}
-        title={`Version ${v.number} has to be replaced by ${day(v.by)}.`}
-        actions={
-          <Link className="btn sm" href={`/w/${workspace.id}/train`}>
-            Train a new version
-          </Link>
-        }
-      >
-        It learned from a record that was erased, among all the others. Train a new version and put it live instead.
-      </Message>
-    ));
+    .map((v) => {
+      const late = Date.parse(v.by) < Date.now();
+      return (
+        <Message
+          key={`${v.goal} ${v.number}`}
+          tone={late ? 'bad' : 'warn'}
+          title={`Version ${v.number} ${late ? 'should have been replaced' : 'has to be replaced'} by ${day(v.by)}.`}
+          actions={
+            <Link className="btn sm" href={`/w/${workspace.id}/train`}>
+              Train a new version
+            </Link>
+          }
+        >
+          It learned from a record that was erased. Train a new version and put it live instead.
+        </Message>
+      );
+    });
 }
 
 type Doing = { page: PrivacyPage; guard: Guard; read: () => Promise<void> };
@@ -90,6 +106,7 @@ function Erased({ page, guard, read }: Doing) {
       say((e as Refused).message, 'bad');
     }
     await read();
+    keepFocus();
   };
   const how = (r: RequestPage) => {
     if (r.state === 'failed')
@@ -98,10 +115,23 @@ function Erased({ page, guard, read }: Doing) {
           <Badge tone="bad" icon={CircleAlert}>
             Did not finish
           </Badge>
-          <div className="small wrap">{r.problem}</div>
+          <div className="small wrap">
+            {r.problem} A part of it can be gone already. Trying again carries on safely.
+          </div>
+          <Button small onClick={() => again(r.id)}>
+            Try again<span className="sr"> with {r.name}</span>
+          </Button>
         </>
       );
-    if (r.counts) return number(r.counts.rows);
+    if (r.counts)
+      return (
+        <>
+          {r.ended && moment(r.ended)}
+          <div className="muted small">
+            {many(r.counts.rows, 'row')} and {many(r.counts.scores, 'score')}
+          </div>
+        </>
+      );
     return (
       <>
         <Progress percent={r.progress?.percent ?? 0} label={`${r.name}, how far it is`} />
@@ -110,14 +140,19 @@ function Erased({ page, guard, read }: Doing) {
     );
   };
   return (
-    <Card title="Erased" about="What was removed, and which versions had learned from it." flush>
+    <Card
+      title="Requests to erase"
+      about="Keep the reference with the letter or the email that asked for it."
+      flush
+      footer={page.erasures.length > 0 && <StillToDo />}
+    >
       {page.erasures.length === 0 ? (
         <Empty icon={Shield} title="Nothing has been erased">
-          Each request is listed here once it is done, without saying who it was about.
+          Each request is listed here. It shows the ID until it is done, and then only a reference.
         </Empty>
       ) : (
         <Table<RequestPage>
-          label="Erased records"
+          label="Requests to erase"
           rows={page.erasures}
           rowKey={(r) => r.id}
           columns={[
@@ -135,14 +170,14 @@ function Erased({ page, guard, read }: Doing) {
               title: 'Asked for',
               cell: (r) => (
                 <>
-                  {ago(r.at)}
+                  {moment(r.at)}
                   <div className="muted small">{r.person}</div>
                 </>
               ),
             },
-            { title: 'Rows removed', cell: how },
+            { title: 'Erased', cell: how },
             {
-              title: 'Versions to replace',
+              title: 'Versions that learned from it',
               cell: (r) => {
                 if (!r.counts) return '';
                 const its = page.versions.filter((v) =>
@@ -152,20 +187,14 @@ function Erased({ page, guard, read }: Doing) {
                 return its.map((v) => (
                   <div key={`${v.goal} ${v.number}`}>
                     Version {v.number}
-                    <span className="muted small"> by {day(v.by)}</span>
+                    <span className="muted small">
+                      {v.stage === 'live' && ` by ${day(v.by)}`}
+                      {v.stage === 'retired' && ', replaced'}
+                      {(v.stage === 'candidate' || v.stage === 'waiting') && `, can go live until ${day(v.by)}`}
+                    </span>
                   </div>
                 ));
               },
-            },
-            {
-              title: 'Change',
-              actions: true,
-              cell: (r) =>
-                r.state === 'failed' && (
-                  <Button small onClick={() => again(r.id)}>
-                    Try again<span className="sr"> with {r.name}</span>
-                  </Button>
-                ),
             },
           ]}
         />
@@ -175,18 +204,28 @@ function Erased({ page, guard, read }: Doing) {
 }
 
 const TIMES = [
-  { name: 'singleDays', label: 'Single scores, in days' },
+  { name: 'singleDays', label: 'Single scores, in days', what: 'single scores', unit: 'day' },
   {
     name: 'runMonths',
     label: 'Scoring runs, in months',
+    what: 'scoring runs',
+    unit: 'month',
     hint: 'After 30 days only the last run of each day stays. The newest run always stays.',
   },
   {
     name: 'copyMonths',
     label: 'Copies of your data, in months',
+    what: 'copies of your data',
+    unit: 'month',
     hint: 'The newest copy always stays, and so does one behind a live version until that is replaced.',
   },
-  { name: 'trailMonths', label: 'Audit trail, in months' },
+  {
+    name: 'trailMonths',
+    label: 'Audit trail, in months',
+    what: 'entries of the audit trail',
+    unit: 'month',
+    hint: 'Of this workspace. The trail of the organisation is always kept for 84 months.',
+  },
 ] as const;
 
 function Kept({ page: { rules }, guard, read }: Doing) {
@@ -195,13 +234,31 @@ function Kept({ page: { rules }, guard, read }: Doing) {
   const say = useToast();
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
-  const save = async () => {
+  const [less, setLess] = useState<string[]>([]);
+  const sent = () => {
     const values = valuesOf(form.current);
     // A form says '' for a box that is empty, which is not a number of days
-    const sent = Object.fromEntries(TIMES.map(({ name }) => [name, Number(values[name]?.trim() || 0)]));
-    if (!(await guard(() => ask(`${at}/privacy/keep`, sent, me.token)))) return;
+    return Object.fromEntries(TIMES.map(({ name }) => [name, Number(values[name]?.trim() || 0)]));
+  };
+  const save = async () => {
+    setLess([]);
+    if (!(await guard(() => ask(`${at}/privacy/keep`, sent(), me.token)))) return;
     say('Saved. It applies from the coming night');
     await read();
+    keepFocus();
+  };
+  // A shorter time deletes something this very night, so it is said first (FR-9)
+  const begin = () => {
+    const now = sent();
+    const shorter = TIMES.filter(({ name }) => (now[name] ?? 0) < rules[name]);
+    // What is not allowed is for the form to say
+    const right = TIMES.every(({ name }) => {
+      const [least, most] = KEEP_LIMITS[name];
+      return Number.isInteger(now[name]) && (now[name] ?? 0) >= least && (now[name] ?? 0) <= most;
+    });
+    if (shorter.length > 0 && right)
+      setLess(shorter.map(({ name, what, unit }) => `${what} older than ${many(now[name] ?? 0, unit)}`));
+    else run(save);
   };
   return (
     <Card
@@ -214,7 +271,7 @@ function Kept({ page: { rules }, guard, read }: Doing) {
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          run(save);
+          begin();
         }}
       >
         {message && <Message tone="bad">{message}</Message>}
@@ -231,6 +288,26 @@ function Kept({ page: { rules }, guard, read }: Doing) {
           </Button>
         </div>
       </form>
+      {less.length > 0 && (
+        <Dialog
+          open
+          title="Keep less than before?"
+          onClose={() => setLess([])}
+          footer={
+            <>
+              <Button onClick={() => setLess([])}>Cancel</Button>
+              <Button kind="danger" onClick={() => run(save)}>
+                Save and delete
+              </Button>
+            </>
+          }
+        >
+          <p>
+            In the coming night, {new Intl.ListFormat('en-GB').format(less)} are deleted for good. This cannot be
+            undone.
+          </p>
+        </Dialog>
+      )}
     </Card>
   );
 }

@@ -5,7 +5,7 @@ import {
   type AnchorStore,
   actors,
   append,
-  beginning,
+  beginsRight,
   check,
   compareWithAnchors,
   count,
@@ -22,7 +22,7 @@ const PAGE = 25;
 const LINES_AT_ONCE = 1000;
 const DAY = 24 * 60 * 60_000;
 const CUT = 'Its oldest entries were not cleared by ChurnGrid';
-const { apiKeys, invitations, ledgerStarts, scimGroups, sources, webhooks, workspaces } = schema;
+const { apiKeys, invitations, scimGroups, sources, webhooks, workspaces } = schema;
 type Filter = Omit<Wanted, 'upTo'>;
 
 /** The audit trail as people read it. An entry holds only IDs (FR-112), so the names are looked up each time. */
@@ -66,7 +66,9 @@ export class Trail {
     const { tenant } = place;
     const chain = await this.#in(place, async (tx) => {
       const checked = await check(tx);
-      return (await this.#beginsRight(tx, tenant)) ? checked : { ...checked, ok: false, reason: CUT };
+      // Its oldest entries may have been cleared, but only by ChurnGrid itself (FR-112)
+      const right = await beginsRight(tx, (text, by) => this.#core.o.vault.isMarked(tx, tenant.orgId, text, by));
+      return right ? checked : { ...checked, ok: false, reason: CUT };
     });
     let outside: 'same' | 'changed' | 'none' | 'unreachable' = 'none';
     if (this.#anchors)
@@ -83,14 +85,6 @@ export class Trail {
       : `Checked the chain. ${chain.brokenAt ? `Entry ${chain.brokenAt} does not fit` : chain.ok ? 'It differs from the copy kept outside' : CUT}`;
     await this.#in(place, (tx) => append(tx, tenant, { type: 'audit.checked', text }));
     return { ...chain, ok, outside };
-  }
-
-  /** Its oldest entries may have been cleared, but only by ChurnGrid itself (FR-112). */
-  async #beginsRight(tx: Tx, { orgId }: Tenant): Promise<boolean> {
-    const [start] = await tx.select().from(ledgerStarts);
-    if (!start) return true;
-    const by = { version: start.keyVersion, mark: start.signature };
-    return this.#core.o.vault.isMarked(tx, orgId, beginning(start.chain, start.seq, start.hash), by);
   }
 
   /** The same entries as JSON Lines, oldest last. Written down first, because reading matters too (FR-111). */

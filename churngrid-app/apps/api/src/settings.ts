@@ -15,7 +15,7 @@ import { GoingLive, History, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Privacy } from '@churngrid/privacy';
 import { askOutside, queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, Batches, Comparing, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
+import { afterLive, Batches, Comparing, isErased, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
@@ -221,7 +221,12 @@ export function makeParts(s: Settings) {
     keys: new Keys(db),
     webhooks: new Webhooks({ db, vault, outside: hooksOutside }),
     hubspot,
-    evaluations: new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(db, tenant, asked)),
+    evaluations: new Evaluations(
+      toHubSpot,
+      hubspot,
+      (tenant, asked) => lastScore(db, tenant, asked),
+      (tx, tenant, asked) => isErased(tx, vault, tenant, asked),
+    ),
     hooksOutside,
     connections: new Connections({ db, store, vault, roles, hubspot, approvals }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),

@@ -1,16 +1,18 @@
+import { erasureName } from '@churngrid/contract';
 import { and, eq, inArray, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
-import { tell } from '@churngrid/notifications';
-import { CannotDo, type Handler, type Work } from '@churngrid/queue';
+import { over, tell } from '@churngrid/notifications';
+import { CannotDo, type Handler, job, type Work } from '@churngrid/queue';
 import { afterRows, forgetBatch } from '@churngrid/scores';
+import { goal } from '@churngrid/settings';
 import { block, forgetLooks, type Workspace } from '@churngrid/sources';
 import type { Item } from '@churngrid/storage';
 import { z } from 'zod';
 import { exported } from './export.ts';
 import { eraseDataset, eraseTable, type Kept, rowsIn, type WithKeeper } from './files.ts';
-import { batchesWith, findRecord, foundFor, learnedFrom, RECORD, type Traced, versionsOf } from './find.ts';
+import { batchesWith, findRecord, foundFor, idsNamed, learnedFrom, RECORD, type Traced, versionsOf } from './find.ts';
 import { sweep } from './old.ts';
-import { eraseKept, eraseRest } from './rows.ts';
+import { eraseKept, eraseLinks, eraseRest, type Went } from './rows.ts';
 
 const { datasets, jobs, modelVersions, recordRequests, runs } = schema;
 export const LOOK = 'find-record';
@@ -33,7 +35,6 @@ export interface Counts {
   batches: number;
   versions: { goal: string; number: number }[];
 }
-export const called = (number: number | null) => `ERA-${String(number ?? 0).padStart(3, '0')}`;
 
 async function requestOf(o: WithKeeper, work: Work): Promise<Request & { recordId: string }> {
   const { request } = Refs.parse(work.refs);
@@ -50,38 +51,69 @@ export const look = (o: WithKeeper): Handler => ({
   async run(work) {
     const { tenant } = work;
     const asked = await requestOf(o, work);
-    const wants = { goal: asked.goalId, record: asked.recordId };
-    const record = await findRecord(o, work, wants, asked.kind === 'export' ? MOST_SHOWN : 0);
-    const found = await foundFor(o, work, record);
-    if (
-      found.scores + found.single + found.actions + found.later + found.batches === 0 &&
-      !found.tables.some((t) => t.all > 0)
-    )
-      throw new CannotDo(NOBODY);
+    const wanted = {
+      show: asked.kind === 'export' ? MOST_SHOWN : 0,
+      far: (share: number) => work.progress(5 + 75 * share, 'Looking through every copy'),
+    };
+    const by = async (record: string) => {
+      const traced = await findRecord(o, work, { goal: asked.goalId, record }, wanted);
+      work.progress(80, 'Looking through what versions learned from');
+      const found = await foundFor(o, work, traced);
+      const { scores, single, actions, later, batches, tables } = found;
+      return scores + single + actions + later + batches + tables.length > 0 ? { traced, found } : undefined;
+    };
+    work.progress(5, 'Looking through every copy');
+    const its = (await by(asked.recordId)) ?? (await byName());
+    async function byName() {
+      const ids = await idsNamed(o, work, { goal: asked.goalId, name: asked.recordId });
+      const { question } = await o.db.withTenant(tenant, (tx) => goal(tx, asked.goalId));
+      if (ids.length > 1)
+        throw new CannotDo(
+          `More than one ${question.noun} has this name. Type the ID of the one you mean: ${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ' and others' : ''}.`.slice(
+            0,
+            500,
+          ),
+        );
+      const one = ids[0] && (await by(ids[0]));
+      if (!one)
+        throw new CannotDo(
+          `No ${question.noun} here has this as its ID or its name, exactly as written. There can still be rows about them in a table that writes the name in another way. Find the ID in your own system, and try again with that.`,
+        );
+      return one;
+    }
+    const { traced, found } = its;
     if (asked.kind === 'export')
-      await o.store.write(tenant, { kind: 'export', request: asked.id }, await exported(o, tenant, record, found), {
+      await o.store.write(tenant, { kind: 'export', request: asked.id }, await exported(o, tenant, traced, found), {
         replace: true,
       });
     return {
       save: async (tx) => {
-        const still = await tx
+        const [still] = await tx
           .update(recordRequests)
-          .set({ state: 'ready', found })
+          .set({ state: 'ready', recordId: traced.record, found })
           .where(and(eq(recordRequests.id, asked.id), eq(recordRequests.state, 'looking')))
           .returning({ id: recordRequests.id });
         // Somebody closed it in the meantime
-        if (!still[0]) await o.store.remove(tenant, { kind: 'export', request: asked.id });
+        if (!still) return o.store.remove(tenant, { kind: 'export', request: asked.id });
+        // Only now it is an ID and nothing else that somebody typed, so it can be written down (FR-112)
+        await append(tx, tenant, {
+          type: asked.kind === 'export' ? 'privacy.exported' : 'record.viewed',
+          text: asked.kind === 'export' ? 'A copy of everything about one record was made' : LOOKED,
+          goal: asked.goalId,
+          ref: traced.record,
+        });
       },
     };
   },
-  async stopped(tx, _tenant, _how, problem, refs) {
-    await ended(tx, refs, problem);
+  async stopped(tx, tenant, _how, problem, refs) {
+    const row = await ended(tx, refs, problem);
+    // It may have been written just before somebody closed it, and then nothing says that it is there
+    await o.store.remove(tenant as Workspace, { kind: 'export', request: row?.id ?? Refs.parse(refs).request });
   },
 });
-/** Rows of one table in a copy of everything about a record. */
-export const MOST_SHOWN = 10_000;
-const NOBODY =
-  'Nothing with this ID is in any copy, score or list here. IDs are compared exactly as the table writes them.';
+/** Different rows of one table in a copy of everything about a record. */
+const MOST_SHOWN = 10_000;
+const LOOKED = 'Everything about one record was looked up, before erasing it';
 
 async function ended(tx: Tx, refs: unknown, problem: string | null): Promise<Request | undefined> {
   const [row] = await tx
@@ -92,9 +124,41 @@ async function ended(tx: Tx, refs: unknown, problem: string | null): Promise<Req
   return row;
 }
 
+const NOTHING: Counts = {
+  ...{ rows: 0, tables: 0, copies: 0, scores: 0, runs: 0, datasets: 0, batches: 0 },
+  versions: [],
+};
+type Learned = Awaited<ReturnType<typeof markVersions>>;
+/**
+ * What the parts that are done came to, on top of what an earlier try did before it stopped. That one ended for good, so
+ * the parts begin again, but what went then does not go twice.
+ */
+export function tally(before: Counts | null, stages: Record<string, unknown>): Counts {
+  const all = structuredClone(before ?? NOTHING);
+  const its = <T>(name: string) => stages[name] as T | undefined;
+  for (const [name, value] of Object.entries(stages))
+    if (name.startsWith(TABLE)) {
+      const { rows, copies } = value as { rows: number; copies: number };
+      all.rows += rows;
+      all.tables += rows > 0 ? 1 : 0;
+      all.copies = Math.max(all.copies, copies);
+    }
+  const went = its<Went>('records');
+  all.scores += (went?.scores ?? 0) + (went?.single ?? 0);
+  all.runs += its<{ files: number }>('runs')?.files ?? 0;
+  all.batches += its<{ together: number }>('batches')?.together ?? 0;
+  const learned = its<Learned>('versions');
+  all.datasets += learned?.sets ?? 0;
+  const known = new Set(all.versions.map((v) => `${v.goal} ${v.number}`));
+  all.versions.push(...(learned?.versions ?? []).filter((v) => !known.has(`${v.goal} ${v.number}`)));
+  return all;
+}
+const TABLE = 'table ';
+
 /**
  * Takes one record out of everything (FR-153). Any part can be done again after it has stopped half way. The tables come
- * last, and the main one last of all, because they say what everything else is searched for.
+ * last, and the main one last of all, because they say what everything else is searched for. Links by name come after
+ * them, for the same reason.
  */
 export const erase = (o: WithKeeper): Handler => ({
   async run(work) {
@@ -105,12 +169,21 @@ export const erase = (o: WithKeeper): Handler => ({
     await sweep(o, tenant);
     await forgetLooks(o, tenant);
     const record = await findRecord(o, work, { goal: asked.goalId, record: asked.recordId });
-    const learned = await work.stage('versions', () => markVersions(o, work, record));
+    const stages: Record<string, unknown> = {};
+    const part: Work['stage'] = async (name, run, save) => {
+      const value = await work.stage(name, run, save);
+      stages[name] = value;
+      return value;
+    };
     // Before anything goes, so that nothing that arrives in the meantime is kept
-    const went = await work.stage(
+    await part('block', async () => {
+      await o.db.withTenant(tenant, (tx) => block(tx, o.vault, tenant, asked.id, record.gone));
+      return {};
+    });
+    await part('versions', () => markVersions(o, work, record));
+    await part(
       'records',
       async () => {
-        await o.db.withTenant(tenant, (tx) => block(tx, o.vault, tenant, asked.id, record.gone));
         await forgetExports(o, tenant, asked.id, record);
         return { ...(await o.keeper.withTenant(tenant, (tx) => eraseKept(tx, record))) };
       },
@@ -120,25 +193,22 @@ export const erase = (o: WithKeeper): Handler => ({
     work.progress(10, 'Erasing it from what versions learned from');
     await eraseDatasets(o, work, record);
     work.progress(20, 'Erasing it from the scoring runs');
-    const { together } = await work.stage('batches', async () => {
+    await part('batches', async () => {
       const its = await batchesWith(o, work, record);
       for (const id of its) await forgetBatch(o, tenant, id);
       return { together: its.length };
     });
-    const { files } = await work.stage('runs', () => eraseRuns(o, work, record));
+    await part('runs', () => eraseRuns(o, work, record));
     const tables = [...record.tables];
-    const done = { rows: 0, copies: 0, tables: 0 };
     for (const [i, [table, meant]] of tables.entries()) {
       work.progress(40 + (55 * i) / tables.length, 'Writing the copies again');
-      const { rows, copies } = await work.stage(table, () => eraseTable(o, work, asked.id, table, meant));
-      done.rows += rows;
-      if (rows > 0) done.tables++;
-      done.copies = Math.max(done.copies, copies);
+      await part(`${TABLE}${table}`, () => eraseTable(o, work, asked.id, table, meant));
     }
-    const counts: Counts = {
-      ...{ rows: done.rows, tables: done.tables, copies: done.copies, scores: went.scores + went.single },
-      ...{ runs: files, datasets: learned.sets, batches: together, versions: learned.versions },
-    };
+    await part('links', async () => {
+      await o.keeper.withTenant(tenant, (tx) => eraseLinks(tx, record));
+      return {};
+    });
+    const counts = tally(asked.counts as Counts | null, stages);
     return {
       save: async (tx) => {
         await tx
@@ -146,10 +216,20 @@ export const erase = (o: WithKeeper): Handler => ({
           .set({ state: 'done', recordId: null, found: null, problem: null, counts, endedAt: sql`now()` })
           .where(eq(recordRequests.id, asked.id));
         await afterRows(tx, tenant, [...record.tables.keys()]);
-        for (const id of learned.ids) await tell(tx, tenant, { kind: 'model.replace', ref: id });
+        await over(tx, asked.id, 'erasure.failed');
+        await tell(tx, tenant, { kind: 'erasure.done', ref: asked.id });
+        for (const { goal, number } of counts.versions) {
+          const [live] = await tx
+            .select({ id: modelVersions.id })
+            .from(modelVersions)
+            .where(
+              and(eq(modelVersions.goalId, goal), eq(modelVersions.number, number), eq(modelVersions.stage, 'live')),
+            );
+          if (live) await tell(tx, tenant, { kind: 'model.replace', ref: live.id });
+        }
         await append(tx, tenant, {
           type: 'privacy.erased',
-          text: `${called(asked.number)}: one record erased, ${counts.rows.toLocaleString('en-GB')} rows and ${counts.scores.toLocaleString('en-GB')} scores`,
+          text: `${erasureName(asked.number)}: one record erased, ${counts.rows.toLocaleString('en-GB')} rows and ${counts.scores.toLocaleString('en-GB')} scores`,
           goal: asked.goalId,
           // It points to nobody any more (FR-155)
           ref: asked.recordId,
@@ -160,28 +240,44 @@ export const erase = (o: WithKeeper): Handler => ({
   },
   async stopped(tx, tenant, _how, problem, refs) {
     const row = await ended(tx, refs, problem);
-    if (row)
-      await append(tx, tenant, {
-        type: 'privacy.erased',
-        text: `${called(row.number)} did not finish. Start it again from Privacy`,
-        goal: row.goalId,
-      });
+    if (!row) return;
+    const done = row.jobId ? await job(tx, row.jobId) : undefined;
+    const counts = tally(row.counts as Counts | null, (done?.stages ?? {}) as Record<string, unknown>);
+    await tx.update(recordRequests).set({ counts }).where(eq(recordRequests.id, row.id));
+    await tell(tx, tenant as Workspace, { kind: 'erasure.failed', ref: row.id });
+    await append(tx, tenant, {
+      type: 'privacy.erased',
+      text: `${erasureName(row.number)} did not finish. Start it again from Privacy`,
+      goal: row.goalId,
+    });
   },
 });
 
-/** Whoever held one of these has died, and may not save anything any more should they come back. */
-const alone = (o: WithKeeper, { id, tenant }: Work) =>
-  o.db.withTenant(tenant, (tx) =>
-    tx
+/**
+ * Whoever held one of these has died, and may not save anything any more should they come back. A copy that stopped
+ * between two tables has rows in files that no list of copies has yet, so it begins again, without the record.
+ */
+async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> {
+  const begun = await o.db.withTenant(tenant, async (tx) => {
+    await tx
       .update(jobs)
       .set({ status: 'waiting', lease: null, leaseUntil: null })
-      .where(and(eq(jobs.status, 'running'), ne(jobs.id, id))),
-  );
+      .where(and(eq(jobs.status, 'running'), ne(jobs.id, id)));
+    return tx
+      .select({ id: jobs.id, snapshot: sql<string | null>`${jobs.stages} -> 'start' ->> 'snapshot'` })
+      .from(jobs)
+      .where(and(eq(jobs.kind, 'copy'), eq(jobs.status, 'waiting'), sql`${jobs.stages} ? 'start'`));
+  });
+  for (const { id, snapshot } of begun) {
+    if (snapshot) await o.store.removeCopy(tenant, snapshot);
+    await o.db.withTenant(tenant, (tx) => tx.update(jobs).set({ stages: {} }).where(eq(jobs.id, id)));
+  }
+}
 
 async function eraseDatasets(o: WithKeeper, work: Work, record: Traced): Promise<void> {
   for (const [goal, ids] of record.ids)
     for (const { dataset, result } of await versionsOf(o, work.tenant, goal))
-      await work.stage(dataset, async () => {
+      await work.stage(`dataset ${dataset}`, async () => {
         const before = result as { rows: number; fingerprint: string };
         const { erased, ...now } = await eraseDataset(o, work, dataset, ids);
         if (now.fingerprint !== before.fingerprint)
@@ -195,7 +291,7 @@ async function eraseDatasets(o: WithKeeper, work: Work, record: Traced): Promise
       });
 }
 
-/** Marks every version that learned from it, while its dataset still says so (FR-154). Gives the live ones too. */
+/** Marks every version that learned from it, while its dataset still says so (FR-154). */
 async function markVersions(o: WithKeeper, work: Work, record: Traced) {
   const learned = await learnedFrom(o, work, record);
   const ids = learned.map((v) => v.id);
@@ -208,7 +304,6 @@ async function markVersions(o: WithKeeper, work: Work, record: Traced) {
         .where(and(inArray(modelVersions.id, ids), isNull(modelVersions.replaceBy))),
     );
   return {
-    ids: learned.filter((v) => v.stage === 'live').map((v) => v.id),
     sets: new Set(learned.map((v) => v.dataset)).size,
     versions: learned.map(({ goalId, number }) => ({ goal: goalId, number })),
   };

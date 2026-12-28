@@ -1,6 +1,7 @@
 import { Button, Dialog, Field, Message, Progress, TextField, useToast } from '@churngrid/ui';
 import { Download } from '@churngrid/ui/icons';
-import { type ReactNode, useRef } from 'react';
+import Link from 'next/link';
+import { useRef } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, save, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { useHere } from '../../../../lib/inside.tsx';
@@ -20,15 +21,16 @@ export interface RequestPage {
   noun: string;
   record: string | null;
   found: Found | null;
-  counts: { rows: number; versions: { goal: string; number: number }[] } | null;
+  counts: { rows: number; scores: number; versions: { goal: string; number: number }[] } | null;
   problem: string | null;
   person: string;
   at: string;
+  ended: string | null;
   progress: { percent: number; doing: string | null } | null;
 }
 interface Found {
   name: string | null;
-  tables: { table: string; name: string; rows: number; all: number }[];
+  tables: { table: string; name: string; rows: number; all: number; by: string[] }[];
   scores: number;
   single: number;
   actions: number;
@@ -54,13 +56,12 @@ const some = (parts: [number, string, string?][]) =>
 export function Request(props: {
   id: string;
   kind: RequestPage['kind'];
-  record: string;
   noun: string;
   guard: Guard;
   onClose: () => void;
   onConfirmed: () => Promise<void>;
 }) {
-  const { id, kind, record, noun, guard, onClose, onConfirmed } = props;
+  const { id, kind, noun, guard, onClose, onConfirmed } = props;
   const at = `${useAt()}/privacy`;
   const { me } = useHere();
   const say = useToast();
@@ -87,6 +88,8 @@ export function Request(props: {
 
   const found = page?.state === 'ready' ? page.found : null;
   const failed = problem || (page?.state === 'failed' ? page.problem : '');
+  // The ID, once it is found, also for somebody who typed a name
+  const record = page?.record ?? '';
   const who = found?.name && found.name !== record ? `${found.name}, ${record}` : record;
   const erasing = kind === 'erasure';
   return (
@@ -114,14 +117,17 @@ export function Request(props: {
       }
     >
       <div className="stack">
+        <div role="status" className={found || failed ? 'sr' : undefined}>
+          {found
+            ? `The search is finished. Read what ${erasing ? 'would be erased' : 'is held'}.`
+            : !failed && (page?.progress?.doing ?? 'Waits until other work here has finished')}
+        </div>
         {failed && <Message tone="bad">{failed}</Message>}
         {message && <Message tone="bad">{message}</Message>}
         {!found && !failed && (
-          <div aria-live="polite">
+          <div>
             <Progress percent={page?.progress?.percent ?? 0} label="How far the search is" />
-            <p className="hint">
-              Looks through every copy, score and version. This can take a few minutes when there are many copies.
-            </p>
+            <p className="hint">This can take a few minutes when there are many copies.</p>
           </div>
         )}
         {found && (erasing ? <WhatGoes {...{ found, noun }} /> : <WhatIsHeld found={found} />)}
@@ -145,71 +151,93 @@ export function Request(props: {
   );
 }
 
-const rowsIn = ({ tables }: Found) => all.format(tables.map((t) => `${many(t.all, 'row')} in ${t.name}`));
-const kept = (f: Found): ReactNode =>
-  some([
-    [f.scores, 'score'],
-    [f.single, 'single score'],
-    [f.actions, 'action'],
-  ]);
+/** With the column that says so, because a join that nobody meant can bring in rows of others. */
+const rowsIn = ({ tables }: Found) =>
+  all.format(tables.map((t) => `${many(t.all, 'row')} in ${t.name} (by ${all.format(t.by)})`));
 
 function WhatIsHeld({ found }: { found: Found }) {
+  const scores = some([
+    [found.scores, 'score'],
+    [found.single, 'single score'],
+  ]);
   return (
     <>
-      <ul className="list">
+      <ul>
         {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies.</li>}
-        {kept(found) && <li>{kept(found)}, with the reasons.</li>}
+        {scores && <li>{scores}, with the reasons.</li>}
+        {found.actions > 0 && <li>{many(found.actions, 'action')}.</li>}
         {found.later > 0 && <li>What another system sent since the last copy.</li>}
         {found.versions.length > 0 && <li>Which versions learned from it.</li>}
       </ul>
       <p className="hint">
         One file in a format that people and programs can read (JSON). It holds personal data, so think about where you
-        keep it. The copy here goes once you close this.
+        keep it. The copy here is deleted once you close this.
       </p>
     </>
   );
 }
 
 function WhatGoes({ found, noun }: { found: Found; noun: string }) {
-  const learned = all.format(
-    found.versions.map((v) => `version ${v.number}${v.stage === 'live' ? ' (live)' : ''}`),
-  );
+  const { workspace } = useHere();
+  const learned = all.format(found.versions.map((v) => `version ${v.number}${v.stage === 'live' ? ' (live)' : ''}`));
+  const [first, ...more] = found.similar;
+  const rest = some([
+    [found.scores, 'score'],
+    [found.single, 'single score'],
+    [found.actions, 'action'],
+  ]);
   return (
     <>
-      {found.similar.length > 0 && (
-        <Message tone="warn" title="Check these first.">
-          {all.format(found.similar.slice(0, 3).map((s) => `“${s.name}” in ${s.table}`))}
-          {found.similar.length > 3 && ` and ${many(found.similar.length - 3, 'more name', 'more names')}`} may be the
-          same {noun}. Nobody has approved that, so those rows stay. Approve the names in the data map before you go on,
-          if they are.
+      {first && (
+        <Message tone="warn" title="Some rows may stay behind.">
+          “{first.name}” in {first.table} ({many(first.rows, 'row')}) may be this {noun}, but nobody has approved that
+          match{more.length > 0 && `, and ${many(more.length, 'more name waits', 'more names wait')} too`}. If it is,
+          close this, approve and save the name in the <Link href={`/w/${workspace.id}/map`}>data map</Link>, and start
+          again.
         </Message>
       )}
-      <ul className="list">
-        {found.tables.length > 0 && (
+      <div>
+        <strong>Will be erased</strong>
+        <ul>
+          {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies. A later copy leaves them out.</li>}
+          {rest && <li>{rest}.</li>}
+          {found.later > 0 && <li>What another system sent since the last copy.</li>}
+          {found.batches > 0 && (
+            <li>
+              {many(found.batches, 'file or batch', 'files or batches')} scored in the last week, with the results of
+              everybody else in {found.batches === 1 ? 'it' : 'them'}.
+            </li>
+          )}
+          <li>The name and the ID, wherever people wrote them in notes and reasons.</li>
+        </ul>
+      </div>
+      <div>
+        <strong>Stays</strong>
+        <ul>
           <li>
-            {rowsIn(found)} go from every copy. Delete them in your own system too. If they come with a later copy, they
-            are left out.
+            {found.versions.length === 0
+              ? 'Every version. None learned from it.'
+              : `What was learned from it, by ${learned}. A version keeps patterns and not rows, but it still has to be replaced within 30 days. After that it cannot be put live.`}
           </li>
-        )}
-        {kept(found) && <li>{kept(found)} go.</li>}
-        {found.later > 0 && <li>What another system sent since the last copy goes.</li>}
-        {found.batches > 0 && (
           <li>
-            {many(found.batches, 'file or batch', 'files or batches')} of the last week that it is in{' '}
-            {found.batches === 1 ? 'goes' : 'go'} whole.
+            The ID in the audit trail, and nothing else about this {noun}. If your IDs are names or email addresses,
+            they stay readable there.
           </li>
-        )}
-        <li>
-          {found.versions.length === 0
-            ? 'No version learned from it.'
-            : `Learned from it: ${learned}. A version keeps patterns and not rows, but it still has to be replaced within 30 days. After that it cannot be put live.`}
-        </li>
-        <li>The audit trail keeps the ID, which points to nobody any more.</li>
-      </ul>
+        </ul>
+      </div>
+      <StillToDo />
       <p className="hint">
-        Nothing else runs in this workspace while it is being erased, which can take a few minutes. Nobody can stop it
-        once it has begun.
+        Nothing else runs in this workspace meanwhile, which can take a few minutes. Nobody can stop it once it has
+        begun.
       </p>
     </>
   );
 }
+
+/** What ChurnGrid cannot reach. Said before, and again in the list, for whoever answers the letter. */
+export const StillToDo = () => (
+  <p>
+    <strong>Still for you to do.</strong> Delete it in your own system, in HubSpot if you use it, and in files and
+    emails that people kept. Backups of ChurnGrid have it until they expire, normally after 35 days.
+  </p>
+);

@@ -56,7 +56,7 @@ class Files:
             }
             for name in names
         ]
-        asked = {"tell": [], "show": 0, "key": None, **{k: v for k, v in more.items() if k != "rows"}}
+        asked = {"tell": [], "notes": [], "show": 0, "key": None, **{k: v for k, v in more.items() if k != "rows"}}
         said = run({"do": "erase", "files": files, "meant": meant, **asked}, lambda _: None)
         # What crosses is JSON, and exactly what the contract allows
         assert EraseResult.model_validate(json.loads(json.dumps(said)))
@@ -65,13 +65,13 @@ class Files:
                 self.sizes[name] = found["written"]["size"]
         return said
 
-    def trace(self, record: str, known: list[dict] | None = None) -> dict[str, Any]:
+    def trace(self, *records: str, known: list[dict] | None = None) -> dict[str, Any]:
         said = run(
             {
                 "do": "trace",
                 "parts": [self.pass_to(name) for name in self.sizes],
                 "id": "client_id",
-                "record": record,
+                "records": list(records),
                 "columns": ["account", "company", "not here"],
                 "known": known or [],
             },
@@ -100,9 +100,17 @@ def test_finds_what_a_record_is_known_by(storage) -> None:  # noqa: F811
 
 def test_says_what_another_record_has_too(storage) -> None:  # noqa: F811
     known = [meant("client_id", "HB-77", tidy=("hb77",)), meant("account", "5003", tidy=("5003",))]
-    found = Files(storage, a=CLIENTS).trace("HB-77", known)
+    found = Files(storage, a=CLIENTS).trace("HB-77", known=known)
     # Nobody else is written HB-77, but one other means the same once it is tidied
     assert found["shared"] == {"client_id": ([], ["hb77"]), "account": (["5003"], ["5003"])}
+
+
+def test_finds_what_several_records_are_known_by(storage) -> None:  # noqa: F811
+    found = Files(storage, a=CLIENTS).trace("HB-1042", "HB-1043", known=[meant("client_id", "HB-1042", "HB-1043")])
+    assert found["rows"] == 2
+    assert found["own"]["account"][0] == ["5001", "5002"]
+    # One of them is nobody else to the other
+    assert found["shared"]["client_id"] == ([], [])
 
 
 def test_only_the_rows_of_the_record_go(storage) -> None:  # noqa: F811
@@ -126,6 +134,23 @@ def test_only_looking_changes_nothing(storage) -> None:  # noqa: F811
     assert (said["files"][0]["erased"], said["files"][0]["written"]) == (1, None)
     assert [s["row"]["company"] for s in said["shown"]] == ["Harbour IT Ltd"]
     assert files.files["/a"] == before
+
+
+def test_each_different_row_is_shown_once_and_says_when_there_are_more(storage) -> None:  # noqa: F811
+    mine = pa.table({"who": ["HB-1042"] * 4, "hours": [1.0, 1.0, 2.0, 3.0]})
+    files = Files(storage, old=mine.slice(0, 2), new=mine)
+    who = [meant("who", "HB-1042")]
+    every = files.erase(["old", "new"], who, look=True, show=5)
+    assert ([s["row"]["hours"] for s in every["shown"]], every["cut"]) == ([1.0, 2.0, 3.0], False)
+    some = files.erase(["old", "new"], who, look=True, show=2)
+    assert (len(some["shown"]), some["cut"]) == (2, True)
+
+
+def test_a_note_comes_back_as_the_fingerprint_its_answer_is_kept_under(storage) -> None:  # noqa: F811
+    notes = pa.table({"who": ["HB-1042", "HB-1042", "HB-1043"], "note": ["\u00a0Zoë rang, again\r\n", None, "Somebody else"]})
+    said = Files(storage, a=notes).erase(["a"], [meant("who", "HB-1042")], look=True, notes=["note", "not here"])
+    # The same as in the test of `packages/enrich`
+    assert said["notes"] == ["4e0a6b65701f9dfc"]
 
 
 def test_a_second_try_says_what_the_first_one_wrote(storage) -> None:  # noqa: F811

@@ -72,7 +72,12 @@ beforeAll(async () => {
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
     enrich: new Enrich({ ...parts, outside: {} as Outside }),
     hubspot,
-    evaluations: new Evaluations(toHubSpot, hubspot, async () => ({ problem: 'Nothing is scored here.' })),
+    evaluations: new Evaluations(
+      toHubSpot,
+      hubspot,
+      async () => ({ problem: 'Nothing is scored here.' }),
+      async () => false,
+    ),
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
     history: new History(parts.db),

@@ -320,6 +320,14 @@ class TellItem(RootModel[str]):
     root: Annotated[str, Field(max_length=80, min_length=1)]
 
 
+class Note(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class Note1(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[0-9a-f]{16}$")]
+
+
 class Fact(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1353,6 +1361,10 @@ class ToldColumn(Message):
     values: Annotated[list[str], Field(max_length=20000)]
 
 
+class Record2(RootModel[str]):
+    root: Annotated[str, Field(max_length=4000, min_length=1)]
+
+
 class Column5(RootModel[str]):
     root: Annotated[str, Field(max_length=80, min_length=1)]
 
@@ -1364,7 +1376,7 @@ class TraceRequest(Message):
     do: Literal["trace"]
     parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
     id: Annotated[str, Field(max_length=80, min_length=1)]
-    record: Annotated[str, Field(max_length=4000, min_length=1)]
+    records: Annotated[list[Record2], Field(max_length=20000, min_length=1)]
     columns: Annotated[list[Column5], Field(max_length=200)]
     known: Annotated[list[Meant], Field(max_length=200)]
 
@@ -1755,6 +1767,7 @@ class EraseRequest(Message):
     key: Annotated[str | None, Field(max_length=200)]
     meant: Annotated[list[Meant], Field(max_length=200)]
     tell: Annotated[list[TellItem], Field(max_length=200)]
+    notes: Annotated[list[Note], Field(max_length=200)]
     show: Annotated[int, Field(ge=0, le=10000)]
 
 
@@ -1764,7 +1777,9 @@ class EraseResult(Message):
     )
     files: Annotated[list[ErasedFile], Field(max_length=256)]
     told: Annotated[list[ToldColumn], Field(max_length=200)]
+    notes: Annotated[list[Note1], Field(max_length=200000)]
     shown: Annotated[list[ShownRow], Field(max_length=10000)]
+    cut: bool
 
 
 class FactsPreview(Message):
