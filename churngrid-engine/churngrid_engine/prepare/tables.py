@@ -92,12 +92,76 @@ class Stored:
 
     def read(self, columns: Sequence[str] | None, make: Make, newest: bool) -> list[pl.DataFrame]:
         copies = self.copies[-1:] if newest else self.copies
+        if not copies:
+            return []
         wanted = {_place(part): part for parts in copies for part in parts}
         last = {_place(part) for part in copies[-1]}
         with ThreadPoolExecutor(AT_ONCE) as pool:
             made = pool.map(lambda place: make(_part(wanted[place], columns), place in last), wanted)
             found = dict(zip(wanted, made, strict=True))
         return [pl.concat([found[_place(part)] for part in parts], how="vertical") for parts in copies]
+
+
+@dataclass(frozen=True)
+class Changed:
+    """Copies with what other systems sent since the newest one, which it stands over."""
+
+    copies: Stored
+    # The column with the ID of a record, and by that ID the values that were sent
+    key: str
+    rows: Mapping[str, Mapping[str, object]]
+    types: Mapping[str, str]
+
+    def read(self, columns: Sequence[str] | None, make: Make, newest: bool) -> list[pl.DataFrame]:
+        *before, now = self.copies.copies
+        older = Stored([] if newest else before).read(columns, lambda piece, _: make(piece, False), False)
+        wanted = None if columns is None else list(dict.fromkeys([*columns, self.key]))
+        # As it was kept. What was sent goes in before anybody asks for a column as something else
+        [frame] = Stored([now]).read(wanted, lambda piece, _: piece, True)
+        return [*older, make(self.over(frame), True)]
+
+    def over(self, frame: pl.DataFrame) -> pl.DataFrame:
+        held, place = _by_place(frame)
+        own = place[self.key]
+        ids = held.select(as_kind(own, held.schema[own], "text").alias("k"))["k"]
+        there = set(ids.to_list())
+        new = [record for record in self.rows if record not in there]
+        held = pl.concat([held, pl.DataFrame({own: new}).select(_as(own, held.schema[own]))], how="diagonal")
+        sent = pl.DataFrame({"k": list(self.rows)}, {"k": pl.String}).with_columns(
+            made
+            for column, at in place.items()
+            if at != own
+            for made in (
+                self._values(column, held.schema[at]).alias(f"v{at}"),
+                pl.Series(f"h{at}", [column in row for row in self.rows.values()]),
+            )
+        )
+        ids = pl.concat([ids, pl.Series("k", new, pl.String)])
+        found = held.with_columns(ids).join(sent, on="k", how="left", maintain_order="left")
+        return found.select(
+            (pl.col(at) if at == own else pl.when(f"h{at}").then(f"v{at}").otherwise(at)).alias(column)
+            for column, at in place.items()
+        )
+
+    def _values(self, column: str, held: pl.DataType) -> pl.Series:
+        """One column of what was sent, as the copy keeps it. What does not fit is unknown."""
+        kind = self.types.get(column, "")
+        fits = {"number": float, "yes_no": bool}.get(kind, str)
+        # A column can have become another type since
+        rows = [
+            {"c": value if isinstance(value := row.get(column), fits) else None} for row in self.rows.values()
+        ]
+        given = frame_of(rows, {"c": kind})
+        return given.select(_as("c", held))["c"]
+
+
+def _as(column: str, held: pl.DataType) -> pl.Expr:
+    """Text as days have to be read, and all else is what it says."""
+    return (
+        pl.col(column).str.to_date("%Y-%m-%d", strict=False)
+        if held.is_temporal()
+        else pl.col(column).cast(held, strict=False)
+    )
 
 
 def _place(given: FilePass) -> tuple[str | None, str | None, str]:
@@ -187,13 +251,11 @@ def held(
 
 
 def stored(given: TableCopies) -> Table:
-    return Table(
-        given.table,
-        given.name,
-        {column.name: column.type for column in given.columns},
-        [copy.taken for copy in given.copies],
-        Stored([copy.parts for copy in given.copies]),
-    )
+    types = {column.name: column.type for column in given.columns}
+    copies: Copies = Stored([copy.parts for copy in given.copies])
+    if later := given.later:
+        copies = Changed(copies, later.key, {row.record: row.values for row in later.rows}, types)
+    return Table(given.table, given.name, types, [copy.taken for copy in given.copies], copies)
 
 
 def frame_of(rows: Sequence[Mapping[str, object]], types: Mapping[str, str]) -> pl.DataFrame:
