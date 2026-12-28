@@ -1239,11 +1239,13 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
   4. lists the versions that learned from it;
   5. records the request with a reference and counts, and no name.
 
-  Rows count as the record's when a saved data map joins them to it, directly or by way of another table, and never by a value that another record has too. Drafts do not count. For a name, the last saved decision counts: a spelling that was later given to somebody else has rows of somebody else. If a data map is saved between the search and the confirmation, the search has to be made again.
+  Rows count as the record's when a saved data map joins them to it, directly or by way of another table, and never by a value that another record has too. Each table counts as the newest data map says that joins it: one that was dropped since then still does, and a wrong join that somebody put right does not. Drafts do not count, nor does a data map that was saved after the confirmation. For a name, the last saved decision counts: a spelling that was later given to somebody else, or taken back, is not the record's. If a data map is saved between the search and the confirmation, the search has to be made again.
 
   Before anyone confirms, ChurnGrid lists rows under a similar name that nobody has approved, because those stay unless they are matched first.
 
-  The order matters: the blocked list first, then what versions learned from, scores, runs and other files, then the copies with the main table last, and the links by name last of all. So a try that begins again still finds everything that is left. A copy that was half made begins again.
+  The order matters: the blocked list first, then what versions learned from, scores, runs and other files, then the copies, each table after those that were found by way of it, with its links by name. So a try that begins again still finds everything that is left. A copy that was half made begins again.
+
+  When a name belongs to several records, the page lists their IDs, and somebody has to choose one.
 
   Afterwards, scoring the same ID is refused with the words that it was erased here. That tells whoever may score here that there was an erasure, and is meant to: otherwise the record would come back by hand.
 
