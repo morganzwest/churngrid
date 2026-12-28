@@ -13,7 +13,7 @@ from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, RECORD, Facts, Hist
 
 from .at import At
 from .months import month_of
-from .records import Asked, Ready, Sent, day_number, day_of_number, gather, number_of, reach
+from .records import Asked, Ready, Sent, day_number, day_of_number, gather, notes_of, number_of, reach
 from .rows import Own, rows_today
 from .sending import RecordRefusedError, sent
 from .steps import CLEANING
@@ -180,7 +180,7 @@ def facts_of_one(
 ) -> tuple[Facts, list[Warning]]:
     """One record that brings its own rows (FR-80, FR-119). `learned` is the facts of the model, which say
     since when each is known."""
-    asked = Asked(as_of, data_map, recipe, {}, {}, one.companies or ())
+    asked = Asked(as_of, data_map, recipe, {}, {}, one.companies or (), notes_of(one.jev))
     given, warnings = sent(data_map, asked.joins, tables, one, as_of)
     steps, known = {step.id: step for step in recipe.steps}, {fact.key: fact for fact in learned}
     first = {

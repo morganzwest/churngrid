@@ -87,7 +87,7 @@ def _shown(given: ShowRequest) -> dict[str, Any]:
     title = kind.title(step, asked)[:300]
     about = {"step": step.model_dump(), "title": title, "why": why[:1000], "count": count}
     out: dict[str, Any] = {"step": about, **kind.show(step, seen)}
-    if step.kind != "jev" and (facts := kind.facts(step, alone)):
+    if facts := kind.facts(step, alone):
         ready = gather(alone)
         made = prepare(ready, everyone(ready).sort(RECORD).head(FEW))
         made = Facts(tuple(facts), made.rows)

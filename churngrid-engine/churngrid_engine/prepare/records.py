@@ -8,14 +8,14 @@ from typing import Any
 
 import numpy as np
 import polars as pl
-from churngrid_contract.models import CompanyAnswer, DataMap, Fact, Join, Link, Prepared, Recipe
+from churngrid_contract.models import CompanyAnswer, DataMap, Fact, JevAnswers, Join, Link, Prepared, Recipe
 from churngrid_service.errors import CannotDoError
 
 from churngrid_engine.facts import RECORD
 
 from . import windows
 from .matching import LONGEST_ID, VALUE, Match, is_id, match_ids, match_names
-from .steps import STEPS, Step, is_on
+from .steps import STEPS, Step
 from .steps.dedupe import one_for_each
 from .steps.spellings import spelt
 from .tables import Kind, Table, Want, called, stored
@@ -23,6 +23,10 @@ from .windows import Days
 from .wording import label
 
 ROW = "row"
+
+
+def notes_of(given: Sequence[JevAnswers] | None) -> dict[str, dict[str, int]]:
+    return {step.step: step.answers for step in given or ()}
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,8 @@ class Asked:
     tables: Mapping[str, Table]
     names: Mapping[str, Sequence[Link]]
     companies: Sequence[CompanyAnswer] = ()
+    # What Jev said about each note, by its hash, for each step that asks
+    notes: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
 
     @staticmethod
     def of(given: Prepared) -> "Asked":
@@ -45,6 +51,7 @@ class Asked:
             {table.table: stored(table) for table in given.tables},
             {names.table: names.links for names in given.names},
             given.companies or (),
+            notes_of(given.jev),
         )
 
     @cached_property
@@ -69,13 +76,13 @@ class Asked:
         return self.tables[table].name if table in self.tables else "A table that is gone"
 
     def has(self, kind: str) -> bool:
-        return any(step.kind == kind and is_on(step) for step in self.recipe.steps)
+        return any(step.kind == kind and step.on for step in self.recipe.steps)
 
     @cached_property
     def joins(self) -> dict[str, Join]:
         """Tables that the recipe joins and that can be used. Without a date, only one row for each record can
         (FR-113)."""
-        joined = {step.table for step in self.recipe.steps if step.kind == "join" and is_on(step)}
+        joined = {step.table for step in self.recipe.steps if step.kind == "join" and step.on}
         if self.map.main in joined:
             raise CannotDoError("The main table cannot be joined to itself. Change the data map.")
         return {j.table: j for j in self.map.joins if j.on and j.table in joined and self.usable(j)}
@@ -101,7 +108,7 @@ class Asked:
         return [
             (step, fact)
             for step in self.recipe.steps
-            if is_on(step)
+            if step.on
             for fact in STEPS[step.kind].facts(step, self)
         ]
 
@@ -352,11 +359,13 @@ def _known(asked: Asked, fact: Fact, main: Main, joined: Mapping[str, Joined]) -
     first, until = table.span.now
     if back := reach(step):
         known = first + back
-    elif step.kind == "mean":
-        blank = np.isnan(table.numbers("number", step.column))
+    elif step.kind in ("mean", "jev"):
+        kind = "text" if step.kind == "jev" else "number"
+        blank = table.rows[called(kind, step.column)].is_null().to_numpy()
         recent = windows.day_of(table.keys) >= until - QUIET
         if min(recent.sum(), (~recent).sum()) >= _ENOUGH:
-            # Such as the hours of a ticket, which are there once it is closed. The past has them too early
+            # Such as the hours of a ticket or its last note, which are there once it is closed. The past has
+            # them too early
             known = table.span.taken if blank[recent].mean() - blank[~recent].mean() > _FILLED_LATER else None
     if known is None or known <= min(until, day_number(asked.main.taken[-1]) - _LONG_AGO):
         return fact
@@ -435,7 +444,7 @@ def main_of(asked: Asked, raw: Sequence[pl.DataFrame]) -> Main:
     # Only with repeats does it matter which row is the most complete, and that means reading every column
     blanks = asked.main.blanks() if dedupe and any(repeated) else None
     start = called("day", asked.map.start) if asked.map.start else None
-    fixes = [step for step in asked.recipe.steps if step.kind == "spellings" and is_on(step)]
+    fixes = [step for step in asked.recipe.steps if step.kind == "spellings" and step.on]
     made = []
     for i, frame in enumerate(frames):
         if repeated[i]:

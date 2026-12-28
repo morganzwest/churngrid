@@ -1,18 +1,16 @@
 """Every kind of step in a recipe, one file for each."""
 
-from churngrid_service.errors import CannotDoError
-
 from .blanks import Blanks
 from .companies import Companies
 from .count import Count
 from .dates import Dates
 from .dedupe import Dedupe
+from .jev import Jev
 from .join import Joining
 from .kind import Step, StepKind
 from .late import Late
 from .lookup import Lookup
 from .mean import Mean
-from .outside import NotYet
 from .ratio import Ratio
 from .renewal import Renewal
 from .since import Since
@@ -38,8 +36,7 @@ STEPS: dict[str, StepKind] = {
     "mean": Mean(),
     "lookup": Lookup(),
     "companies": Companies(),
-    # Its facts will come from answers that the app adds. Until then it cannot be switched on
-    "jev": NotYet(),
+    "jev": Jev(),
 }
 
 
@@ -47,10 +44,4 @@ STEPS: dict[str, StepKind] = {
 CLEANING = frozenset({"dedupe", "tidy_ids", "spellings"})
 
 
-def is_on(step: Step) -> bool:
-    if step.on and isinstance(STEPS[step.kind], NotYet):
-        raise CannotDoError("Jev is not available yet. Switch its steps off in the recipe.")
-    return step.on
-
-
-__all__ = ["CLEANING", "STEPS", "Step", "StepKind", "is_on"]
+__all__ = ["CLEANING", "STEPS", "Step", "StepKind"]
