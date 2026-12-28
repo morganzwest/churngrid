@@ -607,7 +607,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 ### 9.3 Everyone
 
-- **FR-89** A scoring run covers all active records: after each sync, on a schedule, when a version goes live, or by hand. Each run keeps its version, its data date, counts by band and every score with its reasons.
+- **FR-89** A scoring run covers all active records: after each sync, once a day if no sync has led to one, when a version goes live, or by hand. Each run keeps its version, its data date, counts by band and every score with its reasons.
 - **FR-90** Clients are ranked by value at risk, not by chance alone. A record with no money mapped is ranked by chance, below those with one.
 - **FR-91** A file of records can be checked, scored and copied back with chance, band, main reasons and version added. Rows with errors are listed with their reason, and the rest are scored.
 - **FR-92** Changes since the last run are shown in points, only between runs of the same version. When the version changed, the page says so instead of showing a misleading jump.
@@ -863,7 +863,8 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `model_versions` | Number, method, stage, results, bundle address and fingerprint, dataset, engine version |
 | `data_checks` | What was last found when the data was checked for a question |
 | `promotions` | Each request, approval, refusal, go-live and rollback, with reasons |
-| `runs`, `scores` | Scoring runs, and one row for each record with chance, band, value and reasons. Split by month |
+| `runs` | Scoring runs: version, data date, counts by band, value at risk, what each fact is called, and which files belong to it |
+| `scores` | One row for each record in each run, with chance, band, value and its strongest reasons. Split by month. Every reason is in the file of the run |
 | `single_scores` | Scores asked for one at a time, with route and time taken. Split by month |
 | `actions` | Follow-ups and what happened |
 | `digests`, `digest_people`, `digest_sends` | Weekly digest settings, which person gets which manager's list, and what was sent to whom. No contents |
@@ -890,6 +891,8 @@ org/{org_id}/ws/{workspace_id}/snapshots/{snapshot_id}/{table}/part-{000..255}.p
 org/{org_id}/ws/{workspace_id}/datasets/{dataset_id}/rows.parquet
 org/{org_id}/ws/{workspace_id}/models/{model_version_id}/{manifest,model}.json
 org/{org_id}/ws/{workspace_id}/models/{model_version_id}/within-{30,60,90,180}.json
+org/{org_id}/ws/{workspace_id}/runs/{run_id}/scores.parquet              every reason of every record
+org/{org_id}/ws/{workspace_id}/runs/{run_id}/rows-{table_id}.parquet      each record's own rows, of the newest run only
 org/{org_id}/ws/{workspace_id}/reports/{report_id}/{report.json,report.pdf}
 org/{org_id}/ws/{workspace_id}/uploads/{upload_id}       deleted after 24 hours
 ```
@@ -1001,6 +1004,8 @@ Errors all have one shape (RFC 9457, `application/problem+json`):
 | `model.suggested` | Monitoring suggests a new version |
 
 A webhook has one address and any of these events. A workspace can have 20.
+
+`score.high` is sent for a record that was not at high risk in the run before, by a run or by one score alone. A run sends at most 100 of them, those with the most at risk first, and `run.finished` says how many there are in all.
 
 - **FR-128** Sent by HTTPS with `ChurnGrid-Event`, `ChurnGrid-Timestamp` and `ChurnGrid-Signature`, which is HMAC-SHA256 of `timestamp.body` with the webhook's own secret. Receivers should refuse anything over 5 minutes old. The Guide has checking code in Python and JavaScript.
 - **FR-129** Tried again with growing waits for 24 hours. The webhook is paused, and someone is told, if nothing at all arrived there meanwhile: one call that fails alone may be the fault of the receiver's code. What waits while it is paused is not sent later. Addresses pass the outbound guard every time, not only when saved. Redirects are not followed.
@@ -1167,6 +1172,7 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | Data | Default | Range | Note |
 |---|---|---|---|
 | Single scores | 365 days | 30 to 1,095 days | |
+| Scoring runs | 24 months | 3 to 84 months | After 30 days only the last run of each day stays |
 | Source copies | 24 months | 3 to 84 months | A copy behind a live version is kept until it is replaced |
 | Audit trail | 84 months | 12 to 120 months | |
 | Uploaded files | 24 hours | Fixed | Only the resulting copy stays |
