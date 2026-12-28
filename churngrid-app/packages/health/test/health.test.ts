@@ -53,6 +53,8 @@ it('says what is wrong, for how many who are still clients, and who they are', a
   const [staying, gone] = [rows.filter((r) => r[LEFT] === null), rows.filter((r) => r[LEFT] !== null)];
   const some = staying.slice(0, 14);
   for (const row of [...some, gone[0]]) if (row) row[PLAN] = null;
+  // A name that a spreadsheet would run (T-4)
+  if (some[4]) some[4][THEIRS.indexOf('Company Name')] = '=1+1';
   // The first of them is there once more with nothing missing, and so is not a gap
   const whole = Object.assign([...(some[0] ?? [])], { [PLAN]: 'Basic' });
   // One came back last week and is a client again. Another only begins next year, and is not one yet
@@ -93,6 +95,7 @@ it('says what is wrong, for how many who are still clients, and who they are', a
     `${all[0]?.id},${all[0]?.name},${all[0]?.owner ?? ''}`,
   ]);
   expect(text.split('\r\n')).toHaveLength(15);
+  expect(text).toContain(`\r\n${some[4]?.[ID]},'=1+1,`);
   expect((await trail(a.s, who)).filter((e) => e.startsWith('A list'))).toEqual([
     'A list copied as CSV: clients with a gap in one column',
   ]);

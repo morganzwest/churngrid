@@ -74,6 +74,7 @@ export async function start(bucket?: TheirBucket, there?: StandInHubSpot) {
     log,
     work,
     copies,
+    reader,
     guard,
     connections: new Connections(parts),
     uploads: new Uploads(parts),

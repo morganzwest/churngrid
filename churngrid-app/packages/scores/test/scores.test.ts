@@ -222,6 +222,9 @@ it('scores by hand, after a sync and every day, and compares runs of one version
   expect(csv.split('\r\n')[1]).toMatch(
     /^C-\d+,Client \d+ Ltd,0\.\d{4},(high|medium|low),[\d.]+,"?\w.*\([+-]\d.*,1,\d{4}-\d\d-\d\d,\d{4}-\d\d-\d\d$/,
   );
+  // A name that a spreadsheet would run is only text there (T-4)
+  await a.s.t.asAdmin((sql) => sql`update churngrid.scores set name = '=1+1' where run_id = ${page.run?.id ?? ''}`);
+  expect((await a.scores.copy(who, { run: page.run?.id ?? '' })).csv.split('\r\n')[1]).toMatch(/^C-\d+,'=1\+1,/);
 });
 
 it('tells in one call how many became high risk, and where to ask who they are', async () => {

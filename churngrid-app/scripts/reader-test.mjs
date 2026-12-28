@@ -27,7 +27,7 @@ run(
   ],
 );
 run(
-  ...['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:size=3g', '--memory', '5g', '--cpus', '2'],
+  ...['run', '--rm', '--network', 'none', '--read-only', '--volume', '/tmp', '--memory', '5g', '--cpus', '2'],
   ...['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--env', 'CHURNGRID_LARGE'],
   // The examples of tidied IDs and names, which the reader and the engine share
   ...['--volume', `${resolve('packages/contract/src')}:/src/churngrid-app/packages/contract/src:ro`],

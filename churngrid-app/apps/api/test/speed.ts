@@ -4,10 +4,13 @@
  *
  * - a scoring run of 100,000 records with their reasons in under 5 minutes (NFR-2)
  * - one score by ID through the public API, 95 in 100 within 300 ms and 99 in 100 within 800 ms (NFR-1)
+ * - the pages of a workspace with 250 sources (NFR-6)
  *
  * `SPEED=on npx vitest run apps/api`
  */
 import type { AddressInfo } from 'node:net';
+import { newId } from '@churngrid/contract';
+import { Health } from '@churngrid/health';
 import { Keys } from '@churngrid/keys';
 import { Records } from '@churngrid/maps';
 import { Batches, Lists, SingleScores } from '@churngrid/scores';
@@ -70,7 +73,7 @@ it('scores 100,000 clients with their reasons in under five minutes', { timeout:
     const { key } = await keys.make(who, { name: 'Speed', can: ['scores:write'], days: 30, addresses: [] });
     const single = new SingleScores(a.engined, a.s.copies);
     const batches = new Batches(a.engined, a.s.copies);
-    const about = { address: 'https://churngrid.example', proxies: 1 };
+    const about = { address: 'https://churngrid.example' };
     const app = new Hono().route(
       '/v1',
       makePublic({
@@ -115,6 +118,47 @@ it('scores 100,000 clients with their reasons in under five minutes', { timeout:
     expect(took).toBeLessThan(300);
     expect(most).toBeLessThan(300);
     expect(nearly).toBeLessThan(800);
+  } finally {
+    await a.stop();
+  }
+});
+
+it('opens the pages of a workspace with 250 sources in under half a second (NFR-6)', { timeout: 300_000 }, async () => {
+  const a = await startScores();
+  try {
+    const { who, goal } = await a.live();
+    // The calls once more under 248 other names, with everything that is known about them
+    await a.s.t.asAdmin(async (sql) => {
+      const [calls] = await sql<{ id: string }[]>`
+        select id from churngrid.sources where workspace_id = ${who.workspaceId} and name = 'Calls'`;
+      const from = calls?.id ?? '';
+      for (let n = 0; n < 248; n++) {
+        const [id, table, name] = [newId('source'), newId('table'), `Calls ${n + 1}`];
+        const same = async (of: string, change: object) =>
+          sql`insert into churngrid.${sql(of)} select (jsonb_populate_record(t, ${sql.json(change as never)})).*
+                from churngrid.${sql(of)} t where ${sql(of === 'sources' ? 'id' : 'source_id')} = ${from}`;
+        await same('sources', { id, name });
+        await same('source_tables', { id: table, source_id: id, label: name });
+        await same('schema_versions', { source_id: id });
+        await same('snapshots', { id: newId('snapshot'), source_id: id });
+      }
+    });
+    const health = new Health(a.s.parts, a.s.copies);
+    expect((await a.s.sources.list(who)).sources).toHaveLength(250);
+    const slow: string[] = [];
+    for (const [what, ask] of Object.entries({
+      Sources: () => a.s.sources.list(who),
+      'Data map': () => a.maps.page(who, goal),
+      'Data health': () => health.page(who, goal),
+      Overview: () => a.scores.overview(who),
+    })) {
+      const at = performance.now();
+      await ask();
+      const took = performance.now() - at;
+      say(`${what} with 250 sources: ${took.toFixed(0)} ms`);
+      if (took > 500) slow.push(what);
+    }
+    expect(slow).toEqual([]);
   } finally {
     await a.stop();
   }

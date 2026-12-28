@@ -30,6 +30,7 @@ export async function startMaps(
   return {
     s,
     maps,
+    worker,
     ...helpers(s, maps),
     stop: async () => {
       await worker.stop();

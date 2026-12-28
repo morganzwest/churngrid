@@ -78,10 +78,12 @@ async function startService(project: string, module: string, publicKey: string, 
     address,
     stop: async () => {
       ours = true;
-      await new Promise<void>((done) => {
-        child.once('exit', () => done());
-        child.kill();
-      });
+      // A test may have stopped it before the end
+      if (child.exitCode === null && child.signalCode === null)
+        await new Promise<void>((done) => {
+          child.once('exit', () => done());
+          child.kill();
+        });
       await rm(trusted, { force: true });
     },
   };

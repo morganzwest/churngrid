@@ -502,7 +502,7 @@ it('takes what another system sends about a record, until its table is copied ag
   expect(await left()).toHaveLength(2);
 });
 
-it('goes on answering while a version goes live, and never for one that was replaced (FR-105)', async () => {
+it('goes on answering while a version goes live (FR-105)', async () => {
   const { who, goal, page } = made;
   const id = page.first[0]?.id ?? '';
   await a.trained(who, goal);
@@ -526,6 +526,19 @@ it('goes on answering while a version goes live, and never for one that was repl
   // Everyone is still being scored with it, and an ID can be asked for already
   expect(await single.score(who, { id })).toMatchObject({ version: 2, record: id });
   await a.scored(who);
+});
+
+it('goes on answering while nothing is copied, trained or done in turn, and nothing outside answers (NFR-7)', async () => {
+  const { who, page } = made;
+  await a.worker.stop();
+  await Promise.all([a.s.reader.stop(), a.s.guard.stop()]);
+  expect(await single.score(who, { id: page.first[0]?.id ?? '' })).toMatchObject({ version: 2 });
+  expect(await send({ 'Client ID': 'NEW-7' })).toMatchObject({ version: 2, record: 'NEW-7' });
+});
+
+it('never answers with a version that was replaced (FR-105)', async () => {
+  const { who, page } = made;
+  const id = page.first[0]?.id ?? '';
   // What the engine remembers of a version that is gone is worth nothing
   await inside(who, (tx) => tx.update(modelVersions).set({ stage: 'retired' }).where(eq(modelVersions.stage, 'live')));
   expect(await fault(single.score(who, { id }))).toBe('Put a version live before asking for scores.');
