@@ -41,6 +41,8 @@ export interface HubSpotPage {
     at: Date;
     /** `waiting`: HubSpot has not given a new access token yet. `ended`: it no longer knows us. */
     state: 'working' | 'waiting' | 'ended';
+    /** Whether scores are saved on the records in HubSpot too. */
+    save: boolean;
   } | null;
   maps: { record: HubSpotRecord; goal: string; property: string }[];
   /** With the column that holds a record's ID here, once a data map says so, and the version that is live. */
@@ -63,13 +65,16 @@ interface NotRenewed {
 }
 
 const hashOf = (secret: string) => createHash('sha256').update(secret).digest();
+const REFUSED = 'HubSpot refused this. Try again, and tell whoever runs ChurnGrid if it goes on.';
 const WORDS: Record<HubSpotProblem, string> = {
   ended: 'HubSpot no longer knows this connection. Connect it again.',
   denied:
     'HubSpot did not allow this. The app may have been removed there, or what it can do was changed. Disconnect HubSpot here, and connect it again.',
   busy: 'HubSpot is taking no more calls at this moment. Try again in a minute.',
   away: 'HubSpot cannot be reached at this moment. Try again in a few minutes.',
-  refused: 'HubSpot refused this. Try again, and tell whoever runs ChurnGrid if it goes on.',
+  missing: REFUSED,
+  there: REFUSED,
+  refused: REFUSED,
 };
 /** What went wrong at HubSpot, in words for whoever asked. */
 const said = (error: unknown) =>
@@ -118,6 +123,7 @@ export class HubSpot {
               person: row.person,
               at: row.connectedAt,
               state: row.endedAt ? 'ended' : row.accessUntil > new Date() ? 'working' : 'waiting',
+              save: row.save,
             }
           : null,
         maps: all.map(({ record, goalId, property }) => ({ record, goal: goalId, property })),
@@ -323,11 +329,20 @@ export class HubSpot {
     });
   }
 
+  async setSave(tenant: Workspace, save: boolean): Promise<void> {
+    await this.#o.db.withTenant(tenant, async (tx) => {
+      const [row] = await tx.update(connections).set({ save }).where(isNull(connections.endedAt)).returning();
+      if (!row) throw notConnected();
+      const text = `Saving scores on records in HubSpot turned ${save ? 'on' : 'off'}`;
+      await append(tx, tenant, { type: 'hubspot.changed', text, ref: String(row.portalId) });
+    });
+  }
+
   /** What opens the account at this moment. The worker keeps it new, so nobody has to wait for that. */
-  async access(tenant: Workspace): Promise<string> {
+  async access(tenant: Workspace, portal?: number): Promise<string> {
     return this.#o.db.withTenant(tenant, async (tx) => {
       const row = await open(tx);
-      if (!row?.accessToken) throw notConnected();
+      if (!row?.accessToken || (portal && row.portalId !== portal)) throw notConnected();
       if (row.accessUntil.getTime() < Date.now() + SPARE) throw said(new HubSpotError('away'));
       return this.#o.vault.open(tx, tenant, 'hubspot.token', row.accessToken);
     });

@@ -23,3 +23,24 @@ export const HUBSPOT_SCOPES: Record<string, string> = {
   'crm.schemas.contacts.write': 'Create its own properties for contacts',
   automation: 'Finish a workflow action that had to wait',
 };
+
+/** What the workflow action answers, and what is saved on a record if somebody wants that (FR-134). */
+export const HUBSPOT_ANSWERS = {
+  churngrid_chance: { type: 'number', label: 'Chance, from 0 to 100' },
+  churngrid_risk: { type: 'enumeration', label: 'Risk' },
+  churngrid_main_reason: { type: 'string', label: 'Main reason' },
+  churngrid_value_at_risk: { type: 'number', label: 'Value at risk, in pounds' },
+  churngrid_model_version: { type: 'number', label: 'Version' },
+  churngrid_score_id: { type: 'string', label: 'Score ID' },
+} as const;
+/** One score, as a workflow in HubSpot gets it. */
+export interface HubSpotScore {
+  /** Finds it again here. */
+  id: string;
+  chance: number;
+  band: 'high' | 'medium' | 'low';
+  /** The fact that raised the chance most, if any did. */
+  reason: string | null;
+  value: number | null;
+  version: number;
+}

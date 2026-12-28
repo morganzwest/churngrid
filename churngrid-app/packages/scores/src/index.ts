@@ -1,3 +1,4 @@
+export { lastScore } from './last.ts';
 export {
   type ClientPage,
   type ClientRows,

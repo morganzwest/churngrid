@@ -1,15 +1,36 @@
 'use client';
-import { can, HUBSPOT_KINDS, HUBSPOT_RECORDS, HUBSPOT_SCOPES, type HubSpotRecord, whoCan } from '@churngrid/contract';
-import { Badge, Button, Card, Empty, Head, Menu, Message, Table, useToast } from '@churngrid/ui';
+import {
+  can,
+  HUBSPOT_ANSWERS,
+  HUBSPOT_KINDS,
+  HUBSPOT_RECORDS,
+  HUBSPOT_SCOPES,
+  type HubSpotRecord,
+  type HubSpotScore,
+  whoCan,
+} from '@churngrid/contract';
+import { Badge, Button, Card, Empty, Head, Menu, Message, Table, Toggle, useToast } from '@churngrid/ui';
 import { Ellipsis, Flow, Link as LinkIcon, Plus, X } from '@churngrid/ui/icons';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ask, type Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { type HubSpotMap, type HubSpotQuestion, MapRecord } from '../../../../lib/hubspot-map.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useQuestion } from '../../../../lib/question.tsx';
-import { day } from '../../../../lib/time.ts';
+import { ago, day, moment } from '../../../../lib/time.ts';
 
+/** One record that a workflow sent. */
+interface Evaluation {
+  at: string;
+  record: HubSpotRecord | null;
+  object: string;
+  id: string | null;
+  goal: string | null;
+  answer: HubSpotScore | null;
+  problem: string | null;
+  /** What the answer did not reach. */
+  missed: 'answer' | 'save' | null;
+}
 interface Page {
   app: boolean;
   connection: {
@@ -18,10 +39,17 @@ interface Page {
     person: string;
     at: string;
     state: 'working' | 'waiting' | 'ended';
+    save: boolean;
   } | null;
   maps: HubSpotMap[];
   goals: HubSpotQuestion[];
+  recent: Evaluation[];
 }
+const MISSED = {
+  answer: 'This answer did not reach the workflow.',
+  save: 'This answer was not saved on the record.',
+};
+const RISK = { high: { tone: 'bad' }, medium: { tone: 'warn' }, low: {} } as const;
 
 export function Screen() {
   const { me, organisation, workspace } = useHere();
@@ -34,20 +62,32 @@ export function Screen() {
   const [mapping, setMapping] = useState<{ was?: HubSpotMap }>();
   const { consider, dialog } = useQuestion();
   const why = can(organisation.role, 'keys') ? undefined : whoCan('keys');
-  const read = useCallback(
-    () =>
-      ask<Page>(at).then(
-        (found) => {
-          setPage(found);
-          setProblem('');
-        },
-        (e: Refused) => setProblem(e.message),
-      ),
-    [at],
-  );
+  /** Counts what was asked for, because an older answer may come after a newer one. */
+  const newest = useRef(0);
+  const read = useCallback(() => {
+    const mine = ++newest.current;
+    return ask<Page>(at).then(
+      (found) => {
+        if (mine !== newest.current) return;
+        setPage(found);
+        setProblem('');
+      },
+      (e: Refused) => setProblem(e.message),
+    );
+  }, [at]);
   useEffect(() => {
     read();
   }, [read]);
+  const undone = page?.recent.some((e) => !e.answer && !e.problem);
+  useEffect(() => {
+    // Somebody who sent a record in HubSpot comes back to see what came of it
+    window.addEventListener('focus', read);
+    const timer = undone ? setInterval(read, 3000) : undefined;
+    return () => {
+      window.removeEventListener('focus', read);
+      clearInterval(timer);
+    };
+  }, [read, undone]);
   useEffect(() => {
     // Somebody who goes back from HubSpot may find this page as they left it
     const back = () => setLeaving(false);
@@ -70,7 +110,7 @@ export function Screen() {
       title: open ? 'Disconnect HubSpot?' : 'Forget this connection?',
       about: !open
         ? 'It has ended already, and its tokens are gone. Your record types stay here.'
-        : 'ChurnGrid deletes its tokens at once and removes its app from your HubSpot account. HubSpot emails the administrators there. Your record types stay here, in case you connect again.',
+        : 'ChurnGrid deletes its tokens at once and removes its app from your HubSpot account. HubSpot emails the administrators there. Workflows that use the action carry on without an answer. Your record types stay here, in case you connect again.',
       yes: open ? 'Disconnect' : 'Forget',
       danger: true,
       work: async () => {
@@ -83,7 +123,7 @@ export function Screen() {
   const drop = ({ record }: HubSpotMap) =>
     consider({
       title: `Stop using ${HUBSPOT_RECORDS[record].many.toLowerCase()} from HubSpot?`,
-      about: `${HUBSPOT_RECORDS[record].many} no longer answer a question here. Nothing changes in HubSpot.`,
+      about: `${HUBSPOT_RECORDS[record].many} no longer answer a question here. Workflows that send them carry on without an answer. Nothing changes in HubSpot.`,
       yes: 'Stop using',
       work: async () => {
         await ask(`${at}/maps/remove`, { record }, me.token);
@@ -92,7 +132,21 @@ export function Screen() {
       },
     });
 
-  const { connection, maps = [], goals = [] } = page ?? {};
+  const save = async (on: boolean) => {
+    newest.current++;
+    setPage((now) => now && { ...now, connection: now.connection && { ...now.connection, save: on } });
+    try {
+      await ask(`${at}/save`, { save: on }, me.token);
+      say(
+        on ? 'Answers are saved on the records from now on' : 'Answers are no longer saved. Those already there stay.',
+      );
+    } catch (e) {
+      say((e as Refused).message, 'bad');
+    }
+    await read();
+  };
+
+  const { connection, maps = [], goals = [], recent = [] } = page ?? {};
   const open = connection && connection.state !== 'ended';
   const free = HUBSPOT_KINDS.filter((kind) => !maps.some((m) => m.record === kind));
   const go = (
@@ -168,16 +222,14 @@ export function Screen() {
           <div className="stack sm">
             <p>
               You approve the app in HubSpot, and it asks only for the permissions listed below. Then you come back
-              here, and say which record type answers which question.
+              here, and say which record type answers which question. Your workflows then have a new action, “Send
+              record for evaluation”.
             </p>
             <div className="row">{go}</div>
           </div>
           <details className="more">
             <summary>Permissions it asks for</summary>
-            <p className="muted small">
-              Saving to HubSpot and answering workflows are not built yet. ChurnGrid asks for them now, so that you do
-              not have to approve it twice.
-            </p>
+            <p className="muted small">ChurnGrid writes only its own properties, and only once you turn that on.</p>
             <Table
               label="Permissions"
               dense
@@ -194,7 +246,7 @@ export function Screen() {
       {(open || maps.length > 0) && (
         <Card
           title="Which record answers which question"
-          about="The type of a HubSpot record finds the question, and its ID finds the record. For now this is only kept: scoring from HubSpot is not built yet."
+          about="The type of a HubSpot record finds the question, and its ID finds the record."
           actions={open && maps.length > 0 && free.length > 0 && add('plain')}
           flush
         >
@@ -237,6 +289,95 @@ export function Screen() {
                     );
                   },
                 },
+              ]}
+            />
+          )}
+        </Card>
+      )}
+      {open && maps.length > 0 && (
+        <Card
+          title="The workflow action"
+          about="In HubSpot, make a workflow about a record type listed above, add “Send record for evaluation” and choose the question. Later steps can use the answers. If there is none, the workflow carries on and the risk is empty, so give that case a branch of its own."
+          flush
+        >
+          {!maps.some((m) => goals.find((g) => g.id === m.goal)?.live) && (
+            <div className="inset">
+              <Message tone="warn" title="No question here has a live version.">
+                The action gives no answer until one is put live, under Versions.
+              </Message>
+            </div>
+          )}
+          <Table
+            label="The action’s answers"
+            dense
+            rows={Object.entries(HUBSPOT_ANSWERS)}
+            rowKey={([name]) => name}
+            columns={[
+              { title: 'Answer', cell: ([, { label }]) => label },
+              { title: 'Internal name', cell: ([name]) => <code>{name}</code>, wide: true },
+            ]}
+          />
+          <div className="stack sm inset">
+            <Toggle checked={connection.save} why={why} onChange={save}>
+              Also save the answers on the record
+            </Toggle>
+            <p className="muted small">
+              ChurnGrid makes its own properties for this, in a group called “ChurnGrid”, and never writes to any other.
+              Lists and reports in HubSpot can use them. If there is no answer, the last one saved stays.
+            </p>
+            <p className="muted small">To find a score here, search the audit trail for its score ID.</p>
+          </div>
+        </Card>
+      )}
+      {(recent.length > 0 || (open && maps.length > 0)) && (
+        <Card title="Recent evaluations" about="The last ten records that a workflow sent. Kept for four days." flush>
+          {recent.length === 0 ? (
+            <Empty icon={Flow} title="None yet">
+              Turn on a workflow with the action in HubSpot. Each record that it sends is listed here.
+            </Empty>
+          ) : (
+            <Table<Evaluation>
+              label="Records that a workflow sent"
+              rows={recent}
+              rowKey={(e) => `${e.at} ${e.object}`}
+              columns={[
+                {
+                  title: 'Record',
+                  cell: (e) => (
+                    <>
+                      <strong>{e.id ?? e.object}</strong>
+                      <br />
+                      <span className="muted small">
+                        {e.record ? HUBSPOT_RECORDS[e.record].one : 'Record'}
+                        {e.id && e.id !== e.object && ` ${e.object}`} in HubSpot
+                      </span>
+                    </>
+                  ),
+                },
+                { title: 'Question', cell: (e) => goals.find((g) => g.id === e.goal)?.name ?? 'Not known here' },
+                {
+                  title: 'Answer',
+                  wide: true,
+                  cell: (e) =>
+                    e.answer ? (
+                      <>
+                        <Badge {...RISK[e.answer.band]}>
+                          {e.answer.band.charAt(0).toUpperCase() + e.answer.band.slice(1)}{' '}
+                          {Math.round(e.answer.chance * 100)}%
+                        </Badge>
+                        {e.missed && <p className="muted small">{MISSED[e.missed]}</p>}
+                      </>
+                    ) : e.problem ? (
+                      <>
+                        <Badge tone="warn">No answer</Badge>
+                        <p className="muted small">{e.problem}</p>
+                      </>
+                    ) : (
+                      'Being worked out'
+                    ),
+                },
+                { title: 'Version', cell: (e) => e.answer?.version ?? '' },
+                { title: 'When', cell: (e) => <span title={moment(e.at)}>{ago(e.at)}</span> },
               ]}
             />
           )}

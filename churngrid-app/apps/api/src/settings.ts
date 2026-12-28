@@ -3,13 +3,13 @@ import { Auth, breachedList } from '@churngrid/auth';
 import { connect } from '@churngrid/db';
 import { Inside, isAddress, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
-import { HubSpot } from '@churngrid/hubspot';
+import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, Scores } from '@churngrid/scores';
+import { afterLive, lastScore, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
@@ -157,6 +157,17 @@ export function makeParts(s: Settings) {
   const copies = new Copies(store);
   const us = s.CHURNGRID_AWS_ACCESS;
   const roles = us && new Roles({ arn: us.arn, credentials: us, outside });
+  const toHubSpot = {
+    db,
+    vault,
+    outside,
+    address: s.CHURNGRID_ADDRESS,
+    app:
+      s.CHURNGRID_HUBSPOT_ID && s.CHURNGRID_HUBSPOT_SECRET
+        ? { id: s.CHURNGRID_HUBSPOT_ID, secret: s.CHURNGRID_HUBSPOT_SECRET }
+        : undefined,
+  };
+  const hubspot = new HubSpot(toHubSpot);
   return {
     db,
     auth: new Auth({
@@ -179,16 +190,8 @@ export function makeParts(s: Settings) {
     guard: s.CHURNGRID_GUARD,
     keys: new Keys(db),
     webhooks: new Webhooks({ db, vault, outside: hooksOutside }),
-    hubspot: new HubSpot({
-      db,
-      vault,
-      outside,
-      address: s.CHURNGRID_ADDRESS,
-      app:
-        s.CHURNGRID_HUBSPOT_ID && s.CHURNGRID_HUBSPOT_SECRET
-          ? { id: s.CHURNGRID_HUBSPOT_ID, secret: s.CHURNGRID_HUBSPOT_SECRET }
-          : undefined,
-    }),
+    hubspot,
+    evaluations: new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(db, tenant, asked)),
     hooksOutside,
     connections: new Connections({ db, store, vault, roles }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),

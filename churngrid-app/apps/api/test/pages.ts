@@ -47,6 +47,17 @@ nothing leaves this computer.</p>
   );
 }
 
+/** A step of a workflow, as HubSpot would run it. `told` is what ChurnGrid answered. */
+export function workflowPage(form: { account: string; record: string }, told?: object) {
+  return page(
+    'A stand-in for a HubSpot workflow',
+    `<p>This is not HubSpot. It sends ChurnGrid a made-up company, signed as HubSpot would sign it.</p>
+<section><h2>Send record for evaluation</h2><form method="post"><label>Account number<input name="account" value="${safe(form.account)}" required></label>
+<label>Client ID<input name="record" value="${safe(form.record)}" required></label><button>Send</button></form></section>
+${told ? `<section><h2>What ChurnGrid answered</h2><pre>${safe(JSON.stringify(told, null, 2))}</pre></section>` : ''}`,
+  );
+}
+
 export function customerPage(
   who: { host: string; port: number; database: string; user: string; password: string; certificate: string },
   now: { on: Date; renamed: boolean; said: string },

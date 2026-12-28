@@ -1,10 +1,11 @@
+import { newId } from '@churngrid/contract';
 import { and, eq, schema, sql } from '@churngrid/db';
 import type { Outside } from '@churngrid/egress';
 import { save } from '@churngrid/settings';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fault, somebody, type Workspace } from '../../sources/test/start.ts';
-import { scoreDue } from '../src/index.ts';
+import { lastScore, scoreDue } from '../src/index.ts';
 import { scoreAll } from '../src/work.ts';
 import { startScores } from './start.ts';
 
@@ -48,6 +49,40 @@ it('scores everyone when a version goes live, and shows who to contact first and
   expect(await entries(who, 'scores.run')).toEqual([
     { text: `${run?.records} clients scored with version 1, ${run?.high} at high risk`, ref: run?.id },
   ]);
+});
+
+it('gives one record the score of the last run, or says why it has none', async () => {
+  const { who, goal, page } = made;
+  const [first] = page.first;
+  if (!first) throw new Error('Nobody was scored');
+  const one = (record: string, of = goal) => lastScore(a.s.parts.db, who, { goal: of, record });
+  expect(await one(first.id)).toEqual({
+    id: page.run?.id,
+    chance: first.chance,
+    band: first.band,
+    reason: first.reasons.find((r) => r.points > 0)?.label ?? null,
+    value: first.value,
+    version: 1,
+  });
+  expect(await one('nobody')).toMatchObject({ problem: expect.stringMatching(/^No client with this ID/) });
+  const other = await somebody(a.s.t.db);
+  expect(await lastScore(a.s.parts.db, other, { goal, record: first.id })).toEqual({
+    problem: expect.stringMatching(/^No version is live/),
+  });
+  // Another version went live a moment ago, and has yet to score everyone
+  const another = newId('modelVersion');
+  const swap = (from: string, to: string) =>
+    a.s.t.asAdmin(async (admin) => {
+      await admin`update churngrid.model_versions set stage = ${from} where goal_id = ${goal} and number = 1`;
+      if (to)
+        await admin`insert into churngrid.model_versions
+          select (jsonb_populate_record(v, jsonb_build_object('id', ${another}::text, 'number', 2, 'stage', ${to}::text))).*
+          from churngrid.model_versions v where goal_id = ${goal} and number = 1`;
+    });
+  await swap('retired', 'live');
+  expect(await one(first.id)).toMatchObject({ chance: first.chance, version: 1 });
+  await a.s.t.asAdmin((admin) => admin`delete from churngrid.model_versions where id = ${another}`);
+  await swap('live', '');
 });
 
 it('finds, filters and sorts', async () => {

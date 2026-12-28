@@ -5,6 +5,7 @@ import {
   FIRST_ROLES,
   type FileChoices,
   type HubSpotRecord,
+  type HubSpotScore,
   type KeyDays,
   type KeyPermission,
   type Mark,
@@ -599,6 +600,7 @@ export const hubspotConnections = churngrid.table('hubspot_connections', {
   accessUntil: when('access_until'),
   renewAt: when('renew_at'),
   endedAt: timestamp('ended_at', { withTimezone: true }),
+  save: boolean('save').notNull().default(false),
 });
 
 export const hubspotMaps = churngrid.table('hubspot_maps', {
@@ -606,4 +608,21 @@ export const hubspotMaps = churngrid.table('hubspot_maps', {
   record: text('record').$type<HubSpotRecord>().notNull(),
   goalId: text('goal_id').notNull(),
   property: text('property').notNull(),
+});
+
+export const hubspotCalls = churngrid.table('hubspot_calls', {
+  portalId: bigint('portal_id', { mode: 'number' }).notNull(),
+  callbackId: text('callback_id').notNull(),
+  ...inWorkspace,
+  at: when('at').defaultNow(),
+  goalId: text('goal_id'),
+  record: text('record').$type<HubSpotRecord>(),
+  objectId: text('object_id'),
+  recordId: text('record_id'),
+  answer: jsonb('answer').$type<HubSpotScore>(),
+  problem: text('problem'),
+  waiting: boolean('waiting').notNull().default(false),
+  saving: boolean('saving').notNull().default(false),
+  missed: text('missed').$type<'answer' | 'save'>(),
+  runAt: timestamp('run_at', { withTimezone: true }),
 });

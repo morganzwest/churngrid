@@ -8,6 +8,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { addressOf, refuse } from './answers.ts';
+import { makeHubSpotCalls } from './hubspot-calls.ts';
 import { leave, ROUTES, TRIP } from './organisations.ts';
 import { inside, type Services } from './route.ts';
 import { makeScim, SCIM } from './scim.ts';
@@ -18,7 +19,7 @@ export interface ApiOptions extends Services {
   address: string;
   /** How many proxies of our own stand in front. The address of a person is read that many places from the end. */
   proxies?: number;
-  log?: (entry: { event: string; route: string; error: string }) => void;
+  log?: (entry: { event: string } & Record<string, unknown>) => void;
 }
 type Env = { Variables: { session: Session; secret: string } };
 type C = Context<Env>;
@@ -137,6 +138,7 @@ export function makeApi(options: ApiOptions) {
   app.use((c, next) => (aPiece(c) ? large : aSignOn(c) ? answer : small)?.(c, next) ?? next());
   // Before what follows, which is about browsers and people
   app.route('/v1', makePublic({ keys: options.keys, proxies, log, address: origin }));
+  app.route('/api/hubspot', makeHubSpotCalls(options.evaluations, log));
   // A browser always says which site a change came from, and no page can alter it
   app.use(async (c, next) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !aSignOn(c)) {

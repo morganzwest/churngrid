@@ -1,0 +1,58 @@
+{
+  "uid": "send_record_for_evaluation",
+  "type": "workflow-action",
+  "config": {
+    "actionUrl": "https://churngrid.example/api/hubspot/evaluate",
+    "isPublished": true,
+    "supportedClients": [{ "client": "WORKFLOWS" }],
+    "objectTypes": ["0-1", "0-2", "0-3", "0-5"],
+    "inputFields": [
+      {
+        "typeDefinition": {
+          "name": "question",
+          "type": "enumeration",
+          "fieldType": "select",
+          "optionsUrl": "https://churngrid.example/api/hubspot/questions"
+        },
+        "supportedValueTypes": ["STATIC_VALUE"],
+        "isRequired": true
+      }
+    ],
+    "outputFields": [
+      { "typeDefinition": { "name": "churngrid_chance", "type": "number", "fieldType": "number" } },
+      {
+        "typeDefinition": {
+          "name": "churngrid_risk",
+          "type": "enumeration",
+          "fieldType": "select",
+          "options": [
+            { "value": "high", "label": "High", "displayOrder": 0 },
+            { "value": "medium", "label": "Medium", "displayOrder": 1 },
+            { "value": "low", "label": "Low", "displayOrder": 2 }
+          ]
+        }
+      },
+      { "typeDefinition": { "name": "churngrid_main_reason", "type": "string", "fieldType": "text" } },
+      { "typeDefinition": { "name": "churngrid_value_at_risk", "type": "number", "fieldType": "number" } },
+      { "typeDefinition": { "name": "churngrid_model_version", "type": "number", "fieldType": "number" } },
+      { "typeDefinition": { "name": "churngrid_score_id", "type": "string", "fieldType": "text" } }
+    ],
+    "labels": {
+      "en": {
+        "actionName": "Send record for evaluation",
+        "appDisplayName": "ChurnGrid",
+        "actionDescription": "Scores this record and says why",
+        "actionCardContent": "Question: {{question}}",
+        "inputFieldLabels": { "question": "Question" },
+        "outputFieldLabels": {
+          "churngrid_chance": "Chance, from 0 to 100",
+          "churngrid_risk": "Risk",
+          "churngrid_main_reason": "Main reason",
+          "churngrid_value_at_risk": "Value at risk, in pounds",
+          "churngrid_model_version": "Version",
+          "churngrid_score_id": "Score ID"
+        }
+      }
+    }
+  }
+}

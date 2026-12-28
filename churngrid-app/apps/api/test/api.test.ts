@@ -1,10 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
 import type { Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
-import { HubSpot } from '@churngrid/hubspot';
+import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
@@ -21,6 +21,7 @@ import { ROUTES } from '../src/organisations.ts';
 
 const HOME = 'https://churngrid.example';
 const PASSWORD = 'otter candle bridge 42';
+const APP = { id: 'made-up-client-id', secret: 'made-up-client-secret' };
 let t: TestDatabase;
 let auth: Auth;
 let app: ReturnType<typeof makeApi>;
@@ -40,6 +41,8 @@ class Counted extends Uploads {
 const services = () => {
   const parts = { db: t.db, store: {} as Store, vault: new Vault(new LocalKey(randomBytes(32))) };
   const copies = new Copies(parts.store);
+  const toHubSpot = { ...parts, outside: {} as Outside, address: HOME, app: APP };
+  const hubspot = new HubSpot(toHubSpot);
   return {
     connections: new Connections(parts),
     keys: new Keys(t.db),
@@ -50,7 +53,8 @@ const services = () => {
     // Nothing here gets as far as the way out
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
     enrich: new Enrich({ ...parts, outside: {} as Outside }),
-    hubspot: new HubSpot({ ...parts, outside: {} as Outside, address: HOME }),
+    hubspot,
+    evaluations: new Evaluations(toHubSpot, hubspot, async () => ({ problem: 'Nothing is scored here.' })),
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
@@ -338,6 +342,7 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/hubspot/connected': 'keys',
       'POST /workspaces/:workspace/hubspot/disconnect': 'keys',
       'GET /workspaces/:workspace/hubspot/properties/one': 'keys',
+      'POST /workspaces/:workspace/hubspot/save': 'keys',
       'POST /workspaces/:workspace/hubspot/maps': 'keys',
       'POST /workspaces/:workspace/hubspot/maps/remove': 'keys',
       'GET /workspaces/:workspace/connections': 'build',
@@ -417,6 +422,42 @@ describe('every route in an organisation', () => {
     const answer = await back();
     expect(answer.status).toBe(429);
     expect(Number(answer.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+  it('answers HubSpot itself only when its signature fits, and never asks it to sign in', async () => {
+    const send = (what: string, body: string, secret = APP.secret) => {
+      const plain = createHash('sha256').update(`${secret}POST${HOME}/api/hubspot/${what}${body}`);
+      const headers = { 'content-type': 'application/json', 'x-hubspot-signature': plain.digest('hex') };
+      return app.request(`/api/hubspot/${what}`, { method: 'POST', body, headers });
+    };
+    const body = JSON.stringify({
+      callbackId: 'ap-1',
+      origin: { portalId: 4_000_000 },
+      object: { objectId: 1, objectType: 'COMPANY' },
+      inputFields: { question: 'gol_1' },
+    });
+    // Nobody is connected to this account, so its workflow carries on
+    const answer = await send('evaluate', body);
+    expect(answer.status).toBe(200);
+    expect(await json(answer)).toEqual({ outputFields: { churngrid_risk: '', hs_execution_state: 'FAIL_CONTINUE' } });
+    expect(await json(await send('questions', body))).toEqual({ options: [], searchable: false });
+    for (const what of ['evaluate', 'questions']) expect((await send(what, body, 'another')).status).toBe(401);
+    expect((await send('evaluate', '{')).status).toBe(422);
+  });
+  it('takes 200 requests a minute of one HubSpot account, and says in milliseconds when to come back', async () => {
+    const send = (portalId: number) => {
+      const body = JSON.stringify({ origin: { portalId } });
+      const plain = createHash('sha256').update(`${APP.secret}POST${HOME}/api/hubspot/questions${body}`);
+      const headers = { 'x-hubspot-signature': plain.digest('hex') };
+      return app.request('/api/hubspot/questions', { method: 'POST', body, headers });
+    };
+    // A new minute may begin on the way, and then it takes up to 200 more
+    const answers = [];
+    do answers.push(await send(4_000_001));
+    while (answers.at(-1)?.status === 200 && answers.length < 500);
+    expect(answers.length).toBeGreaterThan(200);
+    expect(answers.at(-1)?.status).toBe(429);
+    expect(Number(answers.at(-1)?.headers.get('retry-after')) % 1000).toBe(0);
+    expect((await send(4_000_002)).status).toBe(200);
   });
   it('lets each role do exactly what the matrix says', async () => {
     const { headers, org, workspace } = await person();

@@ -40,6 +40,8 @@ const worker = new Worker({
       run: (signal) => sendDue({ db, vault, outside: parts.hooksOutside, log: say }, signal),
     },
     'renew-hubspot': { everySeconds: 60, run: (signal) => parts.hubspot.renewDue(say, signal) },
+    'answer-hubspot': { everySeconds: 2, run: (signal) => parts.evaluations.finishDue(say, signal) },
+    'tidy-hubspot': { everySeconds: 3600, run: () => parts.evaluations.tidy() },
     'tidy-webhooks': { everySeconds: 3600, run: () => tidyWebhooks(db) },
     'wrap-keys': { everySeconds: 3600, run: async () => void (await vault.wrapAgain(db)) },
   },

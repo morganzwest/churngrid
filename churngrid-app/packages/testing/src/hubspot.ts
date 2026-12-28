@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { startStandIn } from './stand-in.ts';
 
 /*
@@ -66,6 +66,13 @@ export async function startHubSpot() {
   const names = new Map<number, string>();
   const installs = new Map<number, Install>();
   const codes = new Map<string, { portal: number; back: string }>();
+  /** By type and ID, as `0-2/301`. */
+  const records = new Map<string, Record<string, string | null>>();
+  /** What an app has added to each type. */
+  const added = new Map<string, Property[]>();
+  /** Workflow steps that were told to wait, and what they were told in the end. */
+  const waiting = new Map<string, object | undefined>();
+  const propertiesOf = (type: string) => [...(PROPERTIES[type] ?? []), ...(added.get(type) ?? [])];
   const token = (what: string) => `made-up-${what}-${randomBytes(12).toString('hex')}`;
 
   const hubspot = {
@@ -80,6 +87,17 @@ export async function startHubSpot() {
     /** Whether renewing gives another refresh token and ends the old one. The documentation leaves that open. */
     replaces: true,
     installs,
+    records,
+    added,
+    waiting,
+    /** The headers of a request that a workflow makes. Only version 2 is documented for that. */
+    signed(url: string, body: string, { version = 2, at = Date.now(), secret = app.secret } = {}) {
+      const headers = { 'content-type': 'application/json', 'x-hubspot-signature-version': `v${version}` };
+      const plain = createHash('sha256').update(`${secret}POST${url}${body}`).digest('hex');
+      if (version === 2) return { ...headers, 'x-hubspot-signature': plain };
+      const mac = createHmac('sha256', secret).update(`POST${url}${body}${at}`).digest('base64');
+      return { ...headers, 'x-hubspot-signature-v3': mac, 'x-hubspot-request-timestamp': String(at) };
+    },
     /** Somebody approves the app for one account. Gives the address they are sent back to. */
     approve(address: string, portal: number, name = 'Harbour demo account'): string {
       const query = new URL(address).searchParams;
@@ -95,6 +113,7 @@ export async function startHubSpot() {
     /** An administrator removes the app over there. */
     remove: (portal: number) => void installs.delete(portal),
   };
+  const groups = new Set<string>();
   type Said = [status: number, body?: object];
   const problem = (status: number, category: string): Said => [status, { status: 'error', category }];
 
@@ -138,7 +157,39 @@ export async function startHubSpot() {
       return [204];
     }
     const [, type = ''] = new RegExp(`^GET /crm/properties/${VERSION}/([\\w-]+)$`).exec(what) ?? [];
-    if (PROPERTIES[type]) return [200, { results: PROPERTIES[type] }];
+    if (PROPERTIES[type]) return [200, { results: propertiesOf(type) }];
+    const [, made = '', group] = new RegExp(`^POST /crm/properties/${VERSION}/([\\w-]+)(/groups)?$`).exec(what) ?? [];
+    if (PROPERTIES[made]) {
+      const { name, label, type } = JSON.parse(body);
+      if (group) {
+        if (groups.has(made)) return problem(409, 'CONFLICT');
+        groups.add(made);
+        return [201, { name, label }];
+      }
+      if (propertiesOf(made).some((p) => p.name === name)) return problem(409, 'CONFLICT');
+      added.set(made, [...(added.get(made) ?? []), { name, label, type }]);
+      return [201, { name, label, type }];
+    }
+    const [, id = ''] = new RegExp(`/crm/objects/${VERSION}/([\\w-]+/\\d+)$`).exec(url.pathname) ?? [];
+    const record = records.get(id);
+    if (record && method === 'GET') {
+      const asked = url.searchParams.get('properties')?.split(',') ?? [];
+      return [200, { id: id.split('/')[1], properties: Object.fromEntries(asked.map((p) => [p, record[p] ?? null])) }];
+    }
+    if (record && method === 'PATCH') {
+      const { properties } = JSON.parse(body);
+      const known = propertiesOf(id.split('/')[0] ?? '');
+      if (!Object.keys(properties).every((name) => known.some((p) => p.name === name)))
+        return problem(400, 'VALIDATION_ERROR');
+      Object.assign(record, properties);
+      return [200, { id: id.split('/')[1], properties: record }];
+    }
+    const [, step = ''] =
+      new RegExp(`^POST /automation/actions/callbacks/${VERSION}/([^/]+)/complete$`).exec(what) ?? [];
+    if (waiting.has(step)) {
+      waiting.set(step, JSON.parse(body));
+      return [204];
+    }
     return problem(404, 'OBJECT_NOT_FOUND');
   }
 

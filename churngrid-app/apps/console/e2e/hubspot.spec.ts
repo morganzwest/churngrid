@@ -105,3 +105,31 @@ test('an app that was removed in HubSpot says so, and is connected again', async
   await approve(page, account);
   await expect(page.getByText(`Connected to Harbour demo account (account ${account})`)).toBeVisible();
 });
+
+test('a workflow sends a record, and the page says what it was told', async ({ page }) => {
+  await started(page);
+  await goTo(page, 'HubSpot');
+  const account = await approve(page);
+  await page.getByRole('button', { name: 'Add a record type' }).click();
+  const form = page.getByRole('dialog', { name: 'Add a record type' });
+  await form.getByLabel('HubSpot property that holds the ID').click();
+  await page.getByRole('option', { name: 'Client ID (client_id)' }).click();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Each record that it sends is listed here.')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'churngrid_risk' })).toBeVisible();
+  await looksRight(page);
+
+  await page.getByLabel('Also save the answers on the record').check();
+  await expect(page.getByText('Answers are saved on the records from now on')).toBeVisible();
+  // As HubSpot would, with its signature
+  const sent = await page.request.post('http://127.0.0.1:53012/hubspot/workflow', {
+    form: { account: String(account), record: 'C-1042' },
+  });
+  expect(await sent.text()).toContain('FAIL_CONTINUE');
+  await page.reload();
+  await expect(page.getByLabel('Also save the answers on the record')).toBeChecked();
+  const row = page.getByRole('row').filter({ hasText: 'C-1042' });
+  await expect(row).toContainText('No version is live for this question.');
+  await expect(row).toContainText('just now');
+  await looksRight(page);
+});

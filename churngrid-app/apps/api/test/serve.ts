@@ -2,18 +2,18 @@
  * The API and the worker on a throwaway database, for the console's browser tests and for `pnpm try`. The last argument
  * is `sample` when somebody wants to look around, and then the customer's database holds a whole made-up firm.
  */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
 import { Inside, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
-import { HubSpot } from '@churngrid/hubspot';
+import { Evaluations, HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Worker } from '@churngrid/queue';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, allWork, Scores } from '@churngrid/scores';
+import { afterLive, allWork, lastScore, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
@@ -38,7 +38,7 @@ import { LocalKey, Vault } from '@churngrid/vault';
 import { sendDue, Webhooks } from '@churngrid/webhooks';
 import { serve } from '@hono/node-server';
 import { makeApi } from '../src/app.ts';
-import { approvalPage, customerPage, mailPage } from './pages.ts';
+import { approvalPage, customerPage, mailPage, workflowPage } from './pages.ts';
 
 const [address = '', port = '', mailPort = '', sample = ''] = process.argv.slice(2);
 const keys = makeTokenKeys();
@@ -130,14 +130,16 @@ const hooks = {
   vault,
   outside: new Outside({ guard: guard.address, tokens: parts.tokens, ca: receiver.ca, wait: 3000 }),
 };
-const hubspot = new HubSpot({
+const toHubSpot = {
   db: t.db,
   vault,
   address,
   app: there.app,
   approval: `http://localhost:${mailPort}/hubspot`,
   outside: new Outside({ guard: guard.address, tokens: parts.tokens, ca: there.ca, wait: 3000 }),
-});
+};
+const hubspot = new HubSpot(toHubSpot);
+const evaluations = new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(t.db, tenant, asked));
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
@@ -146,6 +148,7 @@ new Worker({
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
     'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
     'renew-hubspot': { everySeconds: 1, run: (signal) => hubspot.renewDue(say, signal) },
+    'answer-hubspot': { everySeconds: 1, run: (signal) => evaluations.finishDue(say, signal) },
   },
   pollMs: 100,
   againMs: 500,
@@ -164,12 +167,14 @@ const services = {
   enrich: new Enrich(parts),
   webhooks: new Webhooks(hooks),
   hubspot,
+  evaluations,
   models: new Models(parts),
   goingLive: new GoingLive(parts, afterLive),
   scores: new Scores(parts, copies),
 };
+const api = makeApi({ ...services, address, log: say });
 serve({
-  fetch: makeApi({ ...services, address, log: say }).fetch,
+  fetch: api.fetch,
   port: Number(port),
   hostname: '127.0.0.1',
   // As in `api.ts`. After five seconds, which is usual, the console may just be about to use the connection again
@@ -189,6 +194,30 @@ createServer(async (request, response) => {
         sql`update churngrid.webhooks set failures = 10, paused_at = now(), paused_by = 'failures' where url like ${path}`,
     );
     return void response.end();
+  }
+  if (pathname === '/hubspot/workflow') {
+    let sent = '';
+    for await (const chunk of request) sent += chunk;
+    const form = new URLSearchParams(sent);
+    const [account, record] = [form.get('account') ?? '20260041', form.get('record') ?? ''];
+    if (request.method !== 'POST') return void show(workflowPage({ account, record }));
+    const ask = async (what: string, body: object): Promise<{ options?: { value: string }[] }> => {
+      const text = JSON.stringify({ origin: { portalId: Number(account) }, ...body });
+      // Signed for the address that people know, whichever way it gets here
+      const headers = there.signed(`${address}/api/hubspot/${what}`, text);
+      return (await api.request(`/api/hubspot/${what}`, { method: 'POST', headers, body: text })).json();
+    };
+    const objectId = randomInt(1_000_000, 900_000_000);
+    there.records.set(`0-2/${objectId}`, { client_id: record, name: 'A made-up company' });
+    const { options } = await ask('questions', { objectTypeId: '0-2' });
+    const callbackId = `ap-${account}-${objectId}`;
+    there.waiting.set(callbackId, undefined);
+    const told = await ask('evaluate', {
+      callbackId,
+      object: { objectId, objectType: 'COMPANY' },
+      inputFields: { question: options?.[0]?.value ?? '' },
+    });
+    return void show(workflowPage({ account, record }, told));
   }
   if (pathname === '/hubspot') {
     // Stands in for the page at HubSpot where somebody approves an app

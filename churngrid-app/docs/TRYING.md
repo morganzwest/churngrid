@@ -176,8 +176,8 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 2. Press "Add a record type", choose Company and the question it answers. The list of properties comes from the made-up account. Choose `Client ID`, and save.
 3. Make a second workspace and connect the same account number there. It is refused, because an account belongs to one workspace.
 4. Go back to the first workspace. Under the button with three dots, disconnect it. Connect again, and what you set up is still there.
-
-Nothing is scored for HubSpot yet, so the table has no use until the workflow action is built.
+5. Open <http://localhost:53002/hubspot/workflow>, which stands in for a workflow in HubSpot. Type the ID of a client, such as one from the page of a client in ChurnGrid, and press "Send". It shows what the workflow is told: the same chance, risk and main reason as on that page. Back in ChurnGrid, the record is under "Recent evaluations".
+6. Send an ID that does not exist. `FAIL_CONTINUE` means that the workflow carries on without an answer, and ChurnGrid says why.
 
 ## 15. Read the audit trail
 
@@ -192,7 +192,7 @@ Click the person at the top right. Change the colours, see where you are signed 
 - **Scoring one client at once**, a new one or a "what if", and what follows from scores: actions, the forecast, reports, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
 - **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
 - **Your own time zone.** "02:00" is UK time for everybody.
-- **Scores for HubSpot** and other systems, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
+- **Scores for other systems** through the API, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
 - **Real emails.** They only appear on the emails page.
 - It keeps nothing after it stops when it is started with `pnpm try`.
 

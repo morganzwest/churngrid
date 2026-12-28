@@ -57,7 +57,7 @@ Written on 28 December 2026 from HubSpot's public documentation, for API version
 
 You need a developer test account with made-up records, and a public https address with a small test server behind it that can write down a request, wait before it answers, and leave out the callback. Use a test app with a secret that is thrown away afterwards. Both addresses of the action have to lead to the test server, and so does the return address of the app, where the code for the first tokens arrives. Points 7 to 10 are calls made by hand with those tokens. Write the date and what happened beside each point.
 
-1. Upload the project in `hubspot-app/` with `hs project upload`. Does HubSpot accept it as it is? The action is not in it yet: it comes with T8.3, and should then appear in a workflow.
+1. Upload the project in `hubspot-app/` with `hs project upload`. Does HubSpot accept it as it is? Does the action appear in a workflow?
 2. Write down the headers of one action, and of one request for the choices of a field. Which signatures are there: version 2, 3 or both? Keep one of each for our tests.
 3. Answer an action after 2, 5, 10, 20 and 30 seconds. From when on does the history of the workflow show a failure or a second try? Does the second try have the same `callbackId`?
 4. Answer `BLOCK` with `PT1H` and never call back. Does the workflow carry on after an hour?

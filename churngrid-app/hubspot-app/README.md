@@ -4,7 +4,7 @@ HubSpot only lets an app of its own kind into an account. Each installation of C
 
 You need a HubSpot account that may make apps, and HubSpot's own command line tool, signed in to that account. [HubSpot's guide to the tool](https://developers.hubspot.com/docs/developer-tooling/local-development/hubspot-cli/project-commands) lists its commands.
 
-1. In `src/app/app-hsmeta.json`, replace `https://churngrid.example` with the address where people open ChurnGrid.
+1. In `src/app/app-hsmeta.json` and `src/app/workflow-actions/evaluate-hsmeta.json`, replace `https://churngrid.example` with the address where people open ChurnGrid. HubSpot has to reach that address from the internet to have a record scored.
 2. In this folder, run `hs project upload`.
 3. In HubSpot, go to Development, Projects, `churngrid`, choose the app, and open its Auth tab. Copy the client ID and the client secret.
 4. The file says `private`, so only accounts on a list of yours can add the app. Put the accounts on that list in HubSpot.

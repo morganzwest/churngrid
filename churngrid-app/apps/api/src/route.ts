@@ -1,7 +1,7 @@
 import type { Auth, Place } from '@churngrid/auth';
 import { Fault, type Permission } from '@churngrid/contract';
 import type { Enrich } from '@churngrid/enrich';
-import type { HubSpot } from '@churngrid/hubspot';
+import type { Evaluations, HubSpot } from '@churngrid/hubspot';
 import type { Keys } from '@churngrid/keys';
 import type { Maps } from '@churngrid/maps';
 import type { GoingLive, Models } from '@churngrid/models';
@@ -18,6 +18,7 @@ export interface Services {
   connections: Connections;
   enrich: Enrich;
   hubspot: HubSpot;
+  evaluations: Evaluations;
   keys: Keys;
   maps: Maps;
   goingLive: GoingLive;
