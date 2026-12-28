@@ -1,0 +1,47 @@
+from churngrid_engine.prepare.wording import many
+
+from .kind import StepKind
+
+
+class Joining(StepKind):
+    """The rows find their record in `matching`. Here is what came of it."""
+
+    def title(self, step, asked):
+        return f"Join {asked.table(step.table).name}"
+
+    def why(self, step, seen):
+        if step.table not in seen.matches:
+            return "The data map does not join this table, so nothing is used from it.", None
+        join, found = seen.matches[step.table]
+        if join.by == "name":
+            if not found.approved:
+                return "Matched by name. Nothing is used until you approve the matches in the data map.", 0
+            return (
+                f"Matched on {join.column}, by name. {found.approved:,} of "
+                f"{many(found.values.height, 'name')} are approved, and only those are used.",
+                found.matched,
+            )
+        to = "" if join.main == seen.asked.map.id else f" to {join.main}"
+        share = round(100 * found.matched / found.rows) if found.rows else 0
+        if join.date:
+            use = "Only rows dated before each reference date are counted."
+        elif join.single:
+            use = "It has no dates, so past values are not known."
+        else:
+            use = "It has no dates and several rows for a record, so it is shown but not used."
+        return f"Matched on {join.column}{to}. {share}% of rows find their record. {use}", found.matched
+
+    def show(self, step, seen):
+        if step.table not in seen.matches:
+            return {}
+        _, found = seen.matches[step.table]
+        return {
+            "join": {
+                "rows": found.rows,
+                "matched": found.matched,
+                "tidied": found.tidied,
+                "shared": found.match.shared,
+                "clashing": found.match.clashing,
+                "examples": found.examples,
+            }
+        }

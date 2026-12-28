@@ -1,0 +1,248 @@
+"""Is the data good enough? (T4.1, FR-64 to FR-68) Every stop says what "Leave it out" would switch off, and
+leaving it out puts it right."""
+
+import random
+import re
+from collections.abc import Mapping
+from datetime import date, timedelta
+from typing import Any
+
+import numpy as np
+import pytest
+from firm import BILLS, CALLS, CLIENTS, DETAILS, STEPS, Row, asked, data_map, recipe
+from golden import CASES
+from golden import asked as golden
+
+from churngrid_engine.prepare import Asked, gather, history
+from churngrid_engine.prepare.checking import check, ranked, stops
+
+TODAY = date(2026, 12, 1)
+LONG_AGO = date(2020, 1, 1)
+
+
+def client(i: int, left: bool, **more: Any) -> Row:
+    chance = random.Random(i)  # noqa: S311
+    return {
+        "id": f"R{i:04}",
+        "name": f"Firm {i}",
+        "ref": f"DEMO-{i:04}",
+        "sector": chance.choice(["Law", "Health", "Technology"]),
+        "staff": chance.randint(1, 90),
+        "since": LONG_AGO,
+        "months": 12,
+        "fee": chance.randint(100, 900),
+        "renews": chance.choice([True, False]),
+        "reason": None,
+        "left": date(2026, 2, 1) + timedelta(days=chance.randint(0, 200)) if left else None,
+        **more,
+    }
+
+
+def firm(size: int = 200, left: int = 120, **change: Any) -> Asked:
+    """`left` of them left. `change` is tables, or a function that gives a client another value."""
+    each = change.pop("each", lambda i, gone: {})
+    clients = [client(i, i < left, **each(i, i < left)) for i in range(size)]
+    tables: Mapping[str, Any] = {
+        CLIENTS: clients,
+        BILLS: [],
+        DETAILS: [],
+        CALLS: [],
+        **change.pop("tables", {}),
+    }
+    return asked(TODAY, {table: [(TODAY, rows)] for table, rows in tables.items()}, **change)
+
+
+def lines(given: Asked, horizon: int = 90) -> dict[str, dict[str, Any]]:
+    ready = gather(given)
+    return {line["code"]: line for line in check(ready, history(ready, horizon))}
+
+
+def used(outcome: Any = None, **changed: str) -> Any:
+    more = {"outcome": outcome} if outcome else {}
+    return data_map(
+        **more, columns=[{"name": c.name, "use": changed.get(c.name, c.use)} for c in data_map().columns]
+    )
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case["name"])
+def test_the_same_as_the_prototype(case: dict[str, Any]) -> None:
+    found = lines(golden(case), case["horizon"])
+    wanted = {line["key"]: line for line in case["checks"]}
+    for code, key in (
+        ("records", "records"),
+        ("outcomes", "outcomes"),
+        ("dated", "dates"),
+        ("balance", "balance"),
+    ):
+        assert found[code]["level"] == wanted[key]["level"], code
+    for code in ("records", "outcomes"):
+        assert found[code]["found"] == int(re.sub(r"\D.*", "", wanted[code]["title"]))
+    assert f"{100 * found['balance']['share']:.1f}%" in wanted["balance"]["title"]
+    assert "no_leak" in found
+
+
+@pytest.mark.parametrize(
+    ("size", "left", "records", "outcomes"),
+    [
+        (99, 30, "stop", "warn"),
+        (100, 29, "ok", "stop"),
+        (100, 30, "ok", "warn"),
+        (150, 99, "ok", "warn"),
+        (150, 100, "ok", "ok"),
+    ],
+)
+def test_the_limits(size: int, left: int, records: str, outcomes: str) -> None:
+    found = lines(firm(size, left))
+    assert (found["records"]["level"], found["records"]["found"]) == (records, size)
+    assert (found["outcomes"]["level"], found["outcomes"]["found"]) == (outcomes, left)
+    assert found["outcomes"]["needed"] == (30 if left < 30 else 100)
+    assert stops(list(found.values())) == ("stop" in (records, outcomes))
+
+
+def test_mostly_yes_is_a_warning_and_no_stop() -> None:
+    outcome = {"kind": "yes_no", "column": "renews", "at": None}
+    given = firm(each=lambda i, gone: {"renews": i % 3 > 0}, map=used(renews="role", outcome=outcome))
+    found = lines(given)
+    assert (found["balance"]["level"], round(found["balance"]["share"], 2)) == ("warn", 0.67)
+    assert found["dated"]["level"] == "warn"
+
+
+def test_nobody_to_learn_from() -> None:
+    found = lines(firm(0, 0, tables={CLIENTS: [client(1, False, since=TODAY)]}))
+    assert (found["records"]["found"], found["outcomes"]["found"], found["balance"]["share"]) == (0, 0, 0)
+
+
+# Both kinds of leak (FR-67)
+
+
+def leaked(given: Asked) -> dict[str, Any]:
+    (line,) = (line for code, line in lines(given).items() if code.startswith("leak"))
+    return line
+
+
+def test_a_column_that_is_filled_in_afterwards() -> None:
+    def reason(i: int, gone: bool) -> Row:
+        return {"reason": "Price" if gone and i % 10 else None}
+
+    line = leaked(firm(each=reason, map=used(reason="use")))
+    assert line == {
+        "code": "leak_filled",
+        "level": "stop",
+        "label": "Reason",
+        "yes": 0.9,
+        "rest": 0.0,
+        "leave_out": {"kind": "column", "id": "reason"},
+    }
+    assert "no_leak" in lines(firm(each=reason, map=used(reason="after")))
+
+
+def test_a_column_that_follows_from_the_outcome() -> None:
+    def fee(i: int, gone: bool) -> Row:
+        return {"fee": 0 if gone else 100 + i}
+
+    line = leaked(firm(each=fee))
+    assert (line["code"], line["label"]) == ("leak_alone", "Fee")
+    assert line["ranked"] > 0.95
+    assert line["leave_out"] == {"kind": "column", "id": "fee"}
+    # What is worked out from it goes with it
+    assert "no_leak" in lines(firm(each=fee, map=used(fee="overwritten")))
+
+
+def test_a_category_that_follows_from_the_outcome() -> None:
+    line = leaked(firm(each=lambda i, gone: {"sector": "Past" if gone else "Law"}))
+    assert (line["code"], line["leave_out"]["id"]) == ("leak_alone", "sector")
+
+
+def test_names_do_not_look_like_a_leak() -> None:
+    """Each value belongs to one record, and so tells its outcome by chance."""
+    assert "no_leak" in lines(firm(each=lambda i, gone: {"sector": f"Firm {i}"}))
+
+
+def detail(i: int, **more: Any) -> Row:
+    return {
+        "ref": f"DEMO-{i:04}",
+        "tier": "Gold" if i % 2 else "Silver",
+        "sites": i % 7,
+        "debit": True,
+        **more,
+    }
+
+
+def without(table: str) -> Any:
+    return recipe([{**s, "on": not (s["kind"] == "join" and s["table"] == table)} for s in STEPS])
+
+
+def test_a_table_with_only_the_current_clients() -> None:
+    tables = {DETAILS: [detail(i) for i in range(110, 200)]}
+    line = leaked(firm(tables=tables))
+    assert line == {
+        "code": "leak_covers",
+        "level": "stop",
+        "label": "Details",
+        "yes": pytest.approx(10 / 120),
+        "rest": 1.0,
+        "leave_out": {"kind": "table", "id": DETAILS},
+    }
+    assert "no_leak" in lines(firm(tables=tables, recipe=without(DETAILS)))
+
+
+def test_names_that_were_approved_only_for_current_clients() -> None:
+    links = {f"Firm {i}": f"R{i:04}" for i in range(120, 200)}
+    line = leaked(firm(links=links))
+    assert (line["code"], line["leave_out"]) == ("leak_covers", {"kind": "table", "id": CALLS})
+
+
+def test_a_detail_that_only_former_clients_have() -> None:
+    rows = [detail(i, tier="Gold" if i < 120 else None) for i in range(200)]
+    line = leaked(firm(tables={DETAILS: rows}))
+    (step,) = (s for s in recipe().steps if s.kind == "lookup" and s.column == "tier")
+    assert (line["code"], line["label"]) == ("leak_filled", "Tier")
+    assert line["leave_out"] == {"kind": "step", "id": step.id}
+    off = recipe([{**s, "on": s.get("column") != "tier"} for s in STEPS])
+    assert "no_leak" in lines(firm(tables={DETAILS: rows}, recipe=off))
+
+
+def test_a_fair_difference_is_no_leak() -> None:
+    """Something may well be more frequent among those who left. That is what there is to learn."""
+    rows = [detail(i) for i in range(200) if i >= 120 or i % 10 < 6]
+
+    def fee(i: int, gone: bool) -> Row:
+        return {"fee": client(i, gone)["fee"] + (0 if gone else 200)}
+
+    assert "no_leak" in lines(firm(each=fee, tables={DETAILS: rows}))
+
+
+def bills(i: int) -> list[Row]:
+    days = (TODAY - timedelta(days=30 * n) for n in range(30))
+    return [{"ref": f"DEMO-{i:04}", "sent": d, "due": d, "paid": d, "amount": 5} for d in days]
+
+
+def test_a_table_that_lost_the_rows_of_those_who_left() -> None:
+    """Without a word they would count as "none", and nothing says "gone" as clearly as that."""
+    kept = [row for i in range(100, 200) for row in bills(i)]
+    line = leaked(firm(tables={BILLS: kept}))
+    assert (line["code"], line["leave_out"]) == ("leak_covers", {"kind": "table", "id": BILLS})
+    assert (line["yes"], line["rest"]) == (pytest.approx(20 / 120), 1)
+
+
+def test_rows_that_mostly_those_who_left_have_may_be_the_reason() -> None:
+    complaints = [{"ref": f"DEMO-{i:04}", "sent": date(2025, 1 + i % 12, 1)} for i in range(100)]
+    assert "no_leak" in lines(firm(tables={BILLS: complaints}))
+
+
+def test_a_term_that_is_emptied_when_a_client_leaves() -> None:
+    line = leaked(firm(each=lambda i, gone: {"months": None if gone else 12}))
+    assert (line["code"], line["label"], line["leave_out"]["kind"]) == (
+        "leak_alone",
+        "Months to renewal",
+        "step",
+    )
+
+
+def test_ranking() -> None:
+    truth = np.array([True, True, False, False])
+    assert ranked(np.array([2.0, 3.0, 0.0, 1.0]), truth) == 1
+    assert ranked(np.array([0.0, 1.0, 2.0, 3.0]), truth) == 0
+    assert ranked(np.array([1.0, 1.0, 1.0, 1.0]), truth) == 0.5
+    assert ranked(np.array([1.0, 2.0, 1.0, 0.0]), truth) == 0.875
+    assert ranked(np.array([1.0]), np.array([True])) == 0.5

@@ -1,0 +1,161 @@
+"""What the app can ask with a job of kind `prepare`. Each runs in a process of its own
+(`churngrid_service.work`)."""
+
+import json
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
+
+import polars as pl
+from churngrid_contract.models import (
+    Checked,
+    CheckRequest,
+    DatasetRequest,
+    DatasetResult,
+    Described,
+    FactsPreview,
+    PreviewRequest,
+    Recipe,
+    Shown,
+    ShowRequest,
+    SuggestRequest,
+)
+from churngrid_service.errors import CannotDoError
+
+from churngrid_engine.dataset import save
+from churngrid_engine.facts import AS_OF, OUTCOME, PREPARE_VERSION, RECORD, Facts
+
+from . import everyone, history, prepare
+from .checking import check, stops
+from .looking import Seen
+from .records import Asked, Ready, gather
+from .steps import CLEANING, STEPS
+from .suggesting import describe, suggest
+from .tables import called
+
+type Report = Callable[[int], None]
+# How many records are shown when nobody asked for any in particular
+SOME, FEW = 8, 5
+
+
+def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
+    # A day is text in JSON, and only the reading of JSON makes a day of it
+    text = json.dumps(body)
+    match body.get("do"):
+        case "suggest" | "describe":
+            return _described(SuggestRequest.model_validate_json(text))
+        case "show":
+            return _shown(ShowRequest.model_validate_json(text))
+        case "preview":
+            return _preview(PreviewRequest.model_validate_json(text), report)
+        case "check":
+            return _checked(CheckRequest.model_validate_json(text), report)
+        case "dataset":
+            return _dataset(DatasetRequest.model_validate_json(text), report)
+        case _:
+            raise CannotDoError("The engine does not know how to do this.")
+
+
+def _described(given: SuggestRequest) -> dict[str, Any]:
+    asked = Asked.of(given.data)
+    if given.do == "suggest":
+        asked = replace(asked, recipe=suggest(asked))
+    return _said(Described, {"steps": describe(asked)})
+
+
+def _shown(given: ShowRequest) -> dict[str, Any]:
+    asked = Asked.of(given.data)
+    step = next((s for s in asked.recipe.steps if s.id == given.step), None)
+    if step is None:
+        raise CannotDoError("This step is not in the recipe any more.")
+    step = step.model_copy(update={"on": True})
+    # As if it were on, together with what it needs, and without the work of the others
+    table = getattr(step, "table", None)
+    needed = [
+        s.model_copy(update={"on": True}) if s.kind == "join" else s
+        for s in asked.recipe.steps
+        if s.id != step.id and (s.kind in CLEANING or (s.kind == "join" and s.table == table))
+    ]
+    alone = replace(asked, recipe=Recipe(steps=[*needed, step]))
+    seen = Seen(alone)
+    kind = STEPS[step.kind]
+    why, count = kind.why(step, seen)
+    about = {"step": step.model_dump(), "title": kind.title(step, asked), "why": why, "count": count}
+    out: dict[str, Any] = {"step": about, **kind.show(step, seen)}
+    if step.kind not in ("companies", "jev") and (fact := kind.fact(step, alone)):
+        ready = gather(alone)
+        made = prepare(ready, everyone(ready).sort(RECORD).head(FEW))
+        made = Facts((fact,), made.rows)
+        out |= {"facts": [fact.model_dump(mode="json")], "rows": _rows(ready, made)}
+    return _said(Shown, out)
+
+
+def _preview(given: PreviewRequest, report: Report) -> dict[str, Any]:
+    ready = gather(Asked.of(given.data))
+    report(60)
+    today = everyone(ready)
+    made = prepare(ready, today)
+    if given.records:
+        wanted = pl.DataFrame({RECORD: [record.root for record in given.records]}).with_columns(
+            pl.lit(ready.asked.today).alias(AS_OF)
+        )
+        some = prepare(ready, wanted)
+    else:
+        some = Facts(made.facts, made.rows.head(SOME))
+    known = [{"fact": f.model_dump(mode="json"), "known": made.rows[f.key].count()} for f in made.facts]
+    return _said(FactsPreview, {"records": made.rows.height, "facts": known, "rows": _rows(ready, some)})
+
+
+def _checked(given: CheckRequest, report: Report) -> dict[str, Any]:
+    ready = gather(Asked.of(given.data))
+    report(50)
+    return _said(Checked, {"checks": check(ready, history(ready, given.data.horizon))})
+
+
+def _dataset(given: DatasetRequest, report: Report) -> dict[str, Any]:
+    ready = gather(Asked.of(given.data))
+    report(40)
+    past = history(ready, given.data.horizon)
+    report(70)
+    checks = check(ready, past)
+    if stops(checks):
+        return _said(DatasetResult, {"checks": checks})
+    found, size = save(past, given.into)
+    made = {
+        "fingerprint": found,
+        "size": size,
+        "rows": past.rows.height,
+        "records": past.rows[RECORD].n_unique(),
+        "outcomes": past.rows.filter(OUTCOME)[RECORD].n_unique(),
+        "from": str(past.rows[AS_OF].min()),
+        "to": str(past.rows[AS_OF].max()),
+        "prepare": PREPARE_VERSION,
+        "facts": [fact.model_dump(mode="json") for fact in past.facts],
+    }
+    return _said(DatasetResult, {"checks": checks, "dataset": made})
+
+
+def _rows(ready: Ready, made: Facts) -> list[dict[str, Any]]:
+    """In the order they were made, each with the name that people know the record by."""
+    name = ready.asked.map.name
+    names: dict[str, str | None] = {}
+    if name:
+        newest = ready.main.newest
+        names = dict(zip(newest[RECORD], newest[called("text", name)], strict=True))
+    columns = [
+        made.rows[f.key].cast(pl.Boolean).to_list() if f.kind == "yes_no" else made.rows[f.key].to_list()
+        for f in made.facts
+    ]
+    return [
+        {
+            "record_id": record,
+            "name": (names.get(record) or "")[:300] or None,
+            "values": [c[i] for c in columns],
+        }
+        for i, record in enumerate(made.rows[RECORD])
+    ]
+
+
+def _said(message: Any, body: dict[str, Any]) -> dict[str, Any]:
+    """Exactly what the contract allows, or nothing."""
+    return json.loads(message.model_validate_json(json.dumps(body)).to_json())

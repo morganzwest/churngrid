@@ -1,0 +1,205 @@
+"""The jobs as the app asks for them (kind `prepare`), and the datasets they leave behind (FR-63)."""
+
+import copy
+import json
+import subprocess
+import sys
+from datetime import date
+from typing import Any
+
+import polars as pl
+import pytest
+from churngrid_contract.models import (
+    Checked,
+    DatasetResult,
+    Described,
+    FactsPreview,
+    FilePass,
+    Prepared,
+    Shown,
+)
+from churngrid_service.errors import CannotDoError
+from churngrid_service.sealed import DamagedFileError
+from conftest import Storage
+from golden import CASES, LATE, SMALL, STAFFED, asked
+
+from churngrid_engine.dataset import fingerprint, load, save
+from churngrid_engine.facts import AS_OF, OUTCOME, RECORD
+from churngrid_engine.prepare import Asked, facts_today, gather, history, records_today
+from churngrid_engine.prepare.jobs import run
+
+
+def ask(message: Any, body: dict[str, Any]) -> Any:
+    got = run(json.loads(json.dumps(body)), lambda _: None)
+    # Exactly what the contract allows
+    return message.model_validate_json(json.dumps(got))
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case["name"])
+def test_copies_in_parts_give_the_same_as_one_table(storage: Storage, case: dict[str, Any]) -> None:
+
+    given = Prepared.model_validate_json(json.dumps(storage.prepared(case)))
+    stored, whole = history(gather(Asked.of(given)), 90), history(gather(asked(case)), 90)
+    assert stored.rows.equals(whole.rows)
+    progress: list[int] = []
+    assert facts_today(given, progress.append).rows.height == len(case["now"])
+    assert progress
+    everybody = records_today(given)
+    # Those whose outcome is known too, each once
+    assert everybody[RECORD].is_unique().all()
+    assert everybody.height == len({row[0] for row in case["tables"][0]["rows"]})
+    assert everybody[OUTCOME].sum() > 0
+
+
+def test_suggest_and_describe(storage: Storage) -> None:
+    data = storage.prepared(STAFFED)
+    made = ask(Described, {"do": "suggest", "data": {**data, "recipe": {"steps": []}}})
+    assert len(made.steps) == len(STAFFED["recipe"]["steps"])
+    (one,) = (s for s in made.steps if s.step.kind == "dedupe")
+    assert (one.why, one.count) == ("1 row repeats an ID already seen. The most complete row is kept.", 1)
+    steps = [s.step.model_dump() for s in made.steps]
+    again = ask(Described, {"do": "describe", "data": {**data, "recipe": {"steps": steps}}})
+    assert again == made
+
+
+def test_every_step_can_be_shown(storage: Storage) -> None:
+    data = storage.prepared(STAFFED)
+    # Even while it is off, it shows what it would do
+    for step in data["recipe"]["steps"]:
+        step["on"] = False
+    seen = {}
+    for step in data["recipe"]["steps"]:
+        shown = ask(Shown, {"do": "show", "data": data, "step": step["id"]})
+        seen[step["kind"]] = shown
+        if step["kind"] in (
+            "tenure",
+            "renewal",
+            "ratio",
+            "late",
+            "count",
+            "trend",
+            "since",
+            "mean",
+            "lookup",
+        ):
+            assert len(shown.facts) == 1, step
+            assert len(shown.rows) == 5
+            assert all(len(row.values) == 1 and row.name for row in shown.rows)
+    assert {c.was: c.becomes for c in seen["tidy_ids"].changes}["DEMO-04114"] == "DEMO04114"
+    assert [r.rows for r in seen["dedupe"].repeats] == [2]
+    assert [(c.name, c.blank) for c in seen["blanks"].columns] == [("employees", 5)]
+    assert {c.type.value if hasattr(c.type, "value") else c.type for c in seen["dates"].columns} == {"date"}
+    assert seen["spellings"].changes
+    # By name: the ones without a record come first, so that a person can approve them
+    assert (seen["join"].join.rows, seen["join"].join.matched) == (125, 66)
+    assert seen["join"].join.examples[0].record_id is None
+    with pytest.raises(CannotDoError, match="not in the recipe"):
+        run({"do": "show", "data": data, "step": "gone"}, lambda _: None)
+
+
+def test_a_preview_of_the_facts(storage: Storage) -> None:
+    data = storage.prepared(STAFFED)
+    seen = ask(FactsPreview, {"do": "preview", "data": data, "records": []})
+    assert (seen.records, len(seen.facts), len(seen.rows)) == (len(STAFFED["now"]), len(STAFFED["facts"]), 8)
+    by_label = {f.fact.label: f.known for f in seen.facts}
+    assert (by_label["Monthly fee"], by_label["Employees"], by_label["Call log in last 90 days"]) == (
+        27,
+        26,
+        13,
+    )
+    some = ask(FactsPreview, {"do": "preview", "data": data, "records": ["C-1007", "gone"]})
+    assert [row.record_id for row in some.rows] == ["C-1007"]
+    assert some.rows[0] in seen.rows
+
+
+def test_checks(storage: Storage) -> None:
+    lines = ask(Checked, {"do": "check", "data": storage.prepared(SMALL)}).checks
+    assert [(line.code, line.level) for line in lines][:2] == [
+        ("records", "stop"),
+        ("outcomes", "stop"),
+    ]
+    assert (lines[0].found, lines[0].needed) == (40, 100)
+
+
+# Datasets
+
+
+def freeze(storage: Storage, data: dict[str, Any], name: str = "set") -> Any:
+    return ask(DatasetResult, {"do": "dataset", "data": data, "into": storage.given(name)})
+
+
+def test_a_dataset_is_rebuilt_from_the_same_parts(storage: Storage) -> None:
+    data = storage.prepared(LATE)
+    first = freeze(storage, data).dataset
+    assert (first.rows, first.records, first.outcomes, first.prepare) == (450, 450, 110, 1)
+
+    # The same rows in other parts and another order are the same copy
+    shuffled = copy.deepcopy(LATE)
+    shuffled["tables"][0]["rows"].reverse()
+    second = freeze(storage, storage.prepared(shuffled), "other").dataset
+    assert second == first
+
+    changed = copy.deepcopy(LATE)
+    changed["tables"][0]["rows"][0][5] += 1
+    assert freeze(storage, storage.prepared(changed), "third").dataset.fingerprint != first.fingerprint
+
+
+def test_a_dataset_is_read_back_as_it_was(storage: Storage) -> None:
+    made = freeze(storage, storage.prepared(LATE)).dataset
+    given = FilePass.model_validate(storage.given("set", made.size))
+    past, wanted = load(given, made.fingerprint), history(gather(asked(LATE)), LATE["horizon"])
+    assert past.rows.equals(wanted.rows)
+    assert past.rows.schema == wanted.rows.schema
+    assert (past.facts, past.horizon, past.today, past.dated) == (
+        wanted.facts,
+        wanted.horizon,
+        wanted.today,
+        wanted.dated,
+    )
+    with pytest.raises(DamagedFileError):
+        load(given, "0" * 64)
+
+
+def test_nothing_is_kept_when_a_check_stops_training(storage: Storage) -> None:
+    got = freeze(storage, storage.prepared(SMALL))
+    assert got.dataset is None
+    assert "/set" not in storage.files
+
+
+def test_a_dated_dataset_keeps_the_day_of_each_outcome(storage: Storage) -> None:
+    past = history(gather(asked(STAFFED)), 90)
+    found, size = save(past, FilePass.model_validate(storage.given("dated")))
+    assert load(FilePass.model_validate(storage.given("dated", size)), found).rows.equals(past.rows)
+
+
+def test_a_fingerprint_is_of_what_the_rows_hold() -> None:
+    rows = pl.DataFrame({RECORD: ["a", "b"], AS_OF: [date(2026, 1, 1)] * 2, "n": [1.0, None], "t": ["x", ""]})
+    seen = {
+        fingerprint(rows),
+        fingerprint(rows.with_columns(n=pl.Series([1.0, 0.0]))),
+        fingerprint(rows.with_columns(t=pl.Series(["x", None]))),
+        fingerprint(rows.with_columns(t=pl.Series(["", "x"]))),
+        fingerprint(rows.with_columns(record_id=pl.Series(["ab", ""]))),
+        fingerprint(rows.with_columns(as_of=pl.Series([date(2026, 1, 2)] * 2))),
+        fingerprint(rows.rename({"n": "m"})),
+        fingerprint(rows.reverse()),
+    }
+    assert len(seen) == 8
+    assert fingerprint(rows.clone()) == fingerprint(rows)
+
+
+def test_does_nothing_it_was_not_built_for() -> None:
+    with pytest.raises(CannotDoError, match="does not know how"):
+        run({"do": "delete"}, lambda _: None)
+
+
+def test_as_the_service_runs_it(storage: Storage) -> None:
+    """In a process of its own, with days as text and one line for each event."""
+    body = json.dumps({"do": "check", "data": storage.prepared(SMALL)})
+    limits = [str(4 * 1024**3), "60"]
+    command = [sys.executable, "-m", "churngrid_service.work", "churngrid_engine.prepare.jobs:run", *limits]
+    done = subprocess.run(command, input=body, capture_output=True, text=True, timeout=60)  # noqa: S603
+    events = [json.loads(line) for line in done.stdout.splitlines()]
+    assert [event["type"] for event in events] == ["progress", "done"], done.stderr
+    first = events[-1]["result"]["checks"][0]
+    assert first == {"code": "records", "level": "stop", "found": 40, "needed": 100}
