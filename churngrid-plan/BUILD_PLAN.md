@@ -260,7 +260,7 @@ The prototype really does the cleaning, joining, point-in-time facts, training, 
 | Jev and Companies House answers | Made up by a simple rule in the page | Real calls, section 7.4 |
 | Files | XLSX, CSV, TSV, JSON Lines up to 20 MB and 50,000 rows | Also Parquet. Up to 5 GB, read in chunks |
 | Columns that get overwritten, and joined tables with no dates | Uses today's value for every date | Uses the value each copy held at the time, once there is history (FR-61) |
-| Matching by name | Compares every name with every client, in the browser | Looks up likely names in an index first, so that hundreds of thousands can be matched (FR-117) |
+| Matching by name | Compares every name with every client, in the browser | The reader looks up likely names in an index first, so that 100,000 names meet 50,000 clients in under a minute (FR-117) |
 | Trees | Our own small implementation | XGBoost |
 | Changing a data map while a version is live | The live version keeps its own map and recipe | The same |
 | Erased records and old versions | Lists which versions learned from the record and the date to replace them by | Also refuses to put such a version live after that date (FR-154) |
@@ -463,7 +463,7 @@ The map holds: the main table with one row for each record; the ID; the name; wh
 | Gets overwritten | Holds today's value, not the value at the time. Left out | Next renewal date |
 
 - **FR-52** A join matches one column of another table to one column of the main table. The main column can be the record's own ID or any other ID it holds, such as a company number or a CRM ID, so two systems that use different IDs still meet. ChurnGrid suggests the best pair and shows the share of rows that find their record. An ID join under 5% cannot be saved while it is on. An ID that belongs to two different records matches neither, and the page says how many.
-- **FR-53** Saving a map makes a new version with a note. Drafts are kept until saved or discarded, and never affect live scoring.
+- **FR-53** Saving a map makes a new version with a note. The page suggests the note from what changed, and a person can write a better one. Drafts are kept until saved or discarded, and never affect live scoring. Discarding asks first. Nobody can save, discard or restore over a draft that somebody else changed after they opened it. A restored version whose rows have to be counted again is a draft until they are, because nobody can say before that whether its joins still fit. A draft says whose it is and lists what it changes. The Data map page also lists every version, and any of them can be compared with another or restored there (FR-102).
 - **FR-113** **Tables with dates and without.** Each joined table names the date its rows happened on, if it has one. A table with no date and one row for each record, such as an account tier list, can be used: its columns become facts marked "past values not known" (FR-61). A table with no date and several rows for a record is shown but never used, because nobody can say what was true when. The same goes for a table with dates when the outcome is yes or no without the day it was recorded, because nobody can say which rows came before it.
 - **FR-114** **Tidying IDs** is a recipe step with a switch. An exact match always comes first. If there is none, IDs are compared without capitals, leading zeros, spaces or punctuation, so `DEMO-04100`, `demo 4100` and `DEMO04100` are the same. A gap between two digits is kept, so `1-23` and `12-3` stay different. Two safeguards:
   - if two different IDs in the main table would become the same, both are matched exactly as written, and the step says how many;
@@ -478,8 +478,8 @@ The map holds: the main table with one row for each record; the ID; the name; wh
 | More than one fits | Two or more records have the same name | One by one, choosing between them |
 | Nothing close | Less than that | Link by hand to a name or ID, or leave |
 
-- **FR-116** A decision belongs to one exact spelling. A new spelling that arrives later waits for a person, and a notification says so. Each decision keeps who made it and when, can be undone, and is saved with the data map as a new version. The audit trail gets one `map.names` entry with the counts and examples.
-- **FR-117** Closeness is the share of letter pairs two tidied names have in common (the Dice measure). In the product, PostgreSQL's trigram index finds the likely names first, and only those are compared.
+- **FR-116** A decision belongs to one exact spelling. A new spelling that arrives later waits for a person, and a notification says so. Each decision keeps who made it and when, can be undone, and is saved with the data map as a new version. It is about one column of names and the IDs of one main table, so it says nothing once another ID, name column or main table is chosen. It waits in the draft and counts again if the first one is chosen again. Saving leaves it out, and says how many decisions that is. The audit trail gets one `map.names` entry for each saved version, with how many were approved, refused and taken back. It has no examples, because an entry never holds names (FR-112).
+- **FR-117** Closeness is the share of letter pairs two tidied names have in common (the Dice measure). In the product, the reader does this over whole copies. An index of letter pairs finds the likely names first, and only those are compared. The answer is the same as comparing every name with every client. Names stay in the copies, and the database holds only the suggestions for the names of tables that a map joins this way.
 - **FR-118** **Not matched is not the same as none.** In a table joined by name, a record that nobody has linked has unknown facts, never a count of zero. The same goes for a record whose own ID for a table is blank, says something like "N/A", or is shared with another record. A name counts as matched from the first row it turns up in, because before that nobody could have known. It also goes for days before a table began: a count over 90 days is unknown until 90 days after the table's first row, and after a year without any row the table begins again. When a table's rows stop, or its last copy is old, its facts are as they were on the last day it can speak for, so that nobody seems to have gone quiet. The same rule holds for past reference dates and for today, and looks only at the rows before each. Rows stopped when nothing came for longer than 30 days and than twice the longest silence before.
 
 ### 7.2 Recipe
@@ -850,9 +850,11 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `sign_ons` | Company sign-ins that have been sent to the provider and not come back: ten minutes, used once |
 | `sealed_values` | Encrypted credentials: ciphertext, nonce, tag, key version |
 | `org_keys` | Each organisation's data key, wrapped by the installation's key |
-| `goals` | One row for each question, with a pointer to its live version |
-| `setting_versions` | Question wording, bands, map, recipe and policy versions: kind, number, body, note, fingerprint, author |
-| `name_links` | Matches by name: table, exact spelling, record ID or "not a match", who, when, and the map versions it belongs to |
+| `goals` | One row for each question |
+| `setting_versions` | Question wording, bands, map, recipe and policy versions: kind, number, body, note, fingerprint, author. The highest number of a kind is the one in use |
+| `setting_drafts` | One draft of a map and one of a recipe for each question, whoever is working on it |
+| `match_counts`, `name_guesses` | How many rows of a joined table find their record, counted for the newest copies, and which records a name might be. Worked out again when either changes |
+| `name_links` | Matches by name: the main table, ID, joined table and column it was decided for, exact spelling, record ID or "not a match", who, when, and the map versions it belongs to |
 | `sources`, `source_tables`, `schema_versions` | Where data comes from, and its shapes |
 | `snapshots` | Copies: source, number, rows, fingerprint, address in storage, shape |
 | `record_changes` | Records sent through the API since the last copy |

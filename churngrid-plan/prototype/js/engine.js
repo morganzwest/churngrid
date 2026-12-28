@@ -137,7 +137,7 @@
     if (!main) return null;
     const P = main.profile, idc = P.find(c => c.unique && /id|ref|code|no$|number$/i.test(c.name)) || P.find(c => /(^|_)id$/i.test(c.name)) || P.find(c => c.unique);
     const outDate = P.find(c => c.type === 'date' && /left|churn|cancel|closed|lost|ended|leav|end_date/i.test(c.name)), outYes = P.find(c => c.type === 'yesno' && /left|churn|cancel|lost|leav|late|outcome|target/i.test(c.name)) || P.find(c => c.type === 'yesno');
-    const map = { main: main.key, id: idc ? idc.name : null, name: find(P.filter(c => c !== idc), /name/i, ['text', 'category', 'id']) || find(P.filter(c => c !== idc && c.type !== 'id'), /^(company|client|customer|account|member)$/i, ['text', 'category']), start: find(P, /start|since|joined|became|created|signed/i, ['date']), term: find(P, /term|contract_months|contract_length|length/i, ['number']), money: find(P, /fee|mrr|arr$|monthly_|revenue/i, ['number']) || find(P, /total|amount|price|spend|value/i, ['number']), owner: find(P, /manager|owner|rep$/i),
+    const map = { main: main.key, id: idc ? idc.name : null, name: find(P.filter(c => c !== idc), /name/i, ['text', 'category', 'id']) || find(P.filter(c => c !== idc && c.type !== 'id'), /^(company|client|customer|account|member)$/i, ['text', 'category']), start: find(P, /start|since|joined|became|created|signed/i, ['date']), term: find(P, /term|contract_months|contract_length|length/i, ['number']), money: find(P, /monthly|month$|mrr/i, ['number']) || find(P.filter(c => !/annual|year|arr$|lifetime|to_date/i.test(c.name)), /fee|revenue|total|amount|price|spend|value/i, ['number']), owner: find(P, /manager|owner|rep$/i),
       outcome: outDate ? { kind: 'date', col: outDate.name } : outYes ? { kind: 'yesno', col: outYes.name, at: find(P, /review|recorded|as_of|snapshot|period|quarter|proposal/i, ['date']) } : { kind: null, col: null }, use: {}, joins: [] };
     for (const c of P) map.use[c.name] = suggestUse(c, map, main);
     for (const t of tables) {
@@ -158,7 +158,7 @@
     if (/reason|leaving|exit|cancel|churn|closed/i.test(c.name)) return 'after';
     if (c.type === 'date' && /renew|next|expires|end/i.test(c.name)) return 'overwritten';
     if (/^status$|stage/i.test(c.name) && c.type !== 'number') return 'after';
-    if (c.type === 'longtext' || c.type === 'text' || c.type === 'id' || c.type === 'empty' || c.unique) return 'show';
+    if (c.type === 'longtext' || c.type === 'text' || c.type === 'id' || c.type === 'empty' || (c.unique && (c.type !== 'number' || /(^|[ _])(id|ref|code|no|number|key)$/i.test(c.name)))) return 'show';
     return c.type === 'date' ? 'show' : 'use';
   }
 
