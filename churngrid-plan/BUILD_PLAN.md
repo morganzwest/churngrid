@@ -119,6 +119,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D24 | "Did it work?" | Contacted clients are compared with similar ones nobody had contacted, on the same day, with a likely range | It is called a link and never proof, because people chose whom to contact |
 | D25 | Email and PDF | Email shows IDs instead of names if the workspace chooses. A finished report never changes | Both are outside ChurnGrid once sent, so they hold as little as is useful |
 | D26 | One set of controls | Every button, dropdown, toggle, date and slider is ChurnGrid's own, from one package (4.5) | No screen uses the browser's own dropdown or date picker |
+| D27 | New clients from another system | What was sent about a client that no copy has stays until a copy has them, and later values add to it (13.1) | They would be gone with the next copy otherwise, although nothing else knows of them. For known clients the source still has the last word |
 
 ### 2.2 Why a TypeScript front and a Python engine
 
@@ -620,6 +621,7 @@ A version can be good on the whole and poor for a part: one sector, new clients,
 ### 9.3 Everyone
 
 - **FR-89** A scoring run covers all active records, which is everyone who has started and for whom the outcome has not happened (FR-50): after each sync, once a day if no sync has led to one, when a version goes live, or by hand. Each run keeps its version, its data date, counts by band and every score with its reasons.
+  - A new client that another system sends (13.1) is scored with everyone else until a copy of the source has them. From then on the copy counts, and what was sent is dropped.
 - **FR-90** Clients are ranked by value at risk, not by chance alone. A record with no money mapped is ranked by chance, below those with one.
 - **FR-91** A file of records can be checked, scored and copied back with chance, band, main reasons and version added. Rows with errors are listed with their reason, and the rest are scored.
   - Up to 100,000 rows, or 256 MB. Columns are told by their names, as in the main table or as its source calls them now, whatever their capitals. Of several sheets it takes the one with the most known columns, and says which. The page says which columns are missing, which were not used, and where the order of day and month had to be assumed.
@@ -883,7 +885,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `name_links` | Matches by name: the main table, ID, joined table and column it was decided for, exact spelling, record ID or "not a match", who, when, and the map versions it belongs to |
 | `sources`, `source_tables`, `schema_versions` | Where data comes from, and its shapes |
 | `snapshots` | Copies: source, number, rows, fingerprint, address in storage, shape |
-| `record_changes` | Records sent through the API since the last copy: only the values that were sent. The next copy deletes them |
+| `record_changes` | Records sent through the API: only the values that were sent. The next copy that has the record deletes them |
 | `datasets` | Address, fingerprint, rows, outcomes, and the versions used |
 | `model_versions` | Number, method, stage, results, bundle address and fingerprint, dataset, engine version |
 | `data_checks` | What was last found when the data was checked for a question |
@@ -1011,7 +1013,11 @@ What has changed since the last copy can be sent for one record of a question's 
 {"record": {"monthly_fee": 1450, "support_plan": "Premium"}}
 ```
 
-Columns that are left out stay as they are, and `null` says that a value is not known. It counts at once when a known record is scored by its ID, and for everyone in the next scoring run, where new records are scored too. The copies themselves never change (FR-44), and training never uses what was sent, because no copy could show it later. The source has the last word: a copy that is asked for later replaces everything sent before it, so the source has to be changed as well. Up to 5,000 records can wait for the next copy of a table. Rows of other tables come with their source.
+Columns that are left out stay as they are, and `null` says that a value is not known. It counts at once when a known record is scored by its ID, and for everyone in the next scoring run, where new records are scored too. The copies themselves never change (FR-44), and training never uses what was sent, because no copy could show it later. Rows of other tables come with their source.
+
+The source has the last word about every record it knows: a copy that is asked for later replaces what was sent before it, so the source has to be changed as well. A record is known when the new copy or the one before it has its ID, in whatever way that is written (FR-114), or when it had been scored already when this was sent about it for the first time. What is sent about one that has left the source therefore goes with the next copy.
+
+A new record stays until a copy has it. Whatever is sent about it before that adds to what was sent earlier. When a copy has the same ID written in another way, everything that was sent is dropped, or one client would be scored as two. A record that never arrives in a copy is dropped once nothing was sent about it for as long as single scores are kept (FR-151), and everyone is scored again without it. Up to 5,000 records of a table can wait. New ones take half of the places at most, so there is always room for changes to the others.
 
 The latest score of a record has this shape too. When it comes from a scoring run, `run_id` names the run, `score_id` is null and `took_ms` is left out. Values that somebody sent about a record are scored and kept, but they only count as its latest score while ChurnGrid knows nothing else about it.
 
@@ -1230,6 +1236,7 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | Data | Default | Range | Note |
 |---|---|---|---|
 | Single scores | 365 days | 30 to 1,095 days | |
+| What another system sent about a record | As single scores | | Counted from the last time anything was sent about it. Sooner when a copy has the record (13.1) |
 | Scoring runs | 24 months | 3 to 84 months | After 30 days only the last run of each day stays. The newest run always stays |
 | Source copies | 24 months | 3 to 84 months | The newest copy always stays, and one behind a live version until that is replaced |
 | Audit trail | 84 months | 12 to 120 months | |
@@ -1241,10 +1248,10 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | Backups | 35 days | Set for each installation | Erased records leave backups when they expire |
 
 - **FR-152** **Export.** Everything held about one record: rows and related rows of every copy, scores with their reasons, single scores, actions, what other systems sent, links by name, which monthly reports name it and which versions learned from it, as one JSON file. The page first says how much there is. The file goes when the page is closed, and otherwise in the coming night.
-- **FR-153** **Erasure.** Only an Owner or an Admin can ask, after proving again who they are (FR-18). ChurnGrid finds the record by its ID or its exact name, looks through everything and says what will be erased, what stays, and what is left for the person to do in other systems. Then someone types the ID to confirm, and ChurnGrid:
+- **FR-153** **Erasure.** Only an Owner or an Admin can ask, after proving again who they are (FR-18). ChurnGrid finds the record by its ID or its exact name, also when only another system has sent it, looks through everything and says what will be erased, what stays, and what is left for the person to do in other systems. Then someone types the ID to confirm, and ChurnGrid:
   1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased". Copies taken before the names were approved are included;
-  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, actions with their notes, what monitoring found last, its links by name in every map version, kept Jev answers and lookups, the last comparison of two versions, kept answers to HubSpot, and what other systems sent about it since the last copy. Files and batches of the last week that it was in go whole, and so do files that somebody is adding at that moment and connections that are not saved yet. Its name is taken out of merged spellings in every recipe version and out of notes that people wrote;
-  3. adds a keyed hash of its ID to a blocked list, so that neither the next sync nor another system brings it back. This is done before anything goes;
+  2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, actions with their notes, what monitoring found last, its links by name in every map version, kept Jev answers and lookups, the last comparison of two versions, kept answers to HubSpot, and what other systems sent about it. Files and batches of the last week that it was in go whole, and so do files that somebody is adding at that moment and connections that are not saved yet. Its name is taken out of merged spellings in every recipe version and out of notes that people wrote;
+  3. adds a keyed hash of its ID to a blocked list, so that neither the next sync nor another system brings it back. When another system wrote the ID in another way than the source, both are erased and blocked, unless the source has two that differ only in that. Of a record that no copy has yet, every way to write the ID is blocked, also in joined tables. This is done before anything goes;
   4. lists the versions that learned from it;
   5. records the request with a reference and counts, and no name.
 
