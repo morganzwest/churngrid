@@ -2,7 +2,7 @@ import type { Dataset, Fact, LeaveOut, Method, Quality, Question, Tested, TrainR
 import { Badge, Table, type Tone } from '@churngrid/ui';
 import { CircleCheck, CircleDot, Clock, History, type Icon } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import type { Lookups } from './companies.ts';
+import type { Lookups } from './companies.tsx';
 import { useHere } from './inside.tsx';
 import { number } from './sources.ts';
 import { day } from './time.ts';

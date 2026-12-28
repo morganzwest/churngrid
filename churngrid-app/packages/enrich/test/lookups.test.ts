@@ -270,14 +270,20 @@ it('goes past a company that nobody can answer about', async () => {
   );
 });
 
-it('takes several companies in a row that it cannot read for a fault over there', async () => {
+it('tells several companies that it cannot read from a service that nobody can read', async () => {
   const numbers = ['01234567', '01234568', '01234569', '01234570'];
   holds(...numbers);
   for (const number of numbers) house.companies.set(number, 418);
   await switchOn();
-  await expect
-    .poll(async () => (await enrich.page(harbour)).companies, { timeout: 20_000 })
-    .toMatchObject({ known: 0, left: 4, problem: 'away' });
+  await quiet();
+  const now = async () => (await enrich.page(harbour)).companies;
+  expect(await now()).toMatchObject({ known: 4, left: 0, problem: null });
+  expect((await facts())?.map((f) => f.created)).toEqual([null, null, null, null]);
+  await t.asAdmin((admin) => admin`delete from churngrid.company_answers where org_id = ${harbour.orgId}`);
+  house.fault = 418;
+  await waited();
+  await inside((tx) => queueLookups(tx, harbour));
+  await expect.poll(now, { timeout: 20_000 }).toMatchObject({ known: 0, left: 4, problem: 'away' });
 });
 
 it('asks nothing twice when two jobs start together, and neither keeps the other waiting', async () => {
@@ -306,14 +312,20 @@ it('stops at once when it is given another key, and the other key does the rest'
 });
 
 it('leaves no key behind when one person replaces it and another disconnects', async () => {
-  await switchOn();
-  await Promise.all([switchOn(), enrich.dropCompanies(harbour), switchOn()]);
-  const left = await inside(async (tx) => [
-    await tx.$count(schema.outsideServices),
-    await tx.$count(schema.sealedValues),
-  ]);
-  expect(left[1]).toBe(left[0]);
-  await quiet();
+  // Which of them comes first is luck, so often enough for each order
+  const firms = await Promise.all(Array.from({ length: 20 }, () => makeTenant(t.db)));
+  const kept = await Promise.all(
+    firms.map(async (firm) => {
+      await enrich.setCompanies(firm, { key: house.key });
+      const again = () => enrich.setCompanies(firm, { key: house.key });
+      await Promise.all([again(), enrich.dropCompanies(firm), again()]);
+      return inside(
+        async (tx) => [await tx.$count(schema.outsideServices), await tx.$count(schema.sealedValues)],
+        firm,
+      );
+    }),
+  );
+  expect(kept.filter(([services, keys]) => services !== keys)).toEqual([]);
 });
 
 it('says that there are new answers when a job stopped before it could', async () => {
@@ -342,6 +354,11 @@ it('tries again later when something broke over here', async () => {
       { timeout: 20_000 },
     )
     .toBe(1);
+  // Nobody has to wait for that
+  expect((await enrich.page(harbour)).companies).toMatchObject({ problem: 'broken', asking: false });
+  broken = false;
+  await waited();
+  await expect.poll(async () => (await enrich.page(harbour)).companies?.problem, { timeout: 20_000 }).toBeNull();
 });
 
 it('asks again before an answer is 30 days old, and forgets it after that', async () => {

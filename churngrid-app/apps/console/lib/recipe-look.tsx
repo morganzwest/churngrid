@@ -4,7 +4,7 @@ import { Button, Dialog, Dropdown, Field, KeyValues, Message, Table } from '@chu
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, Refused } from './ask.ts';
-import { lookupNews } from './companies.ts';
+import { lookupNews } from './companies.tsx';
 import { Moment } from './frame.tsx';
 import { useHere } from './inside.tsx';
 import { factValue, type RecipeChange, type RecipePage, type RecipeStep } from './recipe.ts';

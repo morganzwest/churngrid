@@ -72,10 +72,13 @@ export function judge(
   if (closed) {
     // Whoever is struck off never files the last ones. They were as late as those of a company that is still there, and
     // nothing here may say in advance which of the two has closed
-    const end = known && months(known, 12);
+    // The next period is a year, unless a notice gave it another end
+    const end = noticedLast(history, known ?? created ?? '') ?? (known && months(known, 12));
     const due =
       accounts.due ??
-      (end ? dueDay(company, end, null, notice(history, end)) : created && months(created, 12 + allowed(company)));
+      (end
+        ? dueDay(company, end, known ? null : created, notice(history, end))
+        : created && months(created, 12 + allowed(company)));
     if (due && due < closed) late.push({ from: next(due), until: closed });
     return { ...base, from, until: closed, late: late.slice(-MOST) };
   }
@@ -99,6 +102,13 @@ const notice = (history: Filing[], madeUpTo: string) =>
     .flatMap((f) => (f.kind === 'notice' && f.madeUpTo === madeUpTo ? [f.filed] : []))
     .sort()
     .at(-1);
+
+/** The end that the newest notice gave to a period after some day. */
+const noticedLast = (history: Filing[], after: string) =>
+  history
+    .filter((f) => f.kind === 'notice' && f.madeUpTo > after)
+    .sort((a, b) => (a.filed < b.filed ? -1 : 1))
+    .at(-1)?.madeUpTo;
 
 /** In months after the end of a period. */
 const allowed = ({ type }: Company) => (type === 'plc' ? 6 : 9);

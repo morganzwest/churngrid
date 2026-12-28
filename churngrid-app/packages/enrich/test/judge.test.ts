@@ -166,6 +166,15 @@ describe('what the register cannot say', () => {
     for (const day of ['2024-05-01', '2025-09-30', '2025-10-01', '2026-06-01'])
       expect([day, at(gone, day)]).toEqual([day, at(here, day)]);
     expect(at(gone, '2026-06-02')).toBeNull();
+    // A notice made the last period shorter
+    const notice: Filing = { kind: 'notice', filed: '2024-08-01', madeUpTo: '2024-06-30' };
+    const shorter = judge(
+      company({ closed: '2026-06-01', accounts: last }),
+      [...years(2015, 2023), notice],
+      true,
+      TODAY,
+    );
+    expect(shorter.late.at(-1)).toEqual({ from: '2025-04-01', until: '2026-06-01' });
     // Never filed any, and closed after they were due
     const none = company({ closed: '2018-01-01', accounts: { last: null, due: null, overdue: false } });
     expect(judge(none, [], true, TODAY).late).toEqual([{ from: '2017-03-11', until: '2018-01-01' }]);

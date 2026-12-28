@@ -1,7 +1,14 @@
 import { number } from './sources.ts';
 
 /** What the API says about the questions to Companies House. */
-export type Lookups = { problem: 'refused' | 'away' | null; asking: boolean; left: number } | 'off';
+export type Lookups =
+  | {
+      problem: 'refused' | 'away' | 'broken' | null;
+      answered: boolean;
+      asking: boolean;
+      left: number;
+    }
+  | 'off';
 
 /** Two questions for each company, and 500 in every five minutes. */
 const minutes = (left: number) => Math.ceil(left / 250) * 5;
@@ -17,7 +24,9 @@ export function LookupStatus({ state }: { state: Lookups | null | undefined }) {
           ? 'Companies House does not answer'
           : state.asking
             ? 'Asking Companies House'
-            : 'Companies House has answered';
+            : state.answered && !state.problem
+              ? 'Companies House has answered'
+              : '';
   return (
     <span className="sr" role="status">
       {said}
@@ -41,6 +50,11 @@ export function lookupNews(state: Lookups): { tone: 'warn' | 'info'; text: strin
     return {
       tone: 'warn',
       text: 'Companies House does not answer. ChurnGrid asks again every 15 minutes, and what is missing counts as unknown.',
+    };
+  if (state.problem === 'broken')
+    return {
+      tone: 'warn',
+      text: 'Something went wrong on our side while asking Companies House. ChurnGrid tries again every 15 minutes, and what is missing counts as unknown.',
     };
   if (!state.asking) return undefined;
   if (state.left === 0) return { tone: 'info', text: 'ChurnGrid is checking which companies to ask about.' };

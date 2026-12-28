@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { useAgain } from '../../../../lib/again.tsx';
 import { ask, useForm, valuesOf } from '../../../../lib/ask.ts';
-import { LookupStatus, type Lookups, lookupNews } from '../../../../lib/companies.ts';
+import { LookupStatus, type Lookups, lookupNews } from '../../../../lib/companies.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
@@ -14,6 +14,8 @@ import { number } from '../../../../lib/sources.ts';
 import { day } from '../../../../lib/time.ts';
 
 type Companies = Exclude<Lookups, 'off'> & { person: string; at: string; known: number };
+
+const PROBLEMS = { refused: 'Key refused', away: 'Not answering', broken: 'Interrupted' };
 
 /** Services outside ChurnGrid, each off until somebody connects it with a key of their own. */
 export function Screen() {
@@ -76,7 +78,7 @@ export function Screen() {
               {news && <Message tone={news.tone}>{news.text}</Message>}
               <p>
                 {companies.problem ? (
-                  <Badge tone="warn">{companies.problem === 'refused' ? 'Key refused' : 'Not answering'}</Badge>
+                  <Badge tone="warn">{PROBLEMS[companies.problem]}</Badge>
                 ) : (
                   <Badge tone="ok">Connected</Badge>
                 )}{' '}

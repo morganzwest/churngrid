@@ -5,7 +5,7 @@ Written on 28 December 2026 from the public documentation of Companies House. **
 ## What ChurnGrid does
 
 - Nothing is asked until an Owner or Admin connects Companies House under Connections with a key of the organisation's own, and a recipe has "Company age and overdue accounts" switched on. The key is tried first and then kept sealed.
-- Only company numbers are sent, one at a time, through the outbound guard, to one address. A value that does not look like a company number is never sent, and neither are dates, sort codes or telephone numbers.
+- Only company numbers are sent, one at a time, through the outbound guard, to one address. A value that does not look like a company number is never sent, such as one with anything between its digits: 1985-03-12 or 12-34-56. Eight digits that mean something else look the same, so the step says which column it takes them from before it is switched on.
 - The worker asks, and not the reader as section 13.5 of the plan has it. A company number is not a customer's file, and the worker already sends webhooks through the guard.
 - One job asks for a minute at most, and rests so that no five minutes hold more than 500 questions. Two jobs never ask at once.
 - An answer is kept for 30 days at most and asked again after 27, or on the day after the next accounts are due. Disconnecting deletes the key and every answer at once.

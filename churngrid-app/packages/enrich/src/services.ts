@@ -2,15 +2,21 @@ import { Fault } from '@churngrid/contract';
 import { eq, ne, schema, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { CompaniesHouse, NoAnswer } from './companies-house.ts';
-import { type EnrichParts, type LookupState, lookupState, queueLookups, service, type Workspace } from './lookups.ts';
+import {
+  ANY,
+  type EnrichParts,
+  type LookupState,
+  lookupState,
+  queueLookups,
+  service,
+  type Workspace,
+} from './lookups.ts';
 
 const { companyAnswers, outsideServices, recipeAnswers, workspaces } = schema;
 export interface OutsidePage {
   /** Null while it is switched off. */
   companies: (LookupState & { person: string; at: Date; known: number }) | null;
 }
-/** Any number would do to try a key, because a company that is not there is an answer too. */
-const TRIED = '00000006';
 
 /** Services outside ChurnGrid that a workspace can switch on, each with a key of its own (7.3 and 7.4 in the plan). */
 export class Enrich {
@@ -34,7 +40,7 @@ export class Enrich {
     if (!/^[\x21-\x7e]{10,200}$/.test(key) || key.includes(':'))
       throw wrong('Paste the whole key, without anything around it.');
     try {
-      await new CompaniesHouse(this.#o.outside, { org: tenant.orgId, job: null, key }).company(TRIED);
+      await new CompaniesHouse(this.#o.outside, { org: tenant.orgId, job: null, key }).company(ANY);
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
       if (error.why === 'refused')

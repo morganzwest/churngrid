@@ -8,8 +8,8 @@ create table churngrid.outside_services (
   key          text not null references churngrid.sealed_values (id) deferrable initially deferred,
   person       text not null check (length(person) between 1 and 80),
   created_at   timestamptz not null default now(),
-  -- Why the last question was not answered: the key was refused, or nobody was there
-  problem      text check (problem in ('refused', 'away')),
+  -- Why the last question was not answered: the key was refused, nobody was there, or something broke over here
+  problem      text check (problem in ('refused', 'away', 'broken')),
   -- How many are still to be asked about, as the last job left it
   left_over    integer not null default 0 check (left_over >= 0),
   -- The service allows only so many questions at a time

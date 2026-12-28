@@ -566,7 +566,7 @@ export const outsideServices = churngrid.table('outside_services', {
   key: text('key').notNull(),
   person: text('person').notNull(),
   createdAt: when('created_at').defaultNow(),
-  problem: text('problem', { enum: ['refused', 'away'] }),
+  problem: text('problem', { enum: ['refused', 'away', 'broken'] }),
   /** How many are still to be asked about, as the last job left it. */
   leftOver: integer('left_over').notNull().default(0),
   restUntil: timestamp('rest_until', { withTimezone: true }),

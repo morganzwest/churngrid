@@ -18,7 +18,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, keepFocus, Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
-import { LookupStatus, lookupNews } from '../../../../lib/companies.ts';
+import { LookupStatus, lookupNews } from '../../../../lib/companies.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';

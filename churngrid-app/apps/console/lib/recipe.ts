@@ -1,5 +1,5 @@
 import type { Fact, Question, Value } from '@churngrid/contract';
-import type { Lookups } from './companies.ts';
+import type { Lookups } from './companies.tsx';
 import type { Difference } from './map.ts';
 import { number } from './sources.ts';
 

@@ -26,8 +26,10 @@ const MOST_TIME = 60;
 const AWAY = 900;
 /** Kept for 30 days (FR-57), and asked again a little before. */
 const DAYS = 27;
-/** One company can fail by itself. After so many in a row nobody is there. */
+/** One company can fail by itself. After so many in a row it is seen whether anybody is there. */
 const FAILED = 3;
+/** Any number would do to see whether somebody answers, because a company that is not there is an answer too. */
+export const ANY = '00000006';
 /** How many answers are lost if everything stops at the worst moment. */
 const AT_A_TIME = 20;
 /** As in the contract. */
@@ -84,7 +86,9 @@ export async function companyMark(tx: Tx): Promise<string | null> {
 }
 
 export interface LookupState {
-  problem: 'refused' | 'away' | null;
+  problem: 'refused' | 'away' | 'broken' | null;
+  /** Whether any answer has ever come. */
+  answered: boolean;
   /** Whether there is something it is still working on, or waiting for. */
   asking: boolean;
   /** How many companies there are still to ask about. Only roughly, while it is at work. */
@@ -97,7 +101,12 @@ export async function lookupState(tx: Tx): Promise<LookupState | null> {
   const row = await service(tx);
   if (!row) return null;
   const open = await tx.$count(jobs, and(eq(jobs.kind, LOOKUPS), sql`${jobs.status} in ('waiting', 'running')`));
-  return { problem: row.problem, asking: open > 0 && !row.problem, left: row.leftOver };
+  return {
+    problem: row.problem,
+    answered: row.answeredAt !== null,
+    asking: open > 0 && !row.problem,
+    left: row.leftOver,
+  };
 }
 
 /**
@@ -106,21 +115,26 @@ export async function lookupState(tx: Tx): Promise<LookupState | null> {
  */
 export const lookups = (o: EnrichParts, read: (tenant: Workspace) => Promise<Iterable<string>>): Handler => ({
   run: (work) => lookUp(o, work, () => read(work.tenant)),
-  // Whatever broke, somebody still waits for the answers
+  // Something broke over here. It is tried again, and nobody waits for it meanwhile
   async stopped(tx, tenant, how) {
-    if (how === 'failed' && (await service(tx))) await later(tx, tenant, new Date(Date.now() + AWAY * 1000));
+    const row = await service(tx, true);
+    if (how !== 'failed' || !row || row.problem === 'refused') return;
+    await change(tx, { problem: 'broken' });
+    await later(tx, tenant, inSeconds(AWAY));
   },
 });
 
 async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Iterable<string>>) {
   const { tenant } = work;
   const { orgId, workspaceId } = tenant;
+  /** The key has gone or is another. Whoever changed it may have counted on this job. */
+  const again = { save: (tx: Tx) => queueLookups(tx, tenant) };
   const now = await o.db.withTenant(tenant, (tx) => service(tx));
   if (!now || now.problem === 'refused') return {};
   const numbers = numbersIn(await read());
   const due = await o.db.withTenant(tenant, async (tx) => {
     const row = await service(tx, true);
-    if (row?.key !== now.key) return [];
+    if (row?.key !== now.key) return null;
     // Kept by a job that stopped before it could say so
     const newest = sql`(select max(${companyAnswers.askedAt}) from ${companyAnswers})`;
     await tx
@@ -144,10 +158,16 @@ async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Iterable<s
       return [];
     }
     // Not yet. Another job may have begun too, and two at once would ask everything twice
-    if (row.restUntil && row.restUntil > new Date()) return row.restUntil;
+    const [rest] = await tx
+      .select({ until: outsideServices.restUntil })
+      .from(outsideServices)
+      // By the clock that also starts the jobs, or one could wake up too early again and again
+      .where(and(eq(outsideServices.kind, 'companies'), gt(outsideServices.restUntil, sql`now()`)));
+    if (rest?.until) return rest.until;
     await change(tx, { leftOver: numbers.size, restUntil: inSeconds(WINDOW) });
     return shuffled([...numbers.keys()]);
   });
+  if (!due) return again;
   if (due instanceof Date) return { save: (tx: Tx) => later(tx, tenant, due) };
   if (due.length === 0) return {};
 
@@ -208,9 +228,13 @@ async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Iterable<s
         found = await house.company(number);
       } catch (error) {
         if (!(error instanceof NoAnswer) || error.why === 'refused' || error.why === 'busy') throw error;
-        if (++inARow === FAILED) throw new NoAnswer('away');
         if (error.why === 'unclear') unclear.push(number);
         else skipped += 1;
+        if (++inARow < FAILED) continue;
+        // Either nobody is there, or these few happened to come together. One that is always there tells
+        await house.company(ANY);
+        inARow = 0;
+        settle();
         continue;
       }
       inARow = 0;
@@ -225,9 +249,10 @@ async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Iterable<s
     settle();
     await keep();
   } catch (error) {
-    if (error instanceof Off) return {};
+    if (error instanceof Off) return again;
     if (!(error instanceof NoAnswer)) throw error;
-    why = error.why;
+    // Not even the one that is always there can be read
+    why = error.why === 'unclear' ? 'away' : error.why;
     await keep().catch((e) => {
       if (!(e instanceof Off)) throw e;
     });
@@ -241,7 +266,7 @@ async function lookUp(o: EnrichParts, work: Work, read: () => Promise<Iterable<s
     save: async (tx: Tx) => {
       const row = await service(tx, true);
       // Somebody has switched it off, or given another key, while this was under way
-      if (row?.key !== now.key) return;
+      if (row?.key !== now.key) return queueLookups(tx, tenant);
       const problem = why === 'refused' || why === 'away' ? why : null;
       await change(tx, {
         problem,
