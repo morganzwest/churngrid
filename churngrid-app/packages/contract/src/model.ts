@@ -8,7 +8,8 @@ const count = z.int().min(0);
 const Chance = z.number().min(0).max(1);
 const FactKey = z.string().min(1).max(200);
 const Label = z.string().min(1).max(200);
-const Points = z.number().min(-100).max(100);
+// Out of 100. When strong reasons pull against each other, one alone can be more than that
+const Points = z.number();
 
 /** A number of days ahead. */
 export const Window = z.union([z.literal(30), z.literal(60), z.literal(90), z.literal(180)]);
@@ -59,8 +60,9 @@ export const Tested = z
     brier: Chance,
     // The same for somebody who always says the average
     brier_average: Chance,
-    // Of its riskiest tenth
-    tenth: z.strictObject({ rows: count, found: count, by_chance: count }),
+    // Of its riskiest tenth. One record counts once for each month of the test, so how many different ones there are, and
+    // how many of those left, is said too
+    tenth: z.strictObject({ rows: count, found: count, by_chance: count, records: count, yes_records: count }),
   })
   .meta({ id: 'Tested' });
 export type Tested = z.infer<typeof Tested>;
@@ -74,6 +76,9 @@ export const WindowTested = z
     rows: count,
     expected: z.number().min(0),
     left: count,
+    // Those are rows. This many different records, and this many of them left
+    records: count,
+    left_records: count,
     ranking: Chance.nullable(),
     // For each month of the test. What the forecast is widened by
     dates: z
@@ -99,13 +104,15 @@ export const TrainResult = z
     rows: count,
     records: count,
     yes_records: count,
-    // Fewer than 100 records with a "yes" (FR-65)
+    // Fewer than 100 records with a "yes", or fewer than 25 in the test (FR-65)
     low_confidence: z.boolean(),
     split: z.strictObject({
       kind: z.enum(['time', 'random']),
       // The months it was tested on. Null when it was split at random
       from: Day.nullable(),
       to: Day.nullable(),
+      // At random although there are dates, because there are too few of them
+      few_dates: z.boolean(),
       train: count,
       gap: count,
       test: count,
@@ -117,21 +124,23 @@ export const TrainResult = z
     lines: z.array(z.strictObject({ at: z.int().min(1).max(99), rows: count, found: count })).length(99),
     // Eight equal groups, lowest scores first
     groups: z.array(z.strictObject({ rows: count, said: Chance, happened: Chance })).max(8),
-    // The single best column to sort by. Null when no fact is a number or yes and no (FR-74)
+    // The single best column to sort by. Null when there is none (FR-74)
     rule: z
       .strictObject({
         fact: FactKey,
         label: Label,
+        // For a category: those with this value come first, or last when `highest_first` is false
+        value: z.string().max(200).nullable(),
         highest_first: z.boolean(),
         ranking: Chance,
         found: count,
         curve: z.array(Found).max(600),
-        // Finds as many in the riskiest tenth as the version does
+        // The version finds no more in the riskiest tenth than this, or no more than luck could
         as_good: z.boolean(),
       })
       .nullable(),
     // The average push of each fact, up or down, in points. Strongest first
-    drives: z.array(z.strictObject({ fact: FactKey, label: Label, points: z.number().min(0).max(100) })).max(1000),
+    drives: z.array(z.strictObject({ fact: FactKey, label: Label, points: z.number().min(0) })).max(1000),
     windows: z.array(WindowTested).max(4),
     // What each fact was like, for the controls of "what if" and of a new record
     facts: z
@@ -184,7 +193,7 @@ export const Reason = z
     fact: FactKey,
     label: Label,
     value: Value,
-    // Points out of 100. With `average`, all of them add up to the chance
+    // With `starting_point`, all of them add up to the chance
     points: Points,
     // The same push on the scale the method works with inside (FR-87)
     raw: z.number(),
@@ -207,7 +216,8 @@ export const ScoreResult = z
   .strictObject({
     record_id: z.string().min(1).max(200),
     probability: Chance,
-    average: Chance,
+    // The chance of a record with nothing unusual about it. Not the average, which is usually higher
+    starting_point: Chance,
     // Only when the version learned more than one window
     chances: Chances.optional(),
     // Every fact, the strongest push first
@@ -237,7 +247,7 @@ export const ScoreManyResult = z
   .strictObject({
     scored: count,
     as_of: Day,
-    average: Chance,
+    starting_point: Chance,
     facts: z.array(Fact).max(1000),
     windows: z.array(Window).max(4),
     results: z.strictObject({ fingerprint: Fingerprint, size: count }),
@@ -344,7 +354,7 @@ export const ForecastResult = z
     no_money: count,
     // The ones that move it most, over all the months
     movers: z.array(z.strictObject({ record_id: z.string(), money, chance: Chance, loss: money })).max(100),
-    // By who looks after them. Null when nobody is named
+    // By who looks after them. Empty when nobody is named
     owners: z.array(z.strictObject({ owner: z.string().nullable(), records: count, money, loss: money })).max(200),
   })
   .meta({ id: 'ForecastResult' });

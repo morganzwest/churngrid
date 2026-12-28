@@ -4,7 +4,9 @@ import asyncio
 import json
 import os
 import sys
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,7 +16,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .errors import CannotDoError
+from .errors import CannotDoError, told
 from .tokens import TokenChecker, TokenRefusedError
 from .work import where
 
@@ -27,6 +29,8 @@ LARGEST_LINE = 8 * 1024 * 1024
 # Questions that are answered at once, inside this process
 LARGEST_QUESTION = 4 * 1024 * 1024
 QUESTIONS_AT_ONCE = 8
+# So that others are still answered while one organisation asks a lot (T-20)
+FOR_ONE_ORGANISATION = 4
 
 type Answer = Callable[[JobClaims, dict[str, Any]], Any]
 
@@ -42,8 +46,25 @@ class Limits:
 
 
 def _refuse(status: int, problem: str, again: bool) -> Response:
-    event = JobEvent.model_validate({"type": "failed", "problem": problem, "again": again})
+    return _failed(status, {"type": "failed", "problem": problem, "again": again})
+
+
+def _failed(status: int, about: dict[str, Any]) -> Response:
+    event = JobEvent.model_validate(about)
     return Response(event.to_json(), status_code=status, media_type="application/json")
+
+
+TAKEN = _refuse(503, "Every place is taken.", again=True)
+TOO_LARGE = _refuse(413, "The request was too large.", again=False)
+UNREADABLE = _refuse(400, "The request could not be read.", again=False)
+
+
+def _read(body: bytes) -> dict[str, Any] | None:
+    try:
+        asked = json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+    return asked if isinstance(asked, dict) else None
 
 
 def make_app(
@@ -61,7 +82,8 @@ def make_app(
     checker = TokenChecker(public_key, service)
     places = asyncio.Semaphore(at_once or int(os.environ.get("CHURNGRID_AT_ONCE", "2")))
     endings: set[asyncio.Task[None]] = set()
-    asking = asyncio.Semaphore(QUESTIONS_AT_ONCE)
+    asking: Counter[str] = Counter()
+    threads = ThreadPoolExecutor(QUESTIONS_AT_ONCE)
 
     async def health(_: Request) -> Response:
         return JSONResponse({"service": service})
@@ -71,8 +93,8 @@ def make_app(
             return Response(status_code=404)
         return Response(about().to_json(), media_type="application/json")
 
-    async def opened(request: Request, known: Mapping[str, Any], most: int) -> Response | tuple[JobClaims, bytes, Any]:
-        """The checks before any work: the token, the kind, the size and the shape."""
+    def allowed(request: Request, known: Mapping[str, Any]) -> Response | JobClaims:
+        """The token and the kind, before anything is read."""
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         try:
             claims = checker.job(token if scheme == "Bearer" else "")
@@ -80,54 +102,71 @@ def make_app(
             return _refuse(401, "The token was not accepted.", again=False)
         if claims.kind not in known:
             return _refuse(501, "This is not available yet.", again=False)
+        return claims
+
+    async def body_of(request: Request, most: int) -> bytes | None:
         body = bytearray()
         async for chunk in request.stream():
             body += chunk
             if len(body) > most:
-                return _refuse(413, "The request was too large.", again=False)
-        try:
-            asked = json.loads(body)
-            if not isinstance(asked, dict):
-                raise ValueError
-        except (ValueError, RecursionError):
-            return _refuse(400, "The request could not be read.", again=False)
-        return claims, bytes(body), asked
+                return None
+        return bytes(body)
 
-    def finished(work: asyncio.Task[Any]) -> None:
-        asking.release()
-        # Looked at even when nobody waits for it any more, or Python complains
-        if not work.cancelled():
-            work.exception()
+    def full(claims: JobClaims) -> bool:
+        return asking.total() >= QUESTIONS_AT_ONCE or asking[claims.org] >= FOR_ONE_ORGANISATION
+
+    def think(claims: JobClaims, body: bytes) -> Response:
+        """In a thread. Reading the question is part of it, because a large one takes a while."""
+        asked = _read(body)
+        if asked is None:
+            return UNREADABLE
+        return JSONResponse((now or {})[claims.kind](claims, asked))
 
     async def answer(request: Request) -> Response:
-        found = await opened(request, now or {}, LARGEST_QUESTION)
-        if isinstance(found, Response):
-            return found
-        claims, _, asked = found
-        if asking.locked():
-            return _refuse(503, "Every place is taken.", again=True)
-        await asking.acquire()
+        claims = allowed(request, now or {})
+        if isinstance(claims, Response):
+            return claims
+        # Looked at twice, so that nothing large is read for somebody who has to come back anyway
+        if full(claims):
+            return TAKEN
+        body = await body_of(request, LARGEST_QUESTION)
+        if body is None:
+            return TOO_LARGE
+        if full(claims):
+            return TAKEN
+        asking[claims.org] += 1
+        work = asyncio.get_running_loop().run_in_executor(threads, think, claims, body)
+
+        def finished(_: object) -> None:
+            asking[claims.org] -= 1
+            # Looked at even when nobody waits for it any more, or Python complains
+            if not work.cancelled():
+                work.exception()
+
         # A thread cannot be stopped, so its place is free only once it has really finished
-        work = asyncio.create_task(asyncio.to_thread((now or {})[claims.kind], claims, asked))
         work.add_done_callback(finished)
         try:
             async with asyncio.timeout(patience):
-                return JSONResponse(await asyncio.shield(work))
+                return await asyncio.shield(work)
         except TimeoutError:
             return _refuse(504, "This took too long to answer.", again=True)
         except CannotDoError as error:
-            return _refuse(422, str(error)[:500], again=False)
+            return _failed(422, told(error))
         except Exception as error:
             print(where(error), file=sys.stderr)
             return _refuse(500, "Something went wrong on our side.", again=True)
 
     async def jobs(request: Request) -> Response:
-        found = await opened(request, handlers, LARGEST_BODY)
-        if isinstance(found, Response):
-            return found
-        claims, body, _ = found
+        claims = allowed(request, handlers)
+        if isinstance(claims, Response):
+            return claims
+        body = await body_of(request, LARGEST_BODY)
+        if body is None:
+            return TOO_LARGE
+        if _read(body) is None:
+            return UNREADABLE
         if places.locked():
-            return _refuse(503, "Every place is taken.", again=True)
+            return TAKEN
         await places.acquire()
         return StreamingResponse(_run(body, *handlers[claims.kind]), media_type="application/x-ndjson")
 

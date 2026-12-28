@@ -458,6 +458,7 @@ class JobEvent(Message):
     result: FieldSchema0 | None = None
     problem: Annotated[str | None, Field(max_length=500, min_length=1)] = None
     again: bool | None = None
+    altered: bool | None = None
 
 
 class Join(Message):
@@ -696,7 +697,7 @@ class Reason(Message):
     fact: Annotated[str, Field(max_length=200, min_length=1)]
     label: Annotated[str, Field(max_length=200, min_length=1)]
     value: float | str | bool | None
-    points: Annotated[float, Field(ge=-100.0, le=100.0)]
+    points: float
     raw: float
 
 
@@ -735,7 +736,7 @@ class ScoreManyResult(Message):
     )
     scored: Annotated[int, Field(ge=0, le=9007199254740991)]
     as_of: date_aliased
-    average: Annotated[float, Field(ge=0.0, le=1.0)]
+    starting_point: Annotated[float, Field(ge=0.0, le=1.0)]
     facts: Annotated[list[Fact], Field(max_length=1000)]
     windows: Annotated[list[Literal[30, 60, 90, 180]], Field(max_length=4)]
     results: Results
@@ -1052,6 +1053,8 @@ class Tenth(Message):
     rows: Annotated[int, Field(ge=0, le=9007199254740991)]
     found: Annotated[int, Field(ge=0, le=9007199254740991)]
     by_chance: Annotated[int, Field(ge=0, le=9007199254740991)]
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    yes_records: Annotated[int, Field(ge=0, le=9007199254740991)]
 
 
 class Tested(Message):
@@ -1109,6 +1112,7 @@ class Split(Message):
     kind: Literal["time", "random"]
     from_: Annotated[date_aliased | None, Field(alias="from")]
     to: date_aliased | None
+    few_dates: bool
     train: Annotated[int, Field(ge=0, le=9007199254740991)]
     gap: Annotated[int, Field(ge=0, le=9007199254740991)]
     test: Annotated[int, Field(ge=0, le=9007199254740991)]
@@ -1155,6 +1159,7 @@ class Rule(Message):
     )
     fact: Annotated[str, Field(max_length=200, min_length=1)]
     label: Annotated[str, Field(max_length=200, min_length=1)]
+    value: Annotated[str | None, Field(max_length=200)]
     highest_first: bool
     ranking: Annotated[float, Field(ge=0.0, le=1.0)]
     found: Annotated[int, Field(ge=0, le=9007199254740991)]
@@ -1168,7 +1173,7 @@ class Drive(Message):
     )
     fact: Annotated[str, Field(max_length=200, min_length=1)]
     label: Annotated[str, Field(max_length=200, min_length=1)]
-    points: Annotated[float, Field(ge=0.0, le=100.0)]
+    points: Annotated[float, Field(ge=0.0)]
 
 
 class Warning(Message):
@@ -1188,6 +1193,8 @@ class WindowTested(Message):
     rows: Annotated[int, Field(ge=0, le=9007199254740991)]
     expected: Annotated[float, Field(ge=0.0)]
     left: Annotated[int, Field(ge=0, le=9007199254740991)]
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    left_records: Annotated[int, Field(ge=0, le=9007199254740991)]
     ranking: Annotated[float | None, Field(ge=0.0, le=1.0)]
     dates: Annotated[list[MonthTested], Field(max_length=400)]
 
@@ -1439,7 +1446,7 @@ class ScoreResult(Message):
     )
     record_id: Annotated[str, Field(max_length=200, min_length=1)]
     probability: Annotated[float, Field(ge=0.0, le=1.0)]
-    average: Annotated[float, Field(ge=0.0, le=1.0)]
+    starting_point: Annotated[float, Field(ge=0.0, le=1.0)]
     chances: Chances | None = None
     reasons: Annotated[list[Reason], Field(max_length=1000)]
     warnings: Annotated[list[Warning], Field(max_length=1000)]

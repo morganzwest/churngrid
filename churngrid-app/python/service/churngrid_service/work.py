@@ -13,7 +13,7 @@ from typing import Any, Protocol
 
 from churngrid_contract.models import JobEvent
 
-from churngrid_service.errors import CannotDoError
+from churngrid_service.errors import CannotDoError, told
 
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 
@@ -65,7 +65,7 @@ def main() -> None:
         result = handler(json.load(sys.stdin), progress)
         say(type="done", result=result)
     except CannotDoError as error:
-        say(type="failed", problem=str(error)[:500], again=False)
+        say(**told(error))
     except MemoryError:
         say(type="failed", problem="This needed more memory than one job may use.", again=False)
     except Exception as error:

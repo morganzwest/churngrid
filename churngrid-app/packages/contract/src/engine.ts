@@ -80,6 +80,8 @@ export const JobEvent = z
     problem: z.string().min(1).max(500).optional(),
     // Whether trying again could help
     again: z.boolean().optional(),
+    // A stored file is not the one that was made. It was not used, and people have to know (FR-79)
+    altered: z.boolean().optional(),
   })
   .meta({ id: 'JobEvent' });
 export type JobEvent = z.infer<typeof JobEvent>;

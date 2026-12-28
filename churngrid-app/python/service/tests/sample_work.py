@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from churngrid_service.errors import CannotDoError
+from churngrid_service.errors import AlteredError, CannotDoError
 
 type Report = Callable[[int], None]
 
@@ -49,3 +49,7 @@ def slow(body: dict[str, Any], _: Report) -> None:
 
 def environment(_: dict[str, Any], __: Report) -> list[str]:
     return json.loads(json.dumps(sorted(os.environ))) + sys.argv[1:2]
+
+
+def altered(body, report):
+    raise AlteredError("Not used.")

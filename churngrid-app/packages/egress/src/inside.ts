@@ -1,5 +1,6 @@
 import { type IncomingMessage, request } from 'node:http';
 import { createInterface } from 'node:readline';
+import { text } from 'node:stream/consumers';
 import { EngineAbout, JobEvent } from '@churngrid/contract';
 
 /** Every place at the service is taken. Nothing is wrong, and asking again a little later is all there is to do. */
@@ -10,6 +11,12 @@ export class Busy extends Error {
 /** The service will not do this, and trying again will not help. The message is for the person who asked. */
 export class Refused extends Error {
   override readonly name = 'Refused';
+  /** A stored file is not the one that was made, which people have to be told (FR-79). */
+  readonly altered: boolean;
+  constructor(event: JobEvent) {
+    super(event.problem);
+    this.altered = event.altered ?? false;
+  }
 }
 
 /** ChurnGrid's own services on the private network: the engine and the reader. Nothing here can reach the outside. */
@@ -40,21 +47,18 @@ export class Inside {
 
   async about(): Promise<EngineAbout> {
     const answer = await this.#ask('GET', '/about', {});
-    let text = '';
-    for await (const chunk of answer) text += chunk;
-    return EngineAbout.parse(JSON.parse(text));
+    return EngineAbout.parse(JSON.parse(await text(answer)));
   }
 
   /** Asks for something that is answered at once, such as one score. A refusal says why in words for a person. */
   async now(token: string, input: object, signal?: AbortSignal): Promise<unknown> {
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
     const answer = await this.#ask('POST', '/now', headers, JSON.stringify(input), signal);
-    let text = '';
-    for await (const chunk of answer) text += chunk;
+    const body = await text(answer);
     if (answer.statusCode === 503) throw new Busy('Every place is taken');
-    if (answer.statusCode === 422) throw new Refused(JobEvent.parse(JSON.parse(text)).problem);
+    if (answer.statusCode === 422) throw new Refused(JobEvent.parse(JSON.parse(body)));
     if (answer.statusCode !== 200) throw new Error(`The service answered ${answer.statusCode}`);
-    return JSON.parse(text);
+    return JSON.parse(body);
   }
 
   /** Runs one job and gives back its last event. Ending `signal` hangs up, which stops the job over there. */

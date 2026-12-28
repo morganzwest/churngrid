@@ -14,8 +14,8 @@ import pytest
 import uvicorn
 from test_tokens import CLAIMS, PUBLIC, make
 
-from churngrid_service.errors import CannotDoError
-from churngrid_service.server import QUESTIONS_AT_ONCE, Limits, make_app
+from churngrid_service.errors import AlteredError, CannotDoError
+from churngrid_service.server import FOR_ONE_ORGANISATION, QUESTIONS_AT_ONCE, Limits, make_app
 
 SMALL = Limits(memory=512 * 1024**2, seconds=20)
 
@@ -174,6 +174,15 @@ def test_says_how_a_question_failed_and_never_quotes_a_row(serve, capfd) -> None
     assert "ValueError at test_server.py" in log and "Harbour" not in log + broken.text
 
 
+def test_says_when_a_file_was_altered(serve) -> None:
+    def fail(*_):
+        raise AlteredError("Not used.")
+
+    answer = now(serve(app("add", now={"score": fail})), kind="score")
+    assert (answer.status_code, answer.json()["altered"]) == (422, True)
+    assert ask(serve(app("altered")))[-1] == {"type": "failed", "problem": "Not used.", "again": False, "altered": True}
+
+
 def test_a_slow_question_keeps_its_place_until_it_has_ended(serve) -> None:
     go_on, started = threading.Event(), []
 
@@ -182,10 +191,16 @@ def test_a_slow_question_keeps_its_place_until_it_has_ended(serve) -> None:
         go_on.wait(20)
 
     url = serve(app("add", now={"score": slow}, patience=0.2))
+    one, two, three = (f"org_{letter * 26}" for letter in "ABC")
+
+    def ask_as(org: str) -> int:
+        return now(url, kind="score", org=org).status_code
+
     with ThreadPoolExecutor(QUESTIONS_AT_ONCE) as many:
-        answers = list(many.map(lambda _: now(url, kind="score").status_code, range(QUESTIONS_AT_ONCE)))
-    assert answers == [504] * QUESTIONS_AT_ONCE
-    assert (now(url, kind="score").status_code, len(started)) == (503, QUESTIONS_AT_ONCE)
+        # One organisation leaves places for the others, however much it asks
+        assert sorted(many.map(ask_as, [one] * 6)) == [503] * 2 + [504] * FOR_ONE_ORGANISATION
+        assert list(many.map(ask_as, [two] * 4)) == [504] * 4
+    assert (ask_as(three), len(started)) == (503, QUESTIONS_AT_ONCE)
     go_on.set()
     deadline = time.time() + 10
     while now(url, kind="score").status_code == 503:
