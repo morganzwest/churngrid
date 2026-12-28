@@ -156,7 +156,9 @@ async function groupsStandOut(page: Page): Promise<void> {
   });
   await page.reload();
   await expect(page.getByText('Not for 1 group. Take care with the scores there.')).toBeVisible();
-  await expect(page.getByText('a chance of 14% on average, and 32% really left. Their real')).toBeVisible();
+  await expect(
+    page.getByText('a chance of 14% on average, and 32% really left. The score may be too low'),
+  ).toBeVisible();
   await expect(page.getByText('Based on 60 clients in the test, 31 of whom left.')).toBeVisible();
   await page.getByText('Show all 6 groups').click();
   for (const name of ['Sector: Retail', 'Monthly fee: £1,200 or more'])
@@ -175,7 +177,7 @@ async function groupsStandOut(page: Page): Promise<void> {
   await expect(
     page.getByText('it puts the one who left first 52 times in 100. In the other groups it is 68.'),
   ).toBeVisible();
-  await expect(page.getByText('and 4.0% really left. Their real chance is lower')).toBeVisible();
+  await expect(page.getByText('and 4.0% really left. The score may be too high')).toBeVisible();
   await expect(page.getByText('1 more stands out. All 3 come first under “Show all 6 groups”.')).toBeVisible();
   await looksRight(page);
 

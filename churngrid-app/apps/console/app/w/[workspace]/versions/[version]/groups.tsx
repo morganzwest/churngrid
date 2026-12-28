@@ -35,7 +35,7 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
   const says = (group: GroupTested, finding: Finding) =>
     finding === 'harder_to_tell'
       ? `Of two ${nouns}, one who ${past} and one who ${stay}, it puts the one who ${past} first ${inAHundred(group.ranking)} times in 100. In the other groups it is ${inAHundred(group.others)}. Do not choose among these ${nouns} by score alone.`
-      : `It gave these ${nouns} a chance of ${share(group.expected, group)} on average, and ${share(group.yes, group)} really ${past}. ${finding === 'more_left' ? 'Their real chance is higher than the score says. Check them even when the score is low.' : 'Their real chance is lower than the score says. Check before you act on a high score.'}`;
+      : `It gave these ${nouns} a chance of ${share(group.expected, group)} on average, and ${share(group.yes, group)} really ${past}. ${finding === 'more_left' ? 'The score may be too low for them, so check them even when it is low.' : 'The score may be too high for them, so check before you act on a high one.'}`;
   return (
     <Card
       title={title}
@@ -81,7 +81,7 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
           {monthly && `Each ${noun} counts once for every month of the test, except under “${who}”. `}
           “Too few to tell” means that fewer than 10 different {nouns} {past}, and fewer than 10 were expected to. A
           group with few of them has few in the riskiest tenth too, which does not mean that the version is worse for
-          it.
+          it. Of facts with many values, only the 10 most common are looked at.
         </p>
         <Table<GroupTested>
           label="How it did for each group"
