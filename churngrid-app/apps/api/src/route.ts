@@ -1,6 +1,7 @@
 import type { Auth, Place } from '@churngrid/auth';
-import type { Permission } from '@churngrid/contract';
+import { Fault, type Permission } from '@churngrid/contract';
 import type { Enrich } from '@churngrid/enrich';
+import type { HubSpot } from '@churngrid/hubspot';
 import type { Keys } from '@churngrid/keys';
 import type { Maps } from '@churngrid/maps';
 import type { GoingLive, Models } from '@churngrid/models';
@@ -9,12 +10,14 @@ import type { Scores } from '@churngrid/scores';
 import type { Connections, Sources, Uploads } from '@churngrid/sources';
 import type { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
+import { PerMinute } from './answers.ts';
 
 /** What the routes are made of. */
 export interface Services {
   auth: Auth;
   connections: Connections;
   enrich: Enrich;
+  hubspot: HubSpot;
   keys: Keys;
   maps: Maps;
   goingLive: GoingLive;
@@ -54,6 +57,18 @@ export interface Route<T> {
 export const route = <T>(needs: Permission, form: z.ZodType<T>, run: Route<T>['run']) =>
   // Each form is checked by its own route, so the list as a whole does not need to know its type
   ({ needs, form, run }) as unknown as Route<unknown>;
+
+const reaches = new PerMinute(20);
+/** For whatever calls another system at once. An organisation can do that only so often. */
+export const mayReach = ({ tenant }: Place) => {
+  const wait = reaches.over(tenant.orgId);
+  if (wait)
+    throw new Fault(
+      'too-many-requests',
+      `Other systems were called many times just now. Wait ${wait} seconds and try again.`,
+      { wait },
+    );
+};
 
 /** Whose workspace it is. The route has opened one, so there is one. */
 export const inside = ({ tenant }: Place) => {

@@ -1,4 +1,7 @@
-/** Two plain pages for somebody trying ChurnGrid: the emails it would have sent, and a customer's database. */
+/**
+ * Plain pages for somebody trying ChurnGrid: the emails it would have sent, a customer's database, and what stands in for
+ * the page where HubSpot asks about an app.
+ */
 import type { Mail } from '@churngrid/auth';
 
 const safe = (text: string) =>
@@ -26,6 +29,21 @@ export function mailPage(box: readonly Mail[], to: string | null) {
         )
         .join('') || '<p><b>No emails yet.</b></p>'
     }`,
+  );
+}
+
+/** `asked` is what ChurnGrid sends somebody to HubSpot with. */
+export function approvalPage(asked: URLSearchParams) {
+  const scopes = asked.get('scope')?.split(' ') ?? [];
+  const kept = [...asked].map(([name, value]) => `<input type="hidden" name="${safe(name)}" value="${safe(value)}">`);
+  return page(
+    'A stand-in for HubSpot',
+    `<p>This is not HubSpot. The real one would ask you to sign in and choose an account here. The account is made up, and
+nothing leaves this computer.</p>
+<section><h2>ChurnGrid asks for access to an account</h2><p>${scopes.map((s) => `<code>${safe(s)}</code>`).join(', ')}</p>
+<form>${kept.join('')}<label>Account number<input name="account" value="20260041" inputmode="numeric" pattern="[1-9][0-9]{0,11}" required></label>
+<button>Approve</button></form>
+<p><a href="${safe(`${asked.get('redirect_uri')}?error=access_denied&state=${asked.get('state')}`)}">Do not approve</a></p></section>`,
   );
 }
 

@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
 import { Inside, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
+import { HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
@@ -24,6 +25,7 @@ import {
   startDatabase,
   startEngine,
   startGuard,
+  startHubSpot,
   startObjects,
   startPostgres,
   startReader,
@@ -36,7 +38,7 @@ import { LocalKey, Vault } from '@churngrid/vault';
 import { sendDue, Webhooks } from '@churngrid/webhooks';
 import { serve } from '@hono/node-server';
 import { makeApi } from '../src/app.ts';
-import { customerPage, mailPage } from './pages.ts';
+import { approvalPage, customerPage, mailPage } from './pages.ts';
 
 const [address = '', port = '', mailPort = '', sample = ''] = process.argv.slice(2);
 const keys = makeTokenKeys();
@@ -46,7 +48,7 @@ const bucket = await startBucket(async (id) => {
 });
 /** Another system of the customer's, for webhooks to call. The guard here knows no other either. */
 const HOOKS = 'hooks.harbour.example';
-const [t, objects, reader, engine, guard, theirs, receiver, house] = await Promise.all([
+const [t, objects, reader, engine, guard, theirs, receiver, house, there] = await Promise.all([
   startDatabase(),
   startObjects(),
   startReader(keys.publicKey, bucket.certificate),
@@ -55,11 +57,13 @@ const [t, objects, reader, engine, guard, theirs, receiver, house] = await Promi
   startPostgres(),
   startReceiver(HOOKS),
   startCompaniesHouse(),
+  startHubSpot(),
 ]);
 guard.names[HOOKS] = guard.names[THEIR_HOST] ?? [];
 guard.open(receiver.port, 8443);
 /** Stands in for Companies House. Every company in it is made up. */
 guard.serve(house);
+guard.serve(there);
 receiver.answer = async ({ path }) => {
   if (!path.startsWith('/broken')) return 200;
   await new Promise((done) => setTimeout(done, 1500));
@@ -126,6 +130,14 @@ const hooks = {
   vault,
   outside: new Outside({ guard: guard.address, tokens: parts.tokens, ca: receiver.ca, wait: 3000 }),
 };
+const hubspot = new HubSpot({
+  db: t.db,
+  vault,
+  address,
+  app: there.app,
+  approval: `http://localhost:${mailPort}/hubspot`,
+  outside: new Outside({ guard: guard.address, tokens: parts.tokens, ca: there.ca, wait: 3000 }),
+});
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
@@ -133,6 +145,7 @@ new Worker({
   schedules: {
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
     'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
+    'renew-hubspot': { everySeconds: 1, run: (signal) => hubspot.renewDue(say, signal) },
   },
   pollMs: 100,
   againMs: 500,
@@ -150,6 +163,7 @@ const services = {
   recipes: new Recipes(parts),
   enrich: new Enrich(parts),
   webhooks: new Webhooks(hooks),
+  hubspot,
   models: new Models(parts),
   goingLive: new GoingLive(parts, afterLive),
   scores: new Scores(parts, copies),
@@ -175,6 +189,21 @@ createServer(async (request, response) => {
         sql`update churngrid.webhooks set failures = 10, paused_at = now(), paused_by = 'failures' where url like ${path}`,
     );
     return void response.end();
+  }
+  if (pathname === '/hubspot') {
+    // Stands in for the page at HubSpot where somebody approves an app
+    const account = Number(searchParams.get('account'));
+    if (request.headers['x-churngrid-test']) {
+      // An administrator of the account removes the app, and the next renewal is due
+      there.remove(account);
+      await t.asAdmin(
+        (sql) => sql`update churngrid.hubspot_connections set renew_at = now() where portal_id = ${account}`,
+      );
+      return void response.end();
+    }
+    if (!account || !searchParams.has('client_id')) return void show(approvalPage(searchParams));
+    searchParams.delete('account');
+    return void response.writeHead(302, { location: there.approve(`${address}/?${searchParams}`, account) }).end();
   }
   if (pathname === '/customer') {
     // Something for a test to change over there, such as a new column

@@ -30,6 +30,7 @@ const NAMES = {
   FileUp: 'document--import',
   Filter: 'filter',
   Fingerprint: 'fingerprint-recognition',
+  Flow: 'flow',
   History: 'recently-viewed',
   Info: 'information',
   Key: 'password',

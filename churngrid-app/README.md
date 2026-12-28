@@ -40,6 +40,7 @@ The tests need a few small servers in Docker: a database, object storage and a k
 | `packages/queue`    | Jobs that survive a crash, with a fair share for each organisation                                                  |
 | `packages/keys`     | API keys: make, replace and revoke them, and let a request in                                                       |
 | `packages/webhooks` | Signed calls to other systems when something happens, tried again for a day                                         |
+| `packages/hubspot`  | A workspace's connection to HubSpot: its tokens, and which record answers which question                            |
 | `packages/settings` | Questions, and the data maps and recipes that belong to them: versions, drafts and how two of them differ           |
 | `packages/maps`     | What the columns mean, and which rows of other tables belong to which record                                        |
 | `packages/recipes`  | The steps that turn tables into facts, and what the engine is given to work them out                                |

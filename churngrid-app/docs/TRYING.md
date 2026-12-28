@@ -1,6 +1,6 @@
 # Trying ChurnGrid
 
-This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, turning it into facts about each client, training a version that learns who leaves, putting it live, API keys and the audit trail. It takes about an hour and a quarter. **ChurnGrid does not score your clients yet.** It learns from those who left and shows how good it would have been. Scores come next, with the same firm and the same data.
+This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, turning it into facts about each client, training a version that learns who leaves, putting it live, API keys, connecting HubSpot and the audit trail. It takes about an hour and a quarter. **ChurnGrid does not score your clients yet.** It learns from those who left and shows how good it would have been. Scores come next, with the same firm and the same data.
 
 You play Marta Ellis, who runs Harbour IT Support, a made-up firm that looks after computers for about 460 small companies in the south of England.
 
@@ -170,11 +170,20 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 **Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address (the answer names the address it came from), or a webhook to `https://192.168.1.20/`, which is in a private network.
 
-## 14. Read the audit trail
+## 14. Connect HubSpot
+
+1. In ChurnGrid, open HubSpot in the menu and press "Connect HubSpot". A page that stands in for HubSpot opens, on your computer. Leave the account number as it is and press "Approve". You are back in ChurnGrid, connected to a made-up account.
+2. Press "Add a record type", choose Company and the question it answers. The list of properties comes from the made-up account. Choose `Client ID`, and save.
+3. Make a second workspace and connect the same account number there. It is refused, because an account belongs to one workspace.
+4. Go back to the first workspace. Under the button with three dots, disconnect it. Connect again, and what you set up is still there.
+
+Nothing is scored for HubSpot yet, so the table has no use until the workflow action is built.
+
+## 15. Read the audit trail
 
 Everything above is in it. Search, use the Filter button, and open an entry. "Check the chain" works out every fingerprint again, and "Download" gives you the same entries as a file. The second tab has sign-ins and team changes.
 
-## 15. Your account and the look of it
+## 16. Your account and the look of it
 
 Click the person at the top right. Change the colours, see where you are signed in, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
 
@@ -183,7 +192,7 @@ Click the person at the top right. Change the colours, see where you are signed 
 - **Scoring one client at once**, a new one or a "what if", and what follows from scores: actions, the forecast, reports, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
 - **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
 - **Your own time zone.** "02:00" is UK time for everybody.
-- **HubSpot**, scores for other systems, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
+- **Scores for HubSpot** and other systems, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
 - **Real emails.** They only appear on the emails page.
 - It keeps nothing after it stops when it is started with `pnpm try`.
 

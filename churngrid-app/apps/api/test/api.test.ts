@@ -4,6 +4,7 @@ import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
 import type { Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
+import { HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
@@ -49,6 +50,7 @@ const services = () => {
     // Nothing here gets as far as the way out
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
     enrich: new Enrich({ ...parts, outside: {} as Outside }),
+    hubspot: new HubSpot({ ...parts, outside: {} as Outside, address: HOME }),
     models: new Models(parts),
     goingLive: new GoingLive(parts, async () => {}),
     scores: new Scores(parts, copies),
@@ -331,6 +333,13 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/outside': 'read',
       'POST /workspaces/:workspace/outside/companies': 'keys',
       'POST /workspaces/:workspace/outside/companies/off': 'keys',
+      'GET /workspaces/:workspace/hubspot': 'read',
+      'POST /workspaces/:workspace/hubspot/connect': 'keys',
+      'POST /workspaces/:workspace/hubspot/connected': 'keys',
+      'POST /workspaces/:workspace/hubspot/disconnect': 'keys',
+      'GET /workspaces/:workspace/hubspot/properties/one': 'keys',
+      'POST /workspaces/:workspace/hubspot/maps': 'keys',
+      'POST /workspaces/:workspace/hubspot/maps/remove': 'keys',
       'GET /workspaces/:workspace/connections': 'build',
       'POST /workspaces/:workspace/connections': 'build',
       'GET /workspaces/:workspace/connections/one': 'build',
@@ -399,6 +408,15 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/uploads/look': 'build',
       'POST /workspaces/:workspace/uploads/drop': 'build',
     });
+  });
+  it('calls other systems for an organisation only so often', async () => {
+    const { headers, org, workspace } = await person();
+    const form = { code: 'made-up', state: 'made-up' };
+    const back = () => call('POST /workspaces/:workspace/hubspot/connected', org, headers, form, workspace);
+    for (let i = 0; i < 20; i++) expect((await back()).status).not.toBe(429);
+    const answer = await back();
+    expect(answer.status).toBe(429);
+    expect(Number(answer.headers.get('retry-after'))).toBeGreaterThan(0);
   });
   it('lets each role do exactly what the matrix says', async () => {
     const { headers, org, workspace } = await person();

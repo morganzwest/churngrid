@@ -1,0 +1,31 @@
+{
+  "uid": "churngrid",
+  "type": "app",
+  "config": {
+    "name": "ChurnGrid",
+    "description": "Shows which clients are likely to leave, why, and what they are worth.",
+    "distribution": "private",
+    "isUserLevel": false,
+    "auth": {
+      "type": "oauth",
+      "redirectUrls": ["https://churngrid.example/hubspot/connected"],
+      "requiredScopes": [
+        "oauth",
+        "crm.objects.companies.read",
+        "crm.objects.companies.write",
+        "crm.objects.deals.read",
+        "crm.objects.deals.write",
+        "crm.objects.contacts.read",
+        "crm.objects.contacts.write",
+        "crm.objects.tickets.read",
+        "crm.objects.tickets.write",
+        "crm.schemas.companies.write",
+        "crm.schemas.deals.write",
+        "crm.schemas.contacts.write",
+        "automation"
+      ],
+      "optionalScopes": [],
+      "conditionallyRequiredScopes": []
+    }
+  }
+}

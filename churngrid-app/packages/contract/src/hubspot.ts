@@ -1,0 +1,25 @@
+/** The kinds of record that a question can be asked about, by the names HubSpot has for them (13.4 in the plan). */
+export const HUBSPOT_RECORDS = {
+  companies: { one: 'Company', many: 'Companies', type: '0-2' },
+  deals: { one: 'Deal', many: 'Deals', type: '0-3' },
+  contacts: { one: 'Contact', many: 'Contacts', type: '0-1' },
+  tickets: { one: 'Ticket', many: 'Tickets', type: '0-5' },
+} as const;
+export type HubSpotRecord = keyof typeof HUBSPOT_RECORDS;
+export const HUBSPOT_KINDS = Object.keys(HUBSPOT_RECORDS) as [HubSpotRecord, ...HubSpotRecord[]];
+
+/** Every permission the app asks for, and what for. `hubspot-app/` has to ask for the same, or HubSpot refuses. */
+export const HUBSPOT_SCOPES: Record<string, string> = {
+  oauth: 'Connect and disconnect',
+  ...Object.fromEntries(
+    HUBSPOT_KINDS.flatMap((kind) => [
+      [`crm.objects.${kind}.read`, `Read ${kind}`],
+      [`crm.objects.${kind}.write`, `Save its own properties on ${kind}`],
+    ]),
+  ),
+  // HubSpot lists none for tickets
+  'crm.schemas.companies.write': 'Create its own properties for companies',
+  'crm.schemas.deals.write': 'Create its own properties for deals',
+  'crm.schemas.contacts.write': 'Create its own properties for contacts',
+  automation: 'Finish a workflow action that had to wait',
+};

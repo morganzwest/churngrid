@@ -1,9 +1,8 @@
-import { GROUP_ROLES, type Place, type Trip } from '@churngrid/auth';
+import { GROUP_ROLES, type Trip } from '@churngrid/auth';
 import {
   AUDIT_GROUPS,
   type AuditGroup,
   ColumnType,
-  Fault,
   FIRST_ROLES,
   FileChoices,
   KEY_DAYS,
@@ -16,12 +15,12 @@ import {
   Writing,
 } from '@churngrid/contract';
 import { z } from 'zod';
-import { PerMinute } from './answers.ts';
+import { hubspot } from './hubspot.ts';
 import { maps } from './maps.ts';
 import { models } from './models.ts';
 import { outside } from './outside.ts';
 import { recipes } from './recipes.ts';
-import { inside, nothing, type Route, route, text } from './route.ts';
+import { inside, mayReach, nothing, type Route, route, text } from './route.ts';
 import { scores } from './scores.ts';
 
 const id = z.strictObject({ id: text });
@@ -310,17 +309,6 @@ const keys: Record<string, Route<unknown>> = {
     return { revoked: true };
   }),
 };
-/** Adding one and testing one both reach out at once, so an organisation can do it only so often. */
-const reaches = new PerMinute(20);
-const mayReach = ({ tenant }: Place) => {
-  const wait = reaches.over(tenant.orgId);
-  if (wait)
-    throw new Fault(
-      'too-many-requests',
-      `Many webhooks were added or tested just now. Wait ${wait} seconds and try again.`,
-      { wait },
-    );
-};
 /** Other systems that are told when something happens (FR-128, FR-129). */
 const webhooks: Record<string, Route<unknown>> = {
   'GET /webhooks': route('keys', nothing, ({ webhooks }, place) => webhooks.list(inside(place))),
@@ -403,6 +391,7 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(keys),
   ...inWorkspace(maps),
   ...inWorkspace(webhooks),
+  ...inWorkspace(hubspot),
   ...inWorkspace(recipes),
   ...inWorkspace(models),
   ...inWorkspace(scores),

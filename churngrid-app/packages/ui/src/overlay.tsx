@@ -15,6 +15,12 @@ import { Button, type ButtonProps } from './button.tsx';
 import { CircleAlert, CircleCheck, type Icon, X } from './icons.tsx';
 import { usePopup } from './popup.ts';
 
+/** The browser gives the focus back to the button that opened a dialog. If that has gone meanwhile, the page has it. */
+function keepFocus() {
+  if (document.activeElement === document.body)
+    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
+}
+
 /** The browser's own dialog holds the focus and hides the page behind from a screen reader. */
 export function Dialog(props: {
   open: boolean;
@@ -39,14 +45,17 @@ export function Dialog(props: {
     }
     if (open || !dialog.open) return;
     dialog.close();
-    // The browser gives the focus back to the button that opened it. If that has gone meanwhile, the page itself has it
-    if (document.activeElement === document.body)
-      document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
+    keepFocus();
   }, [open]);
   // One that is taken away while it is open closes first, so that the focus goes back to where it was
   useLayoutEffect(() => {
     const dialog = box.current;
-    return () => dialog?.close();
+    return () => {
+      if (!dialog?.open) return;
+      dialog.close();
+      // Once React has taken it away, because React moves the focus itself until then
+      queueMicrotask(keepFocus);
+    };
   }, []);
   return (
     <dialog

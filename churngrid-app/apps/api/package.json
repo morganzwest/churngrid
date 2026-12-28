@@ -9,6 +9,7 @@
     "@churngrid/db": "workspace:*",
     "@churngrid/egress": "workspace:*",
     "@churngrid/enrich": "workspace:*",
+    "@churngrid/hubspot": "workspace:*",
     "@churngrid/keys": "workspace:*",
     "@churngrid/ledger": "workspace:*",
     "@churngrid/mail": "workspace:*",

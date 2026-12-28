@@ -4,6 +4,7 @@ import {
   type Fact,
   FIRST_ROLES,
   type FileChoices,
+  type HubSpotRecord,
   type KeyDays,
   type KeyPermission,
   type Mark,
@@ -578,4 +579,31 @@ export const companyAnswers = churngrid.table('company_answers', {
   answer: jsonb('answer').$type<Omit<CompanyAnswer, 'number'>>().notNull(),
   askedAt: when('asked_at').defaultNow(),
   againAt: when('again_at'),
+});
+
+export const hubspotTrips = churngrid.table('hubspot_trips', {
+  hash: bytes('hash').primaryKey(),
+  ...inWorkspace,
+  person: text('person').notNull(),
+  createdAt: when('created_at').defaultNow(),
+});
+
+export const hubspotConnections = churngrid.table('hubspot_connections', {
+  ...inWorkspace,
+  portalId: bigint('portal_id', { mode: 'number' }).notNull(),
+  account: text('account').notNull(),
+  person: text('person').notNull(),
+  connectedAt: when('connected_at').defaultNow(),
+  accessToken: text('access_token'),
+  refreshToken: text('refresh_token'),
+  accessUntil: when('access_until'),
+  renewAt: when('renew_at'),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+});
+
+export const hubspotMaps = churngrid.table('hubspot_maps', {
+  ...inWorkspace,
+  record: text('record').$type<HubSpotRecord>().notNull(),
+  goalId: text('goal_id').notNull(),
+  property: text('property').notNull(),
 });

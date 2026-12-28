@@ -57,6 +57,7 @@ if (!ending)
   ChurnGrid   http://localhost:53000
   Emails      http://localhost:53002            (nothing is really sent, so read them here)
   Database    http://localhost:53002/customer   (the made-up firm's own, to connect to)
+  HubSpot     a stand-in that opens by itself when you connect it
 
   docs/TRYING.md goes through it step by step. \`pnpm sample\` writes the files it uses.
   Use made-up details only. Leave this window open: with Ctrl C everything is gone.

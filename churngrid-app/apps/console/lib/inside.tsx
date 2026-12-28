@@ -11,6 +11,7 @@ import {
   Compass,
   Dashboard,
   Database,
+  Flow,
   History,
   Key,
   Ledger,
@@ -120,6 +121,7 @@ export function Inside({ children }: { children: ReactNode }) {
             title: 'Manage',
             places: [
               { title: 'Connections', href: `${at}/connections`, icon: Company },
+              { title: 'HubSpot', href: `${at}/hubspot`, icon: Flow },
               { title: 'Developers', href: `${at}/developers`, icon: Code },
             ],
           },

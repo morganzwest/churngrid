@@ -3,6 +3,7 @@ import { Auth, breachedList } from '@churngrid/auth';
 import { connect } from '@churngrid/db';
 import { Inside, isAddress, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
+import { HubSpot } from '@churngrid/hubspot';
 import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
 import { Maps } from '@churngrid/maps';
@@ -30,56 +31,61 @@ import { z } from 'zod';
 const secret = z.string().min(1);
 const Identity = z.object({ arn: secret, accessKeyId: secret, secretAccessKey: secret });
 /** Every setting of an installation. A secret may be given as a file instead, by adding _FILE to its name. */
-const Settings = z.object({
-  // Where people open ChurnGrid, such as https://churngrid.example
-  CHURNGRID_ADDRESS: z.url({ protocol: /^https$|^http$/ }).refine((a) => {
-    const { protocol, hostname } = new URL(a);
-    return protocol === 'https:' || hostname === 'localhost' || hostname === '127.0.0.1';
-  }),
-  CHURNGRID_PORT: z.coerce.number().int().min(1).max(65_535).default(8000),
-  CHURNGRID_LISTEN: z.string().default('0.0.0.0'),
-  // How many proxies of your own stand between people and the API
-  CHURNGRID_PROXIES: z.coerce.number().int().min(1).max(5).default(1),
-  CHURNGRID_MAIL: z.url({ protocol: /^smtps?$/ }).optional(),
-  CHURNGRID_MAIL_FROM: z.string().default('ChurnGrid <no-reply@localhost>'),
-  CHURNGRID_DATABASE_URL: secret,
-  CHURNGRID_TOKEN_PRIVATE_KEY: secret,
-  CHURNGRID_GUARD: z.url(),
-  // The addresses that connections leave from, for the firewall of whoever has the database. Separated by commas
-  CHURNGRID_OUTGOING: z
-    .string()
-    .default('')
-    .transform((all) => all.split(',').flatMap((one) => one.trim() || []))
-    .refine((all) => all.every((one) => isAddress(one))),
-  CHURNGRID_ENGINE: z.url(),
-  CHURNGRID_READER: z.url(),
-  CHURNGRID_S3_ENDPOINT: z.url().optional(),
-  CHURNGRID_S3_REGION: z.string().default('local'),
-  CHURNGRID_S3_KEY_ID: secret,
-  CHURNGRID_S3_SECRET: secret,
-  CHURNGRID_S3_FILES: z.string().default('churngrid-files'),
-  CHURNGRID_S3_ANCHORS: z.string().default('churngrid-anchors'),
-  CHURNGRID_ANCHOR_DAYS: z.coerce.number().int().min(1).max(3650).default(400),
-  CHURNGRID_KEYS: z.enum(['local', 'aws-kms', 'google-kms', 'azure-key-vault', 'vault-transit']).default('local'),
-  CHURNGRID_KEY: secret,
-  // JSON, in the shape each provider hands out. Not used for a local key
-  CHURNGRID_KEY_ACCESS: secret.optional(),
-  // JSON with `arn`, `accessKeyId` and `secretAccessKey`: who this installation is at Amazon, to borrow the roles that
-  // customers give it for their files. It needs no rights of its own but `sts:AssumeRole`
-  CHURNGRID_AWS_ACCESS: secret
-    .transform((text, ctx) => {
-      try {
-        return Identity.parse(JSON.parse(text));
-      } catch {
-        // Without its value, which is a secret
-        ctx.addIssue('Not an identity');
-        return z.NEVER;
-      }
-    })
-    .optional(),
-  // The key that wrapped older data, while it is being replaced. Local keys only
-  CHURNGRID_EARLIER_KEY: secret.optional(),
-});
+const Settings = z
+  .object({
+    // Where people open ChurnGrid, such as https://churngrid.example
+    CHURNGRID_ADDRESS: z.url({ protocol: /^https$|^http$/ }).refine((a) => {
+      const { protocol, hostname } = new URL(a);
+      return protocol === 'https:' || hostname === 'localhost' || hostname === '127.0.0.1';
+    }),
+    CHURNGRID_PORT: z.coerce.number().int().min(1).max(65_535).default(8000),
+    CHURNGRID_LISTEN: z.string().default('0.0.0.0'),
+    // How many proxies of your own stand between people and the API
+    CHURNGRID_PROXIES: z.coerce.number().int().min(1).max(5).default(1),
+    CHURNGRID_MAIL: z.url({ protocol: /^smtps?$/ }).optional(),
+    CHURNGRID_MAIL_FROM: z.string().default('ChurnGrid <no-reply@localhost>'),
+    CHURNGRID_DATABASE_URL: secret,
+    CHURNGRID_TOKEN_PRIVATE_KEY: secret,
+    CHURNGRID_GUARD: z.url(),
+    // The addresses that connections leave from, for the firewall of whoever has the database. Separated by commas
+    CHURNGRID_OUTGOING: z
+      .string()
+      .default('')
+      .transform((all) => all.split(',').flatMap((one) => one.trim() || []))
+      .refine((all) => all.every((one) => isAddress(one))),
+    CHURNGRID_ENGINE: z.url(),
+    CHURNGRID_READER: z.url(),
+    CHURNGRID_S3_ENDPOINT: z.url().optional(),
+    CHURNGRID_S3_REGION: z.string().default('local'),
+    CHURNGRID_S3_KEY_ID: secret,
+    CHURNGRID_S3_SECRET: secret,
+    CHURNGRID_S3_FILES: z.string().default('churngrid-files'),
+    CHURNGRID_S3_ANCHORS: z.string().default('churngrid-anchors'),
+    CHURNGRID_ANCHOR_DAYS: z.coerce.number().int().min(1).max(3650).default(400),
+    CHURNGRID_KEYS: z.enum(['local', 'aws-kms', 'google-kms', 'azure-key-vault', 'vault-transit']).default('local'),
+    CHURNGRID_KEY: secret,
+    // JSON, in the shape each provider hands out. Not used for a local key
+    CHURNGRID_KEY_ACCESS: secret.optional(),
+    // JSON with `arn`, `accessKeyId` and `secretAccessKey`: who this installation is at Amazon, to borrow the roles that
+    // customers give it for their files. It needs no rights of its own but `sts:AssumeRole`
+    CHURNGRID_AWS_ACCESS: secret
+      .transform((text, ctx) => {
+        try {
+          return Identity.parse(JSON.parse(text));
+        } catch {
+          // Without its value, which is a secret
+          ctx.addIssue('Not an identity');
+          return z.NEVER;
+        }
+      })
+      .optional(),
+    // The key that wrapped older data, while it is being replaced. Local keys only
+    CHURNGRID_EARLIER_KEY: secret.optional(),
+    // The app at HubSpot, made from `hubspot-app/`. Without both, nobody can connect HubSpot
+    CHURNGRID_HUBSPOT_ID: secret.optional(),
+    CHURNGRID_HUBSPOT_SECRET: secret.optional(),
+  })
+  .refine((s) => !s.CHURNGRID_HUBSPOT_ID === !s.CHURNGRID_HUBSPOT_SECRET, { path: ['CHURNGRID_HUBSPOT_SECRET'] });
 export type Settings = z.infer<typeof Settings>;
 
 export function readSettings(env: Record<string, string | undefined> = process.env): Settings {
@@ -173,6 +179,16 @@ export function makeParts(s: Settings) {
     guard: s.CHURNGRID_GUARD,
     keys: new Keys(db),
     webhooks: new Webhooks({ db, vault, outside: hooksOutside }),
+    hubspot: new HubSpot({
+      db,
+      vault,
+      outside,
+      address: s.CHURNGRID_ADDRESS,
+      app:
+        s.CHURNGRID_HUBSPOT_ID && s.CHURNGRID_HUBSPOT_SECRET
+          ? { id: s.CHURNGRID_HUBSPOT_ID, secret: s.CHURNGRID_HUBSPOT_SECRET }
+          : undefined,
+    }),
     hooksOutside,
     connections: new Connections({ db, store, vault, roles }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),
