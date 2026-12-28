@@ -14,6 +14,7 @@ from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, PREPARE_VERSION, RE
 
 from .bundles import WINDOWS, Manifest, Part, libraries
 from .encoding import encoding
+from .grouping import by_group
 from .judging import ENOUGH_TO_JUDGE, detail, judged, ranking, simple_rule
 from .learning import Learned, learn
 from .methods import METHODS, Method
@@ -88,6 +89,8 @@ def train(history: History, methods: Sequence[Method], seed: int, dataset: str, 
     rule = simple_rule(facts, parts.train, parts.test, chance)
     if rule and result["quality"] in ("too_few", "guessing"):
         rule["as_good"] = True
+    # What is no use to anybody is no worse for some of them
+    of_use = result["quality"] not in ("too_few", "guessing")
     yes_records = rows.filter(pl.col(OUTCOME))[RECORD].n_unique()
     windows = dict(sorted(windows.items()))
     manifest = Manifest(
@@ -132,6 +135,7 @@ def train(history: History, methods: Sequence[Method], seed: int, dataset: str, 
             for at in np.argsort(-push, kind="stable")
         ],
         "windows": [told[days] for days in sorted(told)],
+        "by_group": by_group(facts, parts.train, parts.test, chance) if of_use else [],
         "facts": [
             {"fact": fact.model_dump(), "low": k.low, "high": k.high, "values": k.values}
             for fact, k in zip(facts, seen, strict=True)
