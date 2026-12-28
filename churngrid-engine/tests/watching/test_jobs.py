@@ -92,9 +92,10 @@ def test_a_month(storage: Storage) -> None:
     assert got.left.records == gone.height == len(got.who) > 0
     assert got.before.records + got.joined.records == got.after.records + got.left.records
     assert {who.record_id: who.name for who in got.who} == dict(gone.select(RECORD, "name").iter_rows())
-    # The copy has to go on until the month is over
+    # The copy has to be from after the last day, which was not over when it was taken
+    ask(MonthResult, {**body, "first": TODAY - timedelta(days=9), "last": TODAY - timedelta(days=1)})
     with pytest.raises(CannotDoError, match="before the month was over"):
-        ask(MonthResult, {**body, "first": TODAY, "last": TODAY + timedelta(days=1)})
+        ask(MonthResult, {**body, "first": TODAY - timedelta(days=9), "last": TODAY})
 
 
 def test_a_forecast_and_what_may_be_missing(storage: Storage) -> None:

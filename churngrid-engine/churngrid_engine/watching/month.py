@@ -27,15 +27,22 @@ def month(records: pl.DataFrame, first: date, last: date, paid: bool, dated: boo
         return (began.is_null() | by) & (gone.is_null() | until)
 
     left = gone.is_between(first, last)
+    came = began.is_between(first, last).fill_null(False)
     who = (
         sound.filter(left)
-        .select(RECORD, "name", pl.col(HAPPENED).alias("day"), fee.alias("money"))
+        .select(
+            RECORD,
+            "name",
+            pl.col(HAPPENED).alias("day"),
+            fee.alias("money"),
+            came.alias("joined"),
+        )
         .sort(["money", "day", RECORD], descending=[True, False, False], nulls_last=True)
     )
     return {
         "before": many(there(began < first, gone >= first)),
         "after": many(there(began <= last, gone > last)),
-        "joined": many(began.is_between(first, last)) if dated else None,
+        "joined": many(came) if dated else None,
         "left": many(left),
         "who": who.head(WHO).to_dicts(),
     }

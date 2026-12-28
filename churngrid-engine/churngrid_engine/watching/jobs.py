@@ -86,7 +86,8 @@ def _past(asked: PastRequest, report: Report) -> dict[str, Any]:
 
 def _month(asked: MonthRequest) -> dict[str, Any]:
     records, until = _followed(asked.prepared)
-    if not over(asked.last, 0, until):
+    # A copy that was taken during the last day does not know how that day ended
+    if not over(asked.last, 1, until):
         raise CannotDoError(
             f"The newest copy of the data is from {day(until)}, before the month was over. "
             "Copy it again first."

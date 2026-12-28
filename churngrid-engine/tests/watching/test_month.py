@@ -40,10 +40,10 @@ def test_each_counts_where_it_was() -> None:
     assert got["after"] == {"records": 3, "money": 301}
     assert got["joined"] == {"records": 2, "money": 240}
     assert got["left"] == {"records": 3, "money": 50}
-    assert [(who[RECORD], who["money"]) for who in got["who"]] == [
-        ("came and left", 40),
-        ("left on the first day", 10),
-        ("left on the last day", None),
+    assert [(who[RECORD], who["money"], who["joined"]) for who in got["who"]] == [
+        ("came and left", 40, True),
+        ("left on the first day", 10, False),
+        ("left on the last day", None, False),
     ]
     assert got["who"][1]["name"] == "left on the first day Ltd" and got["who"][1]["day"] == FIRST
 
