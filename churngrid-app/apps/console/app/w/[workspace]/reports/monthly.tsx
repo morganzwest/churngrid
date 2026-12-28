@@ -211,7 +211,9 @@ export function Monthly() {
       >
         {reports.length === 0 ? (
           <Empty icon={File} title="None yet">
-            {missing ? 'Reports are listed here once there are some.' : 'Choose a month above and make the first one.'}
+            {missing || !month
+              ? 'Reports are listed here once there are some.'
+              : 'Choose a month above and make the first one.'}
           </Empty>
         ) : (
           <Table

@@ -20,7 +20,7 @@ export async function reports(page: Page, base: string) {
   await page.reload();
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/London' });
   const month = monthName(new Date(Date.parse(`${today.slice(0, 7)}-01`) - 86_400_000).toISOString().slice(0, 7));
-  await expect(main(page).getByRole('button', { name: 'Month' })).toContainText(month);
+  await expect(main(page).getByRole('combobox', { name: 'Month' })).toContainText(month);
   await main(page).getByRole('switch', { name: 'Make the report on the 2nd of each month' }).check();
   await expect(main(page).getByText(/^Next on 2 .+, about .+\.$/)).toBeVisible();
   await expect(main(page).getByText('Nobody is told yet.')).toBeVisible();
