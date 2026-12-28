@@ -195,10 +195,11 @@ export async function startBucket(trusts: (id: string) => Promise<boolean> | boo
 export type TheirBucket = Awaited<ReturnType<typeof startBucket>>;
 
 const PUBLIC = '93.184.216.34';
-/** Stands in for the internet. Every name leads to a public address, and that to a port on this machine. */
+/** Stands in for the internet. Every name leads to a public address, and its ports to some on this machine. */
 export async function startGuard(publicKey: string) {
   const names: Record<string, string[]> = { [THEIR_HOST]: [PUBLIC], [AMAZON]: [PUBLIC] };
-  const ports: Record<number, number> = {};
+  const ports: Record<string, number> = {};
+  const portOf = (address: string, port: number) => ports[`${address} ${port}`] ?? ports[port];
   const log: Passed[] = [];
   const server = makeGuard({
     checker: new TokenChecker(publicKey),
@@ -209,7 +210,8 @@ export async function startGuard(publicKey: string) {
       if (!found) throw new Error('ENOTFOUND');
       return found;
     },
-    dial: (_, port) => (ports[port] === 0 ? new Socket() : dial({ host: '127.0.0.1', port: ports[port] ?? 1 })),
+    dial: (address, port) =>
+      portOf(address, port) === 0 ? new Socket() : dial({ host: '127.0.0.1', port: portOf(address, port) ?? 1 }),
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   let next = 5432;
@@ -221,6 +223,12 @@ export async function startGuard(publicKey: string) {
     open: (local: number, port = next++) => {
       ports[port] = local;
       return port;
+    },
+    /** Puts a stand-in for a service on the internet, at its own name and at an address of its own. */
+    serve: ({ host, port }: { host: string; port: number }) => {
+      const address = `93.184.216.${100 + Object.keys(names).length}`;
+      names[host] = [address];
+      ports[`${address} 443`] = port;
     },
     stop: () => new Promise<void>((done) => server.close(() => done())),
   };

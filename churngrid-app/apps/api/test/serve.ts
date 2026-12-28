@@ -16,7 +16,6 @@ import { afterLive, allWork, Scores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
-  COMPANIES_HOUSE_HOST,
   fillTheirs,
   QUICK,
   ROLES,
@@ -60,8 +59,7 @@ const [t, objects, reader, engine, guard, theirs, receiver, house] = await Promi
 guard.names[HOOKS] = guard.names[THEIR_HOST] ?? [];
 guard.open(receiver.port, 8443);
 /** Stands in for Companies House. Every company in it is made up. */
-guard.names[COMPANIES_HOUSE_HOST] = guard.names[THEIR_HOST] ?? [];
-guard.open(house.port, 443);
+guard.serve(house);
 receiver.answer = async ({ path }) => {
   if (!path.startsWith('/broken')) return 200;
   await new Promise((done) => setTimeout(done, 1500));
