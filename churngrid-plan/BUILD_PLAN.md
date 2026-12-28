@@ -992,7 +992,7 @@ Errors all have one shape (RFC 9457, `application/problem+json`):
 | 401 | Missing, wrong, expired or revoked key |
 | 403 | The key does not have this permission |
 | 404 | Not in this workspace. The same answer whether or not it exists elsewhere |
-| 409 | No live version, or a reused idempotency key |
+| 409 | No version is ready to answer yet, as in the minutes after one goes live for the first time, or a reused idempotency key |
 | 413 | Too much was sent at once |
 | 422 | A field is wrong. Each is listed |
 | 429 | Over 600 requests a minute. `Retry-After` says how long to wait |
@@ -1015,7 +1015,7 @@ Errors all have one shape (RFC 9457, `application/problem+json`):
 
 A webhook has one address and any of these events. A workspace can have 20.
 
-`score.high` is about records that were not at high risk in the run before. A scoring run sends one call for all of them, with how many there are and the address in the public API where the list is. If there are none it sends nothing. After the first run that is everyone at high risk. Moving the line where high risk begins makes nobody newly high. One record that is scored by itself sends its own call, with its chance and main reason.
+`score.high` is about records that were not at high risk in the run before. A scoring run sends one call for all of them, with how many there are and the address in the public API where the list is. If there are none it sends nothing. A record that is scored by itself is named by the ID of its score, and by its own if it was sent with one. After the first run that is everyone at high risk. Moving the line where high risk begins makes nobody newly high. One record that is scored by itself sends its own call, with its chance and main reason.
 
 - **FR-128** Sent by HTTPS with `ChurnGrid-Event`, `ChurnGrid-Timestamp` and `ChurnGrid-Signature`, which is HMAC-SHA256 of `timestamp.body` with the webhook's own secret. Receivers should refuse anything over 5 minutes old. The Guide has checking code in Python and JavaScript.
 - **FR-129** Tried again with growing waits for 24 hours. The webhook is paused, and someone is told, if nothing at all arrived there meanwhile: one call that fails alone may be the fault of the receiver's code. What waits while it is paused is not sent later. Addresses pass the outbound guard every time, not only when saved. Redirects are not followed.
