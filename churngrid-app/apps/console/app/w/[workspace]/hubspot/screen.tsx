@@ -110,7 +110,7 @@ export function Screen() {
       title: open ? 'Disconnect HubSpot?' : 'Forget this connection?',
       about: !open
         ? 'It has ended already, and its tokens are gone. Your record types stay here.'
-        : 'ChurnGrid deletes its tokens at once and removes its app from your HubSpot account. HubSpot emails the administrators there. Workflows that use the action carry on without an answer. Your record types stay here, in case you connect again.',
+        : 'ChurnGrid deletes its tokens at once and removes its app from your HubSpot account. HubSpot emails the administrators there. Workflows that use the action carry on without an answer. Sources that read from HubSpot keep their copies, and get no new ones until you connect the same account again. Your record types stay here, in case you connect again.',
       yes: open ? 'Disconnect' : 'Forget',
       danger: true,
       work: async () => {
@@ -195,8 +195,8 @@ export function Screen() {
       )}
       {connection?.state === 'ended' && (
         <Message tone="warn" title={`The connection to ${connection.account} has ended.`} actions={go}>
-          HubSpot no longer accepts it. The app may have been removed there. ChurnGrid has deleted its tokens, and your
-          record types stay here.
+          HubSpot no longer accepts it. The app may have been removed there. ChurnGrid has deleted its tokens. Your
+          record types stay here, and sources that read from HubSpot keep their copies.
         </Message>
       )}
       {open && !page?.app && (
@@ -223,7 +223,8 @@ export function Screen() {
             <p>
               You approve the app in HubSpot, and it asks only for the permissions listed below. Then you come back
               here, and say which record type answers which question. Your workflows then have a new action, “Send
-              record for evaluation”.
+              record for evaluation”. Whoever may add sources can also copy companies, contacts, deals and tickets,
+              under Sources.
             </p>
             <div className="row">{go}</div>
           </div>

@@ -1,9 +1,19 @@
+import type { ConnectProblem } from '@churngrid/contract';
 import type { Db, Tenant } from '@churngrid/db';
 import type { Inside } from '@churngrid/egress';
 import type { Store } from '@churngrid/storage';
 import type { TokenMaker } from '@churngrid/tokens';
 import type { Vault } from '@churngrid/vault';
 import type { Roles } from './roles.ts';
+
+/** The HubSpot account that a workspace is connected to. */
+export interface HubSpotAccount {
+  /** Whether this installation can connect to HubSpot at all. */
+  readonly ready: boolean;
+  account(tenant: Workspace): Promise<{ account: string; portal: number } | null>;
+  /** What opens the account for the next 25 minutes, or why nothing does. */
+  lend(tenant: Workspace, portal: number): Promise<{ access: string } | { failed: ConnectProblem }>;
+}
 
 /** What the work on sources is made of. */
 export interface Parts {
@@ -16,6 +26,7 @@ export interface Parts {
   guard: string;
   /** For files at Amazon. An installation without an identity there asks for a key instead. */
   roles?: Roles | undefined;
+  hubspot?: HubSpotAccount | undefined;
 }
 
 export type Workspace = Required<Tenant>;

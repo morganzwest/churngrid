@@ -7,8 +7,11 @@ export type DatabaseKind = (typeof DATABASES)[number];
 /** Where a server of each kind usually listens. */
 export const PORTS: Record<DatabaseKind, number> = { postgres: 5432, mysql: 3306, sqlserver: 1433 };
 
-/** What a source can sign in to: a database, or a bucket at Amazon S3 or a service that speaks like it. */
-export const SIGN_INS = [...DATABASES, 's3'] as const;
+/**
+ * What a source can sign in to: a database, a bucket at Amazon S3 or a service that speaks like it, or the HubSpot
+ * account that the workspace is connected to.
+ */
+export const SIGN_INS = [...DATABASES, 's3', 'hubspot'] as const;
 export type SignInKind = (typeof SIGN_INS)[number];
 
 /** What one job needs to sign in there, for a few minutes. It is never written down. */
@@ -17,10 +20,11 @@ export const DatabasePass = z
     kind: z.enum(SIGN_INS),
     host: z.string().min(1).max(253),
     port: z.int().min(1).max(65_535),
-    // The bucket, for files. The user is then the ID of a key, and the password its secret
+    // The bucket, for files. The user is then the ID of a key, and the password its secret. For HubSpot it is the number
+    // of the account, and the password an access token
     database: z.string().min(1).max(128),
     user: z.string().min(1).max(128),
-    password: z.string().min(1).max(1000),
+    password: z.string().min(1).max(4000),
     bucket: z
       .strictObject({
         region: z.string().min(1).max(40),
@@ -59,6 +63,8 @@ export const ConnectProblem = z
     'too-many-files',
     // A role that anybody could have ChurnGrid use. Only the app says this one
     'open-to-anyone',
+    // This workspace is not connected to HubSpot, or to another account now
+    'not-connected',
     'broken-off',
   ])
   .meta({ id: 'ConnectProblem' });

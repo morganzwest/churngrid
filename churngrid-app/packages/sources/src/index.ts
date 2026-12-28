@@ -5,7 +5,7 @@ export { type ConnectionState, Connections, type SignIn } from './connections.ts
 export { Copies, type Place, partOf } from './copies.ts';
 export { guessKeys } from './keys.ts';
 export { placeOf, readManifest } from './manifest.ts';
-export type { Parts, Workspace } from './parts.ts';
+export type { HubSpotAccount, Parts, Workspace } from './parts.ts';
 export { Roles } from './roles.ts';
 export { syncDue } from './schedule.ts';
 export { LARGEST, PIECE, type UploadState, Uploads } from './uploads.ts';

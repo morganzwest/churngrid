@@ -1,9 +1,12 @@
 'use client';
-import { type DatabaseKind, PORTS, type SignInKind } from '@churngrid/contract';
-import { Button, Code, Field, Message, TextArea, TextField } from '@churngrid/ui';
+import { can, type DatabaseKind, PORTS, type SignInKind } from '@churngrid/contract';
+import { Button, Code, Empty, Field, KeyValues, Message, TextArea, TextField } from '@churngrid/ui';
+import { Flow } from '@churngrid/ui/icons';
+import Link from 'next/link';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useAt, wait } from './add-file.tsx';
 import { ask, goTo, useForm, valuesOf } from './ask.ts';
+import { Moment } from './frame.tsx';
 import { useHere } from './inside.tsx';
 import type { AboutSignIn, ConnectionState } from './sources.ts';
 
@@ -83,6 +86,7 @@ export function DatabaseForm(props: {
   const { kind, source } = props;
   const { connection, test } = props.database;
   const [about, setAbout] = useState<AboutSignIn>();
+  const [lost, setLost] = useState<string>();
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
   const { problem } = connection ?? {};
@@ -92,11 +96,18 @@ export function DatabaseForm(props: {
     : props.after;
   const fault = (name: string) => faults[name] ?? (!busy && failed?.field === name ? failed.message : undefined);
   const own = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    ask<AboutSignIn>(`${at}/connections${source ? `?source=${encodeURIComponent(source)}` : ''}`).then(setAbout, () =>
-      setAbout({ addresses: [], trust: null, now: null }),
+  const load = useCallback(() => {
+    setLost(undefined);
+    setAbout(undefined);
+    ask<AboutSignIn>(`${at}/connections${source ? `?source=${encodeURIComponent(source)}` : ''}`).then(
+      setAbout,
+      (e) => {
+        setAbout({ addresses: [], trust: null, hubspot: { app: false, connected: null }, now: null });
+        setLost((e as Error).message);
+      },
     );
   }, [at, source]);
+  useEffect(load, [load]);
   const field = faults.authority ? 'authority' : failed?.field;
   useEffect(() => {
     if (!field || busy) return;
@@ -104,7 +115,21 @@ export function DatabaseForm(props: {
     goTo(form.current?.elements.namedItem(field) as HTMLElement | null);
   }, [field, busy]);
   // The form is filled in from what the source uses now, and what it asks for may depend on this installation
-  if ((source || kind === 's3') && !about) return null;
+  if ((source || kind === 's3' || kind === 'hubspot') && !about) return <Moment />;
+  if (kind === 'hubspot' && lost)
+    return (
+      <Message
+        tone="bad"
+        actions={
+          <Button small onClick={load}>
+            Try again
+          </Button>
+        }
+      >
+        {lost}
+      </Message>
+    );
+  if (kind === 'hubspot' && !about?.hubspot.connected) return <NoHubSpot app={about?.hubspot.app ?? false} />;
   const now = about?.now;
   const part = { now, fault, about, own };
   return (
@@ -118,13 +143,28 @@ export function DatabaseForm(props: {
       }}
     >
       {message && <Message tone="bad">{message}</Message>}
-      {kind === 's3' ? <BucketFields {...part} /> : <DatabaseFields {...part} kind={kind} />}
+      {kind === 's3' ? (
+        <BucketFields {...part} />
+      ) : kind === 'hubspot' ? (
+        <Account {...part} />
+      ) : (
+        <DatabaseFields {...part} kind={kind} />
+      )}
       <div className="row">
         <Button kind="primary" type="submit" busy={busy}>
-          {busy ? 'Testing' : source ? 'Test and use it' : 'Test and list tables'}
+          {kind === 'hubspot'
+            ? busy
+              ? 'Listing tables'
+              : 'List tables'
+            : busy
+              ? 'Testing'
+              : source
+                ? 'Test and use it'
+                : 'Test and list tables'}
         </Button>
         <span className="muted small" role="status">
-          {busy && `Signing in and looking at the ${kind === 's3' ? 'files' : 'tables'}. This can take a minute.`}
+          {busy &&
+            `${kind === 'hubspot' ? 'Reading' : 'Signing in and looking at'} the ${kind === 's3' ? 'files' : 'tables'}. This can take a minute.`}
         </span>
       </div>
     </form>
@@ -165,6 +205,67 @@ const Firewall = ({ about, when = 'it has a firewall' }: Pick<Part, 'about'> & {
       If {when}, let ChurnGrid in from {about.addresses.join(' and ')}.
     </Message>
   );
+
+/** Nothing is filled in for HubSpot, because the workspace is connected to it already. */
+function Account({ about, fault }: Part) {
+  const failed = fault('host');
+  const { account = '', portal = 0 } = about?.hubspot.connected ?? {};
+  return (
+    <>
+      {failed && (
+        <Message tone="bad" actions={<OpenHubSpot small />}>
+          {failed}
+        </Message>
+      )}
+      <KeyValues
+        items={[
+          ['Account', `${account} (account ${portal})`],
+          [
+            'Reads',
+            'Companies, contacts, deals and tickets. Contacts say which company they belong to. Deals and tickets say which company and which contact.',
+          ],
+          [
+            'Column names',
+            'HubSpot’s internal names, such as annualrevenue. HubSpot shows them in the settings of each property.',
+          ],
+          [
+            'Leaves out',
+            'Hidden properties, HubSpot’s own that are empty, and the answers that ChurnGrid saved there.',
+          ],
+        ]}
+      />
+    </>
+  );
+}
+export function OpenHubSpot({ small, kind = '' }: { small?: boolean; kind?: 'primary' | '' }) {
+  const { workspace } = useHere();
+  return (
+    <Link className={`btn ${kind} ${small ? 'sm' : ''}`} href={`/w/${workspace.id}/hubspot`}>
+      Open HubSpot
+    </Link>
+  );
+}
+function NoHubSpot({ app }: { app: boolean }) {
+  const { organisation } = useHere();
+  if (!app)
+    return (
+      <Empty icon={Flow} title="HubSpot is not set up here">
+        Whoever runs this installation of ChurnGrid has to make its app at HubSpot first.
+      </Empty>
+    );
+  const may = can(organisation.role, 'keys');
+  return (
+    <Empty
+      icon={Flow}
+      title="This workspace is not connected to HubSpot"
+      actions={may && <OpenHubSpot kind="primary" />}
+    >
+      {may
+        ? 'Connect it on its own page. You approve ChurnGrid in HubSpot, so there is no key to copy. Then go to Sources, and add HubSpot again.'
+        : 'An Owner or an Admin has to connect it first, on the HubSpot page. Ask one of them, and then add this source again.'}
+    </Empty>
+  );
+}
 
 function DatabaseFields({ kind, now, about, fault, own }: Part & { kind: DatabaseKind }) {
   return (

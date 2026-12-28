@@ -1,4 +1,5 @@
 """What databases of every kind have in common: what a table is, how much of it is read, and what is found in it.
+HubSpot is one of them as far as its tables go, but it takes no questions in SQL.
 
 The connector of one kind signs in, and puts each question in the words of that kind. No question holds anything that a
 person typed. Names come out of the database's own catalogue and go back in quotation marks (FR-36). Everything is asked
@@ -43,13 +44,15 @@ class Column:
     # Its value as text that every kind of source shares, in the words of the database. Never more of it than is kept
     text: str
     # What the database itself says is in it, where that is certain
-    holds: Literal["id", "yes_no", "date", "number"] | None = None
+    holds: Literal["id", "yes_no", "date", "number", "category"] | None = None
     # Whether it is a day with a time
     moment: bool = False
     # Its place in the primary key, from 1. Zero when it is not in it, or when its text says less than its value, as for
     # a moment without its parts of a second. Two rows could then seem to be the same one
     in_key: int = 0
     refers: bool = False
+    # For one that is there whether or not anybody uses it. It is only offered when something is in it
+    spare: bool = False
     # As it is called everywhere else in ChurnGrid
     shown: str = ""
 
@@ -113,10 +116,11 @@ class Rows:
                 raise OursError from error
 
 
-class Database(ABC):
-    """One connection, closed at the end of its `with`. `sign_in` is the first thing it does."""
+class Connector(ABC):
+    """One connection, closed at the end of its `with`."""
 
-    _line: Careful
+    # What it means when no table at all could be read
+    nothing = "nothing-readable"
 
     def __enter__(self) -> Self:
         return self
@@ -128,16 +132,12 @@ class Database(ABC):
             # It may have gone already, and nothing is lost with it
             pass
 
-    # ---- What each kind says in its own words
-
     @abstractmethod
     def _close(self) -> None: ...
     @abstractmethod
     def _problem(self, error: Exception) -> str | None:
         """Which of our names what the driver raised has. None when it says nothing about the sign-in."""
 
-    @abstractmethod
-    def ask(self, question: str) -> Sequence[Sequence[Any]]: ...
     @abstractmethod
     def _found(self) -> list[Table]:
         """Every table that this sign-in can read, without those of the database itself."""
@@ -147,31 +147,31 @@ class Database(ABC):
         """Whether the sign-in may change something, although no single table says so. Asked last of all."""
 
     @abstractmethod
-    def _stream(self, question: str, rows: Rows) -> None: ...
-    @abstractmethod
-    def _within[T](self, seconds: int, work: Callable[[], T]) -> T | None:
-        """None when it failed or took too long, and the connection is still good."""
+    def sample(
+        self, table: Table, columns: Sequence[Column] | None = None, seconds: int = 10
+    ) -> tuple[Profile, bool] | None:
+        """Some rows from all over a large table, and whether that is every row it has.
 
-    @abstractmethod
-    def _spread(self, table: Table) -> str | None:
-        """What goes behind a table's name to read about `SAMPLE` rows from all over it. None where nothing does."""
-
-    @abstractmethod
-    def _first(self, rows: int) -> str:
-        """The same for the first rows."""
-
-    @abstractmethod
-    def _after(self, changed: Column, until: str) -> str:
-        """The condition for a row that changed since then, or an hour before.
-
-        A change that took a while may carry a time from before it was there.
+        None when they cannot be read, or not in time.
         """
 
     @abstractmethod
-    def _state(self, table: Table, changed: Column, since: str) -> str:
-        """The question behind `state`. `since` is a condition."""
+    def count(self, table: Table, seconds: int = 10) -> int | None:
+        """How many rows there are, for a table whose own estimate is missing. None when that takes too long."""
 
-    # ---- What is the same for all
+    @abstractmethod
+    def whole(self, table: Table, columns: Sequence[Column], give: Give, notes: Notes) -> None:
+        """Every row."""
+
+    @abstractmethod
+    def since(
+        self, table: Table, columns: Sequence[Column], changed: Column, until: str, give: Give, notes: Notes
+    ) -> None:
+        """The rows that changed since then, or a while before."""
+
+    @abstractmethod
+    def state(self, table: Table, changed: Column, until: str | None) -> tuple[int, int, int, str | None]:
+        """How many rows there are, how many changed since `until`, how many never say when, and the latest moment."""
 
     @contextmanager
     def _named(self) -> Iterator[None]:
@@ -202,6 +202,43 @@ class Database(ABC):
                 out.append(table)
         return out
 
+
+class Database(Connector):
+    """One that is asked in SQL. `sign_in` is the first thing it does."""
+
+    _line: Careful
+
+    # ---- What each kind says in its own words
+
+    @abstractmethod
+    def ask(self, question: str) -> Sequence[Sequence[Any]]: ...
+    @abstractmethod
+    def _stream(self, question: str, rows: Rows) -> None: ...
+    @abstractmethod
+    def _within[T](self, seconds: int, work: Callable[[], T]) -> T | None:
+        """None when it failed or took too long, and the connection is still good."""
+
+    @abstractmethod
+    def _spread(self, table: Table) -> str | None:
+        """What goes behind a table's name to read about `SAMPLE` rows from all over it. None where nothing does."""
+
+    @abstractmethod
+    def _first(self, rows: int) -> str:
+        """The same for the first rows."""
+
+    @abstractmethod
+    def _after(self, changed: Column, until: str) -> str:
+        """The condition for a row that changed since then, or an hour before.
+
+        A change that took a while may carry a time from before it was there.
+        """
+
+    @abstractmethod
+    def _state(self, table: Table, changed: Column, since: str) -> str:
+        """The question behind `state`. `since` is a condition."""
+
+    # ---- What is the same for all
+
     def _copy(self, table: Table, columns: Sequence[Column], give: Give, notes: Notes, rest: str) -> None:
         what = ", ".join(c.text for c in columns)
         with self._named():
@@ -210,10 +247,6 @@ class Database(ABC):
     def sample(
         self, table: Table, columns: Sequence[Column] | None = None, seconds: int = 10
     ) -> tuple[Profile, bool] | None:
-        """Some rows from all over a large table, and whether that is every row it has.
-
-        None when they cannot be read, or not in time.
-        """
         columns = columns or table.columns
         with self._named():
             spread = self._spread(table) if table.solid and table.rows > SPREAD_FROM else None
@@ -236,8 +269,6 @@ class Database(ABC):
         return profile, every
 
     def count(self, table: Table, seconds: int = 10) -> int | None:
-        """How many rows there are, for a table whose own estimate is missing. None when that takes too long."""
-
         def count() -> int:
             with self._named():
                 return int(self.ask(f"select count(*) from {table.quoted}")[0][0])  # noqa: S608
@@ -253,7 +284,6 @@ class Database(ABC):
         self._copy(table, columns, give, notes, f" where {self._after(changed, _moment(until))}")
 
     def state(self, table: Table, changed: Column, until: str | None) -> tuple[int, int, int, str | None]:
-        """How many rows there are, how many changed since `until`, how many never say when, and the latest moment."""
         since = self._after(changed, _moment(until)) if until else "1 = 1"
         with self._named():
             ((rows, new, silent, last),) = self.ask(self._state(table, changed, since))
@@ -272,8 +302,11 @@ def settle(column: Column, found: dict[str, Any]) -> dict[str, Any]:
     right = "id" if column.in_key or column.refers else column.holds
     if right == "number" and kind in ("id", "yes_no", "date") and not found["writing"].get("serial"):
         return found
-    if right is None and kind == "empty":
+    if right in (None, "category") and kind == "empty":
         right = "text"
+    # Only the names of choices can look like something that they are not
+    if right == "category" and kind not in ("number", "id", "date"):
+        return found
     if right is None or right == kind:
         return found
     return {
@@ -288,7 +321,14 @@ def settle(column: Column, found: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def look(db: Database, kind: str, report: Callable[[int], None]) -> dict[str, Any]:
+def worth(columns: Sequence[Column], found: Sequence[dict[str, Any]], room: int = COLUMNS) -> list[int]:
+    """Which of these to offer: every one that is not spare, and as many of the others as there is room for."""
+    order = {i: found[i]["blank"] for i, c in enumerate(columns) if c.spare and found[i]["type"] != "empty"}
+    own = [i for i, c in enumerate(columns) if not c.spare]
+    return sorted(own + sorted(order, key=lambda i: order[i])[: max(0, room - len(own))])
+
+
+def look(db: Connector, kind: str, report: Callable[[int], None]) -> dict[str, Any]:
     """Every table that can be read, with a sample of each, as the preview shows them (FR-43)."""
     started = time.monotonic()
     every = db.tables()
@@ -303,8 +343,8 @@ def look(db: Database, kind: str, report: Callable[[int], None]) -> dict[str, An
                 {"name": table.shown, "why": f"There are {more:,} more tables than ChurnGrid looks at in one go."}
             )
             break
-        if len(table.columns) > COLUMNS:
-            why = f"It has {len(table.columns):,} columns, and the limit is {COLUMNS}."
+        if (columns := sum(not c.spare for c in table.columns)) > COLUMNS:
+            why = f"It has {columns:,} columns, and the limit is {COLUMNS}."
             left_out.append({"name": table.shown, "why": why})
         elif (sample := db.sample(table)) is None:
             left_out.append({"name": table.shown, "why": "It could not be read, or not within ten seconds."})
@@ -316,13 +356,15 @@ def look(db: Database, kind: str, report: Callable[[int], None]) -> dict[str, An
             elif rows < 2 * SAMPLE and (counted := db.count(table)) is not None:
                 # Its estimate is old or was never made, and a view has none
                 rows, sure = counted, True
+            these = worth(table.columns, result["columns"])
             tables.append(
                 {
                     "name": table.shown,
                     **result,
+                    "first_rows": [[row[i] for i in these] for row in result["first_rows"]],
                     "rows": max(rows, profile.rows),
                     **({} if sure else {"about": True}),
-                    "columns": [settle(c, f) for c, f in zip(table.columns, result["columns"], strict=True)],
+                    "columns": [settle(table.columns[i], result["columns"][i]) for i in these],
                     "heading_row": None,
                     "skipped": 0,
                     "skipped_rows": [],
@@ -331,7 +373,7 @@ def look(db: Database, kind: str, report: Callable[[int], None]) -> dict[str, An
             )
         report(100 * (done + 1) // len(every))
     if not tables:
-        raise NoConnectionError("nothing-readable")
+        raise NoConnectionError(db.nothing)
     return {
         "kind": kind,
         "separator": None,

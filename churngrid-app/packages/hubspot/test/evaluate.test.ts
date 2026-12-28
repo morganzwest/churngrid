@@ -399,7 +399,12 @@ describe('saving scores on the records', () => {
     await later(1);
     await finish();
     const { hs_execution_state: _, ...fields } = ANSWER.outputFields;
-    expect(properties()).toEqual({ name: 'Made-up Mills', client_id: 'C-17', ...fields });
+    expect(properties()).toEqual({
+      name: 'Made-up Mills',
+      client_id: 'C-17',
+      ...fields,
+      hs_lastmodifieddate: expect.any(String),
+    });
     expect(there.added.get('0-2')?.map((p) => p.name)).toEqual(Object.keys(fields));
     // Once, although several found that they were missing
     expect(there.asked.filter((a) => a.endsWith('/groups'))).toHaveLength(1);

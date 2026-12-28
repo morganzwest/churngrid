@@ -6,7 +6,14 @@ import { Inside } from '@churngrid/egress';
 import { read } from '@churngrid/ledger';
 import { type Handler, Worker, type WorkerLog } from '@churngrid/queue';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
-import { startDatabase, startGuard, startObjects, startReader, type TheirBucket } from '@churngrid/testing';
+import {
+  type StandInHubSpot,
+  startDatabase,
+  startGuard,
+  startObjects,
+  startReader,
+  type TheirBucket,
+} from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { expect } from 'vitest';
@@ -23,13 +30,13 @@ import {
 } from '../src/index.ts';
 
 export type Workspace = Required<Tenant>;
-/** With `bucket`, roles at Amazon are borrowed too, and lead there. */
-export async function start(bucket?: TheirBucket) {
+/** With `bucket`, roles at Amazon are borrowed too, and lead there. `there` stands in for HubSpot. */
+export async function start(bucket?: TheirBucket, there?: StandInHubSpot) {
   const keys = makeTokenKeys();
   const [t, objects, reader, guard] = await Promise.all([
     startDatabase(),
     startObjects(),
-    startReader(keys.publicKey, bucket?.certificate),
+    startReader(keys.publicKey, bucket?.certificate ?? there?.ca),
     startGuard(keys.publicKey),
   ]);
   const s3 = connectStorage(objects.connection);
@@ -52,6 +59,7 @@ export async function start(bucket?: TheirBucket) {
     }),
   };
   if (bucket) guard.open(bucket.port, 443);
+  if (there) guard.serve(there);
   const log: WorkerLog[] = [];
   /** A package that adds work of its own gives all of it. */
   const work = (all: Record<string, Handler> = handlers(parts, async () => {})) =>

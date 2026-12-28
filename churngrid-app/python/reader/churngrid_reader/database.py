@@ -1,4 +1,4 @@
-"""What the app asks for when a source is somebody's own database or bucket: a first look, and a copy of one table."""
+"""What the app asks for when a source is somebody's own database, bucket or HubSpot: a look, and a copy of a table."""
 
 import tempfile
 from collections.abc import Callable
@@ -17,20 +17,24 @@ from churngrid_contract.models import (
 
 from . import s3
 from .comparing import Comparing
-from .connector import Column, Database, Table, look, settle
+from .connector import Column, Connector, Database, Table, look, settle, worth
 from .copying import Copy, read_part, source_name
+from .hubspot import HubSpot
 from .mysql import MySql
 from .postgres import Postgres
 from .refusal import RefusedError
 from .sqlserver import SqlServer
-from .table import Notes
+from .table import COLUMNS, Notes
 from .way_out import NoConnectionError
 
 type Report = Callable[[int], None]
-KINDS: dict[str, type[Database]] = {"postgres": Postgres, "mysql": MySql, "sqlserver": SqlServer}
+KINDS: dict[str, type[Connector]] = {
+    **{"postgres": Postgres, "mysql": MySql, "sqlserver": SqlServer},
+    "hubspot": HubSpot,
+}
 
 
-def sign_in(given: DatabasePass, seconds: float) -> Database:
+def sign_in(given: DatabasePass, seconds: float) -> Connector:
     return KINDS[given.kind](given, seconds)
 
 
@@ -80,10 +84,13 @@ def compare_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
     return TableCompareResult.model_validate(found).model_dump(exclude_unset=True)
 
 
-def _compare(db: Database, asked: TableCompareRequest, report: Report) -> dict[str, Any]:
+def _compare(db: Connector, asked: TableCompareRequest, report: Report) -> dict[str, Any]:
     table = _table(db, asked.table)
-    left_out = {source_name(column) for column in asked.plan if not column.keep}
-    columns = [column for column in table.columns if column.shown not in left_out][:200]
+    known = {source_name(column): column.keep for column in asked.plan}
+    # Those that were copied come first, so that none of them seems to be gone because there are many others
+    room = 200 - sum(known.get(column.shown, False) for column in table.columns)
+    new = [column.shown for column in table.columns if column.shown not in known and not column.spare][: max(0, room)]
+    columns = [column for column in table.columns if known.get(column.shown) or column.shown in new]
     if not columns:
         raise RefusedError("The table is empty of columns", "None of the columns that were copied is there any more.")
     made, notes = Comparing(asked.plan, asked.model_dump(include={"key"})["key"], asked.last), Notes()
@@ -100,7 +107,7 @@ def _compare(db: Database, asked: TableCompareRequest, report: Report) -> dict[s
     return {**result, "columns": [settle(by_name[found["name"]], found) for found in result["columns"]]}
 
 
-def _table(db: Database, name: str) -> Table:
+def _table(db: Connector, name: str) -> Table:
     table = next((t for t in db.tables() if t.shown == name), None)
     if table is None:
         raise RefusedError(
@@ -110,7 +117,7 @@ def _table(db: Database, name: str) -> Table:
     return table
 
 
-def _copy(db: Database, asked: TableCopyRequest, report: Report) -> dict[str, Any]:
+def _copy(db: Connector, asked: TableCopyRequest, report: Report) -> dict[str, Any]:
     plan = asked.plan
     # Plain values. Some of them are wrapped in classes of their own
     key, last = (plan.model_dump(include={"key", "last"})[name] for name in ("key", "last"))
@@ -150,16 +157,28 @@ def _copy(db: Database, asked: TableCopyRequest, report: Report) -> dict[str, An
     }
 
 
-def _added(db: Database, table: Table, known: set[str]) -> list[dict[str, Any]]:
+def _added(db: Connector, table: Table, known: set[str]) -> list[dict[str, Any]]:
     """Columns nobody has seen before, with what a sample of them holds (FR-46)."""
-    new = [column for column in table.columns if column.shown not in known][:200]
-    if not new or (seen := db.sample(table, new)) is None:
+    new = [column for column in table.columns if column.shown not in known]
+    new = [column for column in new if not column.spare][:COLUMNS] + [column for column in new if column.spare]
+    if not new:
         return []
-    return [settle(column, found) for column, found in zip(new, seen[0].result()["columns"], strict=True)]
+    try:
+        seen = db.sample(table, new)
+    except NoConnectionError as error:
+        # A database raises only when its connection is of no more use
+        if isinstance(db, Database) or error.problem == "not-connected":
+            raise
+        # They are looked at again with the next copy, and this one can do without
+        return []
+    if seen is None:
+        return []
+    found = seen[0].result()["columns"]
+    return [settle(new[i], found[i]) for i in worth(new, found, COLUMNS - len(known))]
 
 
 def _changes(
-    db: Database,
+    db: Connector,
     made: Copy,
     notes: Notes,
     table: Table,

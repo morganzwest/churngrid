@@ -86,6 +86,8 @@ export interface AboutSignIn {
   addresses: string[];
   /** Whom a role at Amazon has to trust, if this installation can borrow one. */
   trust: { arn: string; externalId: string } | null;
+  /** Whether this installation has an app at HubSpot, and the account that the workspace is connected to. */
+  hubspot: { app: boolean; connected: { account: string; portal: number } | null };
   now: Known | null;
 }
 export interface ConnectionState {
@@ -102,6 +104,7 @@ export const KINDS = {
   mysql: 'MySQL or MariaDB',
   sqlserver: 'SQL Server',
   s3: 'Amazon S3 or compatible',
+  hubspot: 'HubSpot',
 } as const;
 export const EVERY = {
   hour: 'Every hour',

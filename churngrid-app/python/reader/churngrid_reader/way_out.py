@@ -131,6 +131,22 @@ class Incoming(io.RawIOBase):
             raise NoConnectionError("no-answer" if left > SILENCE else "broken-off") from None
 
 
+class ForHttp:
+    """The connection as the standard library's HTTP sees it."""
+
+    def __init__(self, line: socket.socket, ends: float) -> None:
+        self.sendall = line.sendall
+        self._line = line
+        # When the answers have to be here. It may be moved between two of them
+        self.ends = ends
+
+    def makefile(self, _: str) -> io.BufferedReader:
+        return io.BufferedReader(Incoming(self._line, self.ends - time.monotonic()), 64 * 1024)
+
+    def close(self) -> None:
+        """An answer is still being read when this is called. Whoever opened the line closes it."""
+
+
 class Careful:
     """The connection as the driver sees it. It never takes a message that is too large, and never waits for ever."""
 

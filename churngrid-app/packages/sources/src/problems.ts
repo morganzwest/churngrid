@@ -82,6 +82,11 @@ export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
     title: 'This role does not ask for an external ID',
     text: 'Anybody who knows its name could then have ChurnGrid read your files. Change what the role trusts to the policy shown below.',
   },
+  'not-connected': {
+    field: 'host',
+    title: 'HubSpot is not connected',
+    text: 'This workspace is no longer connected to the HubSpot account that is read here. An Owner or an Admin can connect it again on the HubSpot page. Then try again. If you use another account now, add HubSpot as a new source.',
+  },
   'broken-off': {
     field: 'host',
     title: 'The connection broke off',
@@ -167,9 +172,43 @@ const ROLE: typeof FILES = {
     text: 'Amazon stopped half way, or a file changed while it was read. Try again in a few minutes.',
   },
 };
+const AWAY = {
+  field: 'host',
+  title: 'HubSpot cannot be reached',
+  text: 'It did not answer, or stopped half way. Try again in a few minutes.',
+};
+const HUBSPOT: typeof FILES = {
+  ...Object.fromEntries(['name-not-found', 'no-answer', 'broken-off'].map((problem) => [problem, AWAY])),
+  'too-many-connections': {
+    field: 'host',
+    title: 'HubSpot asks ChurnGrid to wait',
+    text: 'All the apps of an account share a limit on requests. Try again in a few minutes. If this happens often, choose a schedule that copies less often.',
+  },
+  busy: {
+    field: 'host',
+    title: 'HubSpot has a problem at the moment',
+    text: 'ChurnGrid could not read from it. Try again in a few minutes.',
+  },
+  'certificate-refused': {
+    field: 'host',
+    title: 'The certificate of HubSpot is not trusted',
+    text: 'Something between ChurnGrid and HubSpot may be answering in its place. Ask whoever runs this installation.',
+  },
+  'may-not-read': {
+    field: 'host',
+    title: 'HubSpot does not let ChurnGrid read this',
+    text: 'Its permissions there have changed. An Owner or an Admin can disconnect HubSpot on the HubSpot page, and connect it again.',
+  },
+  'nothing-readable': {
+    field: 'host',
+    title: 'HubSpot does not let ChurnGrid read any records',
+    text: 'Its permissions there have changed. An Owner or an Admin can disconnect HubSpot on the HubSpot page, and connect it again.',
+  },
+};
 /** What to say about a failure, and beside which part of the form. */
 export function problemOf(failed: ConnectProblem, c: { kind: SignInKind; username: string } | undefined) {
-  const { field, ...refusal } = (c?.kind === 's3' && (isRole(c.username) ? ROLE : FILES)[failed]) || CONNECT[failed];
+  const own = c?.kind === 'hubspot' ? HUBSPOT : c?.kind === 's3' ? (isRole(c.username) ? ROLE : FILES) : {};
+  const { field, ...refusal } = own[failed] ?? CONNECT[failed];
   return { field, refusal };
 }
 export const isRole = (user: string) => user.startsWith('arn:');

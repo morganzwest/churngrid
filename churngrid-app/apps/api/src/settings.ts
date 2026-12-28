@@ -193,7 +193,7 @@ export function makeParts(s: Settings) {
     hubspot,
     evaluations: new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(db, tenant, asked)),
     hooksOutside,
-    connections: new Connections({ db, store, vault, roles }, s.CHURNGRID_OUTGOING),
+    connections: new Connections({ db, store, vault, roles, hubspot }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),
     sources: new Sources({ db, store, vault }, copies),
     maps: new Maps({ db, store }, copies, queueUpdate),

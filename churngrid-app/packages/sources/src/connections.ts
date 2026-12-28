@@ -23,11 +23,15 @@ export type Connection = typeof connections.$inferSelect;
 const MOST_TESTS = 30;
 const MOST_REFUSED = 5;
 const WAIT = 15 * 60;
+const HOUR = 3600;
+/** The reader stops with a table from HubSpot after 25 minutes. */
+const HALF_HOUR = 1800;
 const TESTS = ['tests'];
 
 /**
  * What somebody filled in. The password is sealed at once, and never comes back (FR-34). For files the database is a
- * bucket, the user is the ID of a key or the name of a role, and no host means Amazon.
+ * bucket, the user is the ID of a key or the name of a role, and no host means Amazon. For HubSpot nothing is filled in:
+ * the database is the number of the account that the workspace is connected to, and the user its name.
  */
 export interface SignIn {
   kind: SignInKind;
@@ -54,17 +58,22 @@ export interface ConnectionState {
 
 /** Sign-ins to somebody's own database, on their way to becoming a source. Each belongs to whoever made it. */
 export class Connections {
-  readonly #o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles'>;
+  readonly #o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles' | 'hubspot'>;
   readonly #outgoing: string[];
-  constructor(o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles'>, outgoing: string[] = []) {
+  constructor(o: Pick<Parts, 'db' | 'store' | 'vault' | 'roles' | 'hubspot'>, outgoing: string[] = []) {
     this.#o = o;
     this.#outgoing = outgoing;
   }
 
-  /** What the form shows: the addresses ChurnGrid connects from (FR-35), whom a role trusts, and what a source uses now. */
+  /**
+   * What the form shows: the addresses ChurnGrid connects from (FR-35), whom a role trusts, the HubSpot account, and what
+   * a source uses now.
+   */
   async about(tenant: Workspace, source?: string) {
     const trust = this.#o.roles ? { arn: this.#o.roles.arn, externalId: tenant.orgId } : null;
-    const known = { addresses: this.#outgoing, trust, now: null as Known | null };
+    const own = this.#o.hubspot;
+    const hubspot = { app: own?.ready ?? false, connected: (await own?.account(tenant)) ?? null };
+    const known = { addresses: this.#outgoing, trust, hubspot, now: null as Known | null };
     if (source === undefined) return known;
     const [row] = await this.#in(tenant, (tx) =>
       tx
@@ -84,7 +93,12 @@ export class Connections {
 
   /** Seals the password and asks for a first look, which signs in and lists the tables. */
   async start(tenant: Workspace, form: SignIn): Promise<{ id: string }> {
-    const given = form.kind === 's3' ? checkBucket(form, this.#o.roles !== undefined) : check(form);
+    const given =
+      form.kind === 'hubspot'
+        ? ofHubSpot(await this.#o.hubspot?.account(tenant))
+        : form.kind === 's3'
+          ? checkBucket(form, this.#o.roles !== undefined)
+          : check(form);
     const id = newId('connection');
     const { orgId, workspaceId } = tenant;
     await this.#in(tenant, async (tx) => {
@@ -125,7 +139,7 @@ export class Connections {
     });
     const { kind, status, problem } = row;
     const found = status === 'ready' ? await foundIn(this.#o, tenant, id) : null;
-    return { id, kind, name: row.database, status, progress, problem, found };
+    return { id, kind, name: kind === 'hubspot' ? 'HubSpot' : row.database, status, progress, problem, found };
   }
 
   async drop(tenant: Workspace, id: string): Promise<void> {
@@ -180,8 +194,8 @@ export async function forget(
 }
 
 /**
- * What a job needs to sign in. The token opens this one address, for as long as starting takes. For files it is as long
- * as the job, because each one is a connection of its own.
+ * What a job needs to sign in. The token opens this one address, for as long as starting takes. For files and HubSpot it
+ * is as long as the job, because they need more than one connection.
  */
 export async function passFor(
   o: Parts,
@@ -193,10 +207,19 @@ export async function passFor(
   const { kind, host, port, database, username: user, credential, authority, region, folder } = row;
   const files = region !== null && folder !== null;
   const behalf = { org: tenant.orgId, job: jobId };
-  const token = files
-    ? o.tokens.passage({ ...behalf, use: 'storage', host, port }, 3600)
-    : o.tokens.passage({ ...behalf, use: 'database', host, port }, 120);
+  const [use, lasts] =
+    kind === 'hubspot'
+      ? (['web', HALF_HOUR] as const)
+      : files
+        ? (['storage', HOUR] as const)
+        : (['database', 120] as const);
+  const token = o.tokens.passage({ ...behalf, use, host, port }, lasts);
   const pass = { kind, host, port, database, user, authority, guard: o.guard, token };
+  if (kind === 'hubspot') {
+    const lent = (await o.hubspot?.lend(tenant, Number(database))) ?? { failed: 'not-connected' };
+    if ('failed' in lent) throw new CannotConnect(lent.failed);
+    return { ...pass, password: lent.access };
+  }
   if (credential) {
     const password = await o.db.withTenant(tenant, (tx) => o.vault.open(tx, tenant, 'source.credential', credential));
     return { ...pass, password, ...(files ? { bucket: { region, folder, session: null } } : {}) };
@@ -239,6 +262,13 @@ export async function countTry(tx: Tx, tenant: Workspace, c: Connection, failed?
   if (failed === 'sign-in-refused') await addTry(tx, tenant.orgId, what, WAIT, true);
   // Only a sign-in that worked says that the password is right
   else if (failed === undefined || failed === 'nothing-readable') await forgetTries(tx, what);
+}
+
+function ofHubSpot(connected: { account: string; portal: number } | null | undefined): SignIn {
+  if (!connected) throw new Fault('not-allowed', 'This workspace is not connected to HubSpot. Connect it first.');
+  const { account, portal } = connected;
+  const at = { host: 'api.hubapi.com', port: 443, database: String(portal), user: account.slice(0, 128) };
+  return { kind: 'hubspot', ...at, password: '', authority: '' };
 }
 
 const amazon = (region: string) => `s3.${region}.amazonaws.com`;

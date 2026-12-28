@@ -28,15 +28,21 @@ NUMBERED = re.compile(r"^(account|booking|case|contract|invoice|job|order|policy
 CODE = r"^[A-Za-z][A-Za-z0-9/_.\-]*\d[A-Za-z0-9/_.\-]*$"
 # Written where there is nothing to say
 NO_ANSWER = ("?", "-", "n/a", "na", "n/k", "none", "null", "unknown", "not known", "not sure", "tbc", "#n/a")
-EMAIL = r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$"
+# One, or several in a row
+EMAIL = r"^[^@\s]+@[^@\s;,]+\.[A-Za-z]{2,}([;,]\s?[^@\s]+@[^@\s;,]+\.[A-Za-z]{2,})*$"
 PHONE = r"^(?:\+\d|00\d|0\d|\(0|\(\+)[\d\s().\-]{7,18}$"
 POSTCODE = r"^[A-Za-z]{1,2}\d[A-Za-z\d]? ?\d[A-Za-z]{2}$"
 INSURANCE = r"^[A-CEGHJ-PR-TW-Za-ceghj-pr-tw-z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-Da-d]$"
 CARD = r"^[3-6]\d{3}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,7}$|^3[47]\d{2}[ -]?\d{6}[ -]?\d{5}$"
 NAMES = (
-    ("person", re.compile(r"(^|_|\b)(first|last|middle|full|sur|fore|given|family|contact)[ _]?name$", re.IGNORECASE)),
+    (
+        "person",
+        re.compile(
+            r"(^|_|\b)(first|last|middle|full|sur|fore|given|family|contact)[ _]?name(_or_email)?$", re.IGNORECASE
+        ),
+    ),
     ("birth", re.compile(r"(^|_|\b)(dob|birth(day|_?date)?|date[ _]of[ _]birth)$", re.IGNORECASE)),
-    ("phone", re.compile(r"(^|_|\b)(tel|telephone|phone|mobile|fax)([ _]?(no|number))?$", re.IGNORECASE)),
+    ("phone", re.compile(r"(^|_|\b)(tel|telephone|(mobile[ _]?)?phone|mobile|fax)([ _]?(no|number))?$", re.IGNORECASE)),
     (
         "address",
         re.compile(r"(^|_|\b)(address([ _]?(line)?[ _]?\d)?|street|post[ _]?code|zip([ _]?code)?)$", re.IGNORECASE),

@@ -48,20 +48,21 @@ const bucket = await startBucket(async (id) => {
 });
 /** Another system of the customer's, for webhooks to call. The guard here knows no other either. */
 const HOOKS = 'hooks.harbour.example';
-const [t, objects, reader, engine, guard, theirs, receiver, house, there] = await Promise.all([
+const there = await startHubSpot();
+there.fill(240);
+const [t, objects, reader, engine, guard, theirs, receiver, house] = await Promise.all([
   startDatabase(),
   startObjects(),
-  startReader(keys.publicKey, bucket.certificate),
+  startReader(keys.publicKey, [bucket.certificate, there.ca].join('\n')),
   startEngine(keys.publicKey),
   startGuard(keys.publicKey),
   startPostgres(),
   startReceiver(HOOKS),
   startCompaniesHouse(),
-  startHubSpot(),
 ]);
 guard.names[HOOKS] = guard.names[THEIR_HOST] ?? [];
 guard.open(receiver.port, 8443);
-/** Stands in for Companies House. Every company in it is made up. */
+/** Stands in for Companies House. Every company in it is made up, and in HubSpot too. */
 guard.serve(house);
 guard.serve(there);
 receiver.answer = async ({ path }) => {
@@ -109,6 +110,16 @@ const auth = new Auth({
 const s3 = connectStorage(objects.connection);
 await prepareBuckets(s3, objects.buckets);
 const store = new Store({ s3, bucket: objects.buckets.files, vault, db: t.db });
+const tokens = new TokenMaker(keys.privateKey);
+const toHubSpot = {
+  db: t.db,
+  vault,
+  address,
+  app: there.app,
+  approval: `http://localhost:${mailPort}/hubspot`,
+  outside: new Outside({ guard: guard.address, tokens: tokens, ca: there.ca, wait: 3000 }),
+};
+const hubspot = new HubSpot(toHubSpot);
 const parts = {
   db: t.db,
   store,
@@ -116,7 +127,8 @@ const parts = {
   guard: guard.address,
   reader: new Inside(reader.address),
   engine: new Inside(engine.address),
-  tokens: new TokenMaker(keys.privateKey),
+  tokens,
+  hubspot,
   // A made-up identity, and a made-up service that lends the role above
   roles: new Roles({
     arn: 'arn:aws:iam::111111111111:user/churngrid',
@@ -130,15 +142,6 @@ const hooks = {
   vault,
   outside: new Outside({ guard: guard.address, tokens: parts.tokens, ca: receiver.ca, wait: 3000 }),
 };
-const toHubSpot = {
-  db: t.db,
-  vault,
-  address,
-  app: there.app,
-  approval: `http://localhost:${mailPort}/hubspot`,
-  outside: new Outside({ guard: guard.address, tokens: parts.tokens, ca: there.ca, wait: 3000 }),
-};
-const hubspot = new HubSpot(toHubSpot);
 const evaluations = new Evaluations(toHubSpot, hubspot, (tenant, asked) => lastScore(t.db, tenant, asked));
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
@@ -208,7 +211,7 @@ createServer(async (request, response) => {
       return (await api.request(`/api/hubspot/${what}`, { method: 'POST', headers, body: text })).json();
     };
     const objectId = randomInt(1_000_000, 900_000_000);
-    there.records.set(`0-2/${objectId}`, { client_id: record, name: 'A made-up company' });
+    there.put('0-2', objectId, { client_id: record, name: 'A made-up company' });
     const { options } = await ask('questions', { objectTypeId: '0-2' });
     const callbackId = `ap-${account}-${objectId}`;
     there.waiting.set(callbackId, undefined);

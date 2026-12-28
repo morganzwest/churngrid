@@ -15,7 +15,7 @@ import {
   TextField,
   useToast,
 } from '@churngrid/ui';
-import { Box, Database, FileUp } from '@churngrid/ui/icons';
+import { Box, Database, FileUp, Flow } from '@churngrid/ui/icons';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { DatabaseForm, useDatabase } from './add-database.tsx';
@@ -86,6 +86,7 @@ export function AddSource({ open, onClose }: { open: boolean; onClose: () => voi
             { value: 'mysql', icon: Database, title: KINDS.mysql, note: 'Read-only database sign-in' },
             { value: 'sqlserver', icon: Database, title: KINDS.sqlserver, note: '2016 or later, or Azure SQL' },
             { value: 's3', icon: Box, title: KINDS.s3, note: 'Files in a bucket, also at R2 or MinIO' },
+            { value: 'hubspot', icon: Flow, title: KINDS.hubspot, note: 'Companies, deals, contacts and tickets' },
             { value: 'file', icon: FileUp, title: 'Upload a file', note: 'XLSX, CSV, TSV, Parquet or JSON Lines' },
           ]}
         />

@@ -1,15 +1,25 @@
 /** Everything a source needs, and a customer's databases to make one from. */
 import { newId } from '@churngrid/contract';
 import { desc, eq, schema } from '@churngrid/db';
-import { type AnyDatabase, fillTheirs, startPostgres, THEIR_HOST, type TheirBucket } from '@churngrid/testing';
+import {
+  type AnyDatabase,
+  fillTheirs,
+  type StandInHubSpot,
+  startPostgres,
+  THEIR_HOST,
+  type TheirBucket,
+} from '@churngrid/testing';
 import { expect } from 'vitest';
 import type { SignIn } from '../src/index.ts';
 import { everything, settled, start, type Workspace } from './start.ts';
 
 type Which = NonNullable<Parameters<typeof startPostgres>[0]> | AnyDatabase;
 /** One set-up for a file of tests. `who` gives whoever asks at the moment. */
-export async function startTheirs(who: () => Workspace, which: Which[], bucket?: TheirBucket) {
-  const [s, ...theirs] = await Promise.all([start(bucket), ...which.map((w) => ('sql' in w ? w : startPostgres(w)))]);
+export async function startTheirs(who: () => Workspace, which: Which[], bucket?: TheirBucket, there?: StandInHubSpot) {
+  const [s, ...theirs] = await Promise.all([
+    start(bucket, there),
+    ...which.map((w) => ('sql' in w ? w : startPostgres(w))),
+  ]);
   await Promise.all(theirs.map((db) => fillTheirs(db)));
   /** The port each has on the outside. */
   const at = new Map<AnyDatabase, number>(theirs.map((db) => [db, s.guard.open(db.port)]));

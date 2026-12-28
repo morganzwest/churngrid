@@ -178,6 +178,7 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 4. Go back to the first workspace. Under the button with three dots, disconnect it. Connect again, and what you set up is still there.
 5. Open <http://localhost:53002/hubspot/workflow>, which stands in for a workflow in HubSpot. Type the ID of a client, such as one from the page of a client in ChurnGrid, and press "Send". It shows what the workflow is told: the same chance, risk and main reason as on that page. Back in ChurnGrid, the record is under "Recent evaluations".
 6. Send an ID that does not exist. `FAIL_CONTINUE` means that the workflow carries on without an answer, and ChurnGrid says why.
+7. Open Sources, press "Add a source" and choose HubSpot. There is nothing to fill in. Press "List tables", and add all four: about 240 made-up companies, with contacts, deals and tickets that say which company they belong to. Send another record as in step 5, and press "Sync now". The copy `v2` has one company more, and only what changed was read.
 
 ## 15. Read the audit trail
 

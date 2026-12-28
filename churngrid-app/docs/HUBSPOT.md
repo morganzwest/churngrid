@@ -33,7 +33,7 @@ Written on 28 December 2026 from HubSpot's public documentation, for API version
 - `0-1` is contacts, `0-2` companies, `0-3` deals and `0-5` tickets ([types][types]).
 - `GET /crm/objects/2026-09/{type}` lists every record, 10 on a page unless `limit` says more, with `paging.next.after`.
 - `POST …/batch/read` takes 100 IDs. It may answer 207, with errors beside the results ([batch][batch]).
-- `POST …/search` gives 200 on a page and a `total`, but no more than 10,000 for one search. A new record appears after a few moments. Archived ones never do.
+- `POST …/search` gives 200 on a page and a `total`, but no more than 10,000 for one search, and what is sent has at most 3,000 characters. A new record appears after a few moments. Archived ones never do.
 - The last change is `lastmodifieddate` for contacts and `hs_lastmodifieddate` for the others.
 - Several choices in one property are parted by `;` ([properties][properties]).
 - `POST /crm/associations/2026-09/{from}/{to}/batch/read` takes 1,000 IDs. The main company of a contact or deal has the label `Primary`.
@@ -55,7 +55,7 @@ Written on 28 December 2026 from HubSpot's public documentation, for API version
 
 ## Still to be tried in a real account
 
-You need a developer test account with made-up records, and a public https address with a small test server behind it that can write down a request, wait before it answers, and leave out the callback. Use a test app with a secret that is thrown away afterwards. Both addresses of the action have to lead to the test server, and so does the return address of the app, where the code for the first tokens arrives. Points 7 to 10 are calls made by hand with those tokens. Write the date and what happened beside each point.
+You need a developer test account with made-up records, and a public https address with a small test server behind it that can write down a request, wait before it answers, and leave out the callback. Use a test app with a secret that is thrown away afterwards. Both addresses of the action have to lead to the test server, and so does the return address of the app, where the code for the first tokens arrives. Points 7 to 13 are calls made by hand with those tokens. Write the date and what happened beside each point.
 
 1. Upload the project in `hubspot-app/` with `hs project upload`. Does HubSpot accept it as it is? Does the action appear in a workflow?
 2. Write down the headers of one action, and of one request for the choices of a field. Which signatures are there: version 2, 3 or both? Keep one of each for our tests.
@@ -66,9 +66,11 @@ You need a developer test account with made-up records, and a public https addre
 7. Renew the tokens twice. Is the refresh token a new one, and does the old one still work? Then approve the same account a second time, and renew with the token from before.
 8. Read in one batch an ID that does not exist, one that was deleted and one that was merged. What comes back for each?
 9. Send more than 5 searches within a second. Does the 429 have `Retry-After`?
-10. In an account with more than 10,000 contacts, is the `total` of a search the same as the number of records in the list? ChurnGrid is to notice removed records by it.
-11. Make a property for tickets with `crm.objects.tickets.write` alone. The description of that call names `crm.schemas.tickets.write`, which the list of permissions does not have.
-12. Last of all, remove the app in HubSpot. Then read a company with an access token that is still valid, and renew the tokens. What do both answer?
+10. In an account with more than 10,000 contacts, is the `total` of a search the same as the number of records in the list? ChurnGrid notices removed records by it.
+11. Search with a filter on `hs_object_id` greater than some ID, sorted by `hs_object_id`. Does it give the records in the order of their numbers? ChurnGrid gets past the 10,000 of one search that way.
+12. Renew the tokens while the old access token is in use. Does the old one still work until it ends?
+13. Make a property for tickets with `crm.objects.tickets.write` alone. The description of that call names `crm.schemas.tickets.write`, which the list of permissions does not have.
+14. Last of all, remove the app in HubSpot. Then read a company with an access token that is still valid, and renew the tokens. What do both answer?
 
 [account]: https://developers.hubspot.com/docs/api-reference/latest/account/account-information/get-account-details.md
 [action]: https://developers.hubspot.com/docs/api-reference/latest/automation/workflow-actions/custom-action-reference.md

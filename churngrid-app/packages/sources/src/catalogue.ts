@@ -550,7 +550,9 @@ function nameOf(given: string): string {
 const where = (c: Connection) =>
   (c.kind === 's3'
     ? `s3://${c.database}/${c.folder}`
-    : `${c.host}${c.port === PORTS[c.kind] ? '' : `:${c.port}`} / ${c.database}`
+    : c.kind === 'hubspot'
+      ? `${c.username} (account ${c.database})`
+      : `${c.host}${c.port === PORTS[c.kind] ? '' : `:${c.port}`} / ${c.database}`
   ).slice(0, 300);
 const stem = (file: string) => file.replace(/\.[A-Za-z0-9]{1,8}$/, '') || file;
 /** For whoever is about to change it. Two people at once then take turns. */

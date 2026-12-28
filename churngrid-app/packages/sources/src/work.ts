@@ -170,7 +170,11 @@ type Outcome =
   | { missing: string[]; retyped: string[] }
   | { failed: ConnectProblem };
 /** Outside trouble that may be over in a while. Nobody sits and waits for a scheduled copy, so it can (FR-45). */
-const PASSING: ConnectProblem[] = ['name-not-found', 'no-answer', 'too-many-connections', 'busy', 'broken-off'];
+const PASSING: ConnectProblem[] = [
+  ...(['name-not-found', 'no-answer', 'too-many-connections', 'busy', 'broken-off'] as const),
+  // HubSpot may end an access token when it gives another one, even while a copy is using it
+  'not-connected',
+];
 type Table = typeof sourceTables.$inferSelect;
 /** How the rows of one table are asked for. */
 interface Ask {

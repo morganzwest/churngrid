@@ -17,6 +17,8 @@ const TRIP = 30 * MINUTE;
 const EARLY = 10 * MINUTE;
 /** Long enough to be worth it, and short enough for the worker's own watch over its schedules. */
 const LONGEST = 5 * MINUTE;
+/** A copy of a source may take 25 minutes, and an access token lasts for 30. */
+const LENT = 26 * MINUTE;
 /** An access token that ends sooner than this is not used for anything new. */
 const SPARE = MINUTE / 2;
 
@@ -338,6 +340,11 @@ export class HubSpot {
     });
   }
 
+  /** Whether this installation has an app at HubSpot. */
+  get ready(): boolean {
+    return this.#api !== undefined;
+  }
+
   /** What opens the account at this moment. The worker keeps it new, so nobody has to wait for that. */
   async access(tenant: Workspace, portal?: number): Promise<string> {
     return this.#o.db.withTenant(tenant, async (tx) => {
@@ -345,6 +352,36 @@ export class HubSpot {
       if (!row?.accessToken || (portal && row.portalId !== portal)) throw notConnected();
       if (row.accessUntil.getTime() < Date.now() + SPARE) throw said(new HubSpotError('away'));
       return this.#o.vault.open(tx, tenant, 'hubspot.token', row.accessToken);
+    });
+  }
+
+  /** The account that is connected now. */
+  async account(tenant: Workspace): Promise<{ account: string; portal: number } | null> {
+    const row = await this.#o.db.withTenant(tenant, open);
+    return row ? { account: row.account, portal: row.portalId } : null;
+  }
+
+  /** What opens this account for as long as a copy of a source may take. */
+  async lend(tenant: Workspace, portal: number): Promise<{ access: string } | { failed: 'not-connected' | 'busy' }> {
+    const read = () => this.#o.db.withTenant(tenant, open);
+    const patience = Date.now() + MINUTE / 2;
+    let row = await read();
+    const before = row?.accessUntil.getTime() ?? 0;
+    // A new one is taken as it is, however long it lasts
+    while (this.#api && row?.portalId === portal && before < Date.now() + LENT) {
+      // Whoever wants the copy has not decided anything about the connection
+      const asked = await this.#renew(asWorker({ org_id: tenant.orgId, workspace_id: tenant.workspaceId }), row);
+      row = await read();
+      if (row?.accessUntil.getTime() !== before) break;
+      // HubSpot gave none, or somebody else is asking at this moment
+      if (asked || Date.now() > patience) return { failed: 'busy' };
+      await new Promise((done) => setTimeout(done, 500));
+    }
+    return this.#o.db.withTenant(tenant, async (tx) => {
+      // Nobody replaces the token between finding it and opening it
+      const [now] = await tx.select().from(connections).where(isNull(connections.endedAt)).for('share');
+      if (!now?.accessToken || now.portalId !== portal) return { failed: 'not-connected' };
+      return { access: await this.#o.vault.open(tx, tenant, 'hubspot.token', now.accessToken) };
     });
   }
 
@@ -365,18 +402,30 @@ export class HubSpot {
     await Promise.all(Array.from({ length: 10 }, next));
   }
 
-  async #renew(tenant: Workspace): Promise<void> {
+  /** Whether it was this one that asked. With `early`, a token as it was found there is renewed before it is due. */
+  async #renew(tenant: Workspace, early?: Connection): Promise<boolean> {
     const { db, vault } = this.#o;
     const { api } = this.#ready();
+    // Any other time is a claim: somebody is asking at this moment, or HubSpot gave nothing a moment ago
+    const free = early && early.renewAt.getTime() === early.accessUntil.getTime() - EARLY ? early.renewAt : undefined;
     // Nobody else asks with the same token meanwhile, and whatever goes wrong, the next try is a minute away
     const [due] = await db.withTenant(tenant, (tx) =>
       tx
         .update(connections)
         .set({ renewAt: new Date(Date.now() + MINUTE) })
-        .where(and(isNull(connections.endedAt), lte(connections.renewAt, sql`now()`)))
+        .where(
+          and(
+            isNull(connections.endedAt),
+            or(
+              lte(connections.renewAt, sql`now()`),
+              // Of several that found it like this, the first one changes it
+              free && eq(connections.renewAt, free),
+            ),
+          ),
+        )
         .returning(),
     );
-    if (!due?.refreshToken) return;
+    if (!due?.refreshToken) return false;
     const old = due.refreshToken;
     const token = await db.withTenant(tenant, (tx) => vault.open(tx, tenant, 'hubspot.token', old));
     const answer = await api.renew(tenant.orgId, token).catch((error) => {
@@ -387,8 +436,8 @@ export class HubSpot {
       // Unless somebody has disconnected or connected again meanwhile
       const [row] = await tx.select().from(connections).where(eq(connections.refreshToken, old)).for('update');
       if (!row) return;
-      if (typeof answer !== 'string') return this.#replace(tx, tenant, row, answer);
-      if (answer === 'ended') {
+      if (typeof answer !== 'string') await this.#replace(tx, tenant, row, answer);
+      else if (answer === 'ended') {
         await tx.update(connections).set({ accessToken: null, refreshToken: null, endedAt: new Date() });
         await this.#discard(tx, row);
         const text = 'HubSpot connection ended, because HubSpot no longer accepts it. Tokens deleted';
@@ -396,6 +445,7 @@ export class HubSpot {
       } else if (row.accessUntil < new Date())
         await tx.update(connections).set({ renewAt: new Date(Date.now() + 5 * MINUTE) });
     });
+    return true;
   }
 
   async #replace(tx: Tx, tenant: Workspace, row: Connection, tokens: Tokens): Promise<void> {
@@ -408,11 +458,12 @@ export class HubSpot {
   async #sealed(tx: Tx, tenant: Workspace, tokens: Tokens) {
     const seal = (token: string) => this.#o.vault.seal(tx, tenant, 'hubspot.token', token);
     const lasts = tokens.expires_in * 1000;
+    const now = Date.now();
     return {
       accessToken: await seal(tokens.access_token),
       refreshToken: await seal(tokens.refresh_token),
-      accessUntil: new Date(Date.now() + lasts),
-      renewAt: new Date(Date.now() + Math.max(lasts - EARLY, MINUTE)),
+      accessUntil: new Date(now + lasts),
+      renewAt: new Date(now + Math.max(lasts - EARLY, MINUTE)),
     };
   }
   get #back() {

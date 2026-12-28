@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { goTo, heading, started } from './settings.ts';
+import { slow } from './sources.ts';
 import { expect, looksRight, type Page, test } from './test.ts';
 
 test.use({ expected: [/status of (401|422)/] });
@@ -132,4 +133,41 @@ test('a workflow sends a record, and the page says what it was told', async ({ p
   await expect(row).toContainText('No version is live for this question.');
   await expect(row).toContainText('just now');
   await looksRight(page);
+});
+
+test('HubSpot becomes a source, once the workspace is connected to it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await started(page);
+  const dialog = page.getByRole('dialog');
+  const choose = async () => {
+    await goTo(page, 'Sources');
+    await page.getByRole('button', { name: 'Add a source' }).click();
+    await dialog.getByRole('button', { name: /^HubSpot/ }).click();
+  };
+  await choose();
+  await expect(dialog.getByText('This workspace is not connected to HubSpot')).toBeVisible();
+  await looksRight(page);
+  await dialog.getByRole('link', { name: 'Open HubSpot' }).click();
+  await expect(heading(page)).toHaveText('HubSpot');
+  const account = await approve(page);
+  await expect(page.getByText(`Connected to Harbour demo account (account ${account})`)).toBeVisible();
+
+  await choose();
+  await expect(dialog.getByText(`Harbour demo account (account ${account})`)).toBeVisible();
+  await looksRight(page);
+  await dialog.getByRole('button', { name: 'List tables' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Choose tables' })).toBeVisible(slow);
+  // Other tests add companies to the same stand-in meanwhile
+  await expect(dialog.getByText(/^\d+ rows, \d+ columns/)).toHaveCount(4);
+  await expect(dialog.getByRole('checkbox', { name: /^Deals 240 rows/ })).toBeChecked();
+  await looksRight(page);
+  await expect(dialog.getByLabel('Name this source')).toHaveValue('HubSpot');
+  await dialog.getByRole('button', { name: 'Add 4 tables' }).click();
+  await expect(page.getByText('Working', { exact: true })).toBeVisible(slow);
+  await expect(page.getByText(`Harbour demo account (account ${account})`)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Dated copies' })).toContainText(/8\d\d/);
+  await looksRight(page);
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Open HubSpot' }).click();
+  await expect(heading(page)).toHaveText('HubSpot');
 });

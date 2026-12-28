@@ -227,6 +227,42 @@ describe('the tokens', () => {
     // Such a connection can still be given up
     expect(await hubspot.disconnect(others[0] as typeof harbour)).toEqual({ removed: false });
   });
+  it('are lent for as long as a copy of a source may take, and then renewed first (FR-130)', async () => {
+    await connect();
+    const lend = (account = portal) => hubspot.lend(harbour, account);
+    const asks = () => there.asked.filter((path) => path.endsWith('/token')).length;
+    const first = await lend();
+    expect(there.installs.get(portal)?.access.has('access' in first ? first.access : '')).toBe(true);
+    expect(await lend()).toEqual(first);
+    expect(asks()).toBe(1);
+    expect(await lend(portal + 1)).toEqual({ failed: 'not-connected' });
+
+    // Good for 25 minutes yet, but not for longer. Many ask at once, and HubSpot is asked once
+    await later(5);
+    const all = await Promise.all([lend(), lend(), lend()]);
+    expect(all[0]).not.toEqual(first);
+    expect(all).toEqual([all[0], all[0], all[0]]);
+    expect(asks()).toBe(2);
+
+    // Less than a minute before the worker would do it
+    await later(19.3);
+    expect(await lend()).not.toEqual(all[0]);
+    expect(asks()).toBe(3);
+
+    await later(5);
+    there.fault = 500;
+    expect(await lend()).toEqual({ failed: 'busy' });
+    there.fault = undefined;
+    await later(1);
+    expect(await lend()).toMatchObject({ access: expect.any(String) });
+    await later(5);
+    there.remove(portal);
+    expect(await lend()).toEqual({ failed: 'not-connected' });
+    expect(await state()).toBe('ended');
+    // It was not whoever wanted the copy
+    const [ended] = await t.db.withTenant(harbour, (tx) => read(tx, {}, 1));
+    expect(ended).toMatchObject({ type: 'hubspot.changed', actor: { kind: 'system' } });
+  });
   it('are kept when it is our own secret that is wrong', async () => {
     await connect();
     await later(21);

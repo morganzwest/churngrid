@@ -15,11 +15,11 @@ import {
   TextField,
   useToast,
 } from '@churngrid/ui';
-import { Compass, Ellipsis, FileUp, Key, Pencil, Refresh, Trash } from '@churngrid/ui/icons';
+import { Compass, Ellipsis, FileUp, Flow, Key, Pencil, Refresh, Trash } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DatabaseForm, useDatabase } from '../../../../../lib/add-database.tsx';
+import { DatabaseForm, OpenHubSpot, useDatabase } from '../../../../../lib/add-database.tsx';
 import { FileSteps, useAt, useFile } from '../../../../../lib/add-file.tsx';
 import { ask, Refused, useForm, valuesOf } from '../../../../../lib/ask.ts';
 import { Changed, Noted } from '../../../../../lib/changed.tsx';
@@ -143,7 +143,9 @@ export function Screen() {
                 { label: 'Rename', icon: Pencil, onSelect: () => setOpen('rename'), why },
                 ...(source.kind === 'file'
                   ? []
-                  : [{ label: 'Change the sign-in', icon: Key, onSelect: () => setOpen('sign-in'), why: wait }]),
+                  : source.kind === 'hubspot'
+                    ? [{ label: 'Open HubSpot', icon: Flow, onSelect: () => router.push(`/w/${workspace.id}/hubspot`) }]
+                    : [{ label: 'Change the sign-in', icon: Key, onSelect: () => setOpen('sign-in'), why: wait }]),
                 'line',
                 {
                   label: 'Remove source',
@@ -173,10 +175,12 @@ export function Screen() {
             tone={source.status === 'failed' ? 'bad' : 'warn'}
             title={`${source.problem.title}.`}
             actions={
-              waiting && (
+              waiting ? (
                 <Button small why={why} busy={busy && !open} onClick={sync}>
                   Try now
                 </Button>
+              ) : (
+                source.kind === 'hubspot' && <OpenHubSpot small />
               )
             }
           >
@@ -284,7 +288,7 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
   const { me, organisation } = useHere();
   const at = useAt();
   const say = useToast();
-  const { every, dueAt, status } = source;
+  const { every, dueAt, status, kind } = source;
   const [busy, setBusy] = useState(false);
   const change = async (to: string) => {
     setBusy(true);
@@ -307,7 +311,9 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
           ? 'It goes on once this copy is finished.'
           : status === 'changed'
             ? 'Paused until the change is settled.'
-            : 'Paused until it can be read again. Change the sign-in, or press “Sync now” once it works.';
+            : kind === 'hubspot'
+              ? 'Paused until it can be read again. Press “Sync now” once HubSpot is connected.'
+              : 'Paused until it can be read again. Change the sign-in, or press “Sync now” once it works.';
   return (
     <Card title="Schedule">
       <div className="fields even">

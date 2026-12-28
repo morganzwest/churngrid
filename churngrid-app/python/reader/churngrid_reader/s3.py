@@ -8,10 +8,8 @@ import base64
 import hashlib
 import hmac
 import http.client
-import io
 import os
 import re
-import socket
 import tempfile
 import time
 import xml.etree.ElementTree as ET
@@ -34,7 +32,7 @@ from .profile import Profile
 from .reading import Whole, read
 from .refusal import RefusedError
 from .table import printable
-from .way_out import Incoming, NoConnectionError, over_tls, through_guard
+from .way_out import ForHttp, NoConnectionError, over_tls, through_guard
 
 FILES = 10_000
 # Of one table. A program is started for each
@@ -98,20 +96,6 @@ def signature(given: DatabasePass, path: str, query: str, headers: dict[str, str
     return f"AWS4-HMAC-SHA256 Credential={given.user}/{scope},SignedHeaders={names},Signature={sign}"
 
 
-class _Line:
-    """What the standard library asks of a socket."""
-
-    def __init__(self, line: socket.socket, seconds: float) -> None:
-        self.sendall = line.sendall
-        self._in = io.BufferedReader(Incoming(line, seconds), 64 * 1024)
-
-    def makefile(self, _: str) -> io.BufferedReader:
-        return self._in
-
-    def close(self) -> None:
-        """The answer is still being read when this is called. `Bucket` hangs up."""
-
-
 @contextmanager
 def _broken_off() -> Iterator[None]:
     """Around what the service says, and nothing else. A full disk is trouble of our own."""
@@ -148,13 +132,12 @@ class Bucket:
         if given.bucket and given.bucket.session:
             headers["x-amz-security-token"] = given.bucket.session
         headers["authorization"] = signature(given, path, words, headers)
-        left = self._ends - time.monotonic()
-        if left <= 0:
+        if time.monotonic() >= self._ends:
             raise NoConnectionError("no-answer")
         line = over_tls(through_guard(given), given)
         try:
             asked = http.client.HTTPConnection(given.host)
-            asked.sock = _Line(line, left)  # type: ignore[assignment]
+            asked.sock = ForHttp(line, self._ends)  # type: ignore[assignment]
             with _broken_off():
                 asked.request("GET", f"{path}?{words}" if words else path, headers={**headers, **more})
                 answer = asked.getresponse()
