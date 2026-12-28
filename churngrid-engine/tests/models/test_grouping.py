@@ -70,6 +70,27 @@ def test_a_rare_value_does_not_make_the_others_look_bad() -> None:
     assert alarms <= 3
 
 
+def test_nor_is_what_a_version_has_learned() -> None:
+    """Trained on companies in which who leaves has nothing to do with any group."""
+    alarms = 0
+    for seed in range(20):
+        past = one_window(history(300, 0.03, seed))
+        r, who = np.random.default_rng(seed), past.rows[RECORD].unique().sort()
+        drawn = {
+            "sector": r.choice(SECTORS, len(who)),
+            "direct_debit": (r.random(len(who)) < 0.6).astype(float),
+        }
+        rows = past.rows.drop(*drawn).join(
+            pl.DataFrame({RECORD: who, **drawn}), on=RECORD, maintain_order="left"
+        )
+        said = train(
+            dataclasses.replace(past, rows=rows), ["logistic_regression"], seed, DATASET, quiet
+        ).shown
+        alarms += bool(standing_out([g for g in said["by_group"] if g["fact"] in drawn]))
+        assert said["by_group"]
+    assert alarms <= 2
+
+
 @pytest.mark.parametrize(("off", "finding"), [(2.5, "more_left"), (0.25, "fewer_left")])
 def test_finds_the_sector_whose_chances_do_not_come_true(off: float, finding: str) -> None:
     found = []
@@ -90,7 +111,7 @@ def test_finds_the_sector_in_which_it_cannot_tell_who_leaves() -> None:
         mixed = np.random.default_rng(seed).permutation(chance[law])
         chance = chance.copy()
         chance[law] = mixed
-        found.append(("sector", "Law", "harder_to_tell") in standing_out(looked(rows, chance)))
+        found.append(("sector", "Law", "harder_to_tell") in standing_out(looked(rows, chance))[:1])
     assert sum(found) >= 11
 
 
