@@ -213,11 +213,21 @@ For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBo
 6. Send an ID that does not exist. `FAIL_CONTINUE` means that the workflow carries on without an answer, and ChurnGrid says why.
 7. Open Sources, press "Add a source" and choose HubSpot. There is nothing to fill in. Press "List tables", and add all four: about 240 made-up companies, with contacts, deals and tickets that say which company they belong to. Send another record as in step 5, and press "Sync now". The copy `v2` has one company more, and only what changed was read.
 
-## 16. Read the audit trail
+## 16. Answer somebody who asks what you hold
+
+1. Open the page of a client and press "Export or erase". Privacy opens with its ID filled in.
+2. Press "See everything held". It says how many rows, scores and actions there are, and "Download" gives you all of it in one file.
+3. Press "Erase". Read what would go and which version learned from it, type the ID and confirm. The request is listed as `ERA-001`, first with the ID and then, once it is done, without.
+4. Look for the client everywhere: Clients, Scoring runs, Actions, Find. Press "Sync now" or bring in the same file again, and it stays away. The copy says that a record was erased.
+5. The version that learned from it now says by when it has to be replaced.
+
+**Try to break it:** type another ID to confirm, or score the erased client in **Score one client**.
+
+## 17. Read the audit trail
 
 Everything above is in it. Search, use the Filter button, and open an entry. "Check the chain" works out every fingerprint again, and "Download" gives you the same entries as a file. The second tab has sign-ins and team changes.
 
-## 17. Your account and the look of it
+## 18. Your account and the look of it
 
 Click the person at the top right. Change the colours, see where you are signed in, choose which emails you get, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
 

@@ -51,7 +51,7 @@ export async function privacy(page: Page, base: string) {
   await page.getByRole('option').first().click();
   await expect(who).toHaveValue(id);
   await main(page).getByRole('button', { name: 'Erase' }).click();
-  await expect(dialog(page).getByText(/Learned from it: version 1, which is live/)).toBeVisible(slow);
+  await expect(dialog(page).getByText(/Learned from it: version 1 \(live\)/)).toBeVisible(slow);
   await looksRight(page);
   await dialog(page).getByLabel(`Type ${id} to confirm`).fill('C-nobody');
   await dialog(page).getByRole('button', { name: 'Erase' }).click();

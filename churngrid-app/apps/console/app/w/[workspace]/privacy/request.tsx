@@ -172,7 +172,7 @@ function WhatIsHeld({ found }: { found: Found }) {
 
 function WhatGoes({ found, noun }: { found: Found; noun: string }) {
   const learned = all.format(
-    found.versions.map((v) => `version ${v.number}${v.stage === 'live' ? ', which is live' : ''}`),
+    found.versions.map((v) => `version ${v.number}${v.stage === 'live' ? ' (live)' : ''}`),
   );
   return (
     <>
