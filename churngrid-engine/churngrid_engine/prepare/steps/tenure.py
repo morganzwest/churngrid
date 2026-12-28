@@ -14,7 +14,9 @@ class Tenure(StepKind):
         start = asked.map.start
         if start is None:
             return None
-        return fact(step, "tenure", f"Months since {label(start).lower()}", asked.map.main, unit="months")
+        known = asked.main.taken[0]
+        name = f"Months since {label(start).lower()}"
+        return fact(step, "tenure", name, asked.map.main, unit="months", known_from=known)
 
     def work(self, step, at):
         return np.maximum(0, (at.day - at.start) / MONTH)

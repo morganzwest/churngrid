@@ -11,7 +11,7 @@ from churngrid_contract.models import DataMap, Link, Recipe
 from churngrid_engine.prepare import Asked
 from churngrid_engine.prepare.tables import Table, frame_of, held
 
-CASES: list[dict[str, Any]] = json.loads((Path(__file__).parent / "golden.json").read_text("utf-8"))
+CASES: list[dict[str, Any]] = json.loads((Path(__file__).parent / "golden.json").read_text("utf-8"))["cases"]
 STAFFED, LATE, DEALS, SMALL = CASES
 
 

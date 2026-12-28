@@ -36,6 +36,10 @@ from .tables import called
 type Report = Callable[[int], None]
 # How many records are shown when nobody asked for any in particular
 SOME, FEW = 8, 5
+# How much of one text is shown
+LONGEST = 200
+# A line of an answer holds 8 MB
+LARGEST = 7_500_000
 
 
 def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
@@ -80,7 +84,8 @@ def _shown(given: ShowRequest) -> dict[str, Any]:
     seen = Seen(alone)
     kind = STEPS[step.kind]
     why, count = kind.why(step, seen)
-    about = {"step": step.model_dump(), "title": kind.title(step, asked), "why": why, "count": count}
+    title = kind.title(step, asked)[:300]
+    about = {"step": step.model_dump(), "title": title, "why": why[:1000], "count": count}
     out: dict[str, Any] = {"step": about, **kind.show(step, seen)}
     if step.kind not in ("companies", "jev") and (fact := kind.fact(step, alone)):
         ready = gather(alone)
@@ -142,10 +147,7 @@ def _rows(ready: Ready, made: Facts) -> list[dict[str, Any]]:
     if name:
         newest = ready.main.newest
         names = dict(zip(newest[RECORD], newest[called("text", name)], strict=True))
-    columns = [
-        made.rows[f.key].cast(pl.Boolean).to_list() if f.kind == "yes_no" else made.rows[f.key].to_list()
-        for f in made.facts
-    ]
+    columns = [_values(made.rows[f.key], f.kind) for f in made.facts]
     return [
         {
             "record_id": record,
@@ -156,6 +158,15 @@ def _rows(ready: Ready, made: Facts) -> list[dict[str, Any]]:
     ]
 
 
+def _values(column: pl.Series, kind: str) -> list[Any]:
+    if kind == "category":
+        return column.str.head(LONGEST).to_list()
+    return (column.cast(pl.Boolean) if kind == "yes_no" else column).to_list()
+
+
 def _said(message: Any, body: dict[str, Any]) -> dict[str, Any]:
     """Exactly what the contract allows, or nothing."""
-    return json.loads(message.model_validate_json(json.dumps(body)).to_json())
+    said = json.loads(message.model_validate_json(json.dumps(body)).to_json())
+    if len(json.dumps(said)) > LARGEST:
+        raise CannotDoError("This is too much to show at once. Ask for fewer records.")
+    return said

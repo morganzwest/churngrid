@@ -84,7 +84,6 @@ function translate({ name, tables, horizon, change = () => {} }) {
   const past = E.buildRows(tables, map, recipe, { train: true, now: NOW, horizon });
   const now = E.buildRows(tables, map, recipe, { asOf: NOW });
   const values = (r) => past.feats.map((f) => tidy(r.x[f.key]));
-  
   return {
     name,
     today: E.iso(NOW),
@@ -136,8 +135,9 @@ const cases = [
   { name: 'Deals that may be lost', horizon: 60, tables: [table('deals', deals.cols, deals.rows.slice(-300))] },
   { name: 'Cleaning contracts, too few to learn from', horizon: 90, tables: [table('companies', COLS.companies, small.clients)] },
 ];
+const ABOUT = 'Every company, person and number here is made up. Written by scripts/golden.mjs.';
 // One row on each line, so that a change can be read
-const text = JSON.stringify(cases.map(translate), (_, v) => (Array.isArray(v) && !v.some((x) => typeof x === 'object' && x !== null) ? `\u0001${JSON.stringify(v)}\u0001` : v), 1)
+const text = JSON.stringify({ about: ABOUT, cases: cases.map(translate) }, (_, v) => (Array.isArray(v) && !v.some((x) => typeof x === 'object' && x !== null) ? `\u0001${JSON.stringify(v)}\u0001` : v), 1)
   .replace(/"\u0001|\\u0001"|"\\u0001(.*?)\\u0001"/g, (_, inner) => (inner === undefined ? '' : JSON.parse(`"${inner}"`)));
 JSON.parse(text);
 writeFileSync(join(root, 'tests', 'golden.json'), `${text}\n`);

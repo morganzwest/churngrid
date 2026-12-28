@@ -4,7 +4,7 @@ guesses."""
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 import polars as pl
@@ -16,6 +16,8 @@ VALUE = "value"
 _CARRIES_CASE = re.compile(r"(?:[A-Za-z0-9]{15}|[A-Za-z0-9]{18})")
 _BETWEEN = re.compile(r"[\W_]+")
 _ZEROS = re.compile(r"(^|[^0-9])0+(?=[0-9])")
+# Written where there is no ID. Whoever had one of these as their own would get the rows of all without one
+_NO_ID = ("n/a", "#n/a", "na", "n.a.", "n/k", "none", "nil", "null", "unknown", "not known", "tbc", "tba")
 
 
 def tidy_id(text: str) -> str:
@@ -30,7 +32,7 @@ def tidy_id(text: str) -> str:
     plain = unicodedata.normalize("NFKC", text).lower()
 
     def gap(found: re.Match[str]) -> str:
-        before, after = plain[: found.start()][-1:], plain[found.end() :][:1]
+        before, after = plain[max(0, found.start() - 1) : found.start()], plain[found.end() : found.end() + 1]
         return "-" if before in _DIGITS and after in _DIGITS else ""
 
     return _ZEROS.sub(r"\1", _BETWEEN.sub(gap, plain)) or text
@@ -52,15 +54,26 @@ class Match:
     clashing: int = 0
 
 
-def match_ids(main: pl.DataFrame, values: pl.Series, tidy: bool) -> Match:
-    """`main` has RECORD and VALUE for every row of the main table."""
-    pairs = main.drop_nulls().unique()
+def _is_id(text: pl.Expr) -> pl.Expr:
+    return text.str.contains(r"[\p{L}\p{N}]") & ~text.str.to_lowercase().is_in(_NO_ID)
+
+
+def match_ids(main: Sequence[pl.DataFrame], values: pl.Series, tidy: bool) -> Match:
+    """`main` has RECORD and VALUE for every row of the main table, one frame for each copy.
+
+    The newest copy says whose an ID is. An ID that only an older copy has still belongs to the record it had
+    then, so that it does not pass to another one that looks like it."""
+    copies = [frame.drop_nulls().filter(_is_id(pl.col(VALUE))).unique() for frame in main]
+    newest = copies[-1]
+    older = pl.concat(copies).unique().join(newest, on=VALUE, how="anti")
+    pairs = pl.concat([newest, older])
     owners = pairs.group_by(VALUE).agg(pl.col(RECORD).min(), owners=pl.len())
     exact = owners.with_columns(pl.when(pl.col("owners") == 1).then(RECORD).alias(RECORD))
-    found = values.drop_nulls().unique().to_frame(VALUE).join(exact, on=VALUE, how="left")
+    different = values.drop_nulls().unique().to_frame(VALUE)
+    found = different.join(exact, on=VALUE, how="left")
     clashing, loose = _tidied(dict(exact.select(VALUE, RECORD).iter_rows())) if tidy else (0, {})
     # An ID that is there as written is never looked for in any other way, even when it belongs to two
-    left = found.filter(pl.col("owners").is_null())[VALUE].to_list() if tidy else []
+    left = found.filter(pl.col("owners").is_null(), _is_id(pl.col(VALUE)))[VALUE].to_list() if tidy else []
     more = {value: record for value in left if (record := loose.get(tidy_id(value))) is not None}
     if more:
         tidied = pl.DataFrame({VALUE: list(more), "again": list(more.values())}, schema=_AGAIN)
@@ -71,7 +84,7 @@ def match_ids(main: pl.DataFrame, values: pl.Series, tidy: bool) -> Match:
         found.select(
             VALUE, pl.coalesce(RECORD, "again").alias(RECORD), pl.col("again").is_not_null().alias("tidied")
         ),
-        exact[RECORD].drop_nulls().unique(),
+        newest.join(exact, on=[VALUE, RECORD], how="semi")[RECORD].unique(),
         shared=int((exact["owners"] > 1).sum()),
         clashing=clashing,
     )
@@ -93,7 +106,11 @@ def _tidied(exact: Mapping[str, str | None]) -> tuple[int, dict[str, str]]:
 
 def match_names(records: pl.Series, values: pl.Series, links: Iterable[Link]) -> Match:
     """Only what a person has linked, for one exact spelling each."""
-    to = {link.name.strip(): link.record for link in links}
+    to: dict[str, str | None] = {}
+    for link in links:
+        name = link.name.strip()
+        # Linked to two, it belongs to neither
+        to[name] = link.record if to.get(name, link.record) == link.record else None
     schema = {VALUE: pl.String(), RECORD: pl.String()}
     linked = pl.DataFrame({VALUE: list(to), RECORD: list(to.values())}, schema=schema).join(
         records.unique().to_frame(RECORD), on=RECORD, how="semi"

@@ -24,7 +24,9 @@ AT_ONCE = 8
 # `text` is a category, an ID or a name. `yes` is 1 or 0. Unknown is always null
 Kind = Literal["number", "day", "yes", "text"]
 Want = tuple[Kind, str]
-_KEPT_AS: dict[str, pl.DataType] = {"number": pl.Float64(), "date": pl.Date(), "yes_no": pl.Boolean()}
+_SENT_AS: dict[str, pl.DataType] = {"number": pl.Float64(), "yes_no": pl.Boolean()}
+# The reader keeps no others, and the places in `windows` have no room for more
+FIRST_DAY, LAST_DAY = date(1900, 1, 1), date(2199, 12, 31)
 _MADE: dict[Kind, pl.DataType] = {
     "number": pl.Float64(),
     "day": pl.Date(),
@@ -51,22 +53,25 @@ def as_kind(column: str, held: pl.DataType, kind: Kind) -> pl.Expr:
         return pl.when(made != "").then(made)
     if kind == "day":
         if held == pl.String:
-            return given.str.head(10).str.to_date("%Y-%m-%d", strict=False)
-        return given.cast(pl.Date) if held.is_temporal() else pl.lit(None, pl.Date)
+            given = given.str.head(10).str.to_date("%Y-%m-%d", strict=False)
+        elif not held.is_temporal():
+            return pl.lit(None, pl.Date)
+        return pl.when(given.cast(pl.Date).is_between(FIRST_DAY, LAST_DAY)).then(given.cast(pl.Date))
     if held.is_temporal() or (kind == "yes" and held == pl.String):
         return pl.lit(None, pl.Float64)
     number = given.cast(pl.Float64, strict=False)
     return pl.when(number.is_in([0.0, 1.0]) if kind == "yes" else number.is_finite()).then(number)
 
 
+type Make = Callable[[pl.DataFrame, bool], pl.DataFrame]
+
+
 class Copies(Protocol):
     """The rows of one table on several days."""
 
-    def read(
-        self, columns: Sequence[str] | None, make: Callable[[pl.DataFrame], pl.DataFrame], newest: bool
-    ) -> list[pl.DataFrame]:
+    def read(self, columns: Sequence[str] | None, make: Make, newest: bool) -> list[pl.DataFrame]:
         """One frame for each copy, oldest first, or only the last. `make` is done to each piece as it
-        arrives."""
+        arrives, and is told whether that piece is in the newest copy."""
 
 
 @dataclass(frozen=True)
@@ -75,13 +80,8 @@ class Held:
 
     frames: Sequence[pl.DataFrame]
 
-    def read(
-        self, columns: Sequence[str] | None, make: Callable[[pl.DataFrame], pl.DataFrame], newest: bool
-    ) -> list[pl.DataFrame]:
-        return [
-            make(f.select([c for c in columns if c in f.columns]) if columns is not None else f)
-            for f in (self.frames[-1:] if newest else self.frames)
-        ]
+    def read(self, columns: Sequence[str] | None, make: Make, newest: bool) -> list[pl.DataFrame]:
+        return [make(f, f is self.frames[-1]) for f in (self.frames[-1:] if newest else self.frames)]
 
 
 @dataclass(frozen=True)
@@ -90,15 +90,13 @@ class Stored:
 
     copies: Sequence[Sequence[FilePass]]
 
-    def read(
-        self, columns: Sequence[str] | None, make: Callable[[pl.DataFrame], pl.DataFrame], newest: bool
-    ) -> list[pl.DataFrame]:
+    def read(self, columns: Sequence[str] | None, make: Make, newest: bool) -> list[pl.DataFrame]:
         copies = self.copies[-1:] if newest else self.copies
         wanted = {_place(part): part for parts in copies for part in parts}
+        last = {_place(part) for part in copies[-1]}
         with ThreadPoolExecutor(AT_ONCE) as pool:
-            found = dict(
-                zip(wanted, pool.map(lambda p: make(_part(p, columns)), wanted.values()), strict=True)
-            )
+            made = pool.map(lambda place: make(_part(wanted[place], columns), place in last), wanted)
+            found = dict(zip(wanted, made, strict=True))
         return [pl.concat([found[_place(part)] for part in parts], how="vertical") for parts in copies]
 
 
@@ -138,11 +136,16 @@ class Table:
                     f"{self.name} has no column “{column}” any more. Change the data map or the recipe."
                 )
 
-        def make(piece: pl.DataFrame) -> pl.DataFrame:
-            held = piece.schema
-            return piece.select(
-                # A column that came later is unknown in the copies before it
-                (as_kind(c, held[c], kind) if c in held else pl.lit(None))
+        def make(piece: pl.DataFrame, last: bool) -> pl.DataFrame:
+            held, place = _by_place(piece)
+            # A column that came later is unknown in the copies before it. The newest copy has them all, or it
+            # is not a copy of this table
+            if last and not all(column in place for _, column in wants):
+                raise CannotDoError(
+                    f"The newest copy of {self.name} is not what it should be. Copy it again."
+                )
+            return held.select(
+                (as_kind(place[c], held.schema[place[c]], kind) if c in place else pl.lit(None))
                 .cast(_MADE[kind])
                 .alias(called(kind, c))
                 for kind, c in wants
@@ -154,22 +157,27 @@ class Table:
     def newest(self, wants: Iterable[Want]) -> pl.DataFrame:
         return self.frames(wants, newest=True)[-1]
 
-    def blanks(self, newest: bool = False) -> list[pl.Series]:
+    def blanks(self) -> list[pl.Series]:
         """How many values each row lacks, for "the most complete one". The rows are in the same order as in
         `frames`."""
 
-        def make(piece: pl.DataFrame) -> pl.DataFrame:
-            # By name, because an older copy may lack a column altogether
+        def make(piece: pl.DataFrame, _: bool) -> pl.DataFrame:
+            held, place = _by_place(piece)
+            # Only those that are there, because an older copy may lack a column altogether
             here = [
-                (pl.col(c).is_null() | (pl.col(c) == "") if held == pl.String else pl.col(c).is_null()).cast(
-                    pl.Int32
-                )
-                for c, held in piece.schema.items()
+                (pl.col(at) == "").fill_null(True) if held.schema[at] == pl.String else pl.col(at).is_null()
+                for c, at in place.items()
                 if c in self.types
             ]
-            return piece.select((pl.sum_horizontal(here) if here else pl.lit(0)).alias("blanks"))
+            return held.select((pl.sum_horizontal(here) if here else pl.lit(0)).alias("blanks"))
 
-        return [frame["blanks"] for frame in self.copies.read(None, make, newest)]
+        return [frame["blanks"] for frame in self.copies.read(None, make, newest=False)]
+
+
+def _by_place(piece: pl.DataFrame) -> tuple[pl.DataFrame, dict[str, str]]:
+    """Under names of our own. Polars would read a column called `*` or `^fee$` as a pattern."""
+    place = {column: f"c{i}" for i, column in enumerate(piece.columns)}
+    return piece.rename(place), place
 
 
 def held(
@@ -190,9 +198,7 @@ def stored(given: TableCopies) -> Table:
 
 def frame_of(rows: Sequence[Mapping[str, object]], types: Mapping[str, str]) -> pl.DataFrame:
     """Rows that were sent. Days are text here, and become days when they are asked for."""
-    schema = {
-        c: pl.String() if kind == "date" else _KEPT_AS.get(kind, pl.String()) for c, kind in types.items()
-    }
+    schema = {c: _SENT_AS.get(kind, pl.String()) for c, kind in types.items()}
     return pl.DataFrame(
         [[row.get(c) for c in schema] for row in rows], schema=schema, orient="row", strict=False
     )

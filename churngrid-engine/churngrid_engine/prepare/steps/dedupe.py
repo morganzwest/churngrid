@@ -5,14 +5,21 @@ from churngrid_engine.prepare.wording import many
 from .kind import Step, StepKind
 
 
-def one_for_each(rows: pl.DataFrame, by: str, blanks: pl.Series | None) -> pl.DataFrame:
-    """The most complete row of each, and the first of those that are equally complete. Without `blanks`, the
-    last row."""
+def one_for_each(
+    rows: pl.DataFrame, by: str, blanks: pl.Series | None, start: str | None = None
+) -> pl.DataFrame:
+    """The most complete row of each, and the first of those that are equally complete. A client who came back
+    has a row for each time, and there the latest start comes first. Without `blanks`, the last row."""
     if blanks is None:
         return rows.unique(by, keep="last", maintain_order=True)
     return (
         rows.with_columns(blanks.alias("blanks"))
-        .sort("blanks", maintain_order=True)
+        .sort(
+            [start, "blanks"] if start else ["blanks"],
+            descending=[True, False] if start else False,
+            nulls_last=True,
+            maintain_order=True,
+        )
         .unique(by, keep="first", maintain_order=True)
         .drop("blanks")
     )

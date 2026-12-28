@@ -7,13 +7,13 @@ from typing import Protocol
 
 import numpy as np
 import polars as pl
-from churngrid_contract.models import DataMap, OneRecord, Prepared, Recipe, Warning
+from churngrid_contract.models import DataMap, Fact, OneRecord, Prepared, Recipe, Warning
 
 from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, RECORD, Facts, History
 
 from .at import At
 from .months import add_months
-from .records import Asked, Ready, Sent, day_number, gather, number_of
+from .records import Asked, Ready, Sent, day_number, day_of_number, gather, number_of, reach
 from .sending import RecordRefusedError, sent
 from .steps import CLEANING, STEPS
 from .tables import called
@@ -73,13 +73,13 @@ def history(ready: Ready, horizon: int) -> History:
     each."""
     asked, newest = ready.asked, ready.main.newest
     outcome, taken = asked.map.outcome, asked.main.taken[-1]
-    # A table that was last copied some time ago says nothing about the time since. Its rows would seem to
-    # have stopped
-    until = min([taken, *(asked.table(table).taken[-1] for table, join in asked.joins.items() if join.date)])
+    # A table that was last copied some time ago, or whose rows stopped, says nothing about the time since.
+    # Everybody would seem to have gone quiet
+    until = min([taken, *(day_of_number(j.span.until) for j in ready.joined.values() if j.span)])
     if outcome.kind == "yes_no":
         refs = _recorded(asked, newest, until)
     else:
-        refs = _monthly(asked, newest, horizon, taken, until)
+        refs = _monthly(ready, horizon, taken, until)
     facts = prepare(ready, refs)
     rows = facts.rows.join(refs, on=[RECORD, AS_OF], how="left", maintain_order="left")
     return History(facts.facts, rows, horizon, taken, outcome.kind == "date" or outcome.at is not None)
@@ -99,16 +99,22 @@ def _recorded(asked: Asked, newest: pl.DataFrame, until: date) -> pl.DataFrame:
     return known.select(RECORD, AS_OF, (pl.col(called("yes", outcome.column)) == 1).alias(OUTCOME))
 
 
-def _monthly(asked: Asked, newest: pl.DataFrame, horizon: int, taken: date, until: date) -> pl.DataFrame:
-    """A record takes part from 30 days after it began until its outcome happens."""
+def _monthly(ready: Ready, horizon: int, taken: date, until: date) -> pl.DataFrame:
+    """A record takes part from 30 days after it began until its outcome happens. Without a start date it
+    began with its first row in another table. Those before it would be a client who has nothing and never
+    leaves."""
+    asked, newest = ready.asked, ready.main.newest
     last = min(taken - timedelta(days=horizon), until)
     first = add_months(np.array([day_number(last.replace(day=1))]), np.arange(1 - DATES, 1))
     dates = pl.DataFrame({AS_OF: pl.Series(first, dtype=pl.Int32).cast(pl.Date)})
     start = pl.col(called("day", asked.map.start)) if asked.map.start else pl.lit(None, pl.Date)
     window = pl.duration(days=horizon)
     return (
-        newest.select(
-            RECORD, start.alias("start"), pl.col(called("day", asked.map.outcome.column)).alias(HAPPENED)
+        newest.join(ready.first_rows(), on=RECORD, how="left")
+        .select(
+            RECORD,
+            pl.coalesce(start, "first").alias("start"),
+            pl.col(called("day", asked.map.outcome.column)).alias(HAPPENED),
         )
         .join(dates, how="cross")
         .filter(
@@ -168,14 +174,35 @@ class Shape(Protocol):
 
 
 def facts_of_one(
-    data_map: DataMap, recipe: Recipe, tables: Sequence[Shape], one: OneRecord, as_of: date
+    data_map: DataMap,
+    recipe: Recipe,
+    tables: Sequence[Shape],
+    one: OneRecord,
+    as_of: date,
+    learned: Sequence[Fact],
 ) -> tuple[Facts, list[Warning]]:
-    """One record that brings its own rows (FR-80, FR-119)."""
-    given, warnings = sent(data_map, tables, one, as_of)
+    """One record that brings its own rows (FR-80, FR-119). `learned` is the facts of the model, which say
+    since when each is known."""
+    asked = Asked(as_of, data_map, recipe, {}, {})
+    given, warnings = sent(data_map, asked.joins, tables, one, as_of)
+    steps, known = {step.id: step for step in recipe.steps}, {fact.key: fact for fact in learned}
+    first = {
+        fact.table: day_number(fact.known_from) - back
+        for fact in learned
+        if fact.table and fact.known_from and fact.step in steps and (back := reach(steps[fact.step]))
+    }
+    until = {rows.table: day_number(rows.until) for rows in one.related if rows.until and rows.until < as_of}
     ready = gather(
-        Asked(as_of, data_map, recipe, given, {}), Sent([table.root for table in one.unmatched or ()])
+        replace(asked, tables=given), Sent([table.root for table in one.unmatched or ()], first, until)
     )
-    return prepare(ready, pl.DataFrame({RECORD: [one.record_id], AS_OF: [as_of]})), warnings
+    made = prepare(ready, pl.DataFrame({RECORD: [one.record_id.strip()], AS_OF: [as_of]}))
+    return Facts(tuple(known.get(fact.key, fact) for fact in made.facts), made.rows), warnings
+
+
+def last_days(ready: Ready) -> dict[str, date]:
+    """The last day that each joined table with dates can speak for. What a record that is read out of the
+    copies has to say to get the same answer as in a run."""
+    return {table: day_of_number(j.span.until) for table, j in ready.joined.items() if j.span}
 
 
 __all__ = [
@@ -187,6 +214,7 @@ __all__ = [
     "facts_today",
     "gather",
     "history",
+    "last_days",
     "prepare",
     "records_today",
 ]

@@ -14,15 +14,16 @@ class Since(StepKind):
 
     def work(self, step, at):
         keys = at.joined(step.table).keys
-        last = np.searchsorted(keys, windows.key(at.record, at.day)) - 1
+        day = at.until(step.table)
+        last = np.searchsorted(keys, windows.key(at.record, day)) - 1
         # The row before may belong to another record, or there may be none at all
         there = (last >= 0) & (last >= np.searchsorted(keys, windows.first_of(at.record)))
         out = np.full(len(last), np.nan)
-        out[there] = at.day[there] - windows.day_of(keys[last[there]])
+        out[there] = day[there] - windows.day_of(keys[last[there]])
         return out
 
     def title(self, step, asked):
-        return f"Days since last {singular(asked.table(step.table).name.lower())}"
+        return f"Days since last {singular(asked.name(step.table).lower())}"
 
     def why(self, step, seen):
         return "Shows who has gone quiet.", None

@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from datetime import date
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 from churngrid_contract.models import DataMap, Link, OneRecord, Recipe
@@ -133,7 +133,12 @@ def asked(
     return Asked(**{**given, **changed})
 
 
-def alone(record: Row, related: Mapping[str, Sequence[Row]], **more: Any) -> OneRecord:
+def alone(
+    record: Row,
+    related: Mapping[str, Sequence[Row]],
+    until: Mapping[str, date] = MappingProxyType({}),
+    **more: Any,
+) -> OneRecord:
     """As somebody sends it: days are text, and blanks may be left out."""
 
     def sent(row: Row) -> Row:
@@ -143,7 +148,14 @@ def alone(record: Row, related: Mapping[str, Sequence[Row]], **more: Any) -> One
         {
             "record_id": record["id"],
             "record": sent(record),
-            "related": [{"table": t, "rows": [sent(row) for row in rows]} for t, rows in related.items()],
+            "related": [
+                {
+                    "table": t,
+                    "rows": [sent(row) for row in rows],
+                    **({"until": until[t]} if t in until else {}),
+                }
+                for t, rows in related.items()
+            ],
             **more,
         }
     )

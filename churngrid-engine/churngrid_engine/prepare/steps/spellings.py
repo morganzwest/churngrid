@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 
 import polars as pl
@@ -24,23 +25,28 @@ KNOWN = {
 ALIKE = 0.8
 
 
+# Longer texts are notes, and not one word spelt in several ways
+LONGEST = 200
+
+
 def spelt(values: pl.Series, step: Step) -> pl.Series:
-    return values.replace([fix.was for fix in step.fix], [fix.becomes for fix in step.fix])
+    fix = {fix.was: fix.becomes.strip() or None for fix in step.fix}
+    return values.replace_strict(list(fix), list(fix.values()), default=values, return_dtype=pl.String)
 
 
 def plain(text: str) -> str:
     """Without capitals, double spaces, a full stop at the end or a dash between words. A+ and A- stay
     different."""
-    spaced = re.sub(r"\s*&\s*", " and ", text.lower())
+    spaced = " ".join(text.lower().replace("&", " and ").split())
     spaced = re.sub(r"(?<=[^\W\d_])[-_/.](?=[^\W\d_])", " ", spaced)
-    return re.sub(r"\s+", " ", spaced).strip().rstrip(".,;:") or text
+    return " ".join(spaced.split()).rstrip(".,;:") or text
 
 
 def merged(counts: Mapping[str, int]) -> dict[str, str]:
     """Which spelling becomes which. The most frequent one stays. Of two that are as frequent, it is the one
     that is not all capitals or all small letters."""
     groups: dict[str, list[str]] = {}
-    for text in counts:
+    for text in _words(counts):
         groups.setdefault(KNOWN.get(plain(text), plain(text)), []).append(text)
     fix = {}
     for group in groups.values():
@@ -49,46 +55,39 @@ def merged(counts: Mapping[str, int]) -> dict[str, str]:
     return dict(sorted(fix.items()))
 
 
-def _pairs(text: str) -> list[str]:
-    joined = text.replace(" ", "")
-    return [joined[i : i + 2] for i in range(len(joined) - 1)]
+def _words(counts: Mapping[str, int]) -> list[str]:
+    return [text for text in counts if len(text) <= LONGEST]
 
 
-def alike(one: str, other: str) -> float:
+def _pairs(text: str) -> Counter[str]:
+    joined = plain(text).replace(" ", "")
+    return Counter(joined[i : i + 2] for i in range(len(joined) - 1))
+
+
+def alike(one: Counter[str], other: Counter[str]) -> float:
     """The share of letter pairs that two texts have in common (the Dice measure, FR-117)."""
-    a, b = _pairs(one), _pairs(other)
-    left = list(b)
-    common = 0
-    for pair in a:
-        if pair in left:
-            left.remove(pair)
-            common += 1
-    return 2 * common / max(1, len(a) + len(b))
+    return 2 * (one & other).total() / max(1, one.total() + other.total())
 
 
 def offered(counts: Mapping[str, int], fixed: Sequence[str]) -> dict[str, str]:
     """Rarer spellings that look much like a more frequent one. Only a person can say whether they are the
     same."""
     # Long lists of different values are names or codes, and not one word spelt in several ways
-    left = sorted(
-        (text for text in counts if text not in set(fixed)), key=lambda text: (-counts[text], text)
-    )[:300]
-    out = {}
+    done = set(fixed)
+    left = sorted((t for t in _words(counts) if t not in done), key=lambda text: (-counts[text], text))[:300]
+    pairs, digits = {t: _pairs(t) for t in left}, {t: re.findall(r"\d+", t) for t in left}
+    out: dict[str, str] = {}
     for i, text in enumerate(left):
-        digits = re.findall(r"\d+", text)
         for other in left[:i]:
-            if other in out or re.findall(r"\d+", other) != digits or counts[other] == counts[text]:
+            if other in out or digits[other] != digits[text] or counts[other] == counts[text]:
                 continue
-            if alike(plain(text), plain(other)) >= ALIKE:
+            if alike(pairs[text], pairs[other]) >= ALIKE:
                 out[text] = other
                 break
     return out
 
 
 class Spellings(StepKind):
-    def wants(self, step, asked):
-        return []
-
     def title(self, step, asked):
         return f"Tidy spellings in {label(step.column).lower()}"
 

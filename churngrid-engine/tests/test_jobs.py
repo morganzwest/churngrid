@@ -4,6 +4,7 @@ import copy
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -24,7 +25,7 @@ from conftest import Storage
 from golden import CASES, LATE, SMALL, STAFFED, asked
 
 from churngrid_engine.dataset import fingerprint, load, save
-from churngrid_engine.facts import AS_OF, OUTCOME, RECORD
+from churngrid_engine.facts import AS_OF, OUTCOME, RECORD, History
 from churngrid_engine.prepare import Asked, facts_today, gather, history, records_today
 from churngrid_engine.prepare.jobs import run
 
@@ -172,20 +173,49 @@ def test_a_dated_dataset_keeps_the_day_of_each_outcome(storage: Storage) -> None
     assert load(FilePass.model_validate(storage.given("dated", size)), found).rows.equals(past.rows)
 
 
+def test_a_dataset_of_another_version_is_refused(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
+    made = freeze(storage, storage.prepared(LATE)).dataset
+    monkeypatch.setattr("churngrid_engine.dataset.PREPARE_VERSION", 2)
+    with pytest.raises(CannotDoError, match="another version"):
+        load(FilePass.model_validate(storage.given("set", made.size)), made.fingerprint)
+
+
+def test_a_long_text_is_cut_and_nothing_fails(storage: Storage) -> None:
+    long = copy.deepcopy(SMALL)
+    used = {c["name"] for c in long["map"]["columns"] if c["use"] == "use"}
+    columns = long["tables"][0]["columns"]
+    place = next(i for i, c in enumerate(columns) if c["type"] == "category" and c["name"] in used)
+    for row in long["tables"][0]["rows"]:
+        row[place] = "x" * 5000
+    seen = ask(FactsPreview, {"do": "preview", "data": storage.prepared(long), "records": []})
+    assert "x" * 200 in seen.rows[0].model_dump()["values"]
+
+
+def test_a_fingerprint_is_of_what_the_facts_mean() -> None:
+    past = history(gather(asked(LATE)), 30)
+    named = (past.facts[0].model_copy(update={"label": "Another"}), *past.facts[1:])
+    changed = [replace(past, horizon=60), replace(past, dated=False), replace(past, facts=named)]
+    assert len({fingerprint(one) for one in [past, *changed]}) == 4
+
+
 def test_a_fingerprint_is_of_what_the_rows_hold() -> None:
     rows = pl.DataFrame({RECORD: ["a", "b"], AS_OF: [date(2026, 1, 1)] * 2, "n": [1.0, None], "t": ["x", ""]})
+
+    def of(rows: pl.DataFrame) -> str:
+        return fingerprint(History((), rows, 90, date(2026, 1, 1), True))
+
     seen = {
-        fingerprint(rows),
-        fingerprint(rows.with_columns(n=pl.Series([1.0, 0.0]))),
-        fingerprint(rows.with_columns(t=pl.Series(["x", None]))),
-        fingerprint(rows.with_columns(t=pl.Series(["", "x"]))),
-        fingerprint(rows.with_columns(record_id=pl.Series(["ab", ""]))),
-        fingerprint(rows.with_columns(as_of=pl.Series([date(2026, 1, 2)] * 2))),
-        fingerprint(rows.rename({"n": "m"})),
-        fingerprint(rows.reverse()),
+        of(rows),
+        of(rows.with_columns(n=pl.Series([1.0, 0.0]))),
+        of(rows.with_columns(t=pl.Series(["x", None]))),
+        of(rows.with_columns(t=pl.Series(["", "x"]))),
+        of(rows.with_columns(record_id=pl.Series(["ab", ""]))),
+        of(rows.with_columns(as_of=pl.Series([date(2026, 1, 2)] * 2))),
+        of(rows.rename({"n": "m"})),
+        of(rows.reverse()),
     }
     assert len(seen) == 8
-    assert fingerprint(rows.clone()) == fingerprint(rows)
+    assert of(rows.clone()) == of(rows)
 
 
 def test_does_nothing_it_was_not_built_for() -> None:

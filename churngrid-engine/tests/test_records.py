@@ -1,15 +1,17 @@
 """Which copy, row and record a fact comes from, and which days there are to learn from."""
 
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
 import polars as pl
 import pytest
 from churngrid_service.errors import CannotDoError
-from firm import BILLS, CALLS, CLIENTS, DETAILS, STEPS, Row, asked, data_map, recipe
+from firm import BILLS, CALLS, CLIENTS, DETAILS, STEPS, Row, asked, data_map, join, recipe
 
 from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, RECORD
-from churngrid_engine.prepare import everyone, gather, history, prepare
+from churngrid_engine.prepare import Asked, everyone, gather, history, last_days, prepare
+from churngrid_engine.prepare.tables import held
 
 TODAY = date(2026, 12, 1)
 MARCH, JUNE = date(2026, 3, 1), date(2026, 6, 1)
@@ -25,13 +27,28 @@ def bill(i: int, sent: date, **more: Any) -> Row:
     return {"ref": f"DEMO-{i:03}", "sent": sent, "due": sent, "paid": sent, "amount": 1, **more}
 
 
+LONG_AGO = date(2015, 1, 1)
+# Of nobody we know, so that these tables began long ago
+FIRST_BILL = {"ref": "GONE", "sent": LONG_AGO, "due": LONG_AGO, "paid": LONG_AGO, "amount": 1}
+FIRST_CALL = {"firm": "Gone", "on": LONG_AGO, "minutes": 1}
+
+
 def firm(clients: Any, bills: Any = (), details: Any = (), calls: Any = ()) -> dict[str, Any]:
     """Tables with one copy each, made today, unless they come as copies."""
+    if not (bills and isinstance(bills[0], tuple)):
+        bills, calls = [FIRST_BILL, *bills], [FIRST_CALL, *calls]
     given = {CLIENTS: clients, BILLS: bills, DETAILS: details, CALLS: calls}
     return {
         table: rows if rows and isinstance(rows[0], tuple) else [(TODAY, list(rows))]
         for table, rows in given.items()
     }
+
+
+def with_column(given: Asked, table: str, frame: pl.DataFrame) -> Asked:
+    """The same with a first column, a number, that the firm does not have."""
+    old = given.tables[table]
+    made = held(table, old.name, {frame.columns[0]: "number", **old.types}, [(TODAY, frame)])
+    return replace(given, tables={**given.tables, table: made})
 
 
 def facts(tables: dict[str, Any], *days: date, **changed: Any) -> dict[str, list[Any]]:
@@ -51,9 +68,9 @@ def test_facts_say_since_when_they_are_known() -> None:
     details = [(JUNE, [{"ref": "DEMO-001", "tier": "Gold", "sites": 1, "debit": True}])]
     ready = gather(asked(TODAY, firm([(MARCH, [client(1)]), (TODAY, [client(1)])], details=details)))
     known = {fact.key: fact.known_from for fact in ready.facts}
-    assert known["column:fee"] == known["renewal"] == known["ratio:fee/staff"] == MARCH
+    assert known["column:fee"] == known["renewal"] == known["ratio:fee/staff"] == known["tenure"] == MARCH
     assert known[f"{DETAILS}:lookup:tier"] == JUNE
-    assert known["tenure"] is known[f"{BILLS}:count:90"] is None
+    assert known[f"{BILLS}:count:90"] is None
 
 
 def test_a_column_that_came_later_is_unknown_before() -> None:
@@ -83,6 +100,11 @@ def test_repeats_leave_the_most_complete_row() -> None:
     assert facts(firm(twice), recipe=without)["column:fee"] == [3, 100]
 
 
+def test_who_came_back_has_the_row_of_the_latest_start() -> None:
+    twice = [client(1, since=JUNE, sector=None, fee=2), client(1, since=MARCH, fee=1)]
+    assert facts(firm(twice))["column:fee"] == [2]
+
+
 def test_spellings_are_put_right_in_every_copy() -> None:
     copies = [(MARCH, [client(1, sector="tech")]), (JUNE, [client(1, sector="Law")])]
     assert facts(firm(copies), JUNE, TODAY)["column:sector"] == ["Technology", "Law"]
@@ -110,8 +132,10 @@ def test_a_bill_that_is_still_open_is_late_up_to_the_day() -> None:
         bill(1, due, paid=None),
         bill(1, due, paid=due + timedelta(days=10)),
         bill(1, due, paid=due - timedelta(days=5)),
-        # Nobody can be late for what has no day to pay by
+        # Nobody can be late for what has no day to pay by, or for what is not due yet
         bill(1, due, due=None, paid=None),
+        bill(1, due, due=TODAY + timedelta(days=5), paid=None),
+        bill(1, due, due=TODAY, paid=due),
     ]
     assert facts(firm([client(1)], rows))[f"{BILLS}:late:paid:180"] == [pytest.approx((30 + 10 + 0) / 3)]
 
@@ -185,8 +209,9 @@ def test_two_steps_that_work_out_the_same_are_refused() -> None:
 def test_labels_are_never_the_same_twice() -> None:
     both = [*STEPS, {"kind": "lookup", "table": DETAILS, "column": "staff"}]
     ready = asked(TODAY, firm([client(1)]), recipe=recipe(both))
-    ready.tables[DETAILS].types["staff"] = "number"  # type: ignore[index]
-    labels = [fact.label for fact in gather(ready).facts]
+    (frame,) = ready.tables[DETAILS].copies.frames  # type: ignore[attr-defined]
+    more = with_column(ready, DETAILS, frame.insert_column(0, pl.Series("staff", [], pl.Float64)))
+    labels = [fact.label for fact in gather(more).facts]
     assert {"Staff", "Staff (details)"} <= set(labels)
     assert len(labels) == len(set(labels))
 
@@ -200,6 +225,91 @@ def test_who_is_active_today() -> None:
         client(5, since=None),
     ]
     assert everyone(gather(asked(TODAY, firm(clients))))[RECORD].to_list() == ["R1", "R3", "R5"]
+
+
+# What a table can speak for
+
+
+def weekly(first: date, last: date, i: int = 1) -> list[Row]:
+    return [bill(i, first + timedelta(days=n)) for n in range(0, (last - first).days + 1, 7)]
+
+
+def test_before_a_table_began_its_rows_are_not_none() -> None:
+    ready = gather(asked(TODAY, {**firm([client(1), client(2)]), BILLS: [(TODAY, weekly(JUNE, TODAY))]}))
+    known = {fact.key: fact.known_from for fact in ready.facts}
+    count, trend, since = (f"{BILLS}:{kind}" for kind in ("count:90", "trend:90", "since"))
+    assert known[count] == JUNE + timedelta(days=90)
+    assert known[trend] == JUNE + timedelta(days=180)
+    days = [known[count] - timedelta(days=1), known[count], known[trend] - timedelta(days=1), known[trend]]
+    made = prepare(ready, pl.DataFrame({RECORD: "R2", AS_OF: days})).rows
+    assert made[count].to_list() == [None, 0, 0, 0]
+    assert made[trend].to_list() == [None, None, None, 0]
+    assert made[since].to_list() == [None] * 4
+
+
+def test_the_day_that_means_no_day_is_not_where_a_table_began() -> None:
+    rows = [bill(1, date(1970, 1, 1)), bill(1, date(1900, 1, 1)), *weekly(JUNE, TODAY)]
+    ready = gather(asked(TODAY, {**firm([client(1)]), BILLS: [(TODAY, rows)]}))
+    assert ready.joined[BILLS].span.first == (JUNE - date(1970, 1, 1)).days  # type: ignore[union-attr]
+
+
+def test_a_table_that_stopped_does_not_make_everybody_quiet() -> None:
+    rows = [*weekly(MARCH, date(2026, 8, 30)), *weekly(MARCH, date(2026, 5, 31), 2)]
+    tables = {**firm([client(1), client(2)]), BILLS: [(TODAY, rows)]}
+    # As it was the day after the last row
+    assert facts(tables)[f"{BILLS}:since"] == [1, 92]
+    ready = gather(asked(TODAY, tables))
+    assert last_days(ready)[BILLS] == date(2026, 8, 31)
+    # And nothing is learned from the time after it
+    assert history(ready, 30).rows[AS_OF].max() == date(2026, 8, 1)
+
+
+def test_an_old_copy_speaks_for_the_day_it_was_made() -> None:
+    copied = TODAY - timedelta(days=40)
+    rows = [FIRST_BILL, bill(1, copied - timedelta(days=2)), bill(1, copied - timedelta(days=80))]
+    made = facts({**firm([client(1)]), BILLS: [(copied, rows)]})
+    assert (made[f"{BILLS}:since"], made[f"{BILLS}:count:90"]) == ([2], [2])
+
+
+def test_an_average_that_is_filled_in_later_was_not_known_before() -> None:
+    """Such as the hours of a ticket, which are there once it is closed."""
+    days = [TODAY - timedelta(days=n) for n in range(1, 200)]
+    late = [bill(1, day, amount=None if (TODAY - day).days < 30 else 5) for day in days]
+    never = [bill(1, day, amount=None if n % 2 else 5) for n, day in enumerate(days)]
+    for rows, known in ((late, TODAY), (never, None)):
+        ready = gather(asked(TODAY, {**firm([client(1)]), BILLS: [(TODAY, rows)]}))
+        (fact,) = (f for f in ready.facts if f.key == f"{BILLS}:mean:amount:90")
+        assert fact.known_from == known
+
+
+def test_the_main_table_cannot_join_itself() -> None:
+    again = data_map(joins=[join(CLIENTS, "ref", "ref", "since")])
+    with pytest.raises(CannotDoError, match="joined to itself"):
+        facts(firm([client(1)]), map=again, recipe=recipe([{"kind": "join", "table": CLIENTS}]))
+
+
+def test_an_id_that_is_far_too_long_is_refused_without_saying_it() -> None:
+    with pytest.raises(CannotDoError, match="longer than 200") as caught:
+        facts(firm([{**client(1), "id": "R" * 201}]), links={})
+    assert "RRR" not in str(caught.value)
+
+
+def test_a_newest_copy_without_a_column_is_refused() -> None:
+    ready = asked(TODAY, firm([client(1)]))
+    ready.tables[CLIENTS].copies.frames[0].drop_in_place("staff")  # type: ignore[attr-defined]
+    with pytest.raises(CannotDoError, match="not what it should be"):
+        gather(ready)
+
+
+@pytest.mark.parametrize("name", ["*", "^fee$", "^.*$"])
+def test_a_column_may_be_called_anything(name: str) -> None:
+    """Some names are patterns to the library that reads the tables."""
+    given = asked(TODAY, firm([client(1)]))
+    (frame,) = given.tables[CLIENTS].copies.frames  # type: ignore[attr-defined]
+    more = with_column(given, CLIENTS, frame.insert_column(0, pl.Series(name, [7.0])))
+    uses = [*data_map().columns, {"name": name, "use": "use"}]
+    ready = gather(replace(more, map=data_map(columns=uses)))
+    assert prepare(ready, everyone(ready)).rows[f"column:{name}"].to_list() == [7]
 
 
 # History (FR-62)
@@ -225,6 +335,15 @@ def test_days_to_learn_from() -> None:
     assert of["R3"][AS_OF].to_list() == [date(2026, 9, 1)]
 
 
+def test_without_a_start_a_record_began_with_its_first_row() -> None:
+    clients = [client(1, since=None), client(2, since=None), client(3)]
+    rows = [bill(i, day) for i in (1, 3) for day in (date(2026, 7, 2), date(2026, 10, 1))]
+    past = history(gather(asked(TODAY, firm(clients, rows))), 90)
+    days = dict(past.rows.group_by(RECORD).agg(pl.col(AS_OF).min()).iter_rows())
+    # Nothing at all is known of the second
+    assert days == {"R1": date(2026, 8, 1), "R2": date(2024, 10, 1), "R3": date(2024, 10, 1)}
+
+
 def test_the_edge_of_the_window_after_a_day() -> None:
     clients = [
         client(1, left=date(2026, 9, 29)),
@@ -241,7 +360,7 @@ def test_the_edge_of_the_window_after_a_day() -> None:
 
 def test_no_day_is_later_than_the_copy_of_any_table_it_uses() -> None:
     """Its rows would seem to have stopped."""
-    old = [(date(2026, 5, 20), [bill(1, MARCH)])]
+    old = [(date(2026, 5, 20), [FIRST_BILL, bill(1, MARCH)])]
     past = history(gather(asked(TODAY, firm([client(1)], old))), 30)
     assert past.rows[AS_OF].max() == date(2026, 5, 1)
 
@@ -270,3 +389,5 @@ def test_yes_or_no_without_a_day_is_not_dated() -> None:
     past = history(gather(asked(TODAY, firm(clients), map=data_map(outcome=outcome, columns=columns))), 30)
     assert past.rows.select(RECORD, AS_OF, OUTCOME).rows() == [("R1", TODAY, True)]
     assert not past.dated
+    # Rows from after the outcome cannot be told from the others, so tables with dates say nothing
+    assert not [f.key for f in past.facts if f.key.startswith((BILLS, CALLS))]

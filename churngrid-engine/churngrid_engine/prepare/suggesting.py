@@ -13,6 +13,8 @@ from .steps.spellings import merged
 
 # The most details taken from one table without dates, and the most averages from one with
 DETAILS = 8
+# As in the contract
+MOST = 300
 AVERAGES = 2
 _AFTERWARDS = re.compile(r"reason|leaving|exit|cancel|churn|closed|^status$|stage", re.IGNORECASE)
 _AN_ID = re.compile(r"(^|_)id$|[a-z]Id$", re.IGNORECASE)
@@ -21,7 +23,7 @@ _AN_ID = re.compile(r"(^|_)id$|[a-z]Id$", re.IGNORECASE)
 def suggest(asked: Asked) -> Recipe:
     """Everything that can be worked out from the map. What sends something outside starts switched off."""
     steps = [{"id": f"s{i}", "on": True, **step} for i, step in enumerate(_steps(Seen(asked)), 1)]
-    return Recipe.model_validate({"steps": steps})
+    return Recipe.model_validate({"steps": steps[:MOST]})
 
 
 def describe(asked: Asked) -> list[dict[str, Any]]:
@@ -74,7 +76,7 @@ def _steps(seen: Seen) -> Iterator[dict[str, Any]]:
         yield {"kind": "ratio", "over": map_.money, "under": size}
     for join in joins:
         # Until a name is approved, nothing would come of it
-        if join.by == "id" or seen.matches[join.table][1].approved:
+        if seen.asked.usable(join) and (join.by == "id" or seen.matches[join.table][1].approved):
             yield from _dated(seen, join) if join.date else _details(seen, join)
     if company := _first(main.types, None, r"company_n|companies_house|crn|registration"):
         yield {"kind": "companies", "column": company, "on": False}
@@ -107,8 +109,6 @@ def _dated(seen: Seen, join: Join) -> Iterator[dict[str, Any]]:
 
 
 def _details(seen: Seen, join: Join) -> Iterator[dict[str, Any]]:
-    if not join.single:
-        return
     table = join.table
     found = [
         c

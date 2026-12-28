@@ -55,11 +55,13 @@ def test_tidying_twice_changes_nothing_more(text: str) -> None:
     assert tidy_id(once) == once
 
 
-def ids(main: list[tuple[str | None, str | None]], values: list[str | None], tidy: bool = True) -> Match:
+type Ids = list[tuple[str | None, str | None]]
+
+
+def ids(main: Ids, values: list[str | None], tidy: bool = True, older: Ids | None = None) -> Match:
     schema = {RECORD: pl.String(), VALUE: pl.String()}
-    return match_ids(
-        pl.DataFrame(main, schema=schema, orient="row"), pl.Series(values, dtype=pl.String), tidy
-    )
+    copies = [pl.DataFrame(rows, schema=schema, orient="row") for rows in (older or [], main)]
+    return match_ids(copies, pl.Series(values, dtype=pl.String), tidy)
 
 
 def to(match: Match) -> dict[str, str | None]:
@@ -92,6 +94,30 @@ def test_a_record_that_is_there_twice_with_one_id_is_one_record() -> None:
 
 def test_without_the_step_ids_match_only_as_written() -> None:
     assert to(ids([("R1", "A-1")], ["A-1", "a1"], tidy=False)) == {"A-1": "R1", "a1": None}
+
+
+@pytest.mark.parametrize("text", ["N/A", "none", "-", "Unknown", "?", "TBC"])
+def test_what_is_written_where_there_is_no_id_is_no_id(text: str) -> None:
+    """One client without an ID would have the rows of everybody without one."""
+    match = ids([("R1", text), ("R2", "A1")], [text, "A1"])
+    assert to(match) == {text: None, "A1": "R2"}
+    assert match.known.to_list() == ["R2"]
+
+
+def test_an_id_that_was_given_up_does_not_pass_to_one_that_looks_like_it() -> None:
+    older: Ids = [("R1", "A-1")]
+    match = ids([("R1", "Z9"), ("R2", "A1")], ["A-1", "A1", "Z9"], older=older)
+    assert to(match) == {"A-1": "R1", "A1": "R2", "Z9": "R1"}
+    # The newest copy says whose it is
+    assert to(ids([("R2", "A-1")], ["A-1"], older=older)) == {"A-1": "R2"}
+    # Another one that is alike keeps both as written, even when its owner is gone
+    assert to(ids([("R2", "A1")], ["a 1"], older=older)) == {"a 1": None}
+
+
+def test_a_name_that_was_linked_to_two_records_belongs_to_neither() -> None:
+    links = [Link.model_validate({"name": n, "record": r}) for n, r in (("Rowan", "R1"), ("Rowan ", "R2"))]
+    match = match_names(pl.Series(["R1", "R2"]), pl.Series(["Rowan"]), links)
+    assert (to(match), len(match.known)) == ({"Rowan": None}, 0)
 
 
 def test_a_name_matches_only_as_a_person_approved_it() -> None:

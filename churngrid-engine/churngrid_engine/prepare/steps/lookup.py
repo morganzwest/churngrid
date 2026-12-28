@@ -35,7 +35,7 @@ class Lookup(StepKind):
 
     def why(self, step, seen):
         return (
-            f"From {seen.asked.table(step.table).name.lower()}, which has no dates. What the first copy "
+            f"From {seen.asked.name(step.table).lower()}, which has no dates. What the first copy "
             "holds stands in for the days before it, so it is marked “past values not known”.",
             None,
         )

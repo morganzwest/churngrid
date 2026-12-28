@@ -9,7 +9,8 @@ def label(name: str) -> str:
     """monthly_fee and monthlyFee both read as Monthly fee."""
     spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", name)
     plain = re.sub(r"[_-]+", " ", spaced).strip().lower()
-    return plain[:1].upper() + plain[1:]
+    # A name of nothing but signs stays as it is
+    return plain[:1].upper() + plain[1:] or name
 
 
 def one_of(name: str) -> str:

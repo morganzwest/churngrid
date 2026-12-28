@@ -25,5 +25,5 @@ class Mean(StepKind):
         return f"Average {label(step.column).lower()}"
 
     def why(self, step, seen):
-        table = seen.asked.table(step.table).name.lower()
+        table = seen.asked.name(step.table).lower()
         return f"Average over the last {step.days} days of {table}.", None

@@ -12,7 +12,7 @@ class Trend(StepKind):
         return at.count(step.table, step.days) - at.count(step.table, step.days, skip=step.days)
 
     def title(self, step, asked):
-        return f"Change in {asked.table(step.table).name.lower()}"
+        return f"Change in {asked.name(step.table).lower()}"
 
     def why(self, step, seen):
         return f"The last {step.days} days compared with the {step.days} days before.", None

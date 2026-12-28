@@ -7,7 +7,7 @@ class Joining(StepKind):
     """The rows find their record in `matching`. Here is what came of it."""
 
     def title(self, step, asked):
-        return f"Join {asked.table(step.table).name}"
+        return f"Join {asked.name(step.table)}"
 
     def why(self, step, seen):
         if step.table not in seen.matches:
@@ -23,7 +23,9 @@ class Joining(StepKind):
             )
         to = "" if join.main == seen.asked.map.id else f" to {join.main}"
         share = round(100 * found.matched / found.rows) if found.rows else 0
-        if join.date:
+        if join.date and not seen.asked.usable(join):
+            use = "The outcome has no day, so nobody can say which rows came before it. Shown but not used."
+        elif join.date:
             use = "Only rows dated before each reference date are counted."
         elif join.single:
             use = "It has no dates, so past values are not known."

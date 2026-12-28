@@ -46,24 +46,42 @@ class At:
     def joined(self, table: str) -> Joined:
         return self._ready.joined[table]
 
+    def until(self, table: str) -> Days:
+        """Each reference date, or the last day that the table can speak for. "None since then" would be a
+        guess, and a wrong one for everybody at once."""
+        span = self.joined(table).span
+        assert span is not None  # noqa: S101
+        return np.minimum(self.day, np.where(self._now, span.until, span.taken))
+
     def before(self, table: str, days: int, skip: int = 0) -> Places:
         """Rows dated in the `days` before each reference date, or before the day `skip` days earlier. Never
         on it."""
-        end = self.day - skip
+        end = self.until(table) - skip
         return windows.between(self.joined(table).keys, self.record, end - days, end)
 
     def count(self, table: str, days: int, skip: int = 0) -> np.ndarray:
-        """Not matched is not the same as none (FR-118)."""
+        """Not matched is not the same as none (FR-118), and neither is a time before the table began."""
         first, end = self.before(table, days, skip)
-        return np.where(self.joined(table).known[self.record], (end - first).astype(np.float64), np.nan)
+        joined = self.joined(table)
+        assert joined.span is not None  # noqa: S101
+        there = joined.known[self.record] & (self.until(table) - skip - days >= joined.span.first)
+        return np.where(there, (end - first).astype(np.float64), np.nan)
 
     def looked_up(self, table: str, name: str) -> pl.Series:
         """A column of a table without dates, as the newest copy made before each day had it."""
+        place, there = self._detail(table)
+        rows = self.joined(table).rows
+        return rows[name].gather(pl.Series(np.where(there, place, 0)).set(pl.Series(~there), None))
+
+    def covered(self, table: str) -> np.ndarray:
+        """Whether the table without dates has a row for the record, in the copy used for that day."""
+        return self._detail(table)[1]
+
+    def _detail(self, table: str) -> tuple[np.ndarray, np.ndarray]:
         joined = self.joined(table)
         assert joined.taken is not None  # noqa: S101
         copy = np.searchsorted(joined.taken, self.day) - 1
         copy = np.where(self._now, len(joined.taken) - 1, np.maximum(copy, 0))
         wanted = copy * len(self._ready.main.records) + self.record
         place = np.searchsorted(joined.keys, wanted)
-        there = np.append(joined.keys, -1)[place] == wanted
-        return joined.rows[name].gather(pl.Series(np.where(there, place, 0)).set(pl.Series(~there), None))
+        return place, np.append(joined.keys, -1)[place] == wanted

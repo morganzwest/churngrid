@@ -11,7 +11,7 @@ from churngrid_contract.models import Join
 from churngrid_engine.facts import RECORD
 
 from .matching import VALUE, Match
-from .records import Asked
+from .records import Asked, refuse_long
 from .tables import Kind, Want, called
 
 ROWS = "rows"
@@ -63,8 +63,7 @@ class Seen:
                 if kind not in skip:
                     made: Kind = "day" if kind == "date" else self.asked.kind(table, column)
                     wants.append((made, column))
-            for column in [map_.id, *(j.main for j in map_.joins)] if join is None else [join.column]:
-                wants.append(("text", column))
+            wants.append(("text", map_.id if join is None else join.column))
             self._frames[table] = self.asked.table(table).newest(wants)
         return self._frames[table]
 
@@ -109,29 +108,49 @@ class Seen:
     @cached_property
     def repeats(self) -> pl.DataFrame:
         ids = self._frame(self.asked.map.main)[called("text", self.asked.map.id)].drop_nulls()
+        refuse_long(self.asked, ids)
         counted = ids.alias(RECORD).value_counts(name=ROWS).filter(pl.col(ROWS) > 1)
         return counted.sort([ROWS, RECORD], descending=[True, False])
 
     @cached_property
+    def _ids(self) -> list[pl.DataFrame]:
+        """The IDs of each copy of the main table."""
+        map_ = self.asked.map
+        copies = self.asked.main.frames(
+            [("text", map_.id), *(("text", j.main) for j in map_.joins if j.on and j.by == "id")]
+        )
+        for copy in copies:
+            refuse_long(self.asked, copy[called("text", map_.id)])
+        return copies
+
+    @cached_property
     def matches(self) -> Mapping[str, tuple[Join, Found]]:
         """Every table that the map joins, whether or not the recipe uses it."""
-        main = self._frame(self.asked.map.main)
+        return self._matched(self.asked.has("tidy_ids"))
+
+    @cached_property
+    def tidied(self) -> Mapping[str, tuple[Join, Found]]:
+        """The same with tidied IDs, whether or not the recipe tidies them."""
+        return self.matches if self.asked.has("tidy_ids") else self._matched(True)
+
+    def _matched(self, tidy: bool) -> Mapping[str, tuple[Join, Found]]:
         out = {}
         for join in self.asked.map.joins:
             if not join.on:
                 continue
             values = self._frame(join.table)[called("text", join.column)]
-            match = self.asked.match(join, main, values, tidy=True)
+            match = self.asked.match(join, self._ids, values, tidy)
             counted = values.drop_nulls().alias(VALUE).value_counts(name=ROWS)
             out[join.table] = join, Found(match, match.values.join(counted, on=VALUE), len(values))
         return out
 
     def tidied_ids(self) -> list[dict[str, Any]]:
         """IDs that find their record only once tidied: as they arrived, and as the main table writes them."""
-        main = self._frame(self.asked.map.main)
         out = []
-        for join, found in self.matches.values():
-            own = main.select(
+        for join, found in self.tidied.values():
+            if join.by != "id":
+                continue
+            own = self._ids[-1].select(
                 pl.col(called("text", self.asked.map.id)).alias(RECORD),
                 pl.col(called("text", join.main)).str.head(200).alias("becomes"),
             )

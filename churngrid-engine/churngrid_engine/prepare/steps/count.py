@@ -13,7 +13,7 @@ class Count(StepKind):
         return at.count(step.table, step.days)
 
     def title(self, step, asked):
-        return f"{asked.table(step.table).name} in the last {step.days} days"
+        return f"{asked.name(step.table)} in the last {step.days} days"
 
     def why(self, step, seen):
         return f"How many rows are dated in the {step.days} days before the reference date.", None

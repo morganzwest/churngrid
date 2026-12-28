@@ -4,6 +4,7 @@ leaving it out puts it right."""
 import random
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -20,7 +21,7 @@ TODAY = date(2026, 12, 1)
 LONG_AGO = date(2020, 1, 1)
 
 
-def client(i: int, left: bool, **more: Any) -> Row:
+def client(i: int, gone: bool, **more: Any) -> Row:
     chance = random.Random(i)  # noqa: S311
     return {
         "id": f"R{i:04}",
@@ -33,7 +34,7 @@ def client(i: int, left: bool, **more: Any) -> Row:
         "fee": chance.randint(100, 900),
         "renews": chance.choice([True, False]),
         "reason": None,
-        "left": date(2026, 2, 1) + timedelta(days=chance.randint(0, 200)) if left else None,
+        "left": date(2026, 2, 1) + timedelta(days=chance.randint(0, 200)) if gone else None,
         **more,
     }
 
@@ -79,6 +80,7 @@ def test_the_same_as_the_prototype(case: dict[str, Any]) -> None:
         assert found[code]["found"] == int(re.sub(r"\D.*", "", wanted[code]["title"]))
     assert f"{100 * found['balance']['share']:.1f}%" in wanted["balance"]["title"]
     assert "no_leak" in found
+    assert ("others" in found) == ("others" in wanted)
 
 
 @pytest.mark.parametrize(
@@ -97,6 +99,34 @@ def test_the_limits(size: int, left: int, records: str, outcomes: str) -> None:
     assert (found["outcomes"]["level"], found["outcomes"]["found"]) == (outcomes, left)
     assert found["outcomes"]["needed"] == (30 if left < 30 else 100)
     assert stops(list(found.values())) == ("stop" in (records, outcomes))
+
+
+def test_somebody_has_to_have_stayed() -> None:
+    line = lines(firm(200, 171))["others"]
+    assert line == {"code": "others", "level": "stop", "found": 29, "needed": 30}
+    assert "others" not in lines(firm(200, 170))
+
+
+def test_records_that_were_left_out_are_said() -> None:
+    outcome = {"kind": "yes_no", "column": "renews", "at": "left"}
+    found = lines(firm(map=used(renews="role", outcome=outcome)))
+    assert found["no_day"] == {"code": "no_day", "level": "warn", "found": 80}
+
+
+def test_records_that_the_newest_copy_lacks_are_said() -> None:
+    """Whoever was removed on leaving is not there to learn from."""
+    given = firm()
+    rows = [client(i, i < 120) for i in range(200)]
+    older = asked(TODAY, {CLIENTS: [(date(2026, 6, 1), rows), (TODAY, rows[:190])]})
+    tables = {**given.tables, CLIENTS: older.tables[CLIENTS]}
+    assert lines(replace(given, tables=tables))["gone"] == {"code": "gone", "level": "warn", "found": 10}
+
+
+def test_a_table_that_stopped_is_said() -> None:
+    days = [date(2026, 1, 1) + timedelta(days=7 * n) for n in range(20)]
+    line = lines(firm(tables={BILLS: [{"ref": "DEMO-0150", "sent": day} for day in days]}))["stopped"]
+    assert (line["label"], line["last"], line["level"]) == ("Bills", "2026-05-14", "warn")
+    assert line["leave_out"] == {"kind": "table", "id": BILLS}
 
 
 def test_mostly_yes_is_a_warning_and_no_stop() -> None:
@@ -204,12 +234,18 @@ def test_a_detail_that_only_former_clients_have() -> None:
 
 def test_a_fair_difference_is_no_leak() -> None:
     """Something may well be more frequent among those who left. That is what there is to learn."""
-    rows = [detail(i) for i in range(200) if i >= 120 or i % 10 < 6]
+    rows = [detail(i) for i in range(200) if i >= 120 or i % 10 < 8]
 
     def fee(i: int, gone: bool) -> Row:
         return {"fee": client(i, gone)["fee"] + (0 if gone else 200)}
 
     assert "no_leak" in lines(firm(each=fee, tables={DETAILS: rows}))
+
+
+def test_a_larger_difference_is_a_warning() -> None:
+    rows = [detail(i) for i in range(200) if i >= 120 or i % 10 < 6]
+    line = leaked(firm(tables={DETAILS: rows}))
+    assert (line["code"], line["level"], line["yes"], line["rest"]) == ("leak_covers", "warn", 0.6, 1)
 
 
 def bills(i: int) -> list[Row]:
@@ -227,6 +263,7 @@ def test_a_table_that_lost_the_rows_of_those_who_left() -> None:
 
 def test_rows_that_mostly_those_who_left_have_may_be_the_reason() -> None:
     complaints = [{"ref": f"DEMO-{i:04}", "sent": date(2025, 1 + i % 12, 1)} for i in range(100)]
+    complaints += [{"ref": "GONE", "sent": date(2026, 1 + i, 1)} for i in range(12)]
     assert "no_leak" in lines(firm(tables={BILLS: complaints}))
 
 
@@ -237,6 +274,82 @@ def test_a_term_that_is_emptied_when_a_client_leaves() -> None:
         "Months to renewal",
         "step",
     )
+
+
+def starts(i: int, gone: bool) -> Row:
+    return {"since": date(2018, 1, 1) + timedelta(days=(i * 37) % 2600)}
+
+
+def test_leaving_when_the_contract_ends_is_no_leak() -> None:
+    """Everybody who leaves does so on the day of the renewal. That is what there is to learn."""
+
+    def ends(i: int, gone: bool) -> Row:
+        since = starts(i, gone)["since"].replace(day=1)
+        month = since.replace(year=2026) if since.month < 9 else since.replace(year=2025)
+        return {"since": since, "left": month if gone else None}
+
+    assert "no_leak" in lines(firm(each=ends), 30)
+
+
+def test_a_start_that_is_emptied_when_a_client_leaves() -> None:
+    line = leaked(firm(each=lambda i, gone: {"since": None} if gone else starts(i, gone)))
+    assert (line["code"], line["level"]) == ("leak_alone", "stop")
+
+
+def test_a_number_that_means_closed() -> None:
+    """In between the others it is neither the highest nor the lowest."""
+    line = leaked(firm(each=lambda i, gone: {"staff": 3 if gone else [1, 2, 4, 5][i % 4]}))
+    assert (line["code"], line["leave_out"]["id"]) == ("leak_alone", "staff")
+
+
+def test_a_long_list_of_rare_values_is_no_leak() -> None:
+    """Few leave, so most towns have nobody who left, and that says nothing about the town."""
+    towns = np.random.default_rng(1).integers(0, 100, 1500)
+    given = firm(1500, 40, each=lambda i, gone: {"sector": f"Town {towns[i]}", **starts(i, gone)})
+    assert "no_leak" in lines(given)
+
+
+def test_copies_from_before_the_outcome_put_it_right() -> None:
+    """The fee is set to zero on leaving. Whoever left after the first copy has the fee of the time in it."""
+
+    def at(day: date) -> list[Row]:
+        rows = [client(i, i < 120) for i in range(200)]
+        for row in rows:
+            if row["left"] and row["left"] <= day:
+                row["fee"] = 0
+            elif row["left"]:
+                row["left"] = None
+        return rows
+
+    def level(first: date) -> str:
+        days = [first + timedelta(days=30 * n) for n in range(40)]
+        copies = [(day, at(day)) for day in days if day < TODAY] + [(TODAY, at(TODAY))]
+        given = firm()
+        made = asked(TODAY, {CLIENTS: copies}).tables[CLIENTS]
+        found = lines(replace(given, tables={**given.tables, CLIENTS: made}))
+        return next((line["level"] for code, line in found.items() if code == "leak_alone"), "ok")
+
+    assert [level(day) for day in (TODAY, date(2026, 7, 10), date(2024, 8, 1))] == ["stop", "warn", "ok"]
+
+
+def test_a_table_that_began_late_lost_nobody() -> None:
+    """Most of those who left were gone before it began."""
+    tables = {BILLS: [row for i in range(120, 200) for row in bills(i) if row["sent"] >= date(2026, 5, 1)]}
+    given = firm(
+        each=lambda i, gone: {"left": date(2025, 12, 1) + timedelta(days=i)} if gone else {}, tables=tables
+    )
+    assert "leak_covers" not in lines(given)
+
+
+def test_a_young_table_is_no_leak() -> None:
+    """In its first months the counts are unknown for everybody, and most of the time nobody left yet."""
+    chance = np.random.default_rng(3)
+    days = [TODAY - timedelta(days=n) for n in range(270)]
+    rows = [
+        {"ref": f"DEMO-{i:04}", "sent": day} for i in range(200) for day in days if chance.random() < 0.05
+    ]
+    given = firm(tables={BILLS: rows}, each=lambda i, gone: {**starts(i, gone), "reason": None})
+    assert "no_leak" in lines(given)
 
 
 def test_ranking() -> None:

@@ -11,7 +11,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from churngrid_engine.facts import AS_OF, RECORD
-from churngrid_engine.prepare import everyone, facts_of_one, gather, prepare
+from churngrid_engine.prepare import everyone, facts_of_one, gather, last_days, prepare
 from churngrid_engine.prepare.steps import STEPS as KINDS
 
 DAY = date(2026, 6, 10)
@@ -148,7 +148,9 @@ def test_one_record_alone_is_the_same_as_among_others(data: st.DataObject) -> No
             DETAILS: [r for r in tables[DETAILS][-1][1] if r["ref"] == one["ref"]],
             CALLS: [r for r in tables[CALLS][-1][1] if r["firm"] == one["name"]],
         }
-        made, _ = facts_of_one(data_map(), recipe(), shapes(ready), alone(one, own), TODAY)
+        until = {table: day for table, day in last_days(ready).items()}
+        given = alone(one, own, stored=True, until=until)
+        made, _ = facts_of_one(data_map(), recipe(), shapes(ready), given, TODAY, ready.facts)
         wanted = together.filter(pl.col(RECORD) == one["id"])
         assert not wanted.height or made.rows.row(0) == wanted.row(0)
 
@@ -205,10 +207,20 @@ A_CALL = {"firm": "Firm 1", "on": OLD, "minutes": 4.0}
 def test_what_came_before_does_change_each_fact(key: str, table: str, changed: Row) -> None:
     """Without this, a step that always said the same would keep the promise above."""
     before = {CLIENTS: FIRST, BILLS: A_BILL, DETAILS: DETAIL, CALLS: A_CALL}
+    long_ago = {BILLS: {**A_BILL, "ref": "GONE", "sent": date(2015, 1, 1)}}
+    long_ago[CALLS] = {**A_CALL, "firm": "Gone", "on": date(2015, 1, 1)}
     refs = pl.DataFrame({RECORD: ["R1"], AS_OF: [DAY]})
 
     def fact(rows: dict[str, Row]) -> object:
-        made = prepare(gather(asked(TODAY, {t: [(OLD, [row])] for t, row in rows.items()})), refs)
+        made = prepare(
+            gather(
+                asked(
+                    TODAY,
+                    {t: [(DAY, [row, *([long_ago[t]] if t in long_ago else [])])] for t, row in rows.items()},
+                )
+            ),
+            refs,
+        )
         assert [f.key for f in made.facts].count(key) == 1
         return made.rows[key][0]
 

@@ -10,7 +10,7 @@ class TidyIds(StepKind):
         return "Tidy IDs before matching"
 
     def why(self, step, seen):
-        found = [one for join, one in seen.matches.values() if join.by == "id"]
+        found = [one for join, one in seen.tidied.values() if join.by == "id"]
         rows = sum(one.tidied for one in found)
         clashing = sum(one.match.clashing for one in found)
         said = (

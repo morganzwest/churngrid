@@ -24,15 +24,17 @@ CLIENT: Row = {
 TABLES = shapes(gather(asked(TODAY, {t: [(TODAY, [])] for t in (CLIENTS, BILLS, DETAILS, CALLS)})))
 
 
-def send(record: Row, related: Any = None, **more: Any) -> tuple[dict[str, Any], list[str]]:
+def send(
+    record: Row, related: Any = None, learned: Any = (), **more: Any
+) -> tuple[dict[str, Any], list[str]]:
     one = alone({**CLIENT, **record}, related or {}, **more)
-    facts, warnings = facts_of_one(data_map(), recipe(), TABLES, one, TODAY)
+    facts, warnings = facts_of_one(data_map(), recipe(), TABLES, one, TODAY, learned)
     return facts.rows.row(0, named=True), [warning.message for warning in warnings]
 
 
 def refused(one: OneRecord) -> list[tuple[str, str]]:
     with pytest.raises(RecordRefusedError) as caught:
-        facts_of_one(data_map(), recipe(), TABLES, one, TODAY)
+        facts_of_one(data_map(), recipe(), TABLES, one, TODAY, ())
     return caught.value.errors
 
 
@@ -111,5 +113,77 @@ def test_numbers_that_are_text() -> None:
 def test_the_id_that_was_asked_about_counts() -> None:
     """The record may say another, or none."""
     one = alone(CLIENT, {}).model_copy(update={"record_id": "R7"})
-    facts, _ = facts_of_one(data_map(), recipe(), TABLES, one, TODAY)
+    facts, _ = facts_of_one(data_map(), recipe(), TABLES, one, TODAY, ())
     assert facts.rows["record_id"].to_list() == ["R7"]
+    assert refused(one.model_copy(update={"record_id": " "})) == [("id", "Enter an ID.")]
+
+
+def test_an_empty_text_is_a_blank_in_every_column() -> None:
+    facts, warnings = send({"sector": "", "staff": "", "since": "", "renews": ""})
+    assert {facts[f"column:{c}"] for c in ("sector", "staff", "renews")} == {None}
+    assert facts["tenure"] is facts["renewal"] is None
+    assert "Since is missing. The model treats it as unknown." in warnings
+
+
+@pytest.mark.parametrize(
+    "day", ["2025-3-14", "2025-03-14T10:00", "20250314", "14/03/2025", "2025-02-30", "0001-01-01"]
+)
+def test_a_day_is_written_in_one_way(day: str) -> None:
+    one = alone(CLIENT, {}).model_copy(update={"record": {"since": day}})
+    assert refused(one) == [("since", "Enter a date such as 2025-03-14.")]
+
+
+def test_one_table_may_come_in_parts() -> None:
+    rows = [{"table": BILLS, "rows": [{"sent": str(TODAY - timedelta(days=n))}]} for n in (1, 2)]
+    one = OneRecord.model_validate({"record_id": "R1", "record": {"ref": "DEMO-1"}, "related": rows})
+    facts, _ = facts_of_one(data_map(), recipe(), TABLES, one, TODAY, ())
+    assert facts.rows[f"{BILLS}:count:90"].to_list() == [2]
+
+
+def test_a_table_that_could_not_be_matched_is_unknown_even_with_rows() -> None:
+    facts, warnings = send({}, {CALLS: [{"on": TODAY - timedelta(days=1), "minutes": 3}]}, unmatched=[CALLS])
+    assert facts[f"{CALLS}:count:30"] is facts[f"{CALLS}:mean:minutes:90"] is None
+    assert [w for w in warnings if "calls" in w] == [
+        "Nobody has said which calls belong to this record, so facts about them are unknown."
+    ]
+
+
+def test_without_the_id_of_a_table_its_rows_are_unknown() -> None:
+    facts, warnings = send({"ref": None})
+    assert facts[f"{BILLS}:count:90"] is None
+    assert "Ref is missing, so facts about bills are unknown." in warnings
+
+
+def test_a_stored_record_is_scored_as_it_is() -> None:
+    odd = {"fee": -5, "since": TODAY + timedelta(days=9)}
+    assert {field for field, _ in refused(alone({**CLIENT, **odd}, {}))} == {"fee", "since"}
+    facts, _ = send(odd, stored=True)
+    assert facts["column:fee"] == -5
+
+
+def test_no_more_errors_than_anybody_reads() -> None:
+    rows = [{"amount": "a lot"}] * 80
+    one = OneRecord.model_validate(
+        {"record_id": "R1", "record": {}, "related": [{"table": BILLS, "rows": rows}]}
+    )
+    assert len(refused(one)) == 50
+
+
+def test_what_the_model_never_saw_known_stays_unknown() -> None:
+    """The table began too late for a model to have learned what "none in 90 days" means."""
+    ready = gather(
+        asked(
+            TODAY,
+            {
+                CLIENTS: [(TODAY, [CLIENT])],
+                DETAILS: [(TODAY, [])],
+                CALLS: [(TODAY, [])],
+                BILLS: [(TODAY, [{"ref": "X", "sent": TODAY - timedelta(days=50)}])],
+            },
+        )
+    )
+    rows = {BILLS: [{"sent": TODAY - timedelta(days=3)}]}
+    facts, _ = send({}, rows, learned=ready.facts)
+    assert (facts[f"{BILLS}:count:90"], facts[f"{BILLS}:since"]) == (None, 3)
+    facts, _ = send({}, rows)
+    assert facts[f"{BILLS}:count:90"] == 1
