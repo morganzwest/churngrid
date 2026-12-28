@@ -247,14 +247,19 @@ it('does not bring it back with the next copy', async () => {
   const { who } = made;
   const [source] = await inside((tx) => tx.select().from(sources).orderBy(sources.createdAt));
   const rows = clients({ count: COUNT }).map((row) => row.slice(0, -1));
-  const upload = await send(a.s, who, 'Clients.csv', csv(HEAD.slice(0, -1), rows), 2);
+  // Without somebody new it would be the same copy again
+  const [like] = rows;
+  if (!source || !like) throw new Error('Nothing to copy');
+  const file = csv(HEAD.slice(0, -1), [...rows, ['C-9999', 'Somebody New', ...like.slice(2)]]);
+  const upload = await send(a.s, who, 'Clients.csv', file, 2);
   await looked(a.s, who, upload);
-  await a.s.sources.replace(who, { id: source?.id ?? '', upload });
-  expect(await settled(a.s, who, source?.id ?? '')).toMatchObject({ status: 'ok' });
+  await a.s.sources.replace(who, { id: source.id, upload });
+  expect(await settled(a.s, who, source.id)).toMatchObject({ status: 'ok' });
   await a.scored(who);
   await a.s.t.asAdmin((admin) => admin`update churngrid.uploads set expires_at = now()`);
   const copies = await inside((tx) => tx.select().from(snapshots).orderBy(snapshots.takenAt));
-  expect(Object.values(copies.at(-1)?.tables ?? {}).map((t) => t.rows)).toContain(COUNT - 1);
+  // Everybody and somebody new, but not the one who was erased
+  expect(copies.filter((c) => c.sourceId === source.id).map((c) => c.rows)).toEqual([COUNT - 1, COUNT]);
   await a.s.store.removeUpload(who, upload);
   expect(await places(a.s, who, gone.words)).toEqual(['ledger_entries']);
 });
