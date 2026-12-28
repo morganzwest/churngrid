@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
-import { Inside } from '@churngrid/egress';
+import { Inside, Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { copied, Maps, matching } from '@churngrid/maps';
 import { Worker } from '@churngrid/queue';
@@ -19,24 +19,36 @@ import {
   startObjects,
   startPostgres,
   startReader,
+  startReceiver,
   THEIR_HOST,
 } from '@churngrid/testing';
 import { sampleDatabase } from '@churngrid/testing/sample-database';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
+import { sendDue, Webhooks } from '@churngrid/webhooks';
 import { serve } from '@hono/node-server';
 import { makeApi } from '../src/app.ts';
 import { customerPage, mailPage } from './pages.ts';
 
 const [address = '', port = '', mailPort = '', sample = ''] = process.argv.slice(2);
 const keys = makeTokenKeys();
-const [t, objects, reader, guard, theirs] = await Promise.all([
+/** Another system of the customer's, for webhooks to call. The guard here knows no other either. */
+const HOOKS = 'hooks.harbour.example';
+const [t, objects, reader, guard, theirs, receiver] = await Promise.all([
   startDatabase(),
   startObjects(),
   startReader(keys.publicKey),
   startGuard(keys.publicKey),
   startPostgres(),
+  startReceiver(HOOKS),
 ]);
+guard.names[HOOKS] = guard.names[THEIR_HOST] ?? [];
+guard.open(receiver.port, 8443);
+receiver.answer = async ({ path }) => {
+  if (!path.startsWith('/broken')) return 200;
+  await new Promise((done) => setTimeout(done, 1500));
+  return 500;
+};
 const firm = sample ? await sampleDatabase(theirs) : undefined;
 if (!firm) await fillTheirs(theirs);
 /** A made-up customer's database, to connect to. The guard here knows no other address. */
@@ -74,11 +86,19 @@ const parts = {
   reader: new Inside(reader.address),
   tokens: new TokenMaker(keys.privateKey),
 };
+const hooks = {
+  db: t.db,
+  vault,
+  outside: new Outside({ guard: guard.address, tokens: parts.tokens, ca: receiver.ca, wait: 3000 }),
+};
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
   handlers: { ...handlers(parts, copied), ...matching(parts) },
-  schedules: { 'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) } },
+  schedules: {
+    'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
+    'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
+  },
   pollMs: 100,
   againMs: 500,
   atOnce: 8,
@@ -92,6 +112,7 @@ const services = {
   uploads: new Uploads(parts),
   sources: new Sources(parts, copies),
   maps: new Maps(parts, copies),
+  webhooks: new Webhooks(hooks),
 };
 serve({
   fetch: makeApi({ ...services, address, log: say }).fetch,
@@ -106,6 +127,15 @@ createServer(async (request, response) => {
   const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
   const reads = request.headers.accept?.includes('text/html');
   const show = (page: string) => response.setHeader('content-type', 'text/html; charset=utf-8').end(page);
+  if (pathname === '/stop-webhook' && request.headers['x-churngrid-test']) {
+    // As after a day in which every call failed
+    const path = `%${searchParams.get('path')}`;
+    await t.asAdmin(
+      (sql) =>
+        sql`update churngrid.webhooks set failures = 10, paused_at = now(), paused_by = 'failures' where url like ${path}`,
+    );
+    return void response.end();
+  }
   if (pathname === '/customer') {
     // Something for a test to change over there, such as a new column
     let change = '';

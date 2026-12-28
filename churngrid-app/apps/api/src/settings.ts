@@ -20,6 +20,7 @@ import {
   Vault,
   VaultTransit,
 } from '@churngrid/vault';
+import { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
 
 const secret = z.string().min(1);
@@ -116,6 +117,8 @@ export function makeParts(s: Settings) {
   const db = connect(s.CHURNGRID_DATABASE_URL);
   const tokens = new TokenMaker(s.CHURNGRID_TOKEN_PRIVATE_KEY);
   const outside = new Outside({ guard: s.CHURNGRID_GUARD, tokens });
+  // Whoever takes a webhook has ten seconds to answer, and works afterwards
+  const hooksOutside = new Outside({ guard: s.CHURNGRID_GUARD, tokens, wait: 10_000 });
   // The installation's own key service is asked on nobody's behalf
   const provider = keyProvider(s, (request) => outside.send({ org: null, job: null }, request));
   const vault = new Vault(provider, s.CHURNGRID_EARLIER_KEY ? [local(s.CHURNGRID_EARLIER_KEY)] : []);
@@ -148,6 +151,8 @@ export function makeParts(s: Settings) {
     store,
     guard: s.CHURNGRID_GUARD,
     keys: new Keys(db),
+    webhooks: new Webhooks({ db, vault, outside: hooksOutside }),
+    hooksOutside,
     connections: new Connections({ db, store, vault }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),
     sources: new Sources({ db, store, vault }, copies),

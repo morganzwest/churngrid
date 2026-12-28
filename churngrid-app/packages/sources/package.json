@@ -16,6 +16,7 @@
     "@churngrid/storage": "workspace:*",
     "@churngrid/tokens": "workspace:*",
     "@churngrid/vault": "workspace:*",
+    "@churngrid/webhooks": "workspace:*",
     "hyparquet": "^1.35.3",
     "zod": "^4.6.7"
   },

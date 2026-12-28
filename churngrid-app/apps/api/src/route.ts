@@ -3,6 +3,7 @@ import type { Permission } from '@churngrid/contract';
 import type { Keys } from '@churngrid/keys';
 import type { Maps } from '@churngrid/maps';
 import type { Connections, Sources, Uploads } from '@churngrid/sources';
+import type { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
 
 /** What the routes are made of. */
@@ -13,6 +14,7 @@ export interface Services {
   maps: Maps;
   sources: Sources;
   uploads: Uploads;
+  webhooks: Webhooks;
 }
 
 export const text = z.string().max(400);

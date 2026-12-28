@@ -4,7 +4,7 @@ import { isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import type { PassageClaims } from '@churngrid/contract';
 import type { TokenMaker } from '@churngrid/tokens';
-import { type Refusal, TEXTS } from './guard.ts';
+import { LONGER_THAN_THE_GUARD, type Refusal, TEXTS } from './guard.ts';
 
 export type EgressProblem =
   Refusal | 'guard-unreachable' | 'address-not-valid' | 'redirect-refused' | 'answer-too-large' | 'certificate-refused';
@@ -55,7 +55,7 @@ export class Outside {
         method: 'CONNECT',
         path: `${isIP(host) === 6 ? `[${host}]` : host}:${port}`,
         headers: { 'proxy-authorization': `Bearer ${token}` },
-        timeout: this.#wait,
+        timeout: LONGER_THAN_THE_GUARD,
         agent: false,
       });
       asked.on('connect', (answer, socket) => {
@@ -134,7 +134,11 @@ export class Outside {
         });
       });
       asked.on('error', () => stop('connection-failed'));
-      asked.on('close', () => clearTimeout(timer));
+      asked.on('close', () => {
+        clearTimeout(timer);
+        // Some answers end without another word, such as 101 for a change of protocol. After any other this does nothing
+        stop('connection-failed');
+      });
       asked.end(r.body);
     });
   }

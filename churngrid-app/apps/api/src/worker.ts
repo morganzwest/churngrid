@@ -3,6 +3,7 @@ import { anchorAll } from '@churngrid/ledger';
 import { copied, matching } from '@churngrid/maps';
 import { Worker } from '@churngrid/queue';
 import { handlers, syncDue, tidy } from '@churngrid/sources';
+import { sendDue, tidy as tidyWebhooks } from '@churngrid/webhooks';
 import { makeParts, readSettings } from './settings.ts';
 
 const parts = makeParts(readSettings());
@@ -31,6 +32,11 @@ const worker = new Worker({
           },
         }
       : {}),
+    'send-webhooks': {
+      everySeconds: 2,
+      run: (signal) => sendDue({ db, vault, outside: parts.hooksOutside, log: say }, signal),
+    },
+    'tidy-webhooks': { everySeconds: 3600, run: () => tidyWebhooks(db) },
     'wrap-keys': { everySeconds: 3600, run: async () => void (await vault.wrapAgain(db)) },
   },
   log: say,

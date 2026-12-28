@@ -1,17 +1,21 @@
-import { GROUP_ROLES, type Trip } from '@churngrid/auth';
+import { GROUP_ROLES, type Place, type Trip } from '@churngrid/auth';
 import {
   AUDIT_GROUPS,
   type AuditGroup,
   ColumnType,
+  Fault,
   FIRST_ROLES,
   FileChoices,
   KEY_DAYS,
   KEY_PERMISSIONS,
   type KeyPermission,
   ROLES,
+  WEBHOOK_EVENTS,
+  type WebhookEvent,
   Writing,
 } from '@churngrid/contract';
 import { z } from 'zod';
+import { PerMinute } from './answers.ts';
 import { maps } from './maps.ts';
 import { inside, nothing, type Route, route, text } from './route.ts';
 
@@ -298,6 +302,50 @@ const keys: Record<string, Route<unknown>> = {
     return { revoked: true };
   }),
 };
+/** Adding one and testing one both reach out at once, so an organisation can do it only so often. */
+const reaches = new PerMinute(20);
+const mayReach = ({ tenant }: Place) => {
+  const wait = reaches.over(tenant.orgId);
+  if (wait)
+    throw new Fault(
+      'too-many-requests',
+      `Many webhooks were added or tested just now. Wait ${wait} seconds and try again.`,
+      { wait },
+    );
+};
+/** Other systems that are told when something happens (FR-128, FR-129). */
+const webhooks: Record<string, Route<unknown>> = {
+  'GET /webhooks': route('keys', nothing, ({ webhooks }, place) => webhooks.list(inside(place))),
+  'GET /webhooks/calls/one': route('keys', id, ({ webhooks }, place, form) => webhooks.calls(inside(place), form.id)),
+  'POST /webhooks': route(
+    'keys',
+    z.strictObject({
+      url: z.string().max(3000),
+      events: z.array(z.enum(Object.keys(WEBHOOK_EVENTS) as [WebhookEvent])).max(20),
+    }),
+    async ({ auth, webhooks }, place, form) => {
+      auth.recentlyProved(place.session);
+      mayReach(place);
+      return webhooks.add(inside(place), form);
+    },
+  ),
+  'POST /webhooks/test': route('keys', id, async ({ webhooks }, place, form) => {
+    mayReach(place);
+    return webhooks.test(inside(place), form.id);
+  }),
+  'POST /webhooks/pause': route('keys', id, async ({ webhooks }, place, form) => {
+    await webhooks.pause(inside(place), form.id);
+    return { paused: true };
+  }),
+  'POST /webhooks/resume': route('keys', id, async ({ webhooks }, place, form) => {
+    await webhooks.resume(inside(place), form.id);
+    return { resumed: true };
+  }),
+  'POST /webhooks/remove': route('keys', id, async ({ webhooks }, place, form) => {
+    await webhooks.remove(inside(place), form.id);
+    return { removed: true };
+  }),
+};
 const inWorkspace = (routes: Record<string, Route<unknown>>) =>
   Object.fromEntries(Object.entries(routes).map(([name, r]) => [name.replace(' ', ' /workspaces/:workspace'), r]));
 
@@ -346,4 +394,5 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(sources),
   ...inWorkspace(keys),
   ...inWorkspace(maps),
+  ...inWorkspace(webhooks),
 };

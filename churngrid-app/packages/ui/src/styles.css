@@ -1832,6 +1832,11 @@ p.inset,
   justify-content: space-between;
   align-items: flex-start;
 }
+/* An address in a title has no place to break */
+.dialog > header > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .dialog > header > .btn {
   flex: none;
 }

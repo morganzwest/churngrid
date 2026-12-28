@@ -7,6 +7,7 @@ import {
   type Mark,
   type Refusal,
   ROLES,
+  type WebhookEvent,
 } from '@churngrid/contract';
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, customType, integer, jsonb, pgSchema, smallint, text, timestamp } from 'drizzle-orm/pg-core';
@@ -402,4 +403,33 @@ export const nameGuesses = churngrid.table('name_guesses', {
   close: text('close', { enum: ['same', 'close', 'possible', 'several', 'none'] }).notNull(),
   /** Closest first. `alike` is out of a hundred. */
   records: jsonb('records').$type<{ id: string; name: string; alike: number }[]>().notNull(),
+});
+export const webhooks = churngrid.table('webhooks', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  url: text('url').notNull(),
+  events: text('events').array().$type<WebhookEvent[]>().notNull(),
+  secret: text('secret').notNull(),
+  createdAt: when('created_at').defaultNow(),
+  pausedAt: timestamp('paused_at', { withTimezone: true }),
+  pausedBy: text('paused_by').$type<'hand' | 'failures'>(),
+  failures: integer('failures').notNull().default(0),
+  holdUntil: timestamp('hold_until', { withTimezone: true }),
+});
+
+export const webhookCalls = churngrid.table('webhook_calls', {
+  webhookId: text('webhook_id').notNull(),
+  eventId: text('event_id').notNull(),
+  ...inWorkspace,
+  type: text('type').$type<WebhookEvent>().notNull(),
+  test: boolean('test').notNull().default(false),
+  body: text('body'),
+  status: text('status').$type<'waiting' | 'sent' | 'failed'>().notNull().default('waiting'),
+  tries: integer('tries').notNull().default(0),
+  createdAt: when('created_at').defaultNow(),
+  runAt: when('run_at').defaultNow(),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+  triedAt: timestamp('tried_at', { withTimezone: true }),
+  answer: smallint('answer'),
+  problem: text('problem'),
 });

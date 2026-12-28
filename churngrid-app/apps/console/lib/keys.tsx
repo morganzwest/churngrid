@@ -22,6 +22,7 @@ import { useAgain } from './again.tsx';
 import { ask, type Refused, useForm, valuesOf } from './ask.ts';
 import { Moment } from './frame.tsx';
 import { useHere } from './inside.tsx';
+import { useQuestion } from './question.tsx';
 import { ago, day, moment } from './time.ts';
 
 interface ApiKey {
@@ -40,13 +41,6 @@ interface NewKey {
   name: string;
   key: string;
 }
-interface Question {
-  title: string;
-  about: string;
-  yes: string;
-  danger?: boolean;
-  work: () => Promise<void>;
-}
 /** Long enough to put a new one in place without a rush. */
 const SOON = 14 * 24 * 60 * 60_000;
 const badge = ({ status, expiresAt }: ApiKey): [Tone | undefined, string] => {
@@ -63,10 +57,8 @@ export function ApiKeys() {
   const [problem, setProblem] = useState('');
   const [making, setMaking] = useState(false);
   const [made, setMade] = useState<NewKey>();
-  const [question, setQuestion] = useState<Question>();
-  const [failed, setFailed] = useState('');
-  const [busy, setBusy] = useState(false);
   const { guard, dialog } = useAgain(me);
+  const { consider, dialog: question } = useQuestion();
   const read = useCallback(
     () =>
       ask<{ keys: ApiKey[] }>(at).then(
@@ -82,17 +74,16 @@ export function ApiKeys() {
     read();
   }, [read]);
 
-  const consider = (next?: Question) => {
-    setQuestion(next);
-    setFailed('');
-  };
   const replace = ({ id, name }: ApiKey) =>
     consider({
       title: `Replace “${name}”?`,
       about:
         'The new key can do the same, and lasts as long as this one did when it was new. The old key works for 24 more hours, or until it ends if that is sooner. Put the new one in your system before then. If somebody else may have the old key, revoke it as well.',
       yes: 'Create the new key',
-      work: async () => setMade(await guard(() => ask<NewKey>(`${at}/replace`, { id }, me.token))),
+      work: async () => {
+        setMade(await guard(() => ask<NewKey>(`${at}/replace`, { id }, me.token)));
+        await read();
+      },
     });
   const revoke = ({ id, name, status }: ApiKey) =>
     consider({
@@ -111,21 +102,9 @@ export function ApiKeys() {
       work: async () => {
         await ask(`${at}/revoke`, { id }, me.token);
         say(`${name} revoked`);
+        await read();
       },
     });
-  const answer = async () => {
-    setBusy(true);
-    setFailed('');
-    try {
-      await question?.work();
-      await read();
-      consider();
-    } catch (e) {
-      // Somebody who stops a key has to know that it has not stopped
-      setFailed((e as Refused).message);
-    }
-    setBusy(false);
-  };
 
   const create = (
     <Button kind="primary" icon={Plus} onClick={() => setMaking(true)}>
@@ -241,25 +220,7 @@ export function ApiKeys() {
           await read();
         }}
       />
-      <Dialog
-        open={Boolean(question)}
-        // Its answer belongs to this question, so it stays until there is one
-        onClose={busy ? undefined : () => consider()}
-        title={question?.title ?? ''}
-        about={question?.about}
-        footer={
-          <>
-            <Button disabled={busy} onClick={() => consider()}>
-              Cancel
-            </Button>
-            <Button kind={question?.danger ? 'danger' : 'primary'} busy={busy} onClick={answer}>
-              {question?.yes}
-            </Button>
-          </>
-        }
-      >
-        {failed && <Message tone="bad">{failed}</Message>}
-      </Dialog>
+      {question}
       <Dialog
         open={Boolean(made)}
         title="Copy the new key"
@@ -301,12 +262,15 @@ function Create(props: { open: boolean; onClose: () => void; make: (form: object
   return (
     <Dialog
       open={props.open}
-      onClose={close}
+      // What it makes is shown once, so it waits until there is an answer
+      onClose={busy ? undefined : close}
       title="Create an API key"
       about="Give each system a key of its own, with only what it needs."
       footer={
         <>
-          <Button onClick={close}>Cancel</Button>
+          <Button disabled={busy} onClick={close}>
+            Cancel
+          </Button>
           <Button kind="primary" type="submit" form="new-key" busy={busy}>
             {busy ? 'Creating' : 'Create'}
           </Button>

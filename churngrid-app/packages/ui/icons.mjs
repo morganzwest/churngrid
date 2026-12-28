@@ -50,6 +50,7 @@ const NAMES = {
   Undo: 'undo',
   User: 'user',
   Users: 'user--multiple',
+  Webhook: 'webhook',
   X: 'close',
 };
 /** A bar that is turned round a point, such as a ray of the sun, as its four corners. */

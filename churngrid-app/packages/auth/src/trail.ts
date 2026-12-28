@@ -18,7 +18,7 @@ import { DIRECTORY } from './directory.ts';
 const PAGE = 25;
 const LINES_AT_ONCE = 1000;
 const DAY = 24 * 60 * 60_000;
-const { apiKeys, invitations, scimGroups, sources, workspaces } = schema;
+const { apiKeys, invitations, scimGroups, sources, webhooks, workspaces } = schema;
 type Filter = Omit<Wanted, 'upTo'>;
 
 /** The audit trail as people read it. An entry holds only IDs (FR-112), so the names are looked up each time. */
@@ -154,6 +154,12 @@ async function namesOf(tx: Tx, all: string[]): Promise<Map<string, string>> {
       .select({ id: scimGroups.id, name: scimGroups.name })
       .from(scimGroups)
       .where(inArray(scimGroups.id, ids('scg')))),
+    ...(
+      await tx
+        .select({ id: webhooks.id, url: webhooks.url })
+        .from(webhooks)
+        .where(inArray(webhooks.id, ids('wh')))
+    ).map(({ id, url }) => ({ id, name: new URL(url).host })),
   ];
   return new Map(found.map((f) => [f.id, f.name]));
 }

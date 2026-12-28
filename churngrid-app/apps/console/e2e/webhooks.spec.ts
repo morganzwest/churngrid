@@ -1,0 +1,114 @@
+import { randomUUID } from 'node:crypto';
+import { signedIn } from './people.ts';
+import { expect, looksRight, type Page, phone, test } from './test.ts';
+
+test.use({ expected: [/status of 422/] });
+
+const URL = 'https://hooks.harbour.example:8443/churngrid';
+const toWebhooks = async (page: Page) => {
+  await signedIn(page);
+  await page.getByRole('button', { name: 'New workspace' }).click();
+  await page.getByRole('dialog').getByLabel('Name').fill('UK clients');
+  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
+  if (phone(page)) await page.getByRole('button', { name: 'Open the menu' }).click();
+  await page.getByRole('link', { name: 'Developers' }).click();
+  await page.getByRole('tab', { name: 'Webhooks' }).click();
+};
+
+test('a webhook is added, tested, paused, resumed and removed', async ({ page }) => {
+  await toWebhooks(page);
+  await expect(page.getByText('No webhooks yet')).toBeVisible();
+  await looksRight(page);
+
+  await page.getByRole('button', { name: 'Add a webhook' }).click();
+  const form = page.getByRole('dialog', { name: 'Add a webhook' });
+  const add = form.getByRole('button', { name: 'Add', exact: true });
+  await expect(form.getByLabel('Address')).toBeFocused();
+  await add.click();
+  await expect(form.getByText('Choose at least one.')).toBeVisible();
+  await expect(form.getByText('Enter a full address that starts with https://.')).toBeVisible();
+  await expect(form.getByLabel('Address')).toBeFocused();
+  await looksRight(page);
+  await form.getByLabel('A source changes shape').check();
+  await form.getByLabel('Address').fill('https://192.168.1.20/hooks');
+  await add.click();
+  await expect(form.getByText('This address is in a private network, where ChurnGrid does not go.')).toBeVisible();
+  await form.getByLabel('Address').fill(URL);
+  await add.click();
+
+  const secret = page.getByRole('dialog', { name: 'Copy the signing secret' });
+  await expect(secret.locator('pre').first()).toHaveText(/^whsec_[\w-]{43}$/);
+  await looksRight(page);
+  await secret.getByRole('button', { name: 'JavaScript' }).click();
+  await expect(secret.getByText('export function isGenuine')).toBeVisible();
+  await secret.getByRole('button', { name: 'I have copied it' }).click();
+  await expect(page.getByText('None yet')).toBeVisible();
+  await looksRight(page);
+
+  await page.getByRole('button', { name: 'Send a test to hooks.harbour.example:8443/churngrid' }).click();
+  const tested = page.getByRole('dialog', { name: 'Test call' });
+  await expect(tested.getByText('Answered 200')).toBeVisible();
+  await expect(tested.getByText('ChurnGrid-Signature')).toBeVisible();
+  await looksRight(page);
+  await tested.locator('footer').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByText('Answered 200')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Calls to hooks.harbour.example:8443/churngrid' }).click();
+  await expect(page.getByRole('region', { name: 'Calls' }).getByText('A source changes shape (test)')).toBeVisible();
+  await looksRight(page);
+  await page.getByRole('dialog').locator('footer').getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: 'Pause hooks.harbour.example:8443/churngrid' }).click();
+  await looksRight(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+  await looksRight(page);
+  await page.getByRole('button', { name: 'Resume hooks.harbour.example:8443/churngrid' }).click();
+  await expect(page.getByText('Active', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'How to check a call' }).click();
+  await expect(page.getByRole('dialog').getByText('def is_genuine')).toBeVisible();
+  await looksRight(page);
+  await page.getByRole('dialog').locator('footer').getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: 'Remove hooks.harbour.example:8443/churngrid' }).click();
+  await looksRight(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByText('No webhooks yet')).toBeVisible();
+});
+
+test('a webhook that fails says so, and one that ChurnGrid paused can be resumed', async ({ page }) => {
+  await toWebhooks(page);
+  const path = `/broken-${randomUUID().slice(0, 8)}`;
+  const which = `hooks.harbour.example:8443${path}`;
+  await page.getByRole('button', { name: 'Add a webhook' }).click();
+  const form = page.getByRole('dialog', { name: 'Add a webhook' });
+  await form.getByLabel('Address').fill(`https://${which}`);
+  await form.getByLabel('A source changes shape').check();
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'I have copied it' }).click();
+
+  const send = page.getByRole('button', { name: `Send a test to ${which}` });
+  const tested = page.getByRole('dialog', { name: 'Test call' });
+  const close = tested.locator('footer').getByRole('button', { name: 'Close' });
+  await send.click();
+  await expect(tested.getByText('Waiting for an answer.')).toBeVisible();
+  await looksRight(page);
+  // What came of it is then in the list, and does not open again
+  await close.click();
+  await expect(page.getByText('Answered 500.')).toBeVisible();
+  await expect(tested).toBeHidden();
+  await send.click();
+  await expect(tested.getByText('Answered 500')).toBeVisible();
+  await looksRight(page);
+  await close.click();
+
+  await page.request.post(`http://127.0.0.1:53012/stop-webhook?path=${path}`, { headers: { 'x-churngrid-test': '1' } });
+  await page.reload();
+  await page.getByRole('tab', { name: 'Webhooks' }).click();
+  await expect(page.getByText('Paused by ChurnGrid')).toBeVisible();
+  await looksRight(page);
+  await page.getByRole('button', { name: `Resume ${which}` }).click();
+  await expect(page.getByText('Active', { exact: true })).toBeVisible();
+});

@@ -49,6 +49,10 @@ const split = (target: string) => {
   return match ? { host: (match[1] ?? match[2] ?? '').toLowerCase(), port: Number(match[3]) } : undefined;
 };
 
+/** The guard has answered by then, whatever it found. Whoever asks it waits longer, or could not tell it from a broken one. */
+const WAIT = 10_000;
+export const LONGER_THAN_THE_GUARD = WAIT + 5000;
+
 /**
  * The only part of ChurnGrid with a way out. Others ask it to connect, with a token that names one address.
  * It looks the name up itself, checks every answer, and connects to an address it checked and never to the name,
@@ -56,12 +60,12 @@ const split = (target: string) => {
  */
 export function makeGuard(options: GuardOptions): Server {
   const rules = new AddressRules(options.allow);
-  const wait = options.wait ?? 10_000;
+  const wait = options.wait ?? WAIT;
   const lookup = options.lookup ?? (async (host) => (await systemLookup(host, { all: true })).map((a) => a.address));
   const dial = options.dial ?? ((address, port) => connect({ host: address, port }));
   const open = new Map<string, number>();
 
-  const find = async (host: string): Promise<string[] | Refusal> => {
+  const find = async (host: string, wait: number): Promise<string[] | Refusal> => {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<Refusal>((done) => {
       timer = setTimeout(done, wait, 'timed-out');
@@ -73,7 +77,7 @@ export function makeGuard(options: GuardOptions): Server {
     // One bad answer among good ones is enough to refuse
     return found.every((address) => rules.ok(address)) ? found : 'address-refused';
   };
-  const reach = (address: string, port: number) =>
+  const reach = (address: string, port: number, wait: number) =>
     new Promise<Socket | Refusal>((done) => {
       const socket = dial(address, port);
       const timer = setTimeout(() => finish('timed-out'), wait);
@@ -173,14 +177,16 @@ export function makeGuard(options: GuardOptions): Server {
       else open.delete(owner);
     };
     try {
-      const addresses = await find(target.host);
+      const until = Date.now() + wait;
+      const addresses = await find(target.host, wait);
       if (typeof addresses === 'string') {
         release();
         return refuse(addresses);
       }
       let far: Socket | Refusal = 'connection-failed';
-      for (const address of addresses.slice(0, 4)) {
-        far = await reach(address, target.port);
+      const few = addresses.slice(0, 4);
+      for (const [i, address] of few.entries()) {
+        far = await reach(address, target.port, (until - Date.now()) / (few.length - i));
         if (typeof far !== 'string') break;
       }
       if (typeof far === 'string') {

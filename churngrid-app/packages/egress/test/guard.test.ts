@@ -1,6 +1,6 @@
 import { get } from 'node:http';
 import { createServer as createHttps } from 'node:https';
-import { type AddressInfo, connect, createServer as createTcp, type Server } from 'node:net';
+import { type AddressInfo, connect, createServer as createTcp, type Server, Socket } from 'node:net';
 import { newId } from '@churngrid/contract';
 import { makeTokenKeys, TokenChecker, TokenMaker } from '@churngrid/tokens';
 import { generate } from 'selfsigned';
@@ -44,6 +44,7 @@ beforeAll(async () => {
   ca = pair.cert;
   web = await listen(
     createHttps({ key: pair.private, cert: pair.cert }, (request, response) => {
+      if (request.url === '/upgrade') return response.writeHead(101, { connection: 'upgrade', upgrade: 'x' }).end();
       if (request.url === '/moved') return response.writeHead(302, { location: 'http://169.254.169.254/' }).end();
       if (request.url === '/large') return response.end('x'.repeat(50_000));
       if (request.url === '/never') return;
@@ -77,7 +78,8 @@ beforeAll(async () => {
       dial: (address, port) => {
         dialled.push(address);
         const local = { 443: portOf(web), 5432: portOf(echo), 5433: 1 }[port] ?? port;
-        return connect({ host: '127.0.0.1', port: local });
+        // One that says nothing, not even no
+        return port === 8443 ? new Socket() : connect({ host: '127.0.0.1', port: local });
       },
     }),
   );
@@ -121,6 +123,9 @@ describe('the way out', () => {
     expect(await problem(outside().send(me, { url: 'https://hooks.example/moved' }))).toBe('redirect-refused');
     expect(lookups).toEqual(['hooks.example']);
   });
+  it('does not wait for ever for a server that changes to another protocol', async () => {
+    expect(await problem(outside().send(me, { url: 'https://hooks.example/upgrade' }))).toBe('connection-failed');
+  });
   it('stops an answer that is too large or never comes', async () => {
     expect(await problem(outside().send(me, { url: 'https://hooks.example/large' }, 1000))).toBe('answer-too-large');
     expect(await problem(outside({ wait: 200 }).send(me, { url: 'https://hooks.example/never' }))).toBe('timed-out');
@@ -153,6 +158,13 @@ describe('the guard', () => {
     // Asked once, and connected to the address that was checked, never to the name
     expect([lookups, dialled]).toEqual([['db.example'], [PUBLIC]]);
     expect(await problem(database())).toBe('address-refused');
+  });
+  it('answers in time when nothing at the other end does, before whoever asked gives up', async () => {
+    names['db.example'] = () => [PUBLIC, '93.184.216.35', '93.184.216.36'];
+    const started = Date.now();
+    expect(await problem(outside({ wait: 100 }).connect(me, 'web', 'db.example', 8443))).toBe('timed-out');
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(dialled).toHaveLength(3);
   });
   it('says why it could not connect', async () => {
     expect(await problem(database('nowhere.example'))).toBe('name-not-found');

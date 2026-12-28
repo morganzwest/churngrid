@@ -5,12 +5,14 @@
 import { randomBytes } from 'node:crypto';
 import { Auth, type Mail, type Place } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
+import type { Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
+import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeApi } from '../src/app.ts';
 
@@ -49,6 +51,7 @@ beforeAll(async () => {
     sources: new Sources(parts, copies),
     maps: new Maps(parts, copies),
     keys: new Keys(t.db),
+    webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });
   const from = { address: '203.0.113.7' };

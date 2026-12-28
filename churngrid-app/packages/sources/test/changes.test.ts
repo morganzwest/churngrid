@@ -1,4 +1,5 @@
 /** Columns of a file that come, go, get another name or hold something else (FR-46, FR-47). */
+import { newId } from '@churngrid/contract';
 import { eq, schema } from '@churngrid/db';
 import type { Worker } from '@churngrid/queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -71,6 +72,22 @@ const record = async (id: string, value: string) => {
 const names = (page: Page) => page.tables[0]?.columns.map((c) => c.name);
 
 describe('a file whose columns changed', () => {
+  it('is told to the systems that asked, once', async () => {
+    const { id } = await add();
+    const { orgId, workspaceId } = who;
+    const webhook = newId('webhook');
+    await s.t.db.withTenant(who, async (tx) => {
+      const secret = await s.parts.vault.seal(tx, who, 'webhook.secret', 'whsec_x');
+      await tx.insert(schema.webhooks).values({
+        ...{ id: webhook, orgId, workspaceId, person: who.actor.id, secret },
+        ...{ url: 'https://hooks.harbour.example/', events: ['source.drift'] },
+      });
+    });
+    await replace(id, csv());
+    await replace(id, csv('client_id,name,licences,joined'));
+    const calls = await s.t.db.withTenant(who, (tx) => tx.select().from(schema.webhookCalls));
+    expect(calls.map((c) => JSON.parse(c.body ?? '').data)).toEqual([{ source_id: id, source: 'Clients' }]);
+  });
   it('is settled in one step when a column got another name, and nothing is written again', async () => {
     const { id } = await add();
     const before = await contents(id);

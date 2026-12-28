@@ -1,6 +1,6 @@
 /** A customer's side: a database of their own, and the way out to it through a real guard. */
 import { randomBytes } from 'node:crypto';
-import { type AddressInfo, connect as dial, isIP } from 'node:net';
+import { type AddressInfo, connect as dial, isIP, Socket } from 'node:net';
 import { makeGuard, type Passed } from '@churngrid/egress';
 import { TokenChecker } from '@churngrid/tokens';
 import postgres from 'postgres';
@@ -60,7 +60,7 @@ export async function startGuard(publicKey: string) {
       if (!found) throw new Error('ENOTFOUND');
       return found;
     },
-    dial: (_, port) => dial({ host: '127.0.0.1', port: ports[port] ?? 1 }),
+    dial: (_, port) => (ports[port] === 0 ? new Socket() : dial({ host: '127.0.0.1', port: ports[port] ?? 1 })),
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   let next = 5432;
@@ -68,10 +68,10 @@ export async function startGuard(publicKey: string) {
     address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     names,
     log,
-    /** Gives a server on this machine a port on the outside. */
-    open: (local: number) => {
-      ports[next] = local;
-      return next++;
+    /** Gives a server on this machine a port on the outside. 0 stands for one that says nothing, not even no. */
+    open: (local: number, port = next++) => {
+      ports[port] = local;
+      return port;
     },
     stop: () => new Promise<void>((done) => server.close(() => done())),
   };

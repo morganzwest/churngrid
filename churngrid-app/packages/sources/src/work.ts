@@ -18,6 +18,7 @@ import { Busy } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 import { CannotDo, type Handler, type Json, NotYet, TryAgain, type Work } from '@churngrid/queue';
 import type { Item } from '@churngrid/storage';
+import { emit } from '@churngrid/webhooks';
 import { nextDue } from './begin.ts';
 import { many } from './catalogue.ts';
 import { changeOf, noted, retyped, type TableChange } from './changes.ts';
@@ -299,6 +300,11 @@ const copy = (o: Parts, copied: Copied): Handler => ({
             .update(sources)
             .set({ status: 'changed', problem: inShort(changes), changed, dueAt: null })
             .where(eq(sources.id, id));
+          await emit(tx, tenant, {
+            type: 'source.drift',
+            goal: null,
+            data: { source_id: id, source: from.source.name },
+          });
           // It is needed again once that is done
           if (upload)
             await tx

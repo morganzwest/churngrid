@@ -17,6 +17,7 @@
     "@churngrid/storage": "workspace:*",
     "@churngrid/tokens": "workspace:*",
     "@churngrid/vault": "workspace:*",
+    "@churngrid/webhooks": "workspace:*",
     "@hono/node-server": "^2.0.0",
     "hono": "^5.0.0",
     "zod": "^4.0.0"

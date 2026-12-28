@@ -2,12 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
+import type { Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
+import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeApi } from '../src/app.ts';
 import { ROUTES } from '../src/organisations.ts';
@@ -39,6 +41,8 @@ const services = () => {
     uploads: new Counted(parts),
     sources: new Sources(parts, copies),
     maps: new Maps(parts, copies),
+    // Nothing here gets as far as the way out
+    webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
   };
 };
 let n = 0;
@@ -308,6 +312,13 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/keys': 'keys',
       'POST /workspaces/:workspace/keys/replace': 'keys',
       'POST /workspaces/:workspace/keys/revoke': 'keys',
+      'GET /workspaces/:workspace/webhooks': 'keys',
+      'GET /workspaces/:workspace/webhooks/calls/one': 'keys',
+      'POST /workspaces/:workspace/webhooks': 'keys',
+      'POST /workspaces/:workspace/webhooks/test': 'keys',
+      'POST /workspaces/:workspace/webhooks/pause': 'keys',
+      'POST /workspaces/:workspace/webhooks/resume': 'keys',
+      'POST /workspaces/:workspace/webhooks/remove': 'keys',
       'GET /workspaces/:workspace/connections': 'build',
       'POST /workspaces/:workspace/connections': 'build',
       'GET /workspaces/:workspace/connections/one': 'build',

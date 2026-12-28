@@ -119,12 +119,15 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 3. Tom can look at things and change nothing, the data map included. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once.
 4. Try to leave as Marta. An organisation always keeps one Owner.
 
-## 9. Give another system a key
+## 9. Connect another system
 
 1. In Developers, create a key called `CRM nightly job` that can score a record. Copy the command it shows into a terminal (Git Bash on Windows). The answer says what the key can do.
 2. Point at the key and press "Replace". Both keys work now, and the old one says when it ends. Revoke the old one, and the command from step 1 is refused at once.
 
-**Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address. The command is refused, and the answer names the address it came from.
+3. In the Webhooks tab, add `https://hooks.harbour.example:8443/churngrid` for "A source changes shape". It stands for the firm's own system, on your computer. Copy the secret, then point at the webhook and press "Send a test": you see all of what was sent, and what came back.
+4. Rename a column of the database as in 7, sync, and open "Calls". The change is there a few seconds later.
+
+**Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address (the answer names the address it came from), or a webhook to `https://192.168.1.20/`, which is in a private network.
 
 ## 10. Read the audit trail
 

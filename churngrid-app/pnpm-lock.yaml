@@ -238,6 +238,9 @@ importers:
       '@churngrid/vault':
         specifier: workspace:*
         version: link:../../packages/vault
+      '@churngrid/webhooks':
+        specifier: workspace:*
+        version: link:../../packages/webhooks
       '@hono/node-server':
         specifier: ^2.0.0
         version: 2.1.13(hono@5.0.5)
@@ -526,6 +529,9 @@ importers:
       '@churngrid/vault':
         specifier: workspace:*
         version: link:../vault
+      '@churngrid/webhooks':
+        specifier: workspace:*
+        version: link:../webhooks
       hyparquet:
         specifier: ^1.35.3
         version: 1.35.3
@@ -629,6 +635,31 @@ importers:
       '@churngrid/testing':
         specifier: workspace:*
         version: link:../testing
+
+  packages/webhooks:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/egress':
+        specifier: workspace:*
+        version: link:../egress
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+      '@churngrid/vault':
+        specifier: workspace:*
+        version: link:../vault
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@churngrid/tokens':
+        specifier: workspace:*
+        version: link:../tokens
 
 packages:
 

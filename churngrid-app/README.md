@@ -39,6 +39,7 @@ The tests need a few small servers in Docker: a database, object storage and a k
 | `packages/egress`   | The guard, the only way out to the internet, and the client that goes through it                                    |
 | `packages/queue`    | Jobs that survive a crash, with a fair share for each organisation                                                  |
 | `packages/keys`     | API keys: make, replace and revoke them, and let a request in                                                       |
+| `packages/webhooks` | Signed calls to other systems when something happens, tried again for a day                                         |
 | `packages/ui`       | Every control on every screen, and the frame around them                                                            |
 | `packages/auth`     | Accounts, passwords, second steps and sessions. The only package that can read who people are                       |
 | `packages/mail`     | Sends plain-text email through your own mail server                                                                 |

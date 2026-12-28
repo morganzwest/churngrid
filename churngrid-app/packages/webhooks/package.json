@@ -1,0 +1,20 @@
+{
+  "name": "@churngrid/webhooks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@churngrid/contract": "workspace:*",
+    "@churngrid/db": "workspace:*",
+    "@churngrid/egress": "workspace:*",
+    "@churngrid/ledger": "workspace:*",
+    "@churngrid/vault": "workspace:*"
+  },
+  "devDependencies": {
+    "@churngrid/testing": "workspace:*",
+    "@churngrid/tokens": "workspace:*"
+  }
+}

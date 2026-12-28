@@ -28,6 +28,8 @@ export const ID_PREFIX = {
   apiKey: 'key',
   directoryToken: 'sct',
   directoryGroup: 'scg',
+  webhook: 'wh',
+  event: 'evt',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 
