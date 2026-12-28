@@ -155,8 +155,8 @@ function Steps({ run, version, dataset, recipe, map, copies }: Lineage) {
       />
       {sent > 0 && (
         <p className="hint">
-          Other systems had sent changes of {many(sent, noun, nouns)} since the newest copy, and those were scored with
-          them. A change is kept until the next copy, so it is not listed here.
+          Other systems had sent something about {many(sent, noun, nouns)}, and it was scored with the newest copy. It
+          is only kept until a copy has the record, so it is not listed here.
         </p>
       )}
       {run && !run.copies && (
