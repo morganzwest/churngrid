@@ -9,7 +9,7 @@ const plural = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one :
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const F = {
   n: v => v === null || v === undefined || Number.isNaN(v) ? '–' : Math.round(v).toLocaleString('en-GB'),
-  gbp: v => v === null || v === undefined || Number.isNaN(v) ? '–' : '£' + Math.round(v).toLocaleString('en-GB'),
+  gbp: v => v === null || v === undefined || Number.isNaN(v) ? '–' : (v < 0 ? '-' : '') + '£' + Math.abs(Math.round(v)).toLocaleString('en-GB'),
   k: v => v >= 1e6 ? `£${(v / 1e6).toFixed(1)}m` : v >= 1e4 ? `£${Math.round(v / 1e3)}k` : F.gbp(v),
   pct: v => v === null || v === undefined || Number.isNaN(v) ? '–' : v === 0 ? '0%' : v === 1 ? '100%' : v < 0.01 ? 'under 1%' : v > 0.99 ? 'over 99%' : Math.round(v * 100) + '%',
   pct1: v => (v * 100).toFixed(1) + '%',
