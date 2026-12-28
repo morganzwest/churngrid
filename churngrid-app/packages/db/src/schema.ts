@@ -12,6 +12,7 @@ import {
   type FileChoices,
   type HubSpotRecord,
   type HubSpotScore,
+  type ImpactResult,
   type KeyDays,
   type KeyPermission,
   type MailGroup,
@@ -687,6 +688,32 @@ export const watches = churngrid.table('watches', {
   day: text('day').notNull(),
   at: when('at').defaultNow(),
   result: jsonb('result').notNull(),
+});
+export const reportSettings = churngrid.table('report_settings', {
+  ...inWorkspace,
+  goalId: text('goal_id').primaryKey(),
+  names: boolean('names').notNull().default(true),
+  /** Null while none is made by the clock. */
+  done: text('done'),
+});
+export const reportPeople = churngrid.table('report_people', {
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  userId: text('user_id').notNull(),
+});
+export const reports = churngrid.table('reports', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  number: integer('number').notNull(),
+  month: text('month').notNull(),
+  version: integer('version').notNull(),
+  fingerprint: text('fingerprint').notNull(),
+  person: text('person').notNull(),
+  madeAt: when('made_at').defaultNow(),
+  changedAt: timestamp('changed_at', { withTimezone: true }),
+  contactDay: date('contact_day'),
+  contact: text('contact').$type<ImpactResult['all']['answer']>(),
 });
 export const outsideServices = churngrid.table('outside_services', {
   ...inWorkspace,

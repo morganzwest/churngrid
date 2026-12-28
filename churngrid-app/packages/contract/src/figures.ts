@@ -7,6 +7,18 @@ export const percent = (share: number, digits = 0) =>
   `${(share * 100).toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 export const pounds = (amount: number) =>
   `${amount < 0 ? '-' : ''}£${Math.abs(amount).toLocaleString('en-GB', { maximumFractionDigits: Math.abs(amount) < 10 ? 2 : 0 })}`;
+/**
+ * "£1.2m", where the exact figure would only be in the way. With `figures` where amounts are near each other, because £1.25m and £1.3m are both "£1.3m".
+ */
+export const short = (amount: number, figures?: number) =>
+  amount < 10_000
+    ? pounds(amount)
+    : `£${amount
+        .toLocaleString('en-GB', {
+          notation: 'compact',
+          ...(figures ? { maximumSignificantDigits: figures } : { maximumFractionDigits: 1 }),
+        })
+        .toLowerCase()}`;
 /** Never "0%" or "100%", because nobody can be that sure. */
 export const sure = (chance: number) => (chance < 0.01 ? 'Under 1%' : chance > 0.99 ? 'Over 99%' : percent(chance));
 /**

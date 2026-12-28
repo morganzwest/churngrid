@@ -9,6 +9,7 @@ export const NOTICE_GROUPS = {
   webhooks: 'ChurnGrid paused a webhook',
   jev: 'Jev reached its monthly limit or refused the key',
   privacy: 'Erasing a record is done, or did not finish',
+  reports: 'A monthly report is ready, or could not be made',
 } as const;
 export type NoticeGroup = keyof typeof NOTICE_GROUPS;
 /** Everything that somebody can choose to get by email from an organisation or not. */
@@ -37,6 +38,7 @@ const PAUSED =
 const JEV_STOPPED =
   'It reached its monthly limit, or refused the key. New notes count as unknown until it goes on. Connections says which it is.';
 const STOPPED = 'A part of the record can still be here. Open Privacy and press Try again.';
+const NO_REPORT = 'The Reports page says why. Once that is put right, it can be made there by hand.';
 /** Everything that people are told about (T9.5 in the plan). */
 export const NOTICES = {
   'source.failed': {
@@ -185,6 +187,25 @@ export const NOTICES = {
     text: () => STOPPED,
     email: ['Erasing a record did not finish', STOPPED],
     page: () => 'privacy',
+  },
+  // Only whoever was chosen for it is told
+  'report.ready': {
+    group: 'reports',
+    needs: 'read',
+    lasts: false,
+    title: (about) => `The ${about} report is ready`,
+    text: () => 'Read it here, or download it as a PDF for somebody who has no account.',
+    email: ['A monthly report is ready', 'Read it in ChurnGrid, or download it there as a PDF.'],
+    page: (ref) => `reports/${ref}`,
+  },
+  'report.failed': {
+    group: 'reports',
+    needs: 'build',
+    lasts: false,
+    title: () => 'The monthly report was not made',
+    text: () => NO_REPORT,
+    email: ['The monthly report was not made', NO_REPORT],
+    page: () => 'reports?tab=monthly',
   },
 } as const satisfies Record<string, Notice>;
 export type NoticeKind = keyof typeof NOTICES;
