@@ -10,8 +10,9 @@ import {
   holdDraft,
   keepDraft,
   live,
-  readDraft,
+  type Seen,
   save,
+  seenDraft,
   version,
 } from '@churngrid/settings';
 import type { Copies, Parts } from '@churngrid/sources';
@@ -91,19 +92,25 @@ export interface JoinCount {
   } | null;
 }
 
+type Saved = (tx: Tx, tenant: Workspace, goalId: string) => Promise<void>;
 /** Everything the console asks about data maps (FR-49 to FR-53, FR-102, FR-113 to FR-117). */
 export class Maps {
   readonly #o: Pick<Parts, 'db' | 'store'>;
   readonly #copies: Copies;
-  constructor(o: Pick<Parts, 'db' | 'store'>, copies: Copies) {
+  readonly #saved: Saved;
+  /** `saved` is told in the same transaction that a question has another map now. */
+  constructor(o: Pick<Parts, 'db' | 'store'>, copies: Copies, saved: Saved) {
     this.#o = o;
     this.#copies = copies;
+    this.#saved = saved;
   }
 
   async page(tenant: Workspace, goalId?: string | undefined): Promise<MapPage> {
     const tables = await tablesNow(this.#o, tenant);
     const page = await this.#in(tenant, async (tx) => {
       const question = await goal(tx, goalId);
+      // Before the rest. If it ended in between, the page would say that nothing was counted and nothing is coming
+      const jobs = await working(tx, question.id);
       const state = await stateOf(tx, question.id, tables);
       const { map } = state;
       const counts = map && (await countsOf(tx, map, tables));
@@ -111,7 +118,6 @@ export class Maps {
       for (const join of map?.joins ?? [])
         if (counts?.joins.has(join.table) && join.by === 'name')
           names.set(join.table, await countNames(tx, question.id, map as DataMap, join));
-      const jobs = await working(tx, question.id);
       const free = tables.filter((t) => t.id !== map?.main && !map?.joins.some((j) => j.table === t.id));
       return {
         question,
@@ -288,6 +294,7 @@ export class Maps {
       await tx.update(sourceTables).set({ key }).where(eq(sourceTables.id, table));
     await dropDraft(tx, id, 'map');
     await queueMatch(tx, tenant, id);
+    await this.#saved(tx, tenant, id);
     return { number };
   }
 
@@ -530,20 +537,10 @@ const labelOf = (tables: Copied[], id: string) => tables.find((t) => t.id === id
 const noLonger = (gone: string[]) =>
   `${gone.slice(0, 3).join(', ')}${gone.length > 3 ? ` and ${gone.length - 3} more` : ''}, which ${gone.length === 1 ? 'is' : 'are'} no longer here.`;
 
-/** What the person saw of the draft last, when that matters. Null when there was none. */
-interface Seen {
-  seen?: Date | null | undefined;
-}
-/** Whoever changes the draft takes turns. Nobody saves or throws away what somebody else did in the meantime. */
-async function hold(tx: Tx, id: string, { seen }: Seen): Promise<void> {
+/** Whoever changes the draft takes turns. */
+async function hold(tx: Tx, id: string, form: Seen): Promise<void> {
   await holdDraft(tx, id, 'map');
-  if (seen === undefined) return;
-  const draft = await readDraft(tx, id, 'map');
-  if ((draft?.changedAt.getTime() ?? null) !== (seen?.getTime() ?? null))
-    throw new Fault(
-      'not-allowed',
-      'Somebody changed this draft after you opened it. Look at the changes, then try again.',
-    );
+  await seenDraft(tx, id, 'map', form);
 }
 /** `about` says which IDs and which column of names the person was looking at. */
 interface Naming {

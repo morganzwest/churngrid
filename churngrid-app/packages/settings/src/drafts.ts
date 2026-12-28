@@ -1,4 +1,4 @@
-import { SETTINGS, type Setting } from '@churngrid/contract';
+import { Fault, SETTINGS, type Setting } from '@churngrid/contract';
 import { and, eq, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 
 const { settingDrafts } = schema;
@@ -36,6 +36,20 @@ export async function keepDraft<K extends Kind>(
       target: [settingDrafts.orgId, settingDrafts.workspaceId, settingDrafts.goalId, settingDrafts.kind],
       set: { body, person: actor.id, changedAt: sql`now()` },
     });
+}
+/** What the person saw of the draft last, when that matters. Null when there was none. */
+export interface Seen {
+  seen?: Date | null | undefined;
+}
+/** Nobody saves or throws away what somebody else did in the meantime. After `holdDraft`. */
+export async function seenDraft(tx: Tx, goalId: string, kind: Kind, { seen }: Seen): Promise<void> {
+  if (seen === undefined) return;
+  const draft = await readDraft(tx, goalId, kind);
+  if ((draft?.changedAt.getTime() ?? null) !== (seen?.getTime() ?? null))
+    throw new Fault(
+      'not-allowed',
+      'Somebody changed this draft after you opened it. Look at the changes, then try again.',
+    );
 }
 /** False when there was none. */
 export async function dropDraft(tx: Tx, goalId: string, kind: Kind): Promise<boolean> {

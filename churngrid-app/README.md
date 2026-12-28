@@ -6,7 +6,7 @@ This is the app half. It has no licence yet, so all rights are reserved, and it 
 
 ## Starting
 
-You need Node 24, pnpm 12, Python 3.13 and Docker. Everything else installs inside this folder.
+You need Node 24, pnpm 12, Python 3.13 and Docker, and the `churngrid-engine` repository in a folder beside this one. Everything else installs inside the two folders.
 
 ```bash
 pnpm install
@@ -40,6 +40,9 @@ The tests need a few small servers in Docker: a database, object storage and a k
 | `packages/queue`    | Jobs that survive a crash, with a fair share for each organisation                                                  |
 | `packages/keys`     | API keys: make, replace and revoke them, and let a request in                                                       |
 | `packages/webhooks` | Signed calls to other systems when something happens, tried again for a day                                         |
+| `packages/settings` | Questions, and the data maps and recipes that belong to them: versions, drafts and how two of them differ           |
+| `packages/maps`     | What the columns mean, and which rows of other tables belong to which record                                        |
+| `packages/recipes`  | The steps that turn tables into facts, and what the engine is given to work them out                                |
 | `packages/ui`       | Every control on every screen, and the frame around them                                                            |
 | `packages/auth`     | Accounts, passwords, second steps and sessions. The only package that can read who people are                       |
 | `packages/mail`     | Sends plain-text email through your own mail server                                                                 |

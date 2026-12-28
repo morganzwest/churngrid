@@ -226,6 +226,9 @@ importers:
       '@churngrid/queue':
         specifier: workspace:*
         version: link:../../packages/queue
+      '@churngrid/recipes':
+        specifier: workspace:*
+        version: link:../../packages/recipes
       '@churngrid/sources':
         specifier: workspace:*
         version: link:../../packages/sources
@@ -479,6 +482,37 @@ importers:
       '@churngrid/db':
         specifier: workspace:*
         version: link:../db
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/recipes:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/egress':
+        specifier: workspace:*
+        version: link:../egress
+      '@churngrid/maps':
+        specifier: workspace:*
+        version: link:../maps
+      '@churngrid/queue':
+        specifier: workspace:*
+        version: link:../queue
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
+      '@churngrid/sources':
+        specifier: workspace:*
+        version: link:../sources
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@churngrid/testing':
         specifier: workspace:*

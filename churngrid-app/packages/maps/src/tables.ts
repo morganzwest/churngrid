@@ -40,7 +40,7 @@ export async function cleared(tx: Tx): Promise<Set<string>> {
   return new Set(rows.map((r) => r.id));
 }
 
-/** Every table that has been copied, with its newest copy, in the order in which they were added. */
+/** Every table that has been copied, with its newest copy and the columns in it, in the order in which they were added. */
 export async function newest(tx: Tx) {
   const all = await tx.select().from(sources).where(isNull(sources.removedAt)).orderBy(asc(sources.createdAt));
   const tables = await tx.select().from(sourceTables).orderBy(asc(sourceTables.position));
@@ -58,7 +58,9 @@ export async function newest(tx: Tx) {
       .filter((t) => t.sourceId === source.id)
       .flatMap((t) => {
         const kept = copy?.tables[t.id];
-        return kept && shape ? [{ source, table: t, kept, columns: shape.tables[t.id] ?? [] }] : [];
+        return kept && shape
+          ? [{ source, table: t, kept, columns: (shape.tables[t.id] ?? []).filter((c) => c.keep) }]
+          : [];
       });
   });
 }

@@ -2,6 +2,7 @@ import type { Auth, Place } from '@churngrid/auth';
 import type { Permission } from '@churngrid/contract';
 import type { Keys } from '@churngrid/keys';
 import type { Maps } from '@churngrid/maps';
+import type { Recipes } from '@churngrid/recipes';
 import type { Connections, Sources, Uploads } from '@churngrid/sources';
 import type { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
@@ -12,6 +13,7 @@ export interface Services {
   connections: Connections;
   keys: Keys;
   maps: Maps;
+  recipes: Recipes;
   sources: Sources;
   uploads: Uploads;
   webhooks: Webhooks;
@@ -19,6 +21,21 @@ export interface Services {
 
 export const text = z.string().max(400);
 export const nothing = z.strictObject({});
+/** When the draft that the person saw was changed last, for whatever saves or replaces the whole of it. */
+export const seen = {
+  seen: z.iso
+    .datetime()
+    .nullable()
+    .transform((at) => (at === null ? null : new Date(at))),
+};
+/** People are kept by their ID, and shown by their name. */
+export async function known(auth: Auth, place: Place, ids: (string | undefined)[]) {
+  const names = await auth.trail.names(place, [...new Set(ids.filter((id) => id !== undefined))]);
+  return <T extends { person: string }>(what: T): T => ({
+    ...what,
+    person: names[what.person] ?? (what.person === 'system' ? 'ChurnGrid' : 'No longer known'),
+  });
+}
 
 export interface Route<T> {
   /** From the matrix in the plan (5.2). Checked before anything is read (SEC-16). */

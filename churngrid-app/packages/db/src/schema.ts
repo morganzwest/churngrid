@@ -394,6 +394,15 @@ export const matchCounts = churngrid.table('match_counts', {
   result: jsonb('result').notNull(),
   countedAt: when('counted_at').defaultNow(),
 });
+export const recipeAnswers = churngrid.table('recipe_answers', {
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  /** `steps`, `facts` or the number of a step. */
+  look: text('look').notNull(),
+  what: bytes('what').notNull(),
+  day: text('day').notNull(),
+  result: jsonb('result').notNull(),
+});
 export const nameGuesses = churngrid.table('name_guesses', {
   ...inWorkspace,
   what: bytes('what').notNull(),

@@ -5,6 +5,7 @@ import {
   ConnectResult,
   type FilePass,
   type FileProfile,
+  type JobClaims,
   LookResult,
   MOST_PARTS,
   newId,
@@ -14,10 +15,11 @@ import {
   type TablePlan,
 } from '@churngrid/contract';
 import { and, asc, desc, eq, inArray, isNull, lte, ne, or, schema, sql, type Tx } from '@churngrid/db';
-import { Busy } from '@churngrid/egress';
+import { Busy, type Inside } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 import { CannotDo, type Handler, type Json, NotYet, TryAgain, type Work } from '@churngrid/queue';
 import type { Item } from '@churngrid/storage';
+import type { TokenMaker } from '@churngrid/tokens';
 import { emit } from '@churngrid/webhooks';
 import { nextDue } from './begin.ts';
 import { many } from './catalogue.ts';
@@ -33,21 +35,26 @@ const HOUR = 3600;
 /** Longer than any job may take, because the parts are written at its end. */
 const PASS = 2 * HOUR;
 
-/** Asks the reader for one thing. A place that is taken is waited for. */
-export async function ask(o: Parts, work: Work, input: object, progress: (percent: number) => void): Promise<unknown> {
-  const { id, tenant, signal } = work;
-  const token = o.tokens.job(
-    { for: 'reader', job: id, org: tenant.orgId, workspace: tenant.workspaceId, kind: 'read' },
-    HOUR,
-  );
-  const event = await o.reader.job(token, input, { signal, progress }).catch((error) => {
+/** Asks one of the private services for one thing. A place that is taken is waited for. */
+export async function askService(
+  service: Inside,
+  tokens: TokenMaker,
+  { id, tenant, signal }: Work,
+  what: Pick<JobClaims, 'for' | 'kind'>,
+  input: object,
+  progress: (percent: number) => void,
+): Promise<unknown> {
+  const token = tokens.job({ ...what, job: id, org: tenant.orgId, workspace: tenant.workspaceId }, HOUR);
+  const event = await service.job(token, input, { signal, progress }).catch((error) => {
     throw error instanceof Busy ? new NotYet() : error;
   });
   if (event.type === 'done') return event.result;
   // Something went wrong over there. This counts as a try, so that it does not go on for ever
-  if (event.again) throw new Error('The reader failed');
-  throw new CannotDo(event.problem ?? 'The file could not be read.');
+  if (event.again) throw new Error(`The ${what.for} failed`);
+  throw new CannotDo(event.problem ?? 'The work could not be done.');
 }
+export const ask = (o: Parts, work: Work, input: object, progress: (percent: number) => void) =>
+  askService(o.reader, o.tokens, work, { for: 'reader', kind: 'read' }, input, progress);
 const text = (value: Json | undefined) => String(value ?? '');
 
 /** A first look at an upload, for the preview. */

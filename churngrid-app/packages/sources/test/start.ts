@@ -4,7 +4,7 @@ import { Fault, type FileProfile, newId } from '@churngrid/contract';
 import { type Db, schema, type Tenant } from '@churngrid/db';
 import { Inside } from '@churngrid/egress';
 import { read } from '@churngrid/ledger';
-import { Worker, type WorkerLog } from '@churngrid/queue';
+import { type Handler, Worker, type WorkerLog } from '@churngrid/queue';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import { startDatabase, startGuard, startObjects, startReader } from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
@@ -22,8 +22,7 @@ import {
 } from '../src/index.ts';
 
 export type Workspace = Required<Tenant>;
-/** `handling` is for a package that adds work of its own. */
-export async function start(handling = (parts: Parts) => handlers(parts, async () => {})) {
+export async function start() {
   const keys = makeTokenKeys();
   const [t, objects, reader, guard] = await Promise.all([
     startDatabase(),
@@ -44,14 +43,16 @@ export async function start(handling = (parts: Parts) => handlers(parts, async (
     guard: guard.address,
   };
   const log: WorkerLog[] = [];
-  const work = () =>
-    new Worker({ db: t.db, handlers: handling(parts), pollMs: 50, againMs: 100, log: (e) => log.push(e) }).start();
+  /** A package that adds work of its own gives all of it. */
+  const work = (all: Record<string, Handler> = handlers(parts, async () => {})) =>
+    new Worker({ db: t.db, handlers: all, pollMs: 50, againMs: 100, log: (e) => log.push(e) }).start();
   const copies = new Copies(store);
   return {
     t,
     s3,
     store,
     parts,
+    publicKey: keys.publicKey,
     log,
     work,
     copies,

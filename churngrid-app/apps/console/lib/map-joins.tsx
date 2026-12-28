@@ -121,6 +121,11 @@ function JoinRow({
                 : `No dates, and several rows for some ${nouns}: shown, not used`}
             </Badge>
           )}
+          {j.date && map?.outcome.kind === 'yes_no' && !map.outcome.at && (
+            <Badge tone="warn" icon={Clock}>
+              The outcome has no date: shown, not used
+            </Badge>
+          )}
         </div>
       </div>
       {j.by === 'name' && (

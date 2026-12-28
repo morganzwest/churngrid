@@ -1,16 +1,8 @@
-import type { Auth, Place } from '@churngrid/auth';
 import { Change } from '@churngrid/maps';
 import { z } from 'zod';
-import { inside, type Route, route, text } from './route.ts';
+import { inside, known, type Route, route, seen, text } from './route.ts';
 
 const goal = { goal: text };
-/** When the draft that the person saw was changed last, for whatever saves or replaces the whole of it. */
-const seen = {
-  seen: z.iso
-    .datetime()
-    .nullable()
-    .transform((at) => (at === null ? null : new Date(at))),
-};
 /** The first question, when none is named. */
 const some = { goal: text.optional() };
 const count = z.coerce.number().int().min(1);
@@ -18,15 +10,6 @@ const name = z.string().min(1).max(300);
 /** The IDs and the column of names that a decision is about, as the page of names gave it. */
 const naming = { ...goal, table: text, about: z.string().regex(/^[0-9a-f]{64}$/) };
 const done = (work: Promise<unknown>) => work.then(() => ({ saved: true }));
-
-/** People are kept by their ID, and shown by their name. */
-async function known(auth: Auth, place: Place, ids: (string | undefined)[]) {
-  const names = await auth.trail.names(place, [...new Set(ids.filter((id) => id !== undefined))]);
-  return <T extends { person: string }>(what: T): T => ({
-    ...what,
-    person: names[what.person] ?? (what.person === 'system' ? 'ChurnGrid' : 'No longer known'),
-  });
-}
 
 /** What the columns mean, and which rows belong to which record (FR-49 to FR-53, FR-113 to FR-117). */
 export const maps: Record<string, Route<unknown>> = {

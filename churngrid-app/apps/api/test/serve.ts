@@ -7,14 +7,16 @@ import { createServer } from 'node:http';
 import { Auth, type Mail } from '@churngrid/auth';
 import { Inside, Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
-import { copied, Maps, matching } from '@churngrid/maps';
+import { Maps } from '@churngrid/maps';
 import { Worker } from '@churngrid/queue';
-import { Connections, Copies, handlers, Sources, syncDue, Uploads } from '@churngrid/sources';
+import { allWork, queueUpdate, Recipes } from '@churngrid/recipes';
+import { Connections, Copies, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
   fillTheirs,
   QUICK,
   startDatabase,
+  startEngine,
   startGuard,
   startObjects,
   startPostgres,
@@ -34,10 +36,11 @@ const [address = '', port = '', mailPort = '', sample = ''] = process.argv.slice
 const keys = makeTokenKeys();
 /** Another system of the customer's, for webhooks to call. The guard here knows no other either. */
 const HOOKS = 'hooks.harbour.example';
-const [t, objects, reader, guard, theirs, receiver] = await Promise.all([
+const [t, objects, reader, engine, guard, theirs, receiver] = await Promise.all([
   startDatabase(),
   startObjects(),
   startReader(keys.publicKey),
+  startEngine(keys.publicKey),
   startGuard(keys.publicKey),
   startPostgres(),
   startReceiver(HOOKS),
@@ -84,6 +87,7 @@ const parts = {
   vault,
   guard: guard.address,
   reader: new Inside(reader.address),
+  engine: new Inside(engine.address),
   tokens: new TokenMaker(keys.privateKey),
 };
 const hooks = {
@@ -94,7 +98,7 @@ const hooks = {
 const say = (entry: object) => process.stderr.write(`${JSON.stringify(entry)}\n`);
 new Worker({
   db: t.db,
-  handlers: { ...handlers(parts, copied), ...matching(parts) },
+  handlers: allWork(parts),
   schedules: {
     'sync-sources': { everySeconds: 60, run: (signal) => syncDue(parts, signal) },
     'send-webhooks': { everySeconds: 1, run: (signal) => sendDue({ ...hooks, log: say }, signal) },
@@ -111,7 +115,8 @@ const services = {
   connections: new Connections(parts, ['203.0.113.10', '203.0.113.11']),
   uploads: new Uploads(parts),
   sources: new Sources(parts, copies),
-  maps: new Maps(parts, copies),
+  maps: new Maps(parts, copies, queueUpdate),
+  recipes: new Recipes(parts),
   webhooks: new Webhooks(hooks),
 };
 serve({

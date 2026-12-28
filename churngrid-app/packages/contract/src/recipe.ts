@@ -75,7 +75,17 @@ export const Step = z
     step('dates', {}),
     step('spellings', {
       column: Column,
-      fix: z.array(z.strictObject({ was: z.string().max(200), becomes: z.string().max(200) })).max(1000),
+      fix: z
+        .array(
+          z.strictObject({
+            was: z.string().max(200),
+            // Itself, when a person keeps it apart
+            becomes: z.string().max(200),
+            // What was suggested, if anything was. Where it is not what it becomes, a person has decided (FR-55)
+            suggested: z.string().max(200).nullable().optional(),
+          }),
+        )
+        .max(1000),
     }),
     step('blanks', {}),
     // Join

@@ -8,6 +8,7 @@ import { codeAt, stepAt } from '@churngrid/auth/totp';
 import type { Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
+import { Recipes } from '@churngrid/recipes';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -49,7 +50,8 @@ beforeAll(async () => {
     connections: new Connections(parts),
     uploads: new Uploads(parts),
     sources: new Sources(parts, copies),
-    maps: new Maps(parts, copies),
+    maps: new Maps(parts, copies, async () => {}),
+    recipes: new Recipes(parts),
     keys: new Keys(t.db),
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
   };

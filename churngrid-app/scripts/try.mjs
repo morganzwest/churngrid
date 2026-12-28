@@ -2,6 +2,7 @@
 // it stops.
 import { spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { readyServices } from './services.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const stopped = (why) => {
@@ -10,6 +11,8 @@ const stopped = (why) => {
 };
 if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0)
   stopped('Docker is not running. Open Docker Desktop, wait until it says that it is running, then try again.');
+const missing = readyServices();
+if (missing) stopped(missing);
 console.log('\n  Building the console. The first time takes a minute or two.');
 const built = spawnSync('pnpm --filter @churngrid/console build', { cwd: root, shell: true, encoding: 'utf8' });
 if (built.status !== 0) stopped(`The console did not build.\n${built.stdout}${built.stderr}`);

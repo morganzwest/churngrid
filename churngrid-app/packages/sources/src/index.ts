@@ -5,7 +5,7 @@ export { type ConnectionState, Connections, type SignIn } from './connections.ts
 export { Copies, type Place, partOf } from './copies.ts';
 export { guessKeys } from './keys.ts';
 export { readManifest } from './manifest.ts';
-export type { Parts } from './parts.ts';
+export type { Parts, Workspace } from './parts.ts';
 export { syncDue } from './schedule.ts';
 export { LARGEST, PIECE, type UploadState, Uploads } from './uploads.ts';
-export { ask as askReader, handlers, tidy } from './work.ts';
+export { ask as askReader, askService, handlers, tidy } from './work.ts';

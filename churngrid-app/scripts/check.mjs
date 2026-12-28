@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { globSync, mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { delimiter, dirname, resolve } from 'node:path';
+import { readyServices } from './services.mjs';
 import { turn } from './turn.mjs';
 
 const fast = process.argv.includes('--fast');
@@ -48,7 +49,13 @@ const withDocker = fast
       'Reader, shut in on Linux': ['node', 'scripts/reader-test.mjs'],
       'Storage, key and webhook tests': ['vitest', 'run', 'packages/storage', 'packages/keys', 'packages/webhooks'],
       'Sources tests': ['vitest', 'run', 'packages/sources'],
-      'Settings and data map tests': ['vitest', 'run', 'packages/settings', 'packages/maps'],
+      'Settings, data map and recipe tests': [
+        'vitest',
+        'run',
+        'packages/settings',
+        'packages/maps',
+        'packages/recipes',
+      ],
     };
 // A package whose tests nobody runs looks just like one whose tests pass
 const named = Object.values({ ...checks, ...withDocker }).flat();
@@ -60,6 +67,11 @@ if (!fast && left.length > 0) {
   process.exit(1);
 }
 if (!fast) checks['Known faults in packages'] = ['pnpm', 'audit', '--audit-level', 'moderate'];
+const missing = fast ? undefined : readyServices();
+if (missing) {
+  console.error(missing);
+  process.exit(1);
+}
 
 const env = { ...process.env, NO_COLOR: '1' };
 const path = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';

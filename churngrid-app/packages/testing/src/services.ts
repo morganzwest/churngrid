@@ -33,12 +33,17 @@ const answers = (address: string) =>
     asked.on('error', () => done(false));
   });
 
+const APP = resolve(import.meta.dirname, '../../..');
 /** The real reader, on this machine. It believes tokens made with the other half of `publicKey`. */
-export async function startReader(publicKey: string): Promise<{ address: string; stop(): Promise<void> }> {
-  const project = resolve(import.meta.dirname, '../../../python/reader');
+export const startReader = (publicKey: string) => startService(`${APP}/python/reader`, 'churngrid_reader', publicKey);
+/** The real engine, out of its own repository, which is beside this one. */
+export const startEngine = (publicKey: string) =>
+  startService(`${APP}/../churngrid-engine`, 'churngrid_engine', publicKey);
+
+async function startService(project: string, module: string, publicKey: string) {
   const python = resolve(project, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   const port = await freePort();
-  const child: ChildProcess = spawn(python, ['-m', 'churngrid_reader'], {
+  const child: ChildProcess = spawn(python, ['-m', module], {
     env: {
       ...process.env,
       CHURNGRID_TOKEN_PUBLIC_KEY: publicKey,
@@ -52,13 +57,13 @@ export async function startReader(publicKey: string): Promise<{ address: string;
   const address = `http://127.0.0.1:${port}`;
   for (let tries = 0; ; tries++) {
     if (await answers(`${address}/health`)) break;
-    if (child.exitCode !== null || tries > 300) throw new Error('The reader did not start');
+    if (child.exitCode !== null || tries > 300) throw new Error(`${module} did not start`);
     await new Promise((done) => setTimeout(done, 100));
   }
   return {
     address,
     stop: () =>
-      new Promise((done) => {
+      new Promise<void>((done) => {
         child.once('exit', () => done());
         child.kill();
       }),

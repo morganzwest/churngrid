@@ -9,9 +9,18 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: churngrid-app
     steps:
       - uses: actions/checkout@v6
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, path: churngrid-app }
+      # Some tests start the engine
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          repository: ${{ github.repository_owner }}/churngrid-engine
+          path: churngrid-engine
       - uses: actions/setup-node@v6
         with: { node-version: 24 }
       - uses: actions/setup-python@v6

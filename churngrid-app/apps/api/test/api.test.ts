@@ -5,6 +5,7 @@ import { can, newId, ROLES } from '@churngrid/contract';
 import type { Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Maps } from '@churngrid/maps';
+import { Recipes } from '@churngrid/recipes';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -40,7 +41,8 @@ const services = () => {
     keys: new Keys(t.db),
     uploads: new Counted(parts),
     sources: new Sources(parts, copies),
-    maps: new Maps(parts, copies),
+    maps: new Maps(parts, copies, async () => {}),
+    recipes: new Recipes(parts),
     // Nothing here gets as far as the way out
     webhooks: new Webhooks({ ...parts, outside: {} as Outside }),
   };
@@ -343,6 +345,15 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/map/names': 'build',
       'POST /workspaces/:workspace/map/names/undo': 'build',
       'POST /workspaces/:workspace/map/names/same': 'build',
+      'GET /workspaces/:workspace/recipe': 'read',
+      'POST /workspaces/:workspace/recipe/look': 'read',
+      'POST /workspaces/:workspace/recipe/update': 'build',
+      'POST /workspaces/:workspace/recipe/change': 'build',
+      'POST /workspaces/:workspace/recipe/discard': 'build',
+      'POST /workspaces/:workspace/recipe/save': 'build',
+      'GET /workspaces/:workspace/recipe/versions': 'read',
+      'GET /workspaces/:workspace/recipe/versions/one': 'read',
+      'POST /workspaces/:workspace/recipe/restore': 'build',
       'GET /workspaces/:workspace/sources': 'read',
       'GET /workspaces/:workspace/sources/one': 'read',
       'POST /workspaces/:workspace/sources': 'build',

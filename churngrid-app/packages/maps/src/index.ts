@@ -1,5 +1,6 @@
 export { Change } from './change.ts';
 export { type JoinCount, type MapPage, Maps } from './maps.ts';
-export type { NameCounts, NameRow, NameState } from './names.ts';
-export type { Difference, Line } from './words.ts';
+export { linksIn, type NameCounts, type NameRow, type NameState } from './names.ts';
+export { labels as tableNames, newest } from './tables.ts';
+export { type Difference, differences, type Line } from './words.ts';
 export { copied, matching } from './work.ts';

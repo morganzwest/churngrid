@@ -4554,6 +4554,13 @@
               "becomes": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "suggested": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 200
               }
             },
             "required": [

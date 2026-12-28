@@ -17,6 +17,7 @@ import {
 import { z } from 'zod';
 import { PerMinute } from './answers.ts';
 import { maps } from './maps.ts';
+import { recipes } from './recipes.ts';
 import { inside, nothing, type Route, route, text } from './route.ts';
 
 const id = z.strictObject({ id: text });
@@ -395,4 +396,5 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(keys),
   ...inWorkspace(maps),
   ...inWorkspace(webhooks),
+  ...inWorkspace(recipes),
 };

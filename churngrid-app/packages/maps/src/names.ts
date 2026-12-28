@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { DataMap, Join } from '@churngrid/contract';
+import type { DataMap, Join, NameLinks } from '@churngrid/contract';
 import { and, asc, count, desc, eq, inArray, isNull, notInArray, or, schema, sql, type Tx } from '@churngrid/db';
 import { aboutOf, whatOf } from './counts.ts';
 import type { Workspace } from './parts.ts';
@@ -22,6 +22,8 @@ export interface NameRow {
 }
 /** Which of the decisions the draft holds. Every other one belongs to a version, or is only there to be put back. */
 const now = and(isNull(nameLinks.until), eq(nameLinks.dropped, false));
+const ofVersion = (version: number) =>
+  and(sql`${nameLinks.since} <= ${version}`, or(isNull(nameLinks.until), sql`${nameLinks.until} > ${version}`));
 const byName = (map: DataMap) => map.joins.filter((j) => j.by === 'name');
 /** Decisions that say something about this map. */
 const aboutIt = (map: DataMap) => {
@@ -221,18 +223,26 @@ export async function approvedIn(tx: Tx, goalId: string, map: DataMap, version?:
         eq(nameLinks.goalId, goalId),
         aboutIt(map),
         sql`${nameLinks.record} is not null`,
-        version === undefined
-          ? now
-          : and(
-              sql`${nameLinks.since} <= ${version}`,
-              or(isNull(nameLinks.until), sql`${nameLinks.until} > ${version}`),
-            ),
+        version === undefined ? now : ofVersion(version),
       ),
     )
     .groupBy(nameLinks.about);
   return new Map(
     byName(map).map((j) => [j.table, rows.find((r) => aboutOf(map, j).equals(r.about))?.names ?? 0] as const),
   );
+}
+/** Every decision that a version was saved with, for whoever joins the rows. */
+export async function linksIn(tx: Tx, goalId: string, map: DataMap, version: number): Promise<NameLinks[]> {
+  const all = [];
+  for (const join of byName(map).filter((j) => j.on))
+    all.push({
+      table: join.table,
+      links: await tx
+        .select({ name: nameLinks.name, record: nameLinks.record })
+        .from(nameLinks)
+        .where(and(eq(nameLinks.goalId, goalId), eq(nameLinks.about, aboutOf(map, join)), ofVersion(version))),
+    });
+  return all;
 }
 /** Whether the draft has decisions that are not saved, or leaves out some that are. */
 export async function namesTouched(tx: Tx, goalId: string): Promise<boolean> {

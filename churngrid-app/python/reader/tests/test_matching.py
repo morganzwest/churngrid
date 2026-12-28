@@ -31,14 +31,14 @@ def test_the_agreed_forms_of_ids_and_names() -> None:
     assert [given for given in SAME["no_ids"] if is_id(given)] == []
     assert [given for given in SAME["still_ids"] if not is_id(given)] == []
     assert tidy_id("A-" * 101) == "A-" * 101
+    for a, b, alike in SAME["alike"]:
+        found = Names({"1": a}).guesses({b: 1})[0]["records"]
+        assert [r["alike"] for r in found] == ([alike] if alike >= 78 else []), (a, b)
 
 
 def test_what_is_written_where_there_is_no_id_leads_to_nobody() -> None:
     linker = Linker([("N/A", "r1"), ("C-1", "r2")])
     assert [linker.to(given) for given in ("N/A", "n.a.", "-", "c1")] == [None, None, None, "r2"]
-    for a, b, alike in SAME["alike"]:
-        found = Names({"1": a}).guesses({b: 1})[0]["records"]
-        assert [r["alike"] for r in found] == ([alike] if alike >= 78 else []), (a, b)
 
 
 IDS = st.text(st.sampled_from("aAbB019-_ ."), min_size=1, max_size=6).map(str.strip).filter(is_id)

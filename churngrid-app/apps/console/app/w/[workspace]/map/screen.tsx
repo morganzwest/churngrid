@@ -410,7 +410,11 @@ function Settings({ page, map, main, why, change, suggest }: Part & { suggest: (
           {outcome.kind === 'yes_no' && (
             <Field
               label="Date of each row"
-              hint={outcome.at ? 'Lets the test use later rows only.' : 'Without a date the test is weaker.'}
+              hint={
+                outcome.at
+                  ? 'Lets the test use later rows only.'
+                  : 'Without it the test is weaker, and tables with dates are not used: nobody can say which rows came before.'
+              }
             >
               <Dropdown
                 value={outcome.at ?? ''}

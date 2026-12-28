@@ -1,4 +1,5 @@
 'use client';
+import { can } from '@churngrid/contract';
 import { Card, Empty, Head, Message } from '@churngrid/ui';
 import { Database } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -12,7 +13,7 @@ import type { SourceRow } from '../../../../lib/sources.ts';
 
 /** T5.4 fills this page. Until then it says what can be done, and what has not been built yet. */
 export function Screen() {
-  const { workspace } = useHere();
+  const { workspace, organisation } = useHere();
   const at = useAt();
   const [found, setFound] = useState<{ sources: SourceRow[]; copied: boolean; mapped: boolean }>();
   const [problem, setProblem] = useState('');
@@ -26,9 +27,9 @@ export function Screen() {
   const next = found?.mapped
     ? {
         title: 'Your columns are mapped',
-        text: 'The next step is the recipe, which turns the tables into facts about each client. That has not been built yet.',
-        to: 'map',
-        go: 'See the data map',
+        text: `The recipe turns the tables into facts about each client. Look through its steps${can(organisation.role, 'build') ? ', and switch off what you do not want' : ''}. Training a model on them has not been built yet.`,
+        to: 'recipe',
+        go: 'Open the recipe',
       }
     : found?.sources.length && !found.copied
       ? {

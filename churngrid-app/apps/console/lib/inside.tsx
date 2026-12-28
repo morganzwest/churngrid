@@ -13,6 +13,7 @@ import {
   Link as LinkIcon,
   LogOut,
   Plus,
+  Recipe,
   User,
   Users,
 } from '@churngrid/ui/icons';
@@ -89,6 +90,7 @@ export function Inside({ children }: { children: ReactNode }) {
             places: [
               { title: 'Sources', href: `${at}/sources`, icon: Database },
               { title: 'Data map', href: `${at}/map`, icon: LinkIcon },
+              { title: 'Recipe', href: `${at}/recipe`, icon: Recipe },
             ],
           },
           { title: 'Record', places: [{ title: 'Audit trail', href: `${at}/audit`, icon: Ledger }] },

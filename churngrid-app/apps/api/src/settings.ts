@@ -5,6 +5,7 @@ import { Inside, isAddress, Outside } from '@churngrid/egress';
 import { Keys } from '@churngrid/keys';
 import { Mailer } from '@churngrid/mail';
 import { Maps } from '@churngrid/maps';
+import { queueUpdate, Recipes } from '@churngrid/recipes';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
@@ -156,7 +157,8 @@ export function makeParts(s: Settings) {
     connections: new Connections({ db, store, vault }, s.CHURNGRID_OUTGOING),
     uploads: new Uploads({ db, store }),
     sources: new Sources({ db, store, vault }, copies),
-    maps: new Maps({ db, store }, copies),
+    maps: new Maps({ db, store }, copies, queueUpdate),
+    recipes: new Recipes({ db }),
     anchors,
     engine: new Inside(s.CHURNGRID_ENGINE),
     reader: new Inside(s.CHURNGRID_READER),

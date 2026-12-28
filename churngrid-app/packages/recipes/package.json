@@ -1,0 +1,22 @@
+{
+  "name": "@churngrid/recipes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@churngrid/contract": "workspace:*",
+    "@churngrid/db": "workspace:*",
+    "@churngrid/egress": "workspace:*",
+    "@churngrid/maps": "workspace:*",
+    "@churngrid/queue": "workspace:*",
+    "@churngrid/settings": "workspace:*",
+    "@churngrid/sources": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@churngrid/testing": "workspace:*"
+  }
+}

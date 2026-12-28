@@ -948,6 +948,7 @@ class FixItem(Message):
     )
     was: Annotated[str, Field(max_length=200)]
     becomes: Annotated[str, Field(max_length=200)]
+    suggested: Annotated[str | None, Field(max_length=200)] = None
 
 
 class StepSpellings(Message):

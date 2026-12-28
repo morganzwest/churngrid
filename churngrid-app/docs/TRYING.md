@@ -1,6 +1,6 @@
 # Trying ChurnGrid
 
-This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, API keys and the audit trail. It takes about an hour. **ChurnGrid does not predict anything yet.** That comes next, with the same firm and the same data.
+This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, turning it into facts about each client, API keys and the audit trail. It takes about an hour. **ChurnGrid does not predict anything yet.** That comes next, with the same firm and the same data.
 
 You play Marta Ellis, who runs Harbour IT Support, a made-up firm that looks after computers for about 460 small companies in the south of England.
 
@@ -87,7 +87,17 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 
 **Try to break it:** match the invoices on **Invoice No** (it cannot be saved, and says why), choose another ID after you have approved names (they come back when you choose the first one again, and saving the other one says how many it leaves out), or remove a source that the map uses.
 
-## 6. Files with something wrong
+## 6. See what is made of it
+
+1. Open **Recipe**. Its steps are worked out from the data map you saved, and are ready after a few seconds. Check that:
+   - Six spellings of a sector are merged, across 22 rows. "Show" lists them. Press "Keep apart" on one, and undo it.
+   - The joins say how many rows find their client: all of the contracts, 99% of the invoices, 97% of the tickets, and 845 of the 910 names in the survey.
+   - Under "Work out new facts", "Show" on any line gives what it comes to for real clients.
+2. Press "See the facts". It is what ChurnGrid knows about the clients who are still there, and how many have each fact. Pick one of the eight it lists, and compare it with the files.
+3. Switch a step off. Without "Join Contracts", the steps that need the contracts say that they are not used. That is a draft, like a changed data map. Save it with a note, and open "Suggested steps" at the bottom to compare or go back.
+4. Change something in the data map and save it. The recipe is made again for the new map, and keeps what you switched off and which spellings you kept apart.
+
+## 7. Files with something wrong
 
 Use the third folder. ChurnGrid should say what is wrong in words you would send to a colleague.
 
@@ -99,7 +109,7 @@ Use the third folder. ChurnGrid should say what is wrong in words you would send
 
 Then try files of your own making: a photo renamed to `.csv`, an empty file, a workbook with ten sheets. Closing the page in the middle of a large upload should also be harmless: choose the same file again and it carries on.
 
-## 7. Connect a database
+## 8. Connect a database
 
 1. Open the firm's database page. In ChurnGrid, "Add a source", then "PostgreSQL". Copy the host, port, database, user and password across, and press "Test and list tables".
 2. It refuses, because nobody it knows has signed the certificate. Copy the certificate into the field that has opened, and test again.
@@ -112,34 +122,33 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 **Try to break it:** a wrong password (five in a row and ChurnGrid stops trying for 15 minutes, so that it cannot lock the account), or `127.0.0.1` or `localhost` as the host.
 
-## 8. Invite somebody
+## 9. Invite somebody
 
 1. In Team, invite `Tom Ashdown`, `tom@harbour.example`, as a Viewer. The email appears on the emails page.
 2. Open its link in a **private window**, or you will still be Marta. Choose a password and add a second entry to your authenticator app.
 3. Tom can look at things and change nothing, the data map included. As Marta, make Tom an Analyst or an Admin, and see what changes. Tom is signed out at once.
 4. Try to leave as Marta. An organisation always keeps one Owner.
 
-## 9. Connect another system
+## 10. Connect another system
 
 1. In Developers, create a key called `CRM nightly job` that can score a record. Copy the command it shows into a terminal (Git Bash on Windows). The answer says what the key can do. The Guide tab has the same call in Python and JavaScript, and "Try it" sends it from the page.
 2. Point at the key and press "Replace". Both keys work now, and the old one says when it ends. Revoke the old one, and the command from step 1 is refused at once.
-
 3. In the Webhooks tab, add `https://hooks.harbour.example:8443/churngrid` for "A source changes shape". It stands for the firm's own system, on your computer. Copy the secret, then point at the webhook and press "Send a test": you see all of what was sent, and what came back.
-4. Rename a column of the database as in 7, sync, and open "Calls". The change is there a few seconds later.
+4. Rename a column of the database as in 8, sync, and open "Calls". The change is there a few seconds later.
 
 **Try to break it:** a key that may only be used from `203.0.113.7`, which is not your address (the answer names the address it came from), or a webhook to `https://192.168.1.20/`, which is in a private network.
 
-## 10. Read the audit trail
+## 11. Read the audit trail
 
 Everything above is in it. Search, use the Filter button, and open an entry. "Check the chain" works out every fingerprint again, and "Download" gives you the same entries as a file. The second tab has sign-ins and team changes.
 
-## 11. Your account and the look of it
+## 12. Your account and the look of it
 
 Click the person at the top right. Change the colours, see where you are signed in, make new recovery codes, and add a passkey if your computer has a fingerprint reader or a PIN. Make the window narrow, or try the whole thing by keyboard alone.
 
 ## What is not there yet
 
-- **Predictions**, and everything around them: the recipe, risk scores, reasons, reports, actions, versions. The prototype, in the `churngrid` repository, shows how they will look.
+- **Predictions**, and everything around them: risk scores, reasons, reports, actions, versions. The prototype, in the `churngrid` repository, shows how they will look.
 - **Being told by email** when a copy fails or stops. For now you see it on the Sources page and in the audit trail.
 - **Your own time zone.** "02:00" is UK time for everybody.
 - **HubSpot**, scores for other systems, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.

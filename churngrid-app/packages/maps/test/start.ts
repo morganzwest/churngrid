@@ -1,5 +1,6 @@
 /** A question, its sources and its map, on top of what the tests of sources start. */
 import type { DataMap } from '@churngrid/contract';
+import type { Tx } from '@churngrid/db';
 import { firstQuestion } from '@churngrid/settings';
 import { handlers } from '@churngrid/sources';
 import { expect } from 'vitest';
@@ -15,10 +16,17 @@ import {
 } from '../../sources/test/start.ts';
 import { copied, type MapPage, Maps, matching } from '../src/index.ts';
 
-export async function startMaps() {
-  const s = await start((parts) => ({ ...handlers(parts, copied), ...matching(parts) }));
-  const maps = new Maps(s.parts, s.copies);
-  const worker = s.work();
+/** `more` is for a package that has something to do once a map is saved. */
+export async function startMaps(
+  more = async ({ parts }: Started) => ({
+    all: { ...handlers(parts, copied), ...matching(parts) },
+    saved: async (_: Tx, _who: Workspace, _goal: string) => {},
+  }),
+) {
+  const s = await start();
+  const { all, saved } = await more(s);
+  const maps = new Maps(s.parts, s.copies, saved);
+  const worker = s.work(all);
   return {
     s,
     maps,
