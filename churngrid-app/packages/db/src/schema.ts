@@ -706,3 +706,26 @@ export const hubspotCalls = churngrid.table('hubspot_calls', {
   missed: text('missed').$type<'answer' | 'save'>(),
   runAt: timestamp('run_at', { withTimezone: true }),
 });
+
+export const retries = churngrid.table('retries', {
+  ...inWorkspace,
+  person: text('person').notNull(),
+  retry: bytes('retry').notNull(),
+  at: when('at').defaultNow(),
+  asked: bytes('asked').notNull(),
+  made: text('made').notNull(),
+});
+/** One answer that was asked for by itself. The whole of it is in `answer`, as `packages/scores` made it. */
+export const singleScores = churngrid.table('single_scores', {
+  id: text('id').notNull(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  versionId: text('version_id').notNull(),
+  at: when('at'),
+  recordId: text('record_id'),
+  person: text('person').notNull(),
+  route: text('route').notNull(),
+  sent: boolean('sent').notNull(),
+  chance: doublePrecision('chance').notNull(),
+  answer: jsonb('answer').notNull(),
+});

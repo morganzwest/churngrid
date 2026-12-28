@@ -12,7 +12,7 @@ import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, Lists, lastScore, Scores } from '@churngrid/scores';
+import { afterLive, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
 import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
@@ -158,6 +158,7 @@ export function makeParts(s: Settings) {
   });
   const store = new Store({ s3, bucket: s.CHURNGRID_S3_FILES, vault, db });
   const copies = new Copies(store);
+  const engine = new Inside(s.CHURNGRID_ENGINE);
   const us = s.CHURNGRID_AWS_ACCESS;
   const roles = us && new Roles({ arn: us.arn, credentials: us, outside });
   const address = s.CHURNGRID_ADDRESS;
@@ -211,8 +212,9 @@ export function makeParts(s: Settings) {
     lists: new Lists({ db }),
     health: new Health({ db, store }, copies),
     notifications: new Notifications({ db }),
+    single: new SingleScores({ db, store, engine, tokens }, copies),
     anchors,
-    engine: new Inside(s.CHURNGRID_ENGINE),
+    engine,
     reader: new Inside(s.CHURNGRID_READER),
   };
 }

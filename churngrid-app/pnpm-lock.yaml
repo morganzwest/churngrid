@@ -738,6 +738,12 @@ importers:
       '@churngrid/db':
         specifier: workspace:*
         version: link:../db
+      '@churngrid/egress':
+        specifier: workspace:*
+        version: link:../egress
+      '@churngrid/enrich':
+        specifier: workspace:*
+        version: link:../enrich
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../ledger
@@ -772,9 +778,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@churngrid/egress':
-        specifier: workspace:*
-        version: link:../egress
       '@churngrid/testing':
         specifier: workspace:*
         version: link:../testing

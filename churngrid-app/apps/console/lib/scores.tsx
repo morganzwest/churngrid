@@ -1,5 +1,6 @@
 import {
   type Bands,
+  type ColumnType,
   can,
   chanceOf,
   type Fact,
@@ -11,14 +12,26 @@ import {
   type Value,
   whoCan,
 } from '@churngrid/contract';
-import { Badge, Button, Card, Empty, type Heat, Message, Progress, Ramp, useToast } from '@churngrid/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  Empty,
+  type Heat,
+  LinkButton,
+  Message,
+  Progress,
+  Ramp,
+  Reasons,
+  useToast,
+} from '@churngrid/ui';
 import { CircleAlert, CircleCheck, CircleDot, Refresh, Users } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, Refused } from './ask.ts';
 import { useHere } from './inside.tsx';
-
+import { many } from './sources.ts';
 import { shortDay } from './time.ts';
 
 /** What the API says about scores. Times arrive as text. */
@@ -118,6 +131,48 @@ export interface RunsPage extends Common {
   size: number;
 }
 
+/** One answer, for a record that was asked for by itself (FR-82). */
+export interface OneScore
+  extends Pick<ClientPage['client'], 'chance' | 'band' | 'starting_point' | 'reasons' | 'chances' | 'value'> {
+  /** Null for a "what if", which is not kept. */
+  id: string | null;
+  record: string | null;
+  name: string | null;
+  version: number;
+  day: string;
+  horizon: number;
+  warnings: { field: string | null; message: string }[];
+  took_ms: number;
+}
+export interface SentColumn {
+  name: string;
+  type: ColumnType;
+  low: number | null;
+  high: number | null;
+  values: string[];
+}
+export interface ScoreOnePage {
+  goal: { id: string; question: Question };
+  live: number | null;
+  bands: Bands;
+  horizon: number;
+  /** The column with the ID. */
+  id: string;
+  columns: SentColumn[];
+  tables: { name: string; dated: boolean; byName: boolean; columns: SentColumn[] }[];
+  moves: Move[];
+  recent: (Pick<OneScore, 'chance' | 'band' | 'record' | 'name' | 'version'> & {
+    id: string;
+    at: string;
+    person: string;
+    route: string;
+  })[];
+}
+/** A fact that a "what if" can move. */
+export interface Move extends Pick<Fact, 'label' | 'kind' | 'unit'>, Pick<SentColumn, 'low' | 'high' | 'values'> {
+  fact: string;
+}
+
 export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 /** "£1.2m", where the exact figure would only be in the way. */
 export const short = (amount: number) =>
@@ -189,6 +244,55 @@ export function HeatKey({ bands: { high, medium } }: { bands: Bands }) {
     />
   );
 }
+
+const TOP = 5;
+/** Why a score is what it is: how far each fact pushed it, in points (FR-85 to FR-88). */
+export function Pushes({
+  of: { chance, starting_point, reasons },
+  noun,
+  all,
+}: {
+  of: Pick<ClientPage['client'], 'chance' | 'starting_point' | 'reasons'>;
+  noun: string;
+  all: boolean;
+}) {
+  const shown = all ? reasons : reasons.slice(0, TOP);
+  const rest = reasons.slice(shown.length);
+  if (reasons.length === 0)
+    return (
+      <Empty icon={CircleCheck} title="Nothing stands out">
+        This {noun} has nothing unusual in anything this version looks at.
+      </Empty>
+    );
+  return (
+    <Reasons
+      items={[
+        ...shown.map((r) => ({ name: r.label, value: factValue(r, r.value), points: r.points })),
+        ...(rest.length > 0
+          ? [
+              {
+                name: 'Everything else',
+                value: many(rest.length, 'smaller reason'),
+                points: rest.reduce((sum, r) => sum + r.points, 0),
+              },
+            ]
+          : []),
+      ]}
+      footnote={
+        <>
+          Points add up from a starting point of {percent(starting_point, 1)}, for a {noun} with nothing unusual, to
+          this score of {percent(chance, 1)}. <span className="nowrap">Red raises the risk,</span> blue lowers it.
+        </>
+      }
+    />
+  );
+}
+export const AllOrTop = (props: { count: number; all: boolean; onChange: (all: boolean) => void }) =>
+  props.count > TOP && (
+    <LinkButton onClick={() => props.onChange(!props.all)}>
+      {props.all ? `Show the top ${TOP}` : `Show all ${props.count}`}
+    </LinkButton>
+  );
 
 /** What the list of clients was narrowed down to last, for the way back to it. */
 export const listed = { query: '' };

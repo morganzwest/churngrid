@@ -1,5 +1,8 @@
+import { Fault, Related, Row, Value } from '@churngrid/contract';
 import { type RunRow, SORTS } from '@churngrid/scores';
+import type { Workspace } from '@churngrid/sources';
 import { z } from 'zod';
+import { PerMinute, waiting } from './answers.ts';
 import { inside, known, type Route, route, text } from './route.ts';
 
 /** The first question, when none is named. */
@@ -7,6 +10,15 @@ const some = { goal: text.optional() };
 const page = { page: z.coerce.number().int().min(0).max(1_000_000).default(0) };
 const record = { record: z.string().min(1).max(200) };
 const run = z.strictObject({ run: text });
+const Sent = z.strictObject({ record: Row, related: Related.default({}) });
+/** Each score takes one of a few places at the engine, and a slider asks for many. */
+const MOST = 300;
+const asking = new PerMinute(MOST);
+const slowly = <T>(who: Workspace, score: (who: Workspace) => T): T => {
+  const wait = asking.over(who.actor.id);
+  if (!wait) return score(who);
+  throw new Fault('too-many-requests', `At most ${MOST} scores a minute. ${waiting(wait)}`, { wait });
+};
 
 /** Scores of everyone, one client and scoring runs (FR-85 to FR-92, FR-111). */
 export const scores: Record<string, Route<unknown>> = {
@@ -50,6 +62,36 @@ export const scores: Record<string, Route<unknown>> = {
     await scores.stop(inside(place), form);
     return { stopped: true };
   }),
+  // Who asked is in `person`, as with the runs
+  'GET /score': route('read', z.strictObject(some), async ({ auth, single }, place, form) => {
+    const { recent, ...page } = await single.page(inside(place), form.goal);
+    const named = await known(
+      auth,
+      place,
+      recent.map((r) => r.person),
+    );
+    return { ...page, recent: recent.map(named) };
+  }),
+  'GET /score/find': route(
+    'read',
+    z.strictObject({ ...some, search: z.string().max(200).default('') }),
+    ({ single }, place, form) => single.find(inside(place), form),
+  ),
+  'POST /score': route(
+    'act',
+    z.union([z.strictObject({ ...some, id: record.record }), z.strictObject({ ...some, sent: Sent })]),
+    ({ single }, place, form) => slowly(inside(place), (who) => single.score(who, form)),
+  ),
+  // Whoever may see a client may also see what moves its score. Nothing is kept of it (FR-84)
+  'POST /score/what-if': route(
+    'read',
+    z.strictObject({
+      ...some,
+      id: record.record,
+      move: z.array(z.strictObject({ fact: z.string().min(1).max(200), value: Value })).max(100),
+    }),
+    ({ single }, place, form) => slowly(inside(place), (who) => single.score(who, form)),
+  ),
   // Written down, because what is copied leaves ChurnGrid
   'POST /runs/copy': route('read', run, ({ scores }, place, form) => scores.copy(inside(place), form)),
 };

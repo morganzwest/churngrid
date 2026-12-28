@@ -9,6 +9,8 @@
   "dependencies": {
     "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",
+    "@churngrid/egress": "workspace:*",
+    "@churngrid/enrich": "workspace:*",
     "@churngrid/ledger": "workspace:*",
     "@churngrid/maps": "workspace:*",
     "@churngrid/models": "workspace:*",
@@ -22,7 +24,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@churngrid/egress": "workspace:*",
     "@churngrid/testing": "workspace:*"
   }
 }

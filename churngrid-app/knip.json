@@ -7,10 +7,10 @@
       "ignoreDependencies": ["@secretlint/secretlint-rule-preset-recommend", "dependency-cruiser", "secretlint"]
     },
     "packages/*": {
-      "entry": ["test/**/*.test.ts", "test/dies.ts", "test/speed.ts"]
+      "entry": ["test/**/*.test.ts", "test/dies.ts"]
     },
     "apps/api": {
-      "entry": ["src/api.ts", "src/worker.ts", "src/prepare.ts", "test/**/*.test.ts", "test/serve.ts"]
+      "entry": ["src/api.ts", "src/worker.ts", "src/prepare.ts", "test/**/*.test.ts", "test/serve.ts", "test/speed.ts"]
     },
     "apps/guard": {
       "entry": ["src/main.ts"]

@@ -9,7 +9,7 @@ import type { Maps } from '@churngrid/maps';
 import type { GoingLive, Models } from '@churngrid/models';
 import type { Notifications } from '@churngrid/notifications';
 import type { Recipes } from '@churngrid/recipes';
-import type { Lists, Scores } from '@churngrid/scores';
+import type { Lists, Scores, SingleScores } from '@churngrid/scores';
 import type { Connections, Sources, Uploads } from '@churngrid/sources';
 import type { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
@@ -32,6 +32,7 @@ export interface Services {
   notifications: Notifications;
   recipes: Recipes;
   scores: Scores;
+  single: SingleScores;
   sources: Sources;
   uploads: Uploads;
   webhooks: Webhooks;

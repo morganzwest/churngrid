@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { CompanyAnswer } from '@churngrid/contract';
-import { type Db, gt, inArray, schema, sql, type Tx } from '@churngrid/db';
+import { and, type Db, gt, inArray, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import type { Handler, Work } from '@churngrid/queue';
 import { CompaniesHouse } from './companies-house.ts';
@@ -63,7 +63,8 @@ export async function companyFacts(tx: Tx, written: Iterable<string>): Promise<C
   const kept = await tx
     .select({ number: companyAnswers.number, answer: companyAnswers.answer })
     .from(companyAnswers)
-    .where(current);
+    // One record asks about one company, and there can be 100,000 answers
+    .where(and(current, numbers.size < 100 ? inArray(companyAnswers.number, [...numbers.keys()]) : undefined));
   return kept.flatMap(({ number, answer }) =>
     (numbers.get(number) ?? []).map((text) => ({ number: text.trim(), ...answer })),
   );

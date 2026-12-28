@@ -117,8 +117,8 @@ const step = (question: Question) => ({
   name: 'Mood',
   days: 90,
 });
-const facts = async (question: Question) =>
-  (await inside((tx) => noteFacts(tx, [step(question)])))?.[0]?.answers ?? null;
+const facts = async (question: Question, only?: string[]) =>
+  (await inside((tx) => noteFacts(tx, [step(question)], only)))?.[0]?.answers ?? null;
 const trail = async () => (await inside((tx) => read(tx))).map((e) => e.text);
 const sent = () => jev.asked.map((a) => a.state.note);
 const fault = (work: Promise<unknown>) =>
@@ -172,6 +172,10 @@ it('masks each note, asks once for each and keeps the answer without the text', 
   expect(jev.asked[0]?.questions.it?.instructions).toMatch(/^Does the client sound unhappy\?/);
   expect(await facts(UNHAPPY)).toEqual({
     [noteKey('Zofia is unhappy, call 020 7946 0123')]: 1,
+    [noteKey('All fine at Harbour Dental')]: 0,
+  });
+  // One client is scored with the answers about their own notes
+  expect(await facts(UNHAPPY, ['All fine at Harbour Dental', 'Never asked about'])).toEqual({
     [noteKey('All fine at Harbour Dental')]: 0,
   });
   // Nothing of a note is anywhere in the database, and the key is sealed

@@ -2,7 +2,7 @@ import { choose } from './firm.ts';
 import { signedIn } from './people.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
-test.use({ expected: [/status of (401|403|422)/] });
+test.use({ expected: [/status of (401|403|409|422)/] });
 
 const started = async (page: Page) => {
   await signedIn(page);
@@ -101,6 +101,7 @@ test('the guide shows how to make a first call, and the page can make it', async
   await page.getByRole('button', { name: 'Create a key' }).click();
   const form = page.getByRole('dialog', { name: 'Create an API key' });
   await form.getByLabel('Name').fill('Guide');
+  await form.getByLabel('Score a record').check();
   await form.getByLabel('Read scores and runs').check();
   await form.getByRole('button', { name: 'Create' }).click();
   const { dialog, key } = await copied(page);
@@ -114,6 +115,8 @@ test('the guide shows how to make a first call, and the page can make it', async
   await expect(sample).toContainText('from urllib.request');
   await choose(page, 'Call', 'Scoring runs, newest first');
   await expect(sample).toContainText('/v1/goals/clients-who-may-leave/runs');
+  await choose(page, 'Call', 'Score one record now, with the reasons');
+  await expect(sample).toContainText('data=json.dumps({"record_id":"C-1002"})');
   await looksRight(page);
   await choose(page, 'Call', 'What this key can do, and when it ends');
   const download = page.waitForEvent('download');
@@ -137,5 +140,16 @@ test('the guide shows how to make a first call, and the page can make it', async
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Answered 200')).toBeVisible();
   await expect(page.getByRole('tabpanel').locator('pre')).toContainText('"scores:read"');
+  await looksRight(page);
+  // What is typed is what is sent
+  await choose(page, 'Call', 'Score one record now, with the reasons');
+  await expect(page.getByText('Nothing sent yet')).toBeVisible();
+  await page.getByLabel('Body').fill('{"record_id":');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('tabpanel').locator('pre')).toContainText('Send the body as JSON.');
+  await page.getByLabel('Body').fill('{"record_id": "C-1002"}');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Answered 409')).toBeVisible();
+  await expect(page.getByRole('tabpanel').locator('pre')).toContainText('Put a version live before asking for scores.');
   await looksRight(page);
 });

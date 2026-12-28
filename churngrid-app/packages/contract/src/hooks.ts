@@ -21,6 +21,7 @@ export const WEBHOOK_EVENTS = {
     ofOne: {
       goal: GOAL,
       data: {
+        score_id: 'scr_01JG0V7Q5M8X2B4D6F8H0K2M4P',
         record_id: 'C-1002',
         probability: 0.4312,
         band: 'high',
@@ -57,5 +58,8 @@ export type WebhookEvent = keyof typeof WEBHOOK_EVENTS;
 type Plain<T> = { [K in keyof T]: T[K] extends number ? number : string };
 /** What belongs under `data` for each kind. */
 export type WebhookData<E extends WebhookEvent> =
-  | Plain<(typeof WEBHOOK_EVENTS)[E]['example']['data']>
-  | (E extends 'score.high' ? Plain<(typeof WEBHOOK_EVENTS)['score.high']['ofOne']['data']> : never);
+  Plain<(typeof WEBHOOK_EVENTS)[E]['example']['data']> | (E extends 'score.high' ? OfOne : never);
+type OfOne = Omit<Plain<(typeof WEBHOOK_EVENTS)['score.high']['ofOne']['data']>, 'record_id'> & {
+  /** Null for one that was sent without an ID. */
+  record_id: string | null;
+};

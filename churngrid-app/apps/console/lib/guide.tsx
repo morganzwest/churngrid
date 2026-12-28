@@ -3,9 +3,10 @@ import {
   KEY_PERMISSIONS,
   PUBLIC_CALLS,
   PUBLIC_REFUSALS,
+  type PublicCall,
   type PublicCallName,
   problem,
-  REQUESTS_A_MINUTE,
+  RETRY,
   samplesOf,
   WEBHOOK_EVENTS,
   type WebhookEvent,
@@ -22,11 +23,12 @@ import {
   Message,
   Segmented,
   Table,
+  TextArea,
   TextField,
 } from '@churngrid/ui';
 import { Code as CodeIcon } from '@churngrid/ui/icons';
 import { useRef, useState } from 'react';
-import { type Answered, callWithKey, type Refused } from './ask.ts';
+import { type Answered, callWithKey, type Refused, valuesOf } from './ask.ts';
 import { Checking } from './webhooks.tsx';
 
 const CALLS = Object.entries(PUBLIC_CALLS).map(([name, call]) => {
@@ -35,10 +37,17 @@ const CALLS = Object.entries(PUBLIC_CALLS).map(([name, call]) => {
 });
 const HIGH = WEBHOOK_EVENTS['score.high'];
 /** The whole of what arrives. */
-const sent = (type: WebhookEvent) => {
-  const { goal, data } = WEBHOOK_EVENTS[type].example;
+const sent = (
+  type: WebhookEvent,
+  { goal, data }: { goal: string | null; data: object } = WEBHOOK_EVENTS[type].example,
+) => {
   const ids = { id: 'evt_01JG0V7Q5M8X2B4D6F8H0K2M4P', workspace: 'ws_01JG0V7Q5M8X2B4D6F8H0K2M4P' };
   return { id: ids.id, type, at: '2026-12-28T05:00:41.207Z', workspace: ids.workspace, goal, data };
+};
+/** A record that is in no source. The names are those of somebody's own columns. */
+const OWN = {
+  record: { client_name: 'Fernhill Facilities', employees: 85, start_date: '2025-02-01', monthly_fee: 1450 },
+  related: { tickets: [{ opened_on: '2026-12-02', priority: 'High', hours: 6.5 }] },
 };
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
@@ -78,13 +87,7 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
         about={`${mayMakeKeys ? 'Create a key under “API keys”.' : 'Ask an Owner or an Admin for a key.'} Begin with “${PUBLIC_CALLS['GET /key'].does}”, which any key may ask.`}
       >
         <div className="stack">
-          <Field label="Call">
-            <Dropdown
-              options={Object.entries(PUBLIC_CALLS).map(([value, { does }]) => ({ value, label: does }))}
-              value={call}
-              onChange={(name) => setCall(name as PublicCallName)}
-            />
-          </Field>
+          <WhichCall value={call} onChange={setCall} />
           <Segmented
             label="Language of the first call"
             options={[
@@ -129,32 +132,57 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
           ]}
         />
       </Card>
-      <Card title="What to put in an address">
+      <Card
+        title="Score a record of your own"
+        about="To score one that is in no source yet, or not as it is now, send it as record instead of its record_id."
+      >
+        <div className="stack">
+          <Code language="json" name="a record">
+            {json(OWN)}
+          </Code>
+          <p className="hint">
+            Use the names of your own tables and columns, as they are under Data map. Text, numbers, true or false, and
+            days such as 2026-12-02 can be sent. A column that you leave out is unknown, and a table that you leave out
+            has no rows, or is unknown if it has no dates or is matched by name. Send <code>null</code> for a table when
+            you cannot tell. The answer says so under <code>warnings</code>. A field that cannot be right is refused,
+            with what to do.
+          </p>
+        </div>
+      </Card>
+      <Card title="What to put in a call">
         <KeyValues
           items={[
             [
               '{goal}',
               'The question, by its name in small letters with hyphens, such as clients-who-may-leave. The name can change. Its ID never does, and is in every webhook call about it.',
             ],
+            [
+              '{record_id}',
+              'The ID of a record, as it is in your data. Encode it if it holds more than letters and digits.',
+            ],
             ['{run}', 'The run_id of a scoring run, or latest.'],
+            ['?reasons=all', 'Every reason instead of the five strongest.'],
             [
               '?limit=',
               'Lists give 50 at once, or as many as you ask for, up to 200. For more, send next_cursor back as ?cursor= until it is null.',
             ],
             ['?became_high=true', 'Only the records that were not at high risk in the run before.'],
+            [
+              'Idempotency-Key',
+              `A header that makes it safe to ask for a score again when no answer came. ${RETRY}, and nothing is scored or kept twice.`,
+            ],
           ]}
         />
       </Card>
       <Card
         title="When something is wrong"
-        about="Every refusal has the same shape. “detail” says what to do, in words that you can show to somebody."
+        about="Every refusal has the same shape. “detail” says what to do, in words that you can show to somebody, and “errors” names each field that is wrong."
       >
         <Code language="json" name="the example">
           {json(
-            problem(
-              'too-many-requests',
-              `At most ${REQUESTS_A_MINUTE} requests a minute for one key. Wait 12 seconds and try again.`,
-            ),
+            problem('the-record-has-problems', 'Fix the fields listed and send it again.', [
+              { field: 'monthly_fee', message: 'Enter a number.' },
+            ]),
           )}
         </Code>
       </Card>
@@ -191,26 +219,52 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
             for the records at <code>list</code>, with a key that has “{KEY_PERMISSIONS['scores:read']}” (
             <code>scores:read</code>).
           </p>
+          <p className="hint">
+            A record that is scored by itself sends a call of its own. That one has <code>score_id</code> and{' '}
+            <code>record_id</code>, which is <code>null</code> for a record without an ID, and no <code>list</code>.
+          </p>
+          <Code language="json" name="what one record sends">
+            {json(sent('score.high', HIGH.ofOne))}
+          </Code>
         </div>
       </Card>
     </div>
   );
 }
 
+function WhichCall({ value, onChange }: { value: PublicCallName; onChange: (call: PublicCallName) => void }) {
+  return (
+    <Field label="Call">
+      <Dropdown
+        options={Object.entries(PUBLIC_CALLS).map(([value, { does }]) => ({ value, label: does }))}
+        value={value}
+        onChange={(name) => onChange(name as PublicCallName)}
+      />
+    </Field>
+  );
+}
+
 /** Sends a real request from this page, and shows the answer as another system would get it. */
 export function TryIt({ mayMakeKeys }: { mayMakeKeys: boolean }) {
   const form = useRef<HTMLFormElement>(null);
+  const [call, setCall] = useState<PublicCallName>('GET /key');
+  const [method = '', path = ''] = call.split(' ');
+  const { sample = {}, send: body }: PublicCall = PUBLIC_CALLS[call];
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answered>();
   const [problem, setProblem] = useState('');
   const send = async () => {
     setBusy(true);
     setProblem('');
-    const key = String(new FormData(form.current ?? undefined).get('key') ?? '');
-    await callWithKey('/v1/key', key).then(setAnswer, (e: Refused) => {
-      setAnswer(undefined);
-      setProblem(e.message);
-    });
+    const { key = '', body, ...parts } = valuesOf(form.current);
+    const to = path.replaceAll(/\{(\w+)\}/g, (_, part: string) => encodeURIComponent(parts[part] ?? ''));
+    await callWithKey(`/v1${to}`, key, { method, ...(body === undefined ? {} : { body }) }).then(
+      setAnswer,
+      (e: Refused) => {
+        setAnswer(undefined);
+        setProblem(e.message);
+      },
+    );
     setBusy(false);
   };
   return (
@@ -225,7 +279,27 @@ export function TryIt({ mayMakeKeys }: { mayMakeKeys: boolean }) {
             send();
           }}
         >
-          <p className="mono">GET /v1/key</p>
+          <WhichCall
+            value={call}
+            onChange={(to) => {
+              setCall(to);
+              setAnswer(undefined);
+              setProblem('');
+            }}
+          />
+          <p className="mono">
+            {method} /v1{path}
+          </p>
+          {Object.entries(sample).map(([part, value]) => (
+            <Field key={`${call} ${part}`} label={part}>
+              <TextField name={part} defaultValue={value} spellCheck={false} />
+            </Field>
+          ))}
+          {body && (
+            <Field key={call} label="Body" hint="The answer is kept, as every score is.">
+              <TextArea name="body" className="mono" defaultValue={json(body)} rows={4} spellCheck={false} />
+            </Field>
+          )}
           <Field
             label="Key"
             hint={`Paste the one that ${mayMakeKeys ? 'you copied when it was made' : 'an Owner or an Admin gave you'}. It is not kept: leaving this tab clears it. Leave this empty to see a refusal.`}

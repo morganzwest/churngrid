@@ -1,16 +1,16 @@
-import { Fault, type PublicAnswer } from '@churngrid/contract';
-import { and, asc, type Db, desc, eq, gt, schema, sql } from '@churngrid/db';
+import { Fault, type PublicAnswer, type Tested } from '@churngrid/contract';
+import { and, asc, type Db, desc, eq, gt, lt, schema, sql } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { goalCalled } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { Hourly } from './hourly.ts';
-import { bandOf, reason } from './words.ts';
+import { bandOf, money, plain, reason, rounded } from './words.ts';
 
 const { modelVersions, runs, scores } = schema;
-type Listed = 'GET /goals/{goal}/runs' | 'GET /goals/{goal}/runs/{run}/scores';
+type Listed = 'GET /goals/{goal}/runs' | 'GET /goals/{goal}/runs/{run}/scores' | 'GET /goals/{goal}/models';
 type Page = { limit: number; cursor?: string | undefined };
 
-/** Runs and their scores as other systems read them, some at a time (FR-122). A name of a record is never in them. */
+/** Runs, their scores and versions as other systems read them, some at a time (FR-122). No name of a record is in them. */
 export class Lists {
   readonly #db: Db;
   readonly #read = new Hourly();
@@ -61,6 +61,45 @@ export class Lists {
           ...money(run.value),
         })),
         next_cursor: last ? `${last.at.getTime()}_${last.id}` : null,
+      };
+    });
+  }
+
+  /** Without the notes, in which somebody may name a client. */
+  async models(tenant: Workspace, form: { goal: string } & Page): Promise<PublicAnswer<Listed & `${string}/models`>> {
+    if (!/^\d{0,9}$/.test(form.cursor ?? '')) wrong();
+    return this.#db.withTenant(tenant, async (tx) => {
+      const { id } = await goalCalled(tx, form.goal);
+      const { number, result } = modelVersions;
+      const found = await tx
+        .select({
+          number,
+          stage: modelVersions.stage,
+          at: modelVersions.createdAt,
+          best: sql<Tested>`${result} #> '{methods,0}'`,
+          low: sql<boolean>`(${result} ->> 'low_confidence')::boolean`,
+        })
+        .from(modelVersions)
+        .where(and(eq(modelVersions.goalId, id), form.cursor ? lt(number, Number(form.cursor)) : undefined))
+        .orderBy(desc(number))
+        .limit(form.limit + 1);
+      const shown = found.slice(0, form.limit);
+      return {
+        models: shown.map(({ best, ...version }) => ({
+          model_version: version.number,
+          stage: version.stage,
+          created_at: version.at.toISOString(),
+          method: best.method,
+          quality: best.quality,
+          low_confidence: version.low,
+          ranking: rounded(best.ranking, 3),
+          riskiest_tenth: {
+            rows: best.tenth.rows,
+            found: best.tenth.found,
+            by_chance: best.tenth.by_chance,
+          },
+        })),
+        next_cursor: found.length > form.limit ? String(shown.at(-1)?.number) : null,
       };
     });
   }
@@ -127,9 +166,7 @@ export class Lists {
           probability: rounded(s.chance, 4),
           band: bandOf(s.chance, run),
           ...money(s.value),
-          reasons: s.reasons
-            .map((r) => reason(run.facts, r))
-            .map(({ fact, label, value, points }) => ({ fact, label, value, points: rounded(points, 2) })),
+          reasons: s.reasons.map((r) => plain(reason(run.facts, r))),
         })),
         next_cursor: rows.length > form.limit ? `${run.id}_${shown.at(-1)?.rank}` : null,
       };
@@ -143,6 +180,3 @@ const wrong = (): never => {
     errors: [{ field: 'cursor', message: 'Use the next_cursor of an answer as it is.' }],
   });
 };
-const rounded = (n: number, places: number) => Number(n.toFixed(places));
-const money = (value: number | null) =>
-  value === null ? {} : { value_at_risk: { amount: Math.round(value), currency: 'GBP' as const } };

@@ -94,7 +94,8 @@ export async function liveVersion(tx: Tx, goalId: string) {
     .where(and(eq(modelVersions.goalId, goalId), eq(modelVersions.stage, 'live')));
   return found;
 }
-async function settingsOf(tx: Tx, goalId: string, d: typeof datasets.$inferSelect) {
+/** The settings that a version learned with. They never change. */
+export async function settingsOf(tx: Tx, goalId: string, d: typeof datasets.$inferSelect) {
   const question = await version(tx, goalId, 'question', d.questionNumber);
   const map = await version(tx, goalId, 'map', d.mapNumber);
   const recipe = await version(tx, goalId, 'recipe', d.recipeNumber);
@@ -124,6 +125,7 @@ export async function scoreDue(db: Db, now = new Date()): Promise<void> {
   const failed: unknown[] = [];
   const attempt = (work: Promise<unknown>) => work.catch((error) => failed.push(error));
   await attempt(db.withoutTenant((tx) => tx.execute(sql`select churngrid.months_ahead()`)));
+  await attempt(db.withoutTenant((tx) => tx.execute(sql`select churngrid.retries_tidy()`)));
   const hour = Number(now.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit' }).slice(0, 2));
   if (hour >= FROM_HOUR) {
     const due = await db.withoutTenant((tx) =>

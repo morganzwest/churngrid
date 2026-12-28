@@ -16,7 +16,7 @@ export interface Copied extends Table {
 }
 
 /** Two tables can have the same name. Then it is said where each comes from. */
-const apart = (tables: { id: string; label: string; source: string }[]) =>
+export const apart = (tables: { id: string; label: string; source: string }[]) =>
   new Map(
     tables.map(({ id, label, source }) => [
       id,

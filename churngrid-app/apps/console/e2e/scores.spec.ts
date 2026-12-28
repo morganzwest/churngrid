@@ -58,6 +58,9 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await page.goto(`${base}/runs`);
   await expect(page.getByText('No runs yet')).toBeVisible();
   await looksRight(page);
+  await page.goto(`${base}/score`);
+  await expect(page.getByText('No version is live')).toBeVisible();
+  await looksRight(page);
   await live(page, base);
 
   await page.goto(`${base}/overview`);
@@ -166,4 +169,60 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await expect(page.getByText('You will not get these emails')).toBeVisible();
   await page.goto(`${base}/reports`);
   await expect(who.getByText('Switched it off', { exact: true })).toBeVisible();
+
+  await page.goto(`${base}/clients`);
+  await names.first().click();
+  await expect(title(page)).not.toHaveText('Clients');
+  await scoreOne(page);
 });
+
+/** From the page of one client: a what-if about them, a score of their own, and one for somebody new. */
+async function scoreOne(page: Page) {
+  const name = (await title(page).textContent()) ?? '';
+  const tab = page.getByRole('tabpanel');
+  const chance = tab.getByRole('status');
+  await page.getByRole('link', { name: 'Try a what-if' }).click();
+  await expect(title(page)).toHaveText('Score one client');
+  await expect(tab.getByRole('heading', { name: 'As it is now' })).toBeVisible();
+  await looksRight(page);
+  const before = await chance.locator('.big').textContent();
+  const plan = tab.getByRole('combobox', { name: 'Support plan' });
+  const other = /None/.test((await plan.textContent()) ?? '') ? 'Full' : 'None';
+  await choose(page, 'Support plan', other);
+  await expect(tab.getByText(`It was ${before}.`)).toBeVisible();
+  await expect(
+    tab.getByText(new RegExp(`^In the data: .+\\. The chance goes from ${before} to .+%\\.$`)),
+  ).toBeVisible();
+  await expect(chance.locator('.big')).not.toHaveText(before ?? '');
+  await looksRight(page);
+  await tab.getByRole('button', { name: 'Reset' }).click();
+  await expect(chance.locator('.big')).toHaveText(before ?? '');
+
+  await page.getByRole('tab', { name: 'Existing client' }).click();
+  await tab.getByRole('combobox', { name: 'Client name or ID' }).fill('nobody of this name');
+  await tab.getByRole('button', { name: 'Score', exact: true }).click();
+  await expect(page.getByText('No active client fits “nobody of this name”')).toBeVisible();
+  await looksRight(page);
+  await tab.getByRole('combobox', { name: 'Client name or ID' }).fill(name.toLowerCase());
+  await tab.getByRole('button', { name: 'Score', exact: true }).click();
+  await expect(tab.getByRole('heading', { name })).toBeVisible();
+  await expect(main(page).getByRole('region', { name: 'Newest single scores' }).getByText(name)).toBeVisible();
+  await looksRight(page);
+
+  await page.getByRole('tab', { name: 'New record' }).click();
+  await tab.getByRole('button', { name: 'Fill in an example' }).click();
+  await tab.getByLabel('Seats').fill('many');
+  await tab.getByRole('button', { name: 'Add a row' }).click();
+  await tab.getByLabel('Call Date').fill('31/02/2026');
+  await tab.getByRole('button', { name: 'Score', exact: true }).click();
+  await expect(tab.getByText('Enter a real day, such as 14/03/2025.')).toBeVisible();
+  await tab.getByLabel('Call Date').fill('14/03/2099');
+  await tab.getByRole('button', { name: 'Score', exact: true }).click();
+  await expect(tab.getByText('Enter a number.')).toBeVisible();
+  await looksRight(page);
+  await tab.getByLabel('Seats').fill('12');
+  await tab.getByRole('button', { name: 'Remove row 1 of Calls' }).click();
+  await tab.getByRole('button', { name: 'Score', exact: true }).click();
+  await expect(tab.getByText('No calls were sent, so facts about them count as none.')).toBeVisible();
+  await looksRight(page);
+}

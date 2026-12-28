@@ -45,8 +45,8 @@ export const questionKey = ({ ask, question, choices, model }: Question) =>
 /** The engine works out the same from the same text, so that no text has to be kept with its answer. */
 export const noteKey = (note: string) => short(tidy(note));
 const short = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
-/** Exactly what the engine leaves out at both ends. */
-function tidy(note: string): string {
+/** Without what the engine leaves out at both ends, and exactly that. */
+export function tidy(note: string): string {
   // Letter by letter, because an expression takes minutes for notes that are full of spaces
   let [from, to] = [0, note.length];
   while (from < to && SPACE.test(note.charAt(from))) from++;
@@ -332,15 +332,23 @@ async function spend(tx: Tx, { orgId, workspaceId }: Workspace, tokens: number):
     });
 }
 
-/** What is known, for the engine, for each step that asks. Undefined while nobody has switched it on. */
-export async function noteFacts(tx: Tx, steps: Extract<Step, { kind: 'jev' }>[]): Promise<JevAnswers[] | undefined> {
+/**
+ * What is known, for the engine, for each step that asks: about every note, or only about those that are `written`.
+ * Undefined while nobody has switched it on.
+ */
+export async function noteFacts(
+  tx: Tx,
+  steps: Extract<Step, { kind: 'jev' }>[],
+  written?: string[],
+): Promise<JevAnswers[] | undefined> {
   if (steps.length === 0 || !(await service(tx, 'jev'))) return undefined;
   const all: JevAnswers[] = [];
+  const only = written && inArray(jevAnswers.note, [...new Set(written.map(noteKey))]);
   for (const step of steps) {
     const kept = await tx
       .select({ note: jevAnswers.note, value: jevAnswers.value })
       .from(jevAnswers)
-      .where(and(eq(jevAnswers.question, questionKey(step)), isNotNull(jevAnswers.value)))
+      .where(and(eq(jevAnswers.question, questionKey(step)), isNotNull(jevAnswers.value), only))
       // By their hashes: if there are too many, those that are left out are of all ages
       .orderBy(jevAnswers.note)
       .limit(room(steps.length));

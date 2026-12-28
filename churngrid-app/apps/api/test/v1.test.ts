@@ -4,7 +4,8 @@ import { Keys } from '@churngrid/keys';
 import { Lists } from '@churngrid/scores';
 import { makeTenant, startDatabase, type TestDatabase } from '@churngrid/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { twoRuns } from '../../../packages/scores/test/runs.ts';
+import { question } from '../../../packages/models/test/question.ts';
+import { ONE, standIn, twoRuns } from '../../../packages/scores/test/runs.ts';
 import { PerMinute } from '../src/answers.ts';
 import { makePublic, V1_ROUTES } from '../src/v1.ts';
 
@@ -20,11 +21,13 @@ beforeAll(async () => {
 afterAll(() => t?.stop());
 beforeEach(() => {
   log.length = 0;
+  asked.length = 0;
 });
 let n = 0;
 const make = (can: KeyPermission[], more = {}) =>
   keys.make(harbour, { name: `Key ${++n}`, can, days: 30, addresses: [], ...more });
-const parts = () => ({ keys, lists: new Lists(t), address: 'https://churngrid.example', proxies: 1 });
+const { single, asked } = standIn();
+const parts = () => ({ keys, lists: new Lists(t), single, address: 'https://churngrid.example', proxies: 1 });
 const open = (options = {}) => makePublic({ ...parts(), log: (entry) => log.push(entry), ...options });
 const ask = (app: ReturnType<typeof open>, path: string, authorization: string, address = '203.0.113.7') =>
   app.request(path, { headers: { authorization, 'x-forwarded-for': address } });
@@ -82,8 +85,11 @@ describe('the public API', () => {
     // Written out a second time on purpose, as for the routes of the console
     expect(Object.entries(V1_ROUTES).map(([route, { needs }]) => [route, needs])).toEqual([
       ['GET /key', null],
+      ['POST /goals/{goal}/scores', 'scores:write'],
+      ['GET /goals/{goal}/scores/{record_id}', 'scores:read'],
       ['GET /goals/{goal}/runs', 'scores:read'],
       ['GET /goals/{goal}/runs/{run}/scores', 'scores:read'],
+      ['GET /goals/{goal}/models', 'models:read'],
     ]);
   });
   it('believes only our own proxy about an address', async () => {
@@ -103,6 +109,153 @@ describe('the public API', () => {
     expect(answer.status).toBe(500);
     expect(await answer.text()).not.toContain('secret words');
     expect(log).toEqual([{ event: 'request-failed', route: 'GET /scores/:record', error: 'TypeError' }]);
+  });
+});
+
+describe('one score', () => {
+  const asking = async (more: Record<string, string> = {}) => {
+    const { key } = await make(['scores:write', 'scores:read']);
+    const app = open();
+    return async (body: unknown, path = 'scores', headers = more) => {
+      const answer = await app.request(`/goals/clients-who-may-leave/${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, ...headers },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      });
+      return { status: answer.status, body: await answer.json() };
+    };
+  };
+  const answered = (reasons: number) => ({
+    score_id: ONE.id,
+    run_id: null,
+    record_id: 'C-1002',
+    at: '2026-12-28T09:12:03.518Z',
+    model_version: 1,
+    recipe_version: 1,
+    data_up_to: '2026-12-28',
+    probability: 0.4322,
+    band: 'high',
+    chances: { 90: 0.4322 },
+    starting_point: 0.05,
+    value_at_risk: { amount: 518, currency: 'GBP' },
+    reasons: ONE.reasons.slice(0, reasons).map(({ fact, label, value }) => ({
+      ...{ fact, label, value },
+      points: expect.closeTo(10.13 - Number(value), 5),
+    })),
+    warnings: [],
+    took_ms: 26,
+  });
+  it('is asked for by an ID or with a record, with five reasons or all, and never with a name', async () => {
+    const post = await asking();
+    expect(await post({ record_id: 'C-1002' })).toEqual({ status: 200, body: answered(5) });
+    const sent = { record: { Seats: 12, 'Support Plan': null }, related: { calls: [{ Minutes: 4 }] } };
+    expect(await post(sent, 'scores?reasons=all')).toEqual({ status: 200, body: answered(7) });
+    expect(asked).toEqual([
+      { goal: 'clients-who-may-leave', id: 'C-1002', retry: undefined },
+      { goal: 'clients-who-may-leave', sent, retry: undefined },
+    ]);
+  });
+  it('is refused with every field that is wrong', async () => {
+    const post = await asking();
+    const fields = async (body: unknown, path?: string) => {
+      const { status, body: said } = await post(body, path);
+      return [status, ...(said.errors ?? []).map((e: { field: string }) => e.field)];
+    };
+    expect(await fields({})).toEqual([422, 'record_id']);
+    expect(await fields({ record_id: 'C-1', record: {} })).toEqual([422, 'record_id']);
+    expect(await fields({ record_id: 'C-1', related: {} })).toEqual([422, 'related']);
+    expect(await fields({ record_id: 'C-1', colour: 1 }, 'scores?reasons=few')).toEqual([422, 'reasons']);
+    expect(await fields({ record_id: 'C-1', colour: 1 })).toEqual([422, 'colour']);
+    expect(await fields({ record: { Seats: { many: 1 } } })).toEqual([422, 'record.Seats']);
+    expect(await fields([])).toEqual([422, '']);
+    expect(await post('{"record_id":')).toMatchObject({ status: 422, body: { detail: 'Send the body as JSON.' } });
+    expect(await fields('{"record":{"Seats":1e999}}')).toEqual([422, 'record.Seats']);
+    // No database takes these
+    for (const id of ['C-\0', 'C-\ud800']) expect(await fields({ record_id: id })).toEqual([422, 'record_id']);
+    expect(asked).toEqual([]);
+  });
+  it('is not worth a long answer when everything is wrong, and has an end', async () => {
+    const post = await asking();
+    const nested = Array.from({ length: 9000 }, () => ({ Minutes: [] }));
+    expect((await post({ record: {}, related: { calls: nested } })).body.errors).toEqual([
+      { field: 'related.calls.0.Minutes', message: 'Send text, a number, true, false or null.' },
+    ]);
+    const unknown = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => ['x'.repeat(300) + i, 1]));
+    const { errors } = (await post({ record_id: 'C-1', ...unknown })).body;
+    expect([errors.length, errors[0].field.length]).toEqual([50, 200]);
+    expect((await post('x'.repeat(1_100_000))).status).toBe(413);
+  });
+  it('is made for so many at once in a workspace, and then again', async () => {
+    const { key } = await make(['scores:write']);
+    let go = () => {};
+    const held = new Promise<void>((done) => {
+      go = done;
+    });
+    const slow = { ...single, score: () => held.then(() => ONE) } as unknown as typeof single;
+    const app = open({ single: slow });
+    const post = async () => {
+      const headers = { authorization: `Bearer ${key}` };
+      return app.request('/goals/any/scores', { method: 'POST', headers, body: '{"record_id":"C-1"}' });
+    };
+    const refused: Response[] = [];
+    const all = Array.from({ length: 23 }, async () => {
+      const answer = await post();
+      if (answer.status === 429) refused.push(answer);
+      return answer.status;
+    });
+    await expect.poll(() => refused.length, { timeout: 20_000 }).toBe(3);
+    expect(refused[0]?.headers.get('retry-after')).toBe('1');
+    go();
+    expect((await Promise.all(all)).filter((s) => s === 200)).toHaveLength(20);
+    expect((await post()).status).toBe(200);
+  });
+  it('has a fingerprint of the whole request with its Idempotency-Key', async () => {
+    const post = await asking({ 'idempotency-key': 'crm C-1002' });
+    await post({ record_id: 'C-1002' });
+    await post('{ "record_id": "C-1002" }');
+    await post({ record_id: 'C-1003' });
+    await post({ record_id: 'C-1002' }, 'scores?reasons=all');
+    const prints = asked.map(({ retry }) =>
+      [retry?.key, retry?.asked].map((p) => Buffer.from(p ?? []).toString('hex')).join(),
+    );
+    expect(prints[0]).toMatch(/^[0-9a-f]{64},[0-9a-f]{64}$/);
+    expect(prints[1]).toBe(prints[0]);
+    expect(new Set(prints).size).toBe(3);
+    for (const wrong of ['', 'x'.repeat(201), 'é'])
+      expect(await post({ record_id: 'C-1002' }, 'scores', { 'idempotency-key': wrong })).toMatchObject({
+        status: 422,
+        body: { errors: [{ field: 'Idempotency-Key' }] },
+      });
+  });
+  it('is the latest one, by an ID that may hold anything', async () => {
+    const { key } = await make(['scores:read']);
+    const answer = await ask(open(), '/goals/clients-who-may-leave/scores/C%2F10%2002%C3%A9', `Bearer ${key}`);
+    const { took_ms: _, ...latest } = answered(5);
+    expect(await answer.json()).toEqual({ ...latest, score_id: null, run_id: expect.stringMatching(/^run_/) });
+  });
+});
+
+describe('versions', () => {
+  it('are listed with how they did, and without what somebody wrote about them', async () => {
+    const { who, ours, add } = await question(t.db);
+    await add('weak', 'retired');
+    await add('good', 'live');
+    const { key } = await keys.make(who, { name: `Key ${++n}`, can: ['models:read'], days: 30, addresses: [] });
+    const read = async (query: string) =>
+      (await ask(open(), `/goals/${ours.goalId}/models?${query}`, `Bearer ${key}`)).json();
+    const one = await read('limit=1');
+    expect(one).toEqual({
+      models: [
+        {
+          ...{ model_version: 2, stage: 'live', created_at: expect.stringMatching(/Z$/), method: 'boosted_trees' },
+          ...{ quality: 'good', low_confidence: false, ranking: 0.781 },
+          riskiest_tenth: { rows: 40, found: 12, by_chance: 4 },
+        },
+      ],
+      next_cursor: '2',
+    });
+    expect(await read('cursor=2')).toMatchObject({ models: [{ model_version: 1 }], next_cursor: null });
+    expect((await read('cursor=x')).errors).toMatchObject([{ field: 'cursor' }]);
   });
 });
 

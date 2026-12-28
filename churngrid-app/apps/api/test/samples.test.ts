@@ -5,14 +5,14 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { PUBLIC_CALLS, type PublicCallName, samplesOf } from '@churngrid/contract';
+import { PUBLIC_CALLS, type PublicCall, type PublicCallName, samplesOf } from '@churngrid/contract';
 import { badKey, Keys } from '@churngrid/keys';
 import { Lists } from '@churngrid/scores';
 import { startDatabase, type TestDatabase } from '@churngrid/testing';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { twoRuns } from '../../../packages/scores/test/runs.ts';
+import { standIn, twoRuns } from '../../../packages/scores/test/runs.ts';
 import { makePublic } from '../src/v1.ts';
 
 const run = promisify(execFile);
@@ -39,10 +39,13 @@ beforeAll(async () => {
   t = await startDatabase();
   const keys = new Keys(t.db);
   const { who: harbour } = await twoRuns(t.db);
-  ({ key } = await keys.make(harbour, { name: 'Guide', can: ['scores:read'], days: 30, addresses: [] }));
+  ({ key } = await keys.make(harbour, {
+    ...{ name: 'Guide', days: 30, addresses: [] },
+    can: ['scores:write', 'scores:read', 'models:read'],
+  }));
   const app = new Hono().route(
     '/v1',
-    makePublic({ keys, lists: new Lists(t), proxies: 1, address: 'https://churngrid.example' }),
+    makePublic({ keys, lists: new Lists(t), ...standIn(), proxies: 1, address: 'https://churngrid.example' }),
   );
   await new Promise<void>((done) => {
     server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => done());
@@ -57,8 +60,11 @@ afterAll(async () => {
 /** What only a good answer has in it. */
 const SAYS: Record<PublicCallName, string> = {
   'GET /key': 'Harbour IT Support main',
+  'POST /goals/{goal}/scores': 'scr_',
+  'GET /goals/{goal}/scores/{record_id}': 'Fact 1',
   'GET /goals/{goal}/runs': 'data_up_to',
   'GET /goals/{goal}/runs/{run}/scores': 'Support plan',
+  'GET /goals/{goal}/models': 'riskiest_tenth',
 };
 const languages = Object.keys(RUN) as (keyof typeof RUN)[];
 const cases = (Object.keys(PUBLIC_CALLS) as PublicCallName[]).flatMap((name) =>
@@ -87,8 +93,13 @@ describe('the Guide', () => {
   });
   it.each(Object.keys(SAYS) as PublicCallName[])('has an answer to %s as the contract says', async (name) => {
     const [, url = ''] = /"(http[^"]+)"/.exec(samplesOf(address, name).curl) ?? [];
+    const { send }: PublicCall = PUBLIC_CALLS[name];
     // biome-ignore lint/style/noRestrictedGlobals: a server on this machine
-    const answer = await fetch(url, { headers: { authorization: `Bearer ${key}` } });
+    const answer = await fetch(url, {
+      method: name.split(' ')[0] ?? '',
+      headers: { authorization: `Bearer ${key}` },
+      ...(send ? { body: JSON.stringify(send) } : {}),
+    });
     expect(PUBLIC_CALLS[name].answer.safeParse(await answer.json())).toMatchObject({ success: true });
   });
   it('is described at an address that needs no key', async () => {

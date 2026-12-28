@@ -57,6 +57,11 @@ export class Inside {
     const body = await text(answer);
     if (answer.statusCode === 503) throw new Busy('Every place is taken');
     if (answer.statusCode === 422) throw new Refused(JobEvent.parse(JSON.parse(body)));
+    if (answer.statusCode === 413)
+      throw new Refused({
+        type: 'failed',
+        problem: 'This is too much to score at once. Everybody together can still be scored.',
+      });
     if (answer.statusCode !== 200) throw new Error(`The service answered ${answer.statusCode}`);
     return JSON.parse(body);
   }

@@ -1,6 +1,6 @@
 # Trying ChurnGrid
 
-This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, turning it into facts about each client, training a version that learns who leaves, putting it live, scoring everyone with the reasons, API keys, connecting HubSpot and the audit trail. It takes about an hour and three quarters.
+This goes through everything that works today: accounts, workspaces, a team, bringing in data, saying what it means, turning it into facts about each client, training a version that learns who leaves, putting it live, scoring everyone with the reasons, or one client at a time, API keys, connecting HubSpot and the audit trail. It takes about two hours.
 
 You play Marta Ellis, who runs Harbour IT Support, a made-up firm that looks after computers for about 460 small companies in the south of England.
 
@@ -127,6 +127,10 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 5. Open **Data health**. It says what is missing, late or not matched, and starts with the fix that would help the scores most. Press "See which" beside a gap: you get the clients it is about, the riskiest first, and a file for whoever fills them in.
 6. Open **Reports**. Choose yourself for one of the account managers, look at the email on the right, and press "Send me a test". It arrives where your other emails do. Then stop the weekly digest in **Your account**, and see that the page says so.
 
+7. Open **Score one client**. Look for a client by name, and the answer should be the one of the Overview. Then:
+   - Under "New record", press "Fill in an example" and "Score". Write `many` where a number belongs, or empty a field: the first is refused beside its field, the second is scored with a warning.
+   - Under "What if", start with a client at high risk and move what pushes the score up most. Nothing of it is kept, and "Asked for one at a time" at the bottom does not have it.
+
 **Try to break it:** press "Score everyone now" twice, or open a client and then look for it in the audit trail. Opening one is written down, because the page shows everything about them.
 
 ## 10. Files with something wrong
@@ -165,7 +169,7 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 ## 13. Connect another system
 
-1. In Developers, create a key called `CRM nightly job` that can score a record. Copy the command it shows into a terminal (Git Bash on Windows). The answer says what the key can do. The Guide tab has the same call in Python and JavaScript, and "Try it" sends it from the page.
+1. In Developers, create a key called `CRM nightly job` that can score a record. Copy the command it shows into a terminal (Git Bash on Windows). The answer says what the key can do. The Guide tab has this call and all others in Python and JavaScript, and "Try it" sends them from the page. Choose "Score one record now" there, and put the ID of one of your clients in the body. The same score is then in **Score one client**, under "Asked for one at a time".
 2. Point at the key and press "Replace". Both keys work now, and the old one says when it ends. Revoke the old one, and the command from step 1 is refused at once.
 3. In the Webhooks tab, add `https://hooks.harbour.example:8443/churngrid` for "A source changes shape". It stands for the firm's own system, on your computer. Copy the secret, then point at the webhook and press "Send a test": you see all of what was sent, and what came back.
 4. Rename a column of the database as in step 11, sync, and open "Calls". The change is there a few seconds later.
@@ -193,9 +197,9 @@ Click the person at the top right. Change the colours, see where you are signed 
 
 ## What is not there yet
 
-- **Scoring one client at once**, a new one or a "what if", and what follows from scores: actions, the forecast, reports, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
+- **What follows from scores:** actions, the forecast, reports, and comparing two versions side by side. The prototype, in the `churngrid` repository, shows how they will look.
 - **Your own time zone.** "02:00" is UK time for everybody.
-- **Scores for other systems** through the API, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
+- **Scoring a whole file** and changing one record over the API, and most settings. Company sign-on and the directory are built, but need a domain, an identity provider and an address that it can reach from the internet.
 - **Real emails.** They only appear on the emails page.
 - It keeps nothing after it stops when it is started with `pnpm try`.
 

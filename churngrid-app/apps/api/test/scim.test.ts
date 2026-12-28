@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { Auth, type Mail, type Place } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { Digests } from '@churngrid/digest';
-import type { Outside } from '@churngrid/egress';
+import type { Inside, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
 import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
@@ -15,10 +15,11 @@ import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
-import { Lists, Scores } from '@churngrid/scores';
+import { Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Connections, Copies, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, startDatabase, type TestDatabase } from '@churngrid/testing';
+import type { TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -73,6 +74,7 @@ beforeAll(async () => {
     health: new Health(parts, copies),
     digests: new Digests({ ...parts, address: HOME, people: (tenant) => auth.everyone(tenant), mail: true }),
     notifications: new Notifications(parts),
+    single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });
   const from = { address: '203.0.113.7' };

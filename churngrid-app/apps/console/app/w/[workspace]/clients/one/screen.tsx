@@ -1,18 +1,6 @@
 'use client';
 import { chanceOf, factValue, percent, pounds } from '@churngrid/contract';
-import {
-  Card,
-  Empty,
-  Figures,
-  Head,
-  KeyValues,
-  LineChart,
-  LinkButton,
-  Message,
-  Reasons,
-  Table,
-  Tabs,
-} from '@churngrid/ui';
+import { Card, Empty, Figures, Head, KeyValues, LineChart, Message, Reasons, Table, Tabs } from '@churngrid/ui';
 import { CircleCheck, History, Link as LinkIcon } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -21,8 +9,8 @@ import { useAt } from '../../../../../lib/add-file.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
 import { useLive } from '../../../../../lib/live.ts';
-
 import {
+  AllOrTop,
   BandBadge,
   breaksIn,
   type ClientPage,
@@ -30,6 +18,7 @@ import {
   capital,
   daysOf,
   listed,
+  Pushes,
   short,
 } from '../../../../../lib/scores.tsx';
 import { many, number } from '../../../../../lib/sources.ts';
@@ -61,9 +50,26 @@ function Client() {
   const { client, by, goal, run, bands } = page;
   const { question } = goal;
   const old = run && run.id !== by.id;
+  const score = `/w/${workspace.id}/score?id=${encodeURIComponent(client.id)}`;
   return (
     <>
-      <Head title={client.name} above={<Link href={back}>{capital(question.nouns)}</Link>}>
+      <Head
+        title={client.name}
+        above={<Link href={back}>{capital(question.nouns)}</Link>}
+        actions={
+          !old &&
+          page.live !== null && (
+            <>
+              <Link className="btn" href={`${score}&tab=whatif`}>
+                Try a what-if
+              </Link>
+              <Link className="btn" href={score}>
+                Score this {question.noun}
+              </Link>
+            </>
+          )
+        }
+      >
         {[client.id === client.name ? '' : client.id, client.owner && `looked after by ${client.owner}`]
           .filter(Boolean)
           .join(', ')}
@@ -118,14 +124,10 @@ function Client() {
   );
 }
 
-const TOP = 5;
 function Why({ page }: { page: ClientPage }) {
   const { client, by, goal, past, bands } = page;
   const { question } = goal;
   const [all, setAll] = useState(false);
-  const { reasons } = client;
-  const shown = all ? reasons : reasons.slice(0, TOP);
-  const rest = reasons.slice(shown.length);
   const breaks = breaksIn(past);
   return (
     <div className="stack">
@@ -133,41 +135,9 @@ function Why({ page }: { page: ClientPage }) {
         <Card
           title={`Why ${chanceOf(client.chance, bands)}`}
           about="How far each fact pushes this score up or down, in points out of 100."
-          actions={
-            reasons.length > TOP && (
-              <LinkButton onClick={() => setAll(!all)}>
-                {all ? `Show the top ${TOP}` : `Show all ${reasons.length}`}
-              </LinkButton>
-            )
-          }
+          actions={<AllOrTop count={client.reasons.length} all={all} onChange={setAll} />}
         >
-          {reasons.length === 0 ? (
-            <Empty icon={CircleCheck} title="Nothing stands out">
-              This {question.noun} has nothing unusual in anything this version looks at.
-            </Empty>
-          ) : (
-            <Reasons
-              items={[
-                ...shown.map((r) => ({ name: r.label, value: factValue(r, r.value), points: r.points })),
-                ...(rest.length > 0
-                  ? [
-                      {
-                        name: 'Everything else',
-                        value: many(rest.length, 'smaller reason'),
-                        points: rest.reduce((sum, r) => sum + r.points, 0),
-                      },
-                    ]
-                  : []),
-              ]}
-              footnote={
-                <>
-                  Points add up from a starting point of {percent(client.starting_point, 1)}, for a {question.noun} with
-                  nothing unusual, to this score of {percent(client.chance, 1)}.{' '}
-                  <span className="nowrap">Red raises the risk,</span> blue lowers it.
-                </>
-              }
-            />
-          )}
+          <Pushes of={client} noun={question.noun} all={all} />
         </Card>
         <div className="stack">
           <Changed page={page} />

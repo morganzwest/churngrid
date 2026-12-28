@@ -7,6 +7,12 @@ export function refuse(c: Context, kind: ProblemKind, detail: string, errors?: {
   return c.body(JSON.stringify(body), body.status as 400, { 'content-type': 'application/problem+json' });
 }
 
+export const tooLarge = () =>
+  new Response(
+    JSON.stringify({ ...problem('the-form-has-problems', 'This is too much to send at once.'), status: 413 }),
+    { status: 413, headers: { 'content-type': 'application/problem+json' } },
+  );
+
 /** Which address a request came from, with so many proxies of our own in front. */
 export function addressOf(c: Context, proxies: number): string | null {
   // Only our own proxy adds to the end. Whatever a person sent themselves is further to the left
@@ -15,6 +21,7 @@ export function addressOf(c: Context, proxies: number): string | null {
   return address && address.length <= 60 ? address : null;
 }
 
+export const waiting = (seconds: number) => `Wait ${seconds === 1 ? 'a second' : `${seconds} seconds`} and try again.`;
 const MINUTE = 60_000;
 /** More than any real minute needs. Beyond it a new one is not counted, so that nobody can fill the memory. */
 const MOST_COUNTED = 100_000;

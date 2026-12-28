@@ -45,10 +45,11 @@ export interface Answered {
   body: unknown;
 }
 /** Asks the public API as another system would: with a key, and without the cookie of whoever is signed in. */
-export async function callWithKey(path: string, key: string): Promise<Answered> {
+export async function callWithKey(path: string, key: string, how: RequestInit = {}): Promise<Answered> {
   const started = Date.now();
   // biome-ignore lint/style/noRestrictedGlobals: in a browser, and only ever to our own address
   const answer = await fetch(path, {
+    ...how,
     // A browser refuses to send anything else in a header, and without it the key is simply wrong
     headers: key ? { authorization: `Bearer ${key.replaceAll(/[^\x21-\x7e]/g, '')}` } : {},
     credentials: 'omit',
@@ -87,10 +88,11 @@ export function goTo(control: Element | null | undefined): void {
   requestAnimationFrame(() => control?.closest('.f')?.scrollIntoView({ block: 'nearest' }));
 }
 
-/** After a change that took away the button that was pressed, the page itself has the focus and not nothing. */
+/** After a change that took away or disabled the button that was pressed, the page itself has the focus and not nothing. */
 export function keepFocus(): void {
   requestAnimationFrame(() => {
-    if (document.activeElement === document.body)
+    const held = document.activeElement;
+    if (held === document.body || held?.matches(':disabled'))
       document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
   });
 }

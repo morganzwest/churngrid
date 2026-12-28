@@ -8,6 +8,7 @@ it('works out what could be lost', () => {
   expect(valueAtRisk(0.5, 100, null, 12)).toBe(600);
   expect(valueAtRisk(0.5, 100, 0, 12)).toBe(600);
   expect(valueAtRisk(0.5, null, 12, 12)).toBeNull();
+  expect(valueAtRisk(0.5, 1e308, 60, 12)).toBeNull();
   // A credit is nothing to lose
   expect(valueAtRisk(0.5, -20, 12, 12)).toBe(0);
 });

@@ -29,7 +29,15 @@ export async function question(db: Db) {
         number,
         note: '',
         person: who.actor.id,
-        result: { methods: [{ quality }] },
+        result: {
+          methods: [
+            {
+              ...{ quality, method: 'boosted_trees', ranking: 0.7812 },
+              tenth: { rows: 40, found: 12, by_chance: 4, records: 30, yes_records: 9 },
+            },
+          ],
+          low_confidence: false,
+        },
         ...(stage ? { stage } : {}),
       }),
     );

@@ -44,6 +44,7 @@ const NAMES = {
   LogOut: 'logout',
   Mail: 'email',
   Menu: 'menu',
+  Meter: 'meter--alt',
   Mobile: 'mobile',
   Moon: 'asleep',
   Pencil: 'edit',

@@ -4,7 +4,8 @@ import type { ShortReason, schema } from '@churngrid/db';
 /** Chance times amount: over the contract, or over so many months when nothing says how long it is (section 9.1). */
 export function valueAtRisk(chance: number, money: number | null, term: number | null, months: number): number | null {
   if (money === null) return null;
-  return chance * Math.max(0, money) * (term !== null && term > 0 ? term : months);
+  const value = chance * Math.max(0, money) * (term !== null && term > 0 ? term : months);
+  return Number.isFinite(value) ? value : null;
 }
 export type Band = 'high' | 'medium' | 'low';
 export const bandOf = (chance: number, { high, medium }: Bands): Band =>
@@ -46,6 +47,11 @@ export const cut = (text: string, most: number): string =>
     .slice(0, most)
     .replace(/\p{Surrogate}/gu, ' ')
     .replaceAll('\0', ' ');
+
+export const plain = ({ fact, label, value, points }: Reason) => ({ fact, label, value, points: rounded(points, 2) });
+export const rounded = (n: number, places: number) => Number(n.toFixed(places));
+export const money = (value: number | null) =>
+  value === null ? {} : { value_at_risk: { amount: Math.round(value), currency: 'GBP' as const } };
 
 export const WHY: Record<(typeof schema.WHY)[number], string> = {
   live: 'A version going live',

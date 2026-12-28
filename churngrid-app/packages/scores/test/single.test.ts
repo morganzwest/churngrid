@@ -1,0 +1,423 @@
+import { createHash } from 'node:crypto';
+import { Fault, type ScoreRequest, type Value } from '@churngrid/contract';
+import { eq, schema, sql } from '@churngrid/db';
+import { type Outside, Refused } from '@churngrid/egress';
+import { save } from '@churngrid/settings';
+import { Webhooks } from '@churngrid/webhooks';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { csv } from '../../maps/test/start.ts';
+import { fault, somebody, type Workspace } from '../../sources/test/start.ts';
+import { type Sent, SingleScores } from '../src/index.ts';
+import { startScores } from './start.ts';
+
+const { companyAnswers, ledgerEntries, modelVersions, settingVersions, singleScores, webhookCalls } = schema;
+let a: Awaited<ReturnType<typeof startScores>>;
+let made: Awaited<ReturnType<typeof a.live>>;
+let single: SingleScores;
+beforeAll(async () => {
+  a = await startScores();
+  single = new SingleScores(a.engined, a.s.copies);
+});
+afterAll(() => a?.stop());
+const inside = <T>(who: Workspace, work: Parameters<typeof a.s.t.db.withTenant<T>>[1]) =>
+  a.s.t.db.withTenant(who, work);
+const kept = (who: Workspace) => inside(who, (tx) => tx.select().from(singleScores).orderBy(singleScores.at));
+const entries = (who: Workspace, type: string) =>
+  inside(who, (tx) => tx.select().from(ledgerEntries).where(eq(ledgerEntries.type, type)).orderBy(ledgerEntries.seq));
+
+/** Everything about a client, as another system would send it. */
+async function asSent(id: string): Promise<Sent> {
+  const { main, tables } = await a.scores.rows(made.who, { record: id });
+  return {
+    record: Object.fromEntries(main.filter((r) => r.use !== 'outcome').map((r) => [r.column, r.value])),
+    related: Object.fromEntries(
+      tables.map((t) => [
+        t.name.toLowerCase(),
+        t.rows.map((row) => Object.fromEntries(t.columns.map((c, i) => [c, row[i] ?? null]))),
+      ]),
+    ),
+  };
+}
+const GOOD = {
+  'Client ID': 'NEW-1',
+  'Company Name': 'Quayside Joinery Ltd',
+  'Support Plan': 'None',
+  Seats: 12,
+  'Client Since': '2025-03-14',
+  'Monthly Fee': 480,
+};
+const send = (change: Record<string, Value> = {}, related: Sent['related'] = {}) =>
+  single.score(made.who, { sent: { record: { ...GOOD, ...change }, related } });
+/** Changes the steps of the recipe that the version learned with. */
+const steps = (change: (all: object[]) => object[]) =>
+  inside(made.who, async (tx) => {
+    const [recipe] = await tx.select().from(settingVersions).where(eq(settingVersions.kind, 'recipe'));
+    const body = recipe?.body as { steps: object[] };
+    return a.s.t.asAdmin(
+      (admin) =>
+        admin`update churngrid.setting_versions set body = ${admin.json({ ...body, steps: change(body.steps) } as never)}
+               where goal_id = ${recipe?.goalId ?? ''} and kind = 'recipe' and number = ${recipe?.number ?? 0}`,
+    );
+  });
+const today = (ago = 0) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+/** What was refused, by field. */
+const refused = (work: Promise<unknown>) =>
+  work.then(
+    () => 'taken',
+    (e) => (e instanceof Fault ? Object.fromEntries(e.errors.map((x) => [x.field, x.message])) : e),
+  );
+
+it('gives the same answer by ID, sent and in a run (NFR-10)', async () => {
+  made = await a.live();
+  const { page, who } = made;
+  for (const { id, name } of [page.first[0], page.first[3], page.squares.at(-1)].flatMap((c) => c ?? [])) {
+    const { client } = await a.scores.client(who, { record: id });
+    const byId = await single.score(who, { id });
+    const sent = await single.score(who, { sent: await asSent(id) });
+    for (const one of [byId, sent]) {
+      expect(one).toMatchObject({ record: id, name, version: 1, band: client.band, horizon: page.run?.horizon });
+      expect(one.chance).toBeCloseTo(client.chance, 4);
+      expect(one.starting_point).toBeCloseTo(client.starting_point, 4);
+      expect(one.value).toBeCloseTo(client.value ?? 0, 1);
+      expect(one.reasons[0]?.label).toBe(client.reasons[0]?.label);
+      expect(one.reasons[0]?.points).toBeCloseTo(client.reasons[0]?.points ?? 0, 2);
+      // The start and every push add up to the chance (FR-87)
+      const sum = one.reasons.reduce((all, r) => all + r.points, one.starting_point * 100);
+      expect(sum).toBeCloseTo(one.chance * 100, 3);
+      expect(one.warnings).toEqual([]);
+      expect(one.took_ms).toBeGreaterThan(0);
+    }
+    // Somebody who types the rows in is not asked for the ID in each of them
+    const bare = await asSent(id);
+    for (const row of bare.related.calls ?? []) delete row['Client Ref'];
+    expect((await single.score(who, { sent: bare })).chance).toBeCloseTo(client.chance, 4);
+  }
+});
+
+it('refuses what cannot be right, with a message for each field (FR-81)', async () => {
+  expect(await refused(send({ Colour: 'Red' }))).toEqual({ Colour: 'Not a column in the data map.' });
+  expect(
+    await refused(send({ Seats: 'many', 'Client Since': '14/03/2025', 'Monthly Fee': -5, 'Support Plan': true })),
+  ).toEqual({
+    Seats: 'Enter a number.',
+    'Client Since': 'Enter a date such as 2025-03-14.',
+    'Support Plan': 'Enter text.',
+    'Monthly Fee': 'This cannot be below zero.',
+  });
+  expect(await refused(send({ 'Client Since': '2099-01-01' }))).toEqual({
+    'Client Since': 'This date is in the future.',
+  });
+  expect(await refused(send({}, { Calls: [{ Minutes: 'long' }] }))).toEqual({
+    Minutes: 'Calls row 1: Enter a number.',
+  });
+  expect(await refused(send({}, { Letters: [] }))).toEqual({ Letters: 'This table is not in the data map.' });
+  expect(await refused(send({ 'Client ID': 'x'.repeat(201) }))).toEqual({
+    'Client ID': 'An ID has at most 200 characters.',
+  });
+  for (const id of ['NEW\0', 'NEW\ud800'])
+    expect(await refused(send({ 'Client ID': id }))).toEqual({ 'Client ID': 'No ID holds such a character.' });
+  // It has become the ID of somebody else before anybody can read it
+  // biome-ignore lint/correctness/noPrecisionLoss: that is what this is about
+  expect(await refused(send({ 'Client ID': 9007199254740993 }))).toEqual({
+    'Client ID': 'Send this as text. A number this long loses its last digits.',
+  });
+  expect(await refused(send({ 'Client ID': true }))).toEqual({ 'Client ID': 'Enter text.' });
+  expect((await send({ 'Client ID': 451 })).record).toBe('451');
+});
+
+it('scores what is unusual, with a warning (FR-81)', async () => {
+  const said = async (work: ReturnType<typeof send>) => (await work).warnings.map((w) => w.message);
+  const calls = { Calls: [{ 'Client Ref': 'NEW-1', 'Call Date': today(10), Minutes: 4 }] };
+  expect(await said(send({}, calls))).toEqual([]);
+  expect(await said(send({ 'Support Plan': null, Seats: '' }, calls))).toEqual([
+    'Support plan is missing. The model treats it as unknown.',
+    'Seats is missing. The model treats it as unknown.',
+  ]);
+  expect(await said(send({ 'Support Plan': 'Platinum' }, calls))).toEqual([
+    'Support plan: “Platinum” was never seen in training, or too rarely. It counts as “other”.',
+  ]);
+  expect(await said(send({ Seats: 900 }, calls))).toEqual([
+    expect.stringMatching(/^Seats is far above anything in training \(nothing was above \d+\), so take care\.$/),
+  ]);
+  expect(await said(send())).toEqual(['No calls were sent, so facts about them count as none.']);
+  expect(await said(send({ 'Leaving Date': '2026-01-05' }, calls))).toEqual([
+    'The outcome of this record has happened already.',
+  ]);
+  // Nobody can tell which calls are theirs, which is not the same as none (FR-118)
+  const { reasons } = await send({}, { Calls: null });
+  const none = await send();
+  const ofCalls = (all: typeof reasons) => all.filter((r) => /call/i.test(r.label)).map((r) => r.value);
+  expect(ofCalls(reasons).length).toBeGreaterThan(0);
+  expect(ofCalls(reasons).every((v) => v === null)).toBe(true);
+  expect(ofCalls(none.reasons)).toContain(0);
+  // What nobody could keep is made fit, and the spaces around an ID are not a part of it
+  const odd = await send({
+    'Client ID': ' NEW-2 ',
+    'Company Name': `Quay\0side ${'x'.repeat(9000)}`,
+    'Support Plan': 'No\0',
+  });
+  expect(odd).toMatchObject({ record: 'NEW-2', name: expect.stringMatching(/^Quay side x{390}$/) });
+  // One without an ID is new to everybody
+  const { record, id } = await send({ 'Client ID': '' });
+  expect(record).toBeNull();
+  expect(id).toMatch(/^scr_/);
+});
+
+it('keeps each answer as it was given (FR-83)', async () => {
+  const { who, goal, page } = made;
+  const before = (await kept(who)).length;
+  const id = page.first[1]?.id ?? '';
+  const answer = await single.score(who, { goal, id });
+  const all = await kept(who);
+  expect(all).toHaveLength(before + 1);
+  expect(all.at(-1)).toMatchObject({
+    id: answer.id,
+    recordId: id,
+    person: who.actor.id,
+    chance: answer.chance,
+    at: answer.at,
+    answer: { ...answer, at: null },
+  });
+  expect((await entries(who, 'score.single')).at(-1)).toMatchObject({
+    text: 'One client scored with version 1',
+    ref: answer.id,
+    detail: { version: 1, sent: false, record: id },
+  });
+  const { recent, ...form } = await single.page(who);
+  expect(recent[0]).toMatchObject({ id: answer.id, record: id, name: answer.name, version: 1, band: answer.band });
+  expect(form).toMatchObject({ live: 1, id: 'Client ID', tables: [{ name: 'Calls', dated: true }] });
+  expect(form.columns.map((c) => c.name)).toEqual(
+    expect.arrayContaining(['Client ID', 'Company Name', 'Support Plan', 'Seats', 'Client Since', 'Monthly Fee']),
+  );
+  expect(form.columns.map((c) => c.name)).not.toContain('Leaving Date');
+  expect(form.columns.find((c) => c.name === 'Support Plan')?.values.sort()).toEqual(['Basic', 'Full', 'None']);
+  expect(form.tables[0]?.columns.map((c) => c.name)).toContain('Call Date');
+});
+
+it('shows how the version reacts to a "what if", and never keeps it (FR-84)', async () => {
+  const { who, page } = made;
+  const before = (await kept(who)).length;
+  const none = (await a.scores.clients(who, { search: '', sort: 'chance', down: true, page: 0 })).rows[0];
+  const id = none?.id ?? '';
+  const base = await single.score(who, { id, move: [] });
+  expect(base).toMatchObject({ id: null, version: 1 });
+  expect(base.chance).toBeCloseTo(none?.chance ?? 0, 4);
+  const plan = (await single.page(who)).moves.find((m) => m.label === 'Support plan');
+  const full = await single.score(who, { id, move: [{ fact: plan?.fact ?? '', value: 'Full' }] });
+  expect(full.chance).toBeLessThan(base.chance);
+  expect(full.reasons.find((r) => r.fact === plan?.fact)?.value).toBe('Full');
+  // The fee that is moved to is the one at risk
+  const fee = (await single.page(who)).moves.find((m) => m.label === 'Monthly fee')?.fact ?? '';
+  const [once, twice] = [
+    await single.score(who, { id, move: [{ fact: fee, value: 100 }] }),
+    await single.score(who, { id, move: [{ fact: fee, value: 200 }] }),
+  ];
+  expect((twice.value ?? 0) / twice.chance).toBeCloseTo((2 * (once.value ?? 0)) / once.chance, 4);
+  expect(await fault(single.score(who, { id, move: [{ fact: 'nothing', value: 1 }] }))).toMatch(/does not know/);
+  expect(await kept(who)).toHaveLength(before);
+  expect((await single.page(who)).recent.every((r) => r.record !== id)).toBe(true);
+  // It shows everything about a client, and moving a slider ten times is still one look
+  expect((await entries(who, 'record.viewed')).filter((e) => e.text.includes('what-if'))).toMatchObject([
+    { text: 'One client opened for a what-if', ref: id },
+  ]);
+  expect(page.live).toBe(1);
+});
+
+it('tells other systems once that a record became high risk', async () => {
+  const { who, goal, page } = made;
+  await new Webhooks({
+    ...a.s.parts,
+    outside: { connect: async () => ({ destroy() {} }) } as unknown as Outside,
+  }).add(who, { url: 'https://hooks.harbour.example/churngrid', events: ['score.high'] });
+  await inside(who, (tx) => save(tx, who, goal, 'bands', { body: { high: 0.03, medium: 0.02 }, note: 'Lower' }));
+  const record = { 'Client ID': 'NEW-7', 'Support Plan': 'None' };
+  const [first, second] = await Promise.all([send(record), send(record)]);
+  expect(first.band).toBe('high');
+  // Everybody who was high in the run stays so, and nobody is told again
+  await a.s.t.asAdmin(
+    (admin) => admin`update churngrid.scores set chance = 0.5 where record_id = ${page.first[0]?.id ?? ''}`,
+  );
+  await single.score(who, { id: page.first[0]?.id ?? '' });
+  // Nor about somebody who is known here, by values that were sent
+  const low = (await a.scores.clients(who, { search: '', sort: 'chance', down: false, page: 0 })).rows[0]?.id ?? '';
+  expect((await send({ 'Client ID': low, 'Support Plan': 'None' })).band).toBe('high');
+  const calls = await inside(who, (tx) => tx.select().from(webhookCalls));
+  expect(calls.map((c) => JSON.parse(c.body ?? ''))).toMatchObject([
+    {
+      type: 'score.high',
+      data: {
+        score_id: expect.stringMatching(/^scr_/),
+        record_id: 'NEW-7',
+        band: 'high',
+        probability: Number(second.chance.toFixed(4)),
+        model_version: 1,
+      },
+    },
+  ]);
+});
+
+it('gives other systems the latest answer, and writes down once that they read it', async () => {
+  const { who, goal, page } = made;
+  const id = page.squares.at(-2)?.id ?? '';
+  const { client } = await a.scores.client(who, { record: id });
+  const ofRun = await single.latest(who, { goal: 'clients-who-may-leave', id });
+  expect(ofRun).toMatchObject({ id: null, record: id, chance: client.chance, value: client.value, took_ms: null });
+  expect(ofRun.run).toMatch(/^run_/);
+  expect(ofRun.reasons.map((r) => r.points)).toEqual(client.reasons.map((r) => r.points));
+  const own = await single.score(who, { goal, id });
+  expect(await single.latest(who, { goal, id })).toEqual(own);
+  // Values that somebody sends about a client are kept, and never stand for what is known here
+  await single.score(who, { goal, sent: { record: { ...GOOD, 'Client ID': id }, related: {} } });
+  expect(await single.latest(who, { goal, id })).toEqual(own);
+  const sent = await send({ 'Client ID': 'NEW-3' });
+  expect(await single.latest(who, { goal, id: 'NEW-3' })).toEqual(sent);
+  expect((await entries(who, 'record.viewed')).filter((e) => e.text.includes('another system'))).toMatchObject([
+    { text: 'The latest score of one client read by another system', ref: id },
+    { ref: 'NEW-3' },
+  ]);
+  expect(await fault(single.latest(who, { goal, id: 'C-0' }))).toBe('No client with this ID was scored here.');
+  expect(await fault(single.latest(await somebody(a.s.t.db), { goal, id }))).toBeDefined();
+});
+
+it('does nothing twice for a request that is sent again (FR-121)', async () => {
+  const { who, goal, page } = made;
+  const [id = '', other = ''] = page.squares.slice(-4).map((s) => s.id);
+  const print = (words: string) => createHash('sha256').update(words).digest();
+  const retry = (key: string, asked = 1) => ({ key: print(key), asked: new Uint8Array(32).fill(asked) });
+  const before = (await kept(who)).length;
+  const [first, ...same] = await Promise.all(
+    Array.from({ length: 3 }, () => single.score(who, { goal, id, retry: retry('crm-1') })),
+  );
+  for (const answer of [...same, await single.score(who, { goal, id, retry: retry('crm-1') })])
+    expect(answer).toEqual(first);
+  expect(await kept(who)).toHaveLength(before + 1);
+  expect(await fault(single.score(who, { goal, id: other, retry: retry('crm-1', 2) }))).toMatch(/different request/);
+  // Another key may choose the same words
+  const someone = { ...who, actor: { ...who.actor, id: 'another key' } };
+  expect((await single.score(someone, { goal, id: other, retry: retry('crm-1', 2) })).record).toBe(other);
+  // What was refused may be put right and sent again
+  expect(await fault(single.score(who, { goal, id: 'C-0', retry: retry('crm-2') }))).toBeDefined();
+  await single.score(who, { goal, id, retry: retry('crm-2', 3) });
+  // The next day it is a new request
+  await a.s.t.asAdmin((admin) => admin`update churngrid.retries set at = now() - interval '25 hours'`);
+  expect((await single.score(who, { goal, id, retry: retry('crm-1', 4) })).id).not.toBe(first?.id);
+  expect(
+    await a.s.t.asAdmin((admin) => admin`select retry from churngrid.retries where person = ${who.actor.id}`),
+  ).toHaveLength(2);
+  await a.s.t.db.withoutTenant((tx) => tx.execute(sql`select churngrid.retries_tidy()`));
+  expect(
+    await a.s.t.asAdmin((admin) => admin`select retry from churngrid.retries where person = ${who.actor.id}`),
+  ).toEqual([{ retry: print('crm-1') }]);
+});
+
+it('knows about a company what Companies House has answered, and asks about nobody', async () => {
+  const { who } = made;
+  await a.enrich.setCompanies(who, { key: a.house.key });
+  await inside(who, (tx) =>
+    tx.insert(companyAnswers).values(
+      ['05000123', '05000124'].map((number) => ({
+        ...{ orgId: who.orgId, workspaceId: who.workspaceId, number, againAt: new Date(Date.now() + 1e9) },
+        answer: { created: '2020-05-01', closed: null, from: null, until: null, late: [] },
+      })),
+    ),
+  );
+  const asked: unknown[] = [];
+  const now = async (_: string, given: ScoreRequest) => {
+    asked.push(given.one.companies);
+    throw new Refused({ type: 'failed', problem: 'Enough' });
+  };
+  const looking = new SingleScores({ ...a.engined, engine: { now } as unknown as typeof a.engined.engine }, a.s.copies);
+  const score = (number: string | null) =>
+    fault(looking.score(who, { sent: { record: { ...GOOD, 'Company Name': number }, related: {} } }));
+  const added = { id: 'stp_x', kind: 'companies', on: true, column: 'Company Name' };
+  await score('5000123');
+  await steps((all) => [...all, added]);
+  for (const number of ['5000123', '09999999', null]) expect(await score(number)).toBe('Enough');
+  await steps((all) => all.slice(0, -1));
+  expect(asked).toEqual([
+    undefined,
+    [{ number: '5000123', created: '2020-05-01', closed: null, from: null, until: null, late: [] }],
+    [],
+    undefined,
+  ]);
+  await a.enrich.dropCompanies(who);
+});
+
+it('sends the engine what the facts look at, and no more', async () => {
+  const { who, page } = made;
+  let calls: object[] = [];
+  let before: object[] = [];
+  const now = async (_: string, { one, map }: ScoreRequest) => {
+    calls = one.related.find((r) => r.table === map.joins[0]?.table)?.rows ?? [];
+    throw new Refused({ type: 'failed', problem: 'Enough' });
+  };
+  const looking = new SingleScores({ ...a.engined, engine: { now } as unknown as typeof a.engined.engine }, a.s.copies);
+  const columns = async () => {
+    await fault(looking.score(who, { id: page.squares.at(-1)?.id ?? '' }));
+    return [...new Set(calls.flatMap((row) => Object.keys(row)))].sort();
+  };
+  expect(await columns()).toEqual(['Call Date', 'Client Ref', 'Minutes']);
+  await steps((all) => {
+    before = all;
+    return all.filter((s) => !('column' in s && s.column === 'Minutes'));
+  });
+  expect(await columns()).toEqual(['Call Date', 'Client Ref']);
+  await steps(() => before);
+});
+
+it('takes the same names after somebody adds another table called that', async () => {
+  const { who } = made;
+  await a.addFile(who, 'Another phone system', 'Calls.csv', csv(['Number', 'Said'], [['1', 'Hello']]));
+  // The data map tells the two apart by where they come from, so that name is taken as well
+  for (const name of ['Calls', 'calls ', 'Calls, from Calls'])
+    expect((await send({}, { [name]: [] })).id, name).toMatch(/^scr_/);
+  expect((await single.page(who)).tables.map((t) => t.name)).toEqual(['Calls']);
+});
+
+it('knows nobody of another workspace', async () => {
+  const { who, goal, page } = made;
+  const id = page.first[0]?.id ?? '';
+  const stranger = await somebody(a.s.t.db);
+  expect(await fault(single.score(stranger, { goal, id }))).toBeDefined();
+  expect(await fault(single.page(stranger, goal))).toBeDefined();
+  expect(await kept(stranger)).toEqual([]);
+  expect((await single.find(who, { search: id.toLowerCase() })).found[0]).toEqual({ id, name: page.first[0]?.name });
+  // Many have it in their ID, and one is called that
+  const [exact, ...others] = (await single.find(who, { search: 'client 10 ltd' })).found;
+  expect([exact?.name, others]).toEqual(['Client 10 Ltd', []]);
+  expect(await fault(single.find(stranger, { goal, search: '' }))).toBeDefined();
+  expect(await fault(single.score(who, { id: 'C-0' }))).toBe('No active client with this ID is in the data.');
+  const newcomer = await a.newcomer();
+  expect(await fault(single.score(newcomer.who, { id }))).toBe('Put a version live before asking for scores.');
+  expect(await fault(single.find(newcomer.who, { search: id }))).toMatch(/^Put a version live/);
+  expect(await single.page(newcomer.who)).toMatchObject({ live: null, columns: [], moves: [], recent: [] });
+});
+
+it('goes on answering while a version goes live, and never for one that was replaced (FR-105)', async () => {
+  const { who, goal, page } = made;
+  const id = page.first[0]?.id ?? '';
+  await a.trained(who, goal);
+  const { engine } = a.engined;
+  const slow = new SingleScores(
+    {
+      ...a.engined,
+      engine: {
+        now: async (...asked: Parameters<typeof engine.now>) => {
+          const answer = await engine.now(...asked);
+          await a.putLive(who, goal, 2, 1);
+          return answer;
+        },
+      } as typeof engine,
+    },
+    a.s.copies,
+  );
+  const before = (await kept(who)).length;
+  expect(await fault(slow.score(who, { id }))).toBe('Another version has just gone live. Ask again.');
+  expect(await kept(who)).toHaveLength(before);
+  // Everyone is still being scored with it, and an ID can be asked for already
+  expect(await single.score(who, { id })).toMatchObject({ version: 2, record: id });
+  await a.scored(who);
+  // What the engine remembers of a version that is gone is worth nothing
+  await inside(who, (tx) => tx.update(modelVersions).set({ stage: 'retired' }).where(eq(modelVersions.stage, 'live')));
+  expect(await fault(single.score(who, { id }))).toBe('Put a version live before asking for scores.');
+});

@@ -3,7 +3,7 @@ import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
 import { Digests } from '@churngrid/digest';
-import type { Outside } from '@churngrid/egress';
+import type { Inside, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
 import { Health } from '@churngrid/health';
 import { Evaluations, HubSpot } from '@churngrid/hubspot';
@@ -12,10 +12,11 @@ import { Maps } from '@churngrid/maps';
 import { GoingLive, Models } from '@churngrid/models';
 import { Notifications } from '@churngrid/notifications';
 import { Recipes } from '@churngrid/recipes';
-import { Lists, Scores } from '@churngrid/scores';
+import { Lists, Scores, SingleScores } from '@churngrid/scores';
 import { Connections, Copies, PIECE, Sources, Uploads } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { QUICK, SoftKey, StandInSaml, startDatabase, type TestDatabase } from '@churngrid/testing';
+import type { TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -65,6 +66,7 @@ const services = () => {
     health: new Health(parts, copies),
     digests: new Digests({ ...parts, address: HOME, people: (tenant) => auth.everyone(tenant), mail: true }),
     notifications: new Notifications(parts),
+    single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
   };
 };
 let n = 0;
@@ -419,6 +421,10 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/digest': 'config',
       'POST /workspaces/:workspace/digest/people': 'config',
       'POST /workspaces/:workspace/digest/test': 'config',
+      'GET /workspaces/:workspace/score': 'read',
+      'GET /workspaces/:workspace/score/find': 'read',
+      'POST /workspaces/:workspace/score': 'act',
+      'POST /workspaces/:workspace/score/what-if': 'read',
       'GET /workspaces/:workspace/runs': 'read',
       'GET /workspaces/:workspace/runs/one': 'read',
       'POST /workspaces/:workspace/runs': 'promote',
@@ -500,8 +506,9 @@ describe('every route in an organisation', () => {
         const { status } = await call(route, org, headers, { wrong: true }, workspace);
         // Those that read one thing are asked without saying which
         const read = route.startsWith('GET') && !/\/(one|rows|preview)$/.test(route);
-        // Nobody is on a list of data health before there is a data map
-        const good = route.endsWith('/health/list') ? 404 : read ? 200 : 422;
+        // Nobody is on a list of data health before there is a data map, nor scored before a version is live
+        const early = route.endsWith('/health/list') ? 404 : route.endsWith('/score/find') ? 409 : undefined;
+        const good = early ?? (read ? 200 : 422);
         expect(status, `${role} ${route}`).toBe(can(role, needs) ? good : 403);
       }
     }
@@ -568,8 +575,9 @@ describe('every route in an organisation', () => {
     expect(await json(called)).toMatchObject({ name: 'CRM nightly job' });
     expect((await app.request('/v1/key', { headers })).status).toBe(401);
     expect((await app.request('/v1/nothing', { method: 'POST', headers: { authorization } })).status).toBe(404);
-    const large = { method: 'POST', body: 'x'.repeat(70_000), headers: { authorization } };
-    expect(await json(await app.request('/v1/key', large))).toMatchObject({ status: 413 });
+    // Nothing that is sent is read before the key is known
+    const large = { method: 'POST', body: 'x'.repeat(3_000_000), headers: { authorization: 'Bearer nobody' } };
+    expect((await app.request('/v1/goals/any/scores', large)).status).toBe(401);
     expect((await post(`${at}/revoke`, { id }, headers)).status).toBe(200);
     expect((await app.request('/v1/key', { headers: { authorization } })).status).toBe(401);
     const { entries } = await json(

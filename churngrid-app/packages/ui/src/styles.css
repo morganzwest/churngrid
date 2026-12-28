@@ -2314,7 +2314,8 @@ main:focus {
     margin-left: auto;
   }
 }
-fieldset.stack {
+fieldset.stack,
+fieldset.row {
   border: 0;
   margin: 0;
   padding: 0;

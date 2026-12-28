@@ -19,6 +19,7 @@ import {
   Ledger,
   Link as LinkIcon,
   LogOut,
+  Meter,
   Plus,
   Recipe,
   User,
@@ -103,6 +104,7 @@ export function Inside({ children }: { children: ReactNode }) {
               { title: 'Overview', href: `${at}/overview`, icon: Dashboard },
               { title: 'Clients', href: `${at}/clients`, icon: Company },
               { title: 'Reports', href: `${at}/reports`, icon: File },
+              { title: 'Score one client', href: `${at}/score`, icon: Meter },
             ],
           },
           {

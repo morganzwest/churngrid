@@ -1,6 +1,9 @@
 import { z } from 'zod';
+import { Value } from './engine.ts';
 import { KEY_PERMISSIONS, type KeyPermission } from './keys.ts';
+import { Method, Quality } from './model.ts';
 import { Problem } from './problems.ts';
+import { Related, Row } from './sent.ts';
 
 const NAME = 'Use the name in small letters with hyphens, or the ID.';
 const GOAL = z
@@ -25,17 +28,76 @@ const reasons = z.array(
   z.strictObject({
     fact: z.string(),
     label: z.string(),
-    value: z.union([z.string(), z.number(), z.boolean()]).nullable().describe('Null when it is not known'),
+    value: Value.describe('Null when it is not known'),
     points: z.number().describe('How far it moved the chance, in points out of 100'),
   }),
 );
 const band = z.enum(['high', 'medium', 'low']);
+const RECORD = z
+  .string()
+  .min(1, 'Enter an ID.')
+  .max(200, 'An ID has at most 200 characters.')
+  // The database takes neither
+  .refine((id) => !/[\0\p{Surrogate}]/u.test(id), 'No ID holds such a character.');
+/** One score, whoever asks and however. */
+const score = z.strictObject({
+  score_id: z.string().nullable().describe('Null when it comes from a scoring run'),
+  run_id: z.string().nullable().describe('The scoring run it comes from. Null when it was asked for by itself'),
+  record_id: z.string().nullable().describe('Null for a record that was sent without an ID'),
+  at: z.iso.datetime(),
+  model_version: z.int(),
+  recipe_version: z.int(),
+  data_up_to: day,
+  probability: z.number(),
+  band: band.describe('As it was when it was scored'),
+  chances: z
+    .partialRecord(z.enum(['30', '60', '90', '180']), z.number())
+    .optional()
+    .describe('The chance within so many days. Left out when the version learned none'),
+  starting_point: z.number().describe('The chance of a record with nothing unusual about it'),
+  value_at_risk: amount.optional().describe('Left out when the amount is not known'),
+  reasons: reasons.describe(
+    'The strongest first. All of them and starting_point add up to probability, but for rounding',
+  ),
+  warnings: z.array(z.strictObject({ field: z.string().nullable(), message: z.string() })),
+  took_ms: z.int().optional().describe('Left out when it comes from a scoring run'),
+});
+const SCORE = {
+  score_id: 'scr_01JG0V7Q5M8X2B4D6F8H0K2M4P',
+  run_id: null,
+  record_id: 'C-1002',
+  at: '2026-12-28T09:12:03.518Z',
+  model_version: 2,
+  recipe_version: 2,
+  data_up_to: '2026-12-28',
+  probability: 0.4312,
+  band: 'high',
+  chances: { 30: 0.0871, 60: 0.2436, 90: 0.4312 },
+  starting_point: 0.0567,
+  value_at_risk: { amount: 7503, currency: 'GBP' },
+  reasons: REASONS,
+  warnings: [],
+  took_ms: 26,
+};
+const { took_ms: _, ...OF_RUN } = { ...SCORE, score_id: null, run_id: RUN };
+const HOW_MANY = {
+  reasons: z
+    .enum(['top', 'all'], 'Use top or all.')
+    .default('top')
+    .describe('The five strongest reasons, or every one'),
+};
 
 /** One thing that other systems can ask for. What is answered, described and shown comes from here (FR-124). */
 export interface PublicCall {
   /** What the names in braces in its path stand for. */
   path?: z.ZodObject;
   query?: z.ZodObject;
+  /** What is sent with it, as JSON. */
+  body?: z.ZodType<object>;
+  /** The same request can be sent again with its Idempotency-Key, and does nothing twice (FR-121). */
+  retry?: true;
+  /** What is sent in the Guide. */
+  send?: object;
   /** What the path is called with in the Guide. */
   sample?: Readonly<Record<string, string>>;
   does: string;
@@ -64,6 +126,42 @@ export const PUBLIC_CALLS = {
       permissions: ['scores:write', 'scores:read'],
       expires_at: '2027-03-28T09:30:00.000Z',
     },
+  },
+  'POST /goals/{goal}/scores': {
+    does: 'Score one record now, with the reasons',
+    needs: 'scores:write',
+    path: z.strictObject({ goal: GOAL }),
+    query: z.strictObject(HOW_MANY),
+    body: z
+      .strictObject({
+        record_id: RECORD.optional().describe('One that is known, scored with everything known about it'),
+        record: Row.optional().describe('Or one that you send, by the names of its columns'),
+        related: Related.optional().describe(
+          'Rows about the record you send, by the name of their table. A table that is left out has none, or is unknown if it has no dates or is matched by name. Send null for one when you cannot tell',
+        ),
+      })
+      .refine((b) => (b.record_id === undefined) !== (b.record === undefined), {
+        path: ['record_id'],
+        error: 'Send either record_id or record.',
+      })
+      .refine((b) => b.record !== undefined || b.related === undefined, {
+        path: ['related'],
+        error: 'This goes with record, and not with record_id.',
+      }),
+    retry: true,
+    send: { record_id: 'C-1002' },
+    sample: { goal: 'clients-who-may-leave' },
+    answer: score,
+    example: SCORE,
+  },
+  'GET /goals/{goal}/scores/{record_id}': {
+    does: 'The latest score of one record, from a run or by itself',
+    needs: 'scores:read',
+    path: z.strictObject({ goal: GOAL, record_id: RECORD.describe('The ID of the record, encoded for an address') }),
+    query: z.strictObject(HOW_MANY),
+    sample: { goal: 'clients-who-may-leave', record_id: 'C-1002' },
+    answer: score,
+    example: OF_RUN,
   },
   'GET /goals/{goal}/runs': {
     does: 'Scoring runs, newest first',
@@ -151,6 +249,49 @@ export const PUBLIC_CALLS = {
       next_cursor: `${RUN}_1`,
     },
   },
+  'GET /goals/{goal}/models': {
+    does: 'Versions and how each did in its test, newest first',
+    needs: 'models:read',
+    path: z.strictObject({ goal: GOAL }),
+    query: z.strictObject(CURSOR),
+    sample: { goal: 'clients-who-may-leave' },
+    answer: z.strictObject({
+      models: z.array(
+        z.strictObject({
+          model_version: z.int(),
+          stage: z.enum(['candidate', 'waiting', 'live', 'retired']).describe('Only the live one answers'),
+          created_at: z.iso.datetime(),
+          method: z.enum(Method.options),
+          quality: z.enum(Quality.options).describe('How it did in its test'),
+          low_confidence: z.boolean().describe('It learned from few records, so take care'),
+          ranking: z
+            .number()
+            .describe('How often it puts somebody who left above somebody who stayed. 0.5 is no better than guessing'),
+          riskiest_tenth: z
+            .strictObject({ rows: z.int(), found: z.int(), by_chance: z.int() })
+            .describe(
+              'Of its riskiest tenth, how many really left, and how many would have by chance. Each record counts once for every month of the test',
+            ),
+        }),
+      ),
+      next_cursor: next,
+    }),
+    example: {
+      models: [
+        {
+          model_version: 2,
+          stage: 'live',
+          created_at: '2026-12-27T14:02:11.093Z',
+          method: 'boosted_trees',
+          quality: 'useful',
+          low_confidence: false,
+          ranking: 0.781,
+          riskiest_tenth: { rows: 274, found: 34, by_chance: 8 },
+        },
+      ],
+      next_cursor: null,
+    },
+  },
 } as const satisfies Record<string, PublicCall>;
 export type PublicCallName = keyof typeof PUBLIC_CALLS;
 export type PublicAnswer<N extends PublicCallName> = z.infer<(typeof PUBLIC_CALLS)[N]['answer']>;
@@ -158,18 +299,23 @@ type Given<C, K extends string> = C extends Record<K, infer S extends z.ZodType>
 export interface PublicAsked<N extends PublicCallName> {
   path: Given<(typeof PUBLIC_CALLS)[N], 'path'>;
   query: Given<(typeof PUBLIC_CALLS)[N], 'query'>;
+  body: Given<(typeof PUBLIC_CALLS)[N], 'body'>;
 }
 
 /** In a minute, for one key (SEC-17). */
 export const REQUESTS_A_MINUTE = 600;
+/** How a call can be sent again without doing anything twice. */
+export const RETRY =
+  'Any words of your own, up to 200 characters. The same request with the same ones gives the same answer for 24 hours';
 /** What each status means and what to do about it. */
 export const PUBLIC_REFUSALS: Readonly<Record<string, string>> = {
   401: 'The key is missing or wrong, or it was revoked or has ended.',
   403: 'The key does not have the permission that this needs, or may not be used from this address.',
   404: 'There is nothing at this address, or not in the workspace of this key.',
+  409: 'No version is ready to answer yet, or the Idempotency-Key was used for another request. “detail” says which, and whether to ask again.',
   413: 'Too much was sent at once.',
   422: 'Something in the request is wrong. “errors” names each field and what to do.',
-  429: `More than ${REQUESTS_A_MINUTE} requests in a minute. Wait for as many seconds as the header Retry-After says.`,
+  429: `More than ${REQUESTS_A_MINUTE} requests in a minute, or too many at once. Wait for as many seconds as the header Retry-After says.`,
   500: 'It was our fault, and nothing was changed. Try again in a minute.',
 };
 
@@ -203,13 +349,28 @@ export function openApi(address: string, calls: Readonly<Record<string, PublicCa
   const paths: Record<string, Record<string, object>> = {};
   for (const [name, { does, needs, answer, example, ...given }] of Object.entries(calls)) {
     const [method = '', path = ''] = name.split(' ');
+    const retry = {
+      name: 'Idempotency-Key',
+      in: 'header',
+      required: false,
+      description: RETRY,
+      schema: { type: 'string', maxLength: 200 },
+    };
     paths[path] = {
       ...paths[path],
       [method.toLowerCase()]: {
         operationId: `${method.toLowerCase()}${path.replaceAll(/\W+(\w?)/g, (_, next: string) => next.toUpperCase())}`,
         summary: does,
         description: needs ? `The key needs “${needs}”.` : 'Any key may ask.',
-        parameters: [...named('path', given.path), ...named('query', given.query)],
+        parameters: [...named('path', given.path), ...named('query', given.query), ...(given.retry ? [retry] : [])],
+        ...(given.body
+          ? {
+              requestBody: {
+                required: true,
+                content: { 'application/json': { schema: inOne(given.body, 'input'), example: given.send } },
+              },
+            }
+          : {}),
         responses: {
           200: { description: does, content: { 'application/json': { schema: inOne(answer), example } } },
           ...Object.fromEntries(
@@ -248,12 +409,20 @@ export function openApi(address: string, calls: Readonly<Record<string, PublicCa
  * refusal ends each of them as a failure and shows its reason, or a nightly job would seem to have worked.
  */
 export const samplesOf = (address: string, name: PublicCallName) => {
-  const { sample }: PublicCall = PUBLIC_CALLS[name];
-  const path = name.split(' ')[1]?.replace(/\{(\w+)\}/g, (_, part: string) => sample?.[part] ?? '');
+  const { sample, send }: PublicCall = PUBLIC_CALLS[name];
+  const [method, called] = name.split(' ');
+  const path = called?.replace(/\{(\w+)\}/g, (_, part: string) => sample?.[part] ?? '');
   const url = `${address}/v1${path}`;
+  const json = JSON.stringify(send);
   return {
     curl: `curl --fail-with-body --max-time 10 "${url}" \\
-  -H "Authorization: Bearer $CHURNGRID_KEY"
+  -H "Authorization: Bearer $CHURNGRID_KEY"${
+    send
+      ? ` \\
+  -H "Content-Type: application/json" \\
+  -d '${json}'`
+      : ''
+  }
 `,
     python: `import json, os, sys
 from urllib.error import HTTPError
@@ -261,19 +430,31 @@ from urllib.request import Request, urlopen
 
 request = Request(
     "${url}",
-    headers={"Authorization": "Bearer " + os.environ["CHURNGRID_KEY"]},
+    headers={"Authorization": "Bearer " + os.environ["CHURNGRID_KEY"]},${
+      send
+        ? `
+    method="${method}",
+    data=json.dumps(${json}).encode(),`
+        : ''
+    }
 )
 try:
     with urlopen(request, timeout=10) as answer:
         print(json.dumps(json.load(answer), indent=2))
 except HTTPError as refused:
-    sys.exit(json.load(refused)["detail"])
+    sys.exit(refused.read().decode())
 `,
     js: `const answer = await fetch("${url}", {
-  headers: { Authorization: \`Bearer \${process.env.CHURNGRID_KEY}\` },
+  headers: { Authorization: \`Bearer \${process.env.CHURNGRID_KEY}\` },${
+    send
+      ? `
+  method: "${method}",
+  body: JSON.stringify(${json}),`
+      : ''
+  }
   signal: AbortSignal.timeout(10_000),
 });
-if (!answer.ok) throw new Error((await answer.json()).detail);
+if (!answer.ok) throw new Error(await answer.text());
 console.log(JSON.stringify(await answer.json(), null, 2));
 `,
   };

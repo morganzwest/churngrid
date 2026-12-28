@@ -117,7 +117,7 @@ it('checks the data, leaves out what gives the answer away, trains a version and
 
 it('leaves nothing behind when it is cancelled', async () => {
   // Enough of them for it to take a while
-  const { who, goal } = await a.mapped(clients({ count: 2500 }).map((c) => c.with(7, null)));
+  const { who, goal } = await a.mapped(clients({ count: 8000 }).map((c) => c.with(7, null)));
   await a.checked(who, goal);
   await a.models.train(who, { goal, methods: [...ALL], note: 'Without Brennan Legal' });
   const files = async () => {

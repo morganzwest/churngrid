@@ -16,7 +16,7 @@ import { GoingLive, Models } from '@churngrid/models';
 import { Notifications, sendDue as sendNotifications, tell } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
 import { queueUpdate, Recipes } from '@churngrid/recipes';
-import { afterLive, allWork, Lists, lastScore, Scores } from '@churngrid/scores';
+import { afterLive, allWork, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
@@ -204,6 +204,7 @@ const services = {
   health: new Health(parts, copies),
   digests: new Digests({ ...letters, mail: true }),
   notifications: new Notifications(parts),
+  single: new SingleScores(parts, copies),
 };
 const api = makeApi({ ...services, address, log: say });
 serve({

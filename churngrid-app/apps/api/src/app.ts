@@ -1,13 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { AuthFault, type From, type Outcome, type Place, type Session, type SignedIn, TooBusy } from '@churngrid/auth';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@churngrid/auth/passkeys';
-import { can, Fault, NOT_SAID, OPEN_FAULTS, PERMISSIONS, type Permission, problem, whoCan } from '@churngrid/contract';
+import { can, Fault, NOT_SAID, OPEN_FAULTS, PERMISSIONS, type Permission, whoCan } from '@churngrid/contract';
 import { PIECE } from '@churngrid/sources';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { addressOf, refuse } from './answers.ts';
+import { addressOf, refuse, tooLarge } from './answers.ts';
 import { makeHubSpotCalls } from './hubspot-calls.ts';
 import { leave, ROUTES, TRIP } from './organisations.ts';
 import { inside, type Services } from './route.ts';
@@ -124,20 +124,12 @@ export function makeApi(options: ApiOptions) {
   });
   // A directory brings a token and no cookie, so what follows is not about it
   app.route(SCIM, makeScim({ auth, address: options.address, from, log }));
-  const tooLarge = () =>
-    new Response(
-      JSON.stringify({ ...problem('the-form-has-problems', 'This is too much to send at once.'), status: 413 }),
-      {
-        status: 413,
-        headers: { 'content-type': 'application/problem+json' },
-      },
-    );
   const [small, answer, large] = [64 * 1024, 256 * 1024, PIECE].map((maxSize) =>
     bodyLimit({ maxSize, onError: tooLarge }),
   );
+  // Before what follows, which is about browsers and people. It reads nothing before it knows the key
+  app.route('/v1', makePublic({ ...options, proxies, log, address: origin }));
   app.use((c, next) => (aPiece(c) ? large : aSignOn(c) ? answer : small)?.(c, next) ?? next());
-  // Before what follows, which is about browsers and people
-  app.route('/v1', makePublic({ keys: options.keys, lists: options.lists, proxies, log, address: origin }));
   app.route('/api/hubspot', makeHubSpotCalls(options.evaluations, log));
   // A browser always says which site a change came from, and no page can alter it
   app.use(async (c, next) => {

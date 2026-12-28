@@ -2,6 +2,7 @@
 import { newId } from '@churngrid/contract';
 import { type Db, schema } from '@churngrid/db';
 import { question } from '../../models/test/question.ts';
+import type { OneScore, SingleScores } from '../src/index.ts';
 
 const FACT = { table: null, step: null, known_from: null } as const;
 const FACTS = [
@@ -58,4 +59,27 @@ export async function twoRuns(db: Db, { records = 5, high = 3, newly = 2 } = {})
     made.push(id);
   }
   return { who, goal: ours.goalId, first: made[0] ?? '', last: made[1] ?? '' };
+}
+
+/** One answer that no engine gave. */
+export const ONE: OneScore = {
+  ...{ id: 'scr_01JG0V7Q5M8X2B4D6F8H0K2M4P', run: null, at: new Date('2026-12-28T09:12:03.518Z') },
+  ...{ record: 'C-1002', name: 'Client 2 Ltd', version: 1, recipe: 1, day: '2026-12-28', horizon: 90 },
+  ...{ chance: 0.43216, band: 'high', starting_point: 0.05, value: 518.4, took_ms: 26, warnings: [] },
+  chances: [{ days: 90, chance: 0.43216 }],
+  reasons: Array.from({ length: 7 }, (_, n) => ({
+    ...{ fact: `column:${n}`, label: `Fact ${n}`, kind: 'number', unit: 'none', value: n, points: 10.126 - n },
+  })),
+};
+/** Answers the same to everybody, and keeps what it was asked. */
+export function standIn() {
+  const asked: Parameters<SingleScores['score']>[1][] = [];
+  const single = {
+    score: async (_: unknown, form: (typeof asked)[number]) => {
+      asked.push(form);
+      return ONE;
+    },
+    latest: async () => ({ ...ONE, id: null, run: 'run_01JG0V7Q5M8X2B4D6F8H0K2M4P', took_ms: null }),
+  } as unknown as SingleScores;
+  return { single, asked };
 }

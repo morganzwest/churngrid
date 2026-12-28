@@ -1,5 +1,6 @@
 /** A version that is live, on top of what the tests of versions start, with calls of each client in a second table. */
 import { GoingLive } from '@churngrid/models';
+import type { WithEngine } from '@churngrid/recipes';
 import { expect } from 'vitest';
 import { clients, HEAD } from '../../models/test/clients.ts';
 import { startModels } from '../../models/test/start.ts';
@@ -9,7 +10,12 @@ import { CALLS, COUNT, calls } from './calls.ts';
 
 export const ADDRESS = 'https://churngrid.example';
 export async function startScores() {
-  const a = await startModels((o) => allWork({ ...o, address: ADDRESS }));
+  let engined: WithEngine | undefined;
+  const a = await startModels((o) => {
+    engined = o;
+    return allWork({ ...o, address: ADDRESS });
+  });
+  if (!engined) throw new Error('No engine was started');
   const goingLive = new GoingLive(a.s.parts, afterLive);
   const scores = new Scores(a.s.parts, a.s.copies);
 
@@ -43,5 +49,5 @@ export async function startScores() {
     await putLive(who, goal, 1, null);
     return { who, goal, calls: other, page: await scored(who) };
   }
-  return { ...a, goingLive, scores, trained, putLive, scored, live };
+  return { ...a, engined, goingLive, scores, trained, putLive, scored, live };
 }
