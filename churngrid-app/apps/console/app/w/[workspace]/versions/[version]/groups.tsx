@@ -79,8 +79,9 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
         <summary>{all}</summary>
         <p className="hint">
           {monthly && `Each ${noun} counts once for every month of the test, except under “${who}”. `}
-          “Too few to tell” means that fewer than 10 different {nouns} {past}. A group with few of them has few in the
-          riskiest tenth too, which does not mean that the version is worse for it.
+          “Too few to tell” means that fewer than 10 different {nouns} {past}, and fewer than 10 were expected to. A
+          group with few of them has few in the riskiest tenth too, which does not mean that the version is worse for
+          it.
         </p>
         <Table<GroupTested>
           label="How it did for each group"
