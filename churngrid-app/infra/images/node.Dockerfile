@@ -1,4 +1,4 @@
-# One program in one file, on Node and nothing else. PROGRAM is api, worker, prepare or guard.
+# One program in one file, on Node and nothing else. PROGRAM is api, worker, prepare, first-owner or guard.
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /src
 RUN npm install --global pnpm@12.18.0

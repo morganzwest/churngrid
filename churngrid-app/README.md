@@ -4,6 +4,8 @@ ChurnGrid tells a business with recurring revenue which clients are likely to le
 
 This is the app half. It has no licence yet, so all rights are reserved, and it is not finished: see [docs/PROGRESS.md](docs/PROGRESS.md).
 
+To install it on a machine of your own, follow [docs/RUNNING.md](docs/RUNNING.md). The rest of this page is for whoever works on it.
+
 ## Starting
 
 You need Node 24, pnpm 12, Python 3.13 and Docker, and the `churngrid-engine` repository in a folder beside this one. Everything else installs inside the two folders.
@@ -58,6 +60,7 @@ The tests need a few small servers in Docker: a database, object storage and a k
 | `apps/console`           | The website. `/components` shows every control, in development only                                                 |
 | `apps/api`               | The API, the background worker, and the program that prepares a new version                                         |
 | `apps/guard`             | The guard as a program                                                                                              |
+| `apps/backup`            | Keeps the backups, tries them once a month, and puts one back                                                       |
 | `packages/testing`       | Throwaway servers and made-up tenants for tests, and a made-up firm with three years of records                     |
 | `python/contract`        | The generated Python classes                                                                                        |
 | `packages/sources`       | Where data comes from: uploads, copies, and reading one record out of a copy                                        |

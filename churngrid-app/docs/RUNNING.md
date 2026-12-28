@@ -1,0 +1,423 @@
+# Running ChurnGrid
+
+How to install ChurnGrid on a machine of your own, look after it, and put it right when something goes wrong.
+
+- [Install it](#install-it)
+- [Settings](#settings)
+- [Behind your own proxy](#behind-your-own-proxy)
+- [Backups](#backups)
+- [What to watch](#what-to-watch)
+- [A new version](#a-new-version)
+- [When something goes wrong](#when-something-goes-wrong)
+- [Not there yet](#not-there-yet)
+
+Every command is given in the folder `churngrid-app`. The longer ones begin with the same words, so this page calls them `cg`. On Linux, set that once in each terminal:
+
+```bash
+alias cg='docker compose -f infra/compose.yml'
+```
+
+In PowerShell on Windows:
+
+```powershell
+function cg { docker compose -f infra/compose.yml @args }
+```
+
+## Install it
+
+### What you need
+
+- **A machine with Docker** and Docker Compose 2.24 or later. Linux is best for a real installation. Docker Desktop on Windows or a Mac is fine for trying it.
+- **16 GB of memory** for a few thousand clients. Training may use up to 10 GB for a moment, and reading a large file up to 6 GB, so 24 GB is better for more.
+- **50 GB of free disk**, and more if you copy large tables. ChurnGrid keeps every copy of your data for now: [Not there yet](#not-there-yet). The monthly restore drill also needs room for the whole database once more.
+- **A name**, such as `churngrid.example`, that leads to the machine. Ports 80 and 443 have to be reachable from the internet, because that is how ChurnGrid gets and renews its certificate. If yours may not be, put it [behind your own proxy](#behind-your-own-proxy) with a certificate of your own. To try it on your own computer, use `https://localhost`. The browser then warns about the certificate, which is expected.
+- **A folder for backups on another disk or another computer**, such as a network share that this machine has connected.
+- **A password manager**, or another safe place away from the machine.
+- **Both repositories**, `churngrid-app` and `churngrid-engine`, in folders beside each other. You are reading a page of the first one. Whoever gave it to you has the second.
+
+### 1. Make the folder for the backups
+
+Check first that the disk or share is connected, and make the folder inside it: `/mnt/backups/churngrid` and not `/mnt/backups` itself. Then ChurnGrid stops with an error when the share is missing, and does not write to this machine by mistake.
+
+On Linux, the program that writes the backups is user number 70, and only it needs to get in:
+
+```bash
+sudo install -d -m 700 -o 70 -g 70 /mnt/backups/churngrid
+```
+
+A share from a Windows server takes its owner from how it is connected, so give it the mount options `uid=70,gid=70,dir_mode=0700,file_mode=0600`.
+
+On Windows or a Mac, any folder that you make will do.
+
+### 2. Make the secrets
+
+```bash
+docker run --rm -it -v "$PWD/infra:/infra" node:24-alpine node /infra/first-run.mjs
+```
+
+It asks where people will open ChurnGrid and where the backups go. Then it makes every key and password and writes them to `infra/.env`. It never replaces a file that is there.
+
+**Copy that file into your password manager now.** Without it nobody can open the data or the backups, and nobody can make it again. Never keep a copy with the backups: whoever has both can read everything.
+
+ChurnGrid refuses to start with a password or key that is missing, short or a known default.
+
+### 3. Start it
+
+```bash
+cg up -d --build
+```
+
+The first time takes ten minutes or so. After that `cg ps` should show every program as running, and `api`, `postgres`, `storage` and `backup` as healthy. The backups count as healthy after the first full one, which takes a few minutes. `prepare` runs once and stops, so only `cg ps -a` shows it.
+
+If it does not work:
+
+| What you see                                         | What to do                                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| "prepare didn't complete successfully"               | `cg logs prepare` says why. Most often a setting is missing                                                              |
+| "bind source path does not exist"                    | The folder for the backups is not there, or its disk is not connected                                                    |
+| `backup` writes `EACCES`                             | It may not write to that folder. See step 1                                                                              |
+| The page does not open, or warns about a certificate | `cg logs front` says whether the certificate came. The name has to lead to this machine, and port 80 has to be reachable |
+
+### 4. Make the first Owner
+
+```bash
+cg run --rm first-owner
+```
+
+It asks for the name of your organisation, your name and your email, and prints a link. Open the link, choose a password, sign in, and set up the second step with an authenticator app. The page speaks of a new password, and that is right for the first one too. No email is needed for any of this.
+
+The command works until the first person has come in. Everybody else is invited in ChurnGrid, under Team.
+
+### 5. Let it send email
+
+Without a mail server ChurnGrid works, but it cannot send invitations, new passwords, notifications or the weekly digest. Add these lines to `infra/.env`, then give `cg up -d` again:
+
+```bash
+CHURNGRID_MAIL='smtps://name:password@mail.example:465'
+CHURNGRID_MAIL_FROM='ChurnGrid <churngrid@example.com>'
+```
+
+- For port 587 write `smtp://` in place of `smtps://`. The connection is always encrypted, so port 25 does not work.
+- In the name and password, write `%25` for `%`, `%40` for `@`, `%3A` for `:`, `%2F` for `/` and `%23` for `#`.
+- If the mail server is on your own network, name its address in `CHURNGRID_ALLOW_PRIVATE` as well.
+- Choose a sender whose mailbox somebody reads.
+
+To check it, choose "Forgotten password" with your own address. If no email comes, `cg logs worker` says why.
+
+When a mail server refuses the address of somebody who has joined, ChurnGrid shows it beside their name on the page Team. It does not show it for an invitation. Some servers take an email and send it back later. That answer goes to the sender's mailbox, and ChurnGrid does not see it.
+
+### 6. Check that a backup can be used
+
+```bash
+cg exec backup node main.mjs drill
+```
+
+It builds the whole database from the backups on the side, looks at it and removes it. `"ok": true` is what you want. ChurnGrid does the same by itself once a month.
+
+## Settings
+
+They are lines in `infra/.env`. After each change, give `cg up -d` **and replace the copy in your password manager**. All but the first two are optional.
+
+| Setting                                            | What it is                                                                                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHURNGRID_ADDRESS`                                | Where people open ChurnGrid, such as `https://churngrid.example`                                                                            |
+| `CHURNGRID_BACKUP_FOLDER`                          | Where the backups go. The folder has to be there, or `cg up` stops with an error                                                            |
+| `CHURNGRID_BACKUP_DAYS`                            | How long backups are kept. 35 unless you say otherwise. Somebody who was erased leaves the backups after as long                            |
+| `CHURNGRID_MAIL`, `CHURNGRID_MAIL_FROM`            | Your mail server, and the sender                                                                                                            |
+| `CHURNGRID_TRUSTED_PROXIES`, `CHURNGRID_FRONT`     | Only [behind your own proxy](#behind-your-own-proxy)                                                                                        |
+| `CHURNGRID_ALLOW_PRIVATE`                          | Addresses on your own network that ChurnGrid may connect to, such as `10.1.2.0/24`, separated by commas. Without it, it refuses all of them |
+| `CHURNGRID_OUTGOING`                               | The addresses that ChurnGrid connects from. It shows them to whoever has to let it through a firewall                                       |
+| `CHURNGRID_READS_AT_ONCE`                          | How many files or databases are read at the same time. Two, and each may need 4 GB                                                          |
+| `CHURNGRID_HUBSPOT_ID`, `CHURNGRID_HUBSPOT_SECRET` | Your app at HubSpot: [HUBSPOT.md](HUBSPOT.md)                                                                                               |
+| `CHURNGRID_BOOKS_APPS`                             | Your apps at accounting systems: [ACCOUNTING.md](ACCOUNTING.md)                                                                             |
+| `CHURNGRID_AWS_ACCESS`                             | Who you are at Amazon, to read files with a role                                                                                            |
+| `CHURNGRID_EARLIER_KEY`                            | The key from before, while it is [being replaced](#a-suspected-break-in)                                                                    |
+| `CHURNGRID_HTTP_PORT`, `CHURNGRID_HTTPS_PORT`      | Other ports than 80 and 443. For HTTPS, put the port into `CHURNGRID_ADDRESS` too, and set `CHURNGRID_FRONT` to the same address without it |
+
+## Behind your own proxy
+
+ChurnGrid writes down the address of each visitor, slows down one that guesses passwords, and can tie an API key to certain addresses. If a load balancer or proxy of yours stands in front, every visitor seems to come from that. Name it, and ChurnGrid believes what it says about the visitor:
+
+```bash
+CHURNGRID_TRUSTED_PROXIES='10.0.0.5 10.0.1.0/24'
+CHURNGRID_FRONT=http://churngrid.example
+```
+
+- The first is each address or range that your proxy connects from, with a space between two. The proxy has to send `X-Forwarded-For`, as almost all do.
+- The second is for a proxy that holds the certificate and passes visitors on over plain HTTP to port 80. Leave it out if your proxy connects over HTTPS. `CHURNGRID_ADDRESS` stays the one that people open.
+- **Name nothing else.** Whoever connects from one of these addresses can claim to be anybody. Name your proxy and not the whole network, and let only the proxy reach ports 80 and 443.
+
+Without this setting ChurnGrid believes nobody, and anything a visitor says about their own address is thrown away.
+
+To check it, sign in and look at the audit trail: the entry shows your own address. If it shows the proxy's, that is the address to name.
+
+With Docker Desktop, every visitor seems to come from Docker itself. Never name that address as a proxy: anybody could then claim to be anybody. On Linux, the same happens to visitors over IPv6 unless Docker's own network has IPv6.
+
+## Backups
+
+The program `backup` runs all the time. Every two minutes it marks a moment and backs up everything up to there: the database, and each file that is new. Once a day it makes a full backup of the database, so that going back never takes long.
+
+- **What is in the folder.** The database is encrypted with `CHURNGRID_BACKUP_KEY`. Files are encrypted with the keys of their organisations, which only `CHURNGRID_KEY` opens. Both keys are in `infra/.env` and nowhere in the folder.
+- **What is lost** if the machine burns down: what happened since the last marked moment, two minutes or a little more.
+- **Something that was deleted** stays in the backups until they expire, after 35 days. Then nothing of it is left.
+- **If the folder cannot be reached or is full**, the database keeps its log until it can go on, up to 10 GB. After that ChurnGrid makes a new full backup.
+- **After a long break, or with a wrong clock**, nothing from before expires until there are two new full backups, a day apart.
+- **One folder belongs to one installation.** ChurnGrid writes nothing into the folder of another.
+- **Keep a second copy of the folder** where this machine cannot write. Whoever takes over the machine could otherwise delete the backups too, or change the fingerprints of the audit trails in them.
+
+| To                                    | Command                                             |
+| ------------------------------------- | --------------------------------------------------- |
+| See from when to when you can go back | `cg exec backup node main.mjs points`               |
+| Try the backups now                   | `cg exec backup node main.mjs drill`                |
+| Read what each drill showed           | the files in `drills/` in the folder of the backups |
+
+A drill proves the database. Twice a year, prove the rest too, on another machine:
+
+1. **Give it a copy of the folder of the backups, never the folder itself.**
+2. Put your copy of `.env` into `infra/` there. Set `CHURNGRID_BACKUP_FOLDER` to the copy of the folder and `CHURNGRID_ADDRESS=https://localhost`, and take out `CHURNGRID_FRONT` if it is there. On Linux the copy has to belong to user 70: `sudo chown -R 70:70` and the folder.
+3. `cg run --build --rm restore`
+4. `cg up -d --build front engine reader`. That leaves out the programs that write backups and that send emails and webhooks.
+5. Sign in on that machine with a password and a code, and open a client. Write down how long it all took.
+6. `cg down --volumes` removes everything there. Then delete the copy of the folder and of `.env`.
+
+## What to watch
+
+`cg ps` shows whether each program is healthy. `cg logs --since 1h` shows what they wrote, a line of JSON for each event. No line holds a client's data. Have your monitoring look for these:
+
+| Event                   | What it means                                                                                                        | What to do                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit-chain-changed`   | Somebody changed the audit trail in the database                                                                     | [A suspected break-in](#a-suspected-break-in), at once                                                                                      |
+| `audit-chain-gone`      | A whole audit trail is gone. That is right only if an organisation has just left                                     | The same, if none has                                                                                                                       |
+| `backup-failed`         | One round of backups did not work. The next comes after two minutes                                                  | If it repeats, read `error`: most often the folder is full or not connected                                                                 |
+| `backup-base-failed`    | The daily full backup did not work                                                                                   | The same                                                                                                                                    |
+| `backup-drill-failed`   | The backups could not be used. `backup` is not healthy until a drill passes, and tries again after a day             | Read `faults`. [What each means](#a-drill-that-failed)                                                                                      |
+| `backup-log-incomplete` | Nothing leads to the newest moment, and a new full backup was begun                                                  | You cannot go back to a moment between the two full backups. If it repeats, the folder is too slow or often away                            |
+| `backup-names-refused`  | Storage holds files with names that ChurnGrid never gives                                                            | [A suspected break-in](#a-suspected-break-in): somebody else has written there                                                              |
+| `backup-files-gone`     | More than half of the files are gone from storage since the last round                                               | Right only if an organisation has just left. Otherwise [restore](#restore) before the backups of those files expire                         |
+| `backup-folder-empty`   | The folder of the backups was empty, and new backups were begun there                                                | Right if you chose a new folder. Otherwise its disk or share is not connected, or somebody emptied it. Connect it, then `cg restart backup` |
+| `schedule-failed`       | Something that runs by the clock failed. `kind` says what                                                            | If it repeats for the same one, [a stuck queue](#a-stuck-queue)                                                                             |
+| `sign-ins-locked`       | Five or more people or addresses are locked out after wrong passwords or codes. Said every 15 minutes while it lasts | Somebody may be guessing. The audit trail of each organisation has the addresses. Block them in your firewall                               |
+| `jobs-late`             | Work of this `kind` has waited for more than 15 minutes. Said every 15 minutes while it lasts                        | [A stuck queue](#a-stuck-queue)                                                                                                             |
+| `answer-slow`           | Another system waited more than 0.8 seconds for a score or for a change of a record                                  | Nothing, unless there are many. Then `docker stats`: the machine is too small or something else keeps it busy                               |
+| `failed`                | One job failed. Whoever started it was told                                                                          | Nothing, unless there are many                                                                                                              |
+| `lost`                  | A worker stopped in the middle of a job, and another took it over                                                    | If it repeats, the machine has too little memory                                                                                            |
+| `poll-failed`           | The worker cannot reach the database                                                                                 | `cg ps`, then `cg logs postgres`                                                                                                            |
+| `request-failed`        | The API made a mistake                                                                                               | If there are many, `cg logs api`                                                                                                            |
+
+The program `guard` writes a line for each connection to the outside. An `outcome` of `address-refused` means that somebody gave an internal address as a source or a webhook.
+
+**A program that has stopped writes nothing.** So also check once an hour that `cg ps` shows `backup` as healthy, and once a month that `backup-drill-passed` was written.
+
+Also watch from outside that `https://churngrid.example/api/health` answers, and that the disk is not filling up.
+
+## A new version
+
+```bash
+cg exec backup node main.mjs points     # the last one is from a few minutes ago
+git rev-parse HEAD                      # in both repositories. Write both down
+git pull                                # in both repositories
+cg up -d --build
+```
+
+`prepare` changes the database first, then the programs start again. Work that was under way goes on by itself.
+
+**To go back**, give `git checkout` with what you wrote down, in both repositories, and `cg up -d --build` again. The database does not have to go back: each version works with the changes of the next one. That holds for one version back, not for several.
+
+## When something goes wrong
+
+### Restore
+
+For when the machine, its disk or the database is lost, or when something was destroyed and you need to go back to before. It takes a few minutes, and longer with many files.
+
+You need the folder of the backups and your copy of `infra/.env`. If you replaced keys or passwords since the moment you go back to, you need the `.env` of that time.
+
+1. **Tell the Owners** that ChurnGrid is down, and from which moment on work may be lost.
+
+2. **On a new machine**, make sure that the old one is off and stays off: two installations must never write to one folder. Get the same version of both repositories, and put your copy of `.env` into `infra/`. Connect the folder of the backups, and correct `CHURNGRID_BACKUP_FOLDER` if it is somewhere else now. Do not start ChurnGrid yet, and go on with step 3.
+
+   **On the same machine**, first check that the backups can be used. This also works when ChurnGrid is stopped:
+
+   ```bash
+   cg run --rm --no-deps backup points
+   cg run --rm --no-deps backup drill
+   ```
+
+   Go on only if the first shows the moment you need and the second ends with `"ok": true`. Then stop everything and, if there is room, keep the database as it is now:
+
+   ```bash
+   cg down
+   docker run --rm -v churngrid_postgres:/from:ro -v "${PWD}:/to" alpine tar -czf /to/database-before.tgz -C /from .
+   ```
+
+   That file is not encrypted. Keep it somewhere safe, and delete it when all is well.
+
+   **The next commands delete the database from this machine for good**, and the files too if you give the last one. Give that only if the files are lost or damaged as well:
+
+   ```bash
+   docker volume rm churngrid_postgres churngrid_backup-scratch
+   docker volume rm churngrid_storage
+   ```
+
+3. Put everything back:
+
+   ```bash
+   cg run --build --rm restore
+   ```
+
+   To go back to a certain moment, give it in UTC. You get the last marked moment before it. The word stands there twice on purpose: the program, then what it should do.
+
+   ```bash
+   cg run --build --rm restore restore 2026-12-28T14:30:00Z
+   ```
+
+4. On a new machine, let the name lead to it. Then start ChurnGrid:
+
+   ```bash
+   cg up -d --build
+   ```
+
+5. **Check that it worked.** Sign in, which everybody has to do again. Look at the audit trail for the newest entry, and open a client. Give `cg ps` after ten minutes: `backup` is healthy again. Then tell people what has to be done again.
+
+6. **If you went back to an earlier moment**, what was taken away since then is there again. Compare with the audit trail that you downloaded, or with your own notes, and repeat it: people who were suspended or removed, API keys and directory tokens that were revoked, passwords that were changed, and whoever was erased.
+
+   If you kept the files, fingerprints from after that moment are still there. So `audit-chain-changed` is written once, within the first hour, and "Check the chain" shows a change for two days. That is expected. Another `audit-chain-changed` after the first hour is not: treat it as [a suspected break-in](#a-suspected-break-in).
+
+Nothing is overwritten: the command stops if there is a database already. If it fails half way, give it again.
+
+### A drill that failed
+
+The file in `drills/`, or `faults` in the logs, says why. After each repair, give `cg exec backup node main.mjs drill` again.
+
+| What it says                                             | What to do                                                                                                                                                                                                                                      |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| There is no room for a drill                             | Free some room, or move Docker's data to a larger disk                                                                                                                                                                                          |
+| A drill is running already                               | Wait. If none is, `cg restart backup` clears it away                                                                                                                                                                                            |
+| Nothing here leads to that moment                        | A part of the log is missing. A new full backup begins by itself. Wait for `backup-base-made`                                                                                                                                                   |
+| … could not be opened                                    | `CHURNGRID_BACKUP_KEY` was changed, or that one file is damaged. If the key is right, check the disk, move only the file that it names out of the folder, and give the command again. It then takes an earlier full backup or an earlier moment |
+| None of the moments was written with this key            | `infra/.env` is not the one that these backups were made with. Look for the right one before anything else                                                                                                                                      |
+| The fingerprints of the audit trails are missing or old  | `cg ps`: the program `worker` makes them every hour. Then `cg logs worker`                                                                                                                                                                      |
+| Audit trails are gone or do not match their fingerprints | [A suspected break-in](#a-suspected-break-in), unless you have just gone back to an earlier moment                                                                                                                                              |
+| Tables have lost the rule that keeps organisations apart | Do not restore from this backup. Ask whoever supports your installation, because the running database may have the same fault                                                                                                                   |
+
+### A lost key
+
+**If you still have the running installation**, nothing is lost. Copy `infra/.env` to a safe place now.
+
+**If `infra/.env` is gone but the programs still run**, change nothing: no `cg up`, no `cg down`, no restart. The values are still in the containers. `cg` does not work without the file, so use `docker`:
+
+```bash
+docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' churngrid-prepare-1 churngrid-backup-1 churngrid-engine-1 churngrid-reader-1 churngrid-guard-1 churngrid-front-1
+docker inspect --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}' churngrid-backup-1
+docker port churngrid-front-1
+```
+
+Write these into a new `infra/.env`:
+
+- each line that begins with `CHURNGRID_`, except `CHURNGRID_DATABASE_URL` and `CHURNGRID_AT_ONCE`
+- `CHURNGRID_APP_PASSWORD`, which is the part of `CHURNGRID_DATABASE_URL` between `churngrid_app:` and `@`
+- `CHURNGRID_BACKUP_PASSWORD`, which the backups call `PGPASSWORD`
+- `CHURNGRID_BACKUP_FOLDER`, which the second command shows beside `/backup`
+- `CHURNGRID_READS_AT_ONCE`, which the reader calls `CHURNGRID_AT_ONCE`, if it is not 2
+- `CHURNGRID_HTTP_PORT` and `CHURNGRID_HTTPS_PORT`, if the third command shows others than 80 and 443
+
+Copy the file to your password manager. Then give `cg up -d`: if nothing is started again, every value is right.
+
+**If `CHURNGRID_KEY` is gone for good**, nobody can open the passwords of sources, the files, the models or anybody's second step. There is no way around that. What is left is readable in the database: scores, reasons and the audit trail. Take those out, then install afresh with an empty folder for the backups:
+
+```bash
+docker exec churngrid-postgres-1 pg_dump -U postgres churngrid > churngrid.sql
+```
+
+Tell the Owners that everybody needs a new account and that every source has to be added again.
+
+**If `CHURNGRID_BACKUP_KEY` is gone** and the installation runs, put a new one into `infra/.env` and the copy in your password manager, choose an empty folder for the backups, and give `cg up -d`. New backups begin at once. The old ones cannot be opened by anybody.
+
+### A suspected break-in
+
+Signs of one are an alert about the audit trail, sign-ins that nobody recognises, or a computer with access that was stolen.
+
+1. **Close the door.** `cg stop front` keeps everybody out, you as well. Scoring by the clock goes on. Leave the rest running, because its memory and logs are evidence.
+2. **Keep the evidence.** Save the logs with `cg logs --no-color > logs.txt`, and copy them and the folder of the backups to another place. The backups also hold a fingerprint of every audit trail for each hour.
+3. **Let only yourself back in.** In the firewall in front of the machine, allow ports 80 and 443 only from your own address. Then `cg start front`. A firewall on the machine itself, such as `ufw`, does not stop ports that Docker opens.
+4. **Find out what happened.** "Check the chain" on the page Audit trail shows whether it is whole. The trail also lists every sign-in with its address, every key that was made and every download.
+5. **Replace every secret** that may be known. Whoever has read `infra/.env` knows all that are in it. Keep the old file in your password manager with today's date until the backups from before have expired, 35 days: they open only with the keys and passwords of their time. This makes a full new set beside it, to take the values from:
+
+   ```bash
+   docker run --rm -it -v "$PWD/infra:/infra" node:24-alpine node /infra/first-run.mjs --file /infra/.env.new
+   ```
+
+   | What                                                                                                                                   | How                                                                                                                      |
+   | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+   | `CHURNGRID_OWNER_PASSWORD`, `CHURNGRID_APP_PASSWORD`, `CHURNGRID_PRIVACY_PASSWORD`, `CHURNGRID_BACKUP_PASSWORD`, `CHURNGRID_S3_SECRET` | The new values into `infra/.env`                                                                                         |
+   | `CHURNGRID_TOKEN_PRIVATE_KEY` and `CHURNGRID_TOKEN_PUBLIC_KEY`                                                                         | The new values into `infra/.env`, always both together                                                                   |
+   | `CHURNGRID_ADMIN_PASSWORD`                                                                                                             | `cg exec postgres psql -U postgres -c '\password postgres'`, and the same one into `infra/.env`                          |
+   | `CHURNGRID_KEY`                                                                                                                        | Move the old one to `CHURNGRID_EARLIER_KEY`, and put the new one in its place. See below                                 |
+   | `CHURNGRID_BACKUP_KEY`                                                                                                                 | The new one into `infra/.env`, with an empty folder in `CHURNGRID_BACKUP_FOLDER`                                         |
+   | The mail server, HubSpot, accounting systems and Amazon                                                                                | New ones from each of them, into `infra/.env`                                                                            |
+   | Everybody's session, and browsers that were trusted                                                                                    | `cg exec postgres psql -U postgres churngrid -c 'delete from churngrid.sessions; delete from churngrid.trusted_devices'` |
+   | API keys, webhook secrets, directory tokens                                                                                            | Revoke each and make a new one, under Developers and under Sign-on and SCIM                                              |
+   | Passwords of sources                                                                                                                   | Change each at the source, then on its page in ChurnGrid                                                                 |
+
+   Then `cg up -d`, delete `infra/.env.new`, and put the new `infra/.env` into your password manager.
+
+   Within an hour the key of every organisation is protected with the new `CHURNGRID_KEY`. It is done when this shows a single line. Then take `CHURNGRID_EARLIER_KEY` out of `infra/.env`:
+
+   ```bash
+   cg exec postgres psql -U postgres churngrid -c "select wrapped_by, count(*) from churngrid.org_keys where wrapped is not null group by 1"
+   ```
+
+6. **If the machine itself was taken over**, do not clean it. Install on a new one, [restore](#restore) to before it began, and replace every secret there.
+7. **Open the firewall again** for everybody.
+8. **Tell people.** In the United Kingdom and the European Union, a loss of personal data usually has to be reported within 72 hours of learning of it. Each organisation on the installation decides that for its own data, so tell their Owners at once what you know, and when.
+
+### A stuck queue
+
+Signs are copies, training or scores that stay "Waiting".
+
+1. `cg ps`. If `worker` is not running, `cg up -d worker` starts it, and `cg logs --tail 100 worker` says why it stopped.
+2. See what waits, and why jobs failed:
+
+   ```bash
+   cg exec postgres psql -U postgres churngrid -c "select kind, status, count(*), min(created_at) as oldest, max(tries) as tries from churngrid.jobs where status in ('waiting', 'running') group by 1, 2 order by 4"
+   cg exec postgres psql -U postgres churngrid -c "select finished_at, kind, problem from churngrid.jobs where status = 'failed' order by 1 desc limit 20"
+   ```
+
+3. **One kind is stuck**: `reader` does copies and `engine` does training and scoring. `cg restart engine` or `cg restart reader` is safe. A job that was under way is done again.
+4. **One organisation has a great many**: each gets a fair share, so the others go on. Wait.
+5. **Jobs are taken over again and again** (`lost` in the logs): the machine has too little memory. `docker stats` shows which program is at its limit.
+6. **Check that it worked.** Give the first query again after a few minutes: `oldest` is newer, or the list is shorter. If not, keep what `cg logs --since 1h` shows and ask whoever supports your installation.
+7. Do not change rows of the queue by hand. Restarting the worker is always safe: `cg restart worker`.
+
+### Nobody can sign in through the company's provider
+
+1. Ask the provider first. If it is down, wait: whoever is signed in stays so for now.
+2. **When company sign-on is required, one Owner can still come in without it.** Each organisation chose who, on the page Sign-on and SCIM. They sign in with their password or passkey and can make company sign-on optional for as long as it takes.
+3. Most often a certificate has run out or a secret was replaced at the provider. That Owner puts in the new one on the same page and presses "Test sign-on". The test says which part did not fit.
+4. The audit trail lists each refusal with its reason.
+5. The clocks of both sides have to agree to about two minutes. `date -u` shows the machine's.
+
+### A wrong version is live
+
+1. Whoever may put versions live opens Versions, then the one from before, and presses "Go back to this". It asks for a reason and counts from the next score on. If your organisation asks for a second person, the first one asks and the second approves.
+2. Press "Score everyone now" on the Overview, so that the lists no longer show scores of the wrong version. Each score says which version gave it, so nothing gets mixed up.
+3. Scores that went out in the meantime stay in the history with their version. Tell whoever acted on them.
+4. Look at how it came to be live: the audit trail has who, when, the reason and who approved it.
+
+### A request from a regulator
+
+1. **Write down** who asks, for what, by when, and on what legal ground. Check with a call to a number that you looked up yourself that the request is real.
+2. **Find out whose data it is.** Each organisation on the installation decides about its own data, and whoever runs ChurnGrid acts for it. Pass the request on to its Owner on the same day, unless the law forbids you to.
+3. **Gather only what was asked for:**
+   - how a score came about: the client's page has its reasons, the version and the data that it used
+   - who saw or changed what: the audit trail, downloaded for that time, with "Check the chain" to show that it is whole
+   - how a version was made and tested: its report
+4. **Keep what might be needed.** ChurnGrid does not do this by itself. Ask the Owners to erase nothing that the request is about, and to download the audit trail and the scores now. Backups expire after 35 days, so copy their folder if they matter.
+5. **Write down what was given**, to whom and when.
+
+## Not there yet
+
+- **Removing what is old, and exporting or erasing one client.** ChurnGrid does not do either by itself yet. Watch the disk, and take a client out of the source.
+- **A database or storage of a cloud provider** in place of the ones here.
+- **Traces and measures** for a monitoring system (OpenTelemetry). There are only the logs above.
+- **Images that are ready to download.** For now each machine builds its own.
+- **More than one machine.** The programs are made for it, but nobody has tried it.

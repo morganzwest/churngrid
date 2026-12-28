@@ -3,19 +3,31 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.mjs"],
+      "entry": ["scripts/*.mjs", "infra/first-run.mjs"],
       "ignoreDependencies": ["@secretlint/secretlint-rule-preset-recommend", "dependency-cruiser", "secretlint"]
     },
     "packages/*": {
       "entry": ["test/**/*.test.ts", "test/dies.ts"]
     },
     "apps/api": {
-      "entry": ["src/api.ts", "src/worker.ts", "src/prepare.ts", "test/**/*.test.ts", "test/serve.ts", "test/speed.ts"]
+      "entry": [
+        "src/api.ts",
+        "src/worker.ts",
+        "src/prepare.ts",
+        "src/first-owner.ts",
+        "test/**/*.test.ts",
+        "test/serve.ts",
+        "test/speed.ts"
+      ]
+    },
+    "apps/backup": {
+      "entry": ["src/main.ts", "test/**/*.test.ts"]
     },
     "apps/guard": {
       "entry": ["src/main.ts"]
     },
     "apps/console": {
+      "entry": ["e2e/speed.ts"],
       "project": ["**/*.{ts,tsx,mjs}"]
     },
     "packages/ui": {

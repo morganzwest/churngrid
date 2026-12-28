@@ -33,6 +33,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@churngrid/testing": "workspace:*"
+    "@churngrid/testing": "workspace:*",
+    "yaml": "^2.9.0"
   }
 }

@@ -38,7 +38,7 @@
   },
   "overrides": [
     {
-      "includes": ["scripts/**", "packages/contract/generate.ts", "packages/db/migrate.ts"],
+      "includes": ["scripts/**", "infra/*.mjs", "packages/contract/generate.ts", "packages/db/migrate.ts"],
       "linter": {
         "rules": {
           "suspicious": {

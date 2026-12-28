@@ -1,6 +1,11 @@
 {
 	admin off
 	persist_config off
+	servers {
+		# Off unless somebody names their own proxies. Read from the nearest one back, so what a visitor claims is never used
+		trusted_proxies static {$CHURNGRID_TRUSTED_PROXIES}
+		trusted_proxies_strict
+	}
 	# If something breaks, the address is written down. What somebody brings back from a sign-in or an approval is a secret
 	log {
 		format filter {
@@ -17,12 +22,14 @@
 	}
 }
 
-{$CHURNGRID_ADDRESS} {
+{$CHURNGRID_FRONT} {
 	encode zstd gzip
 	# Whatever a person claims about their address is thrown away, and the real one is written in its place
 	@api path /api/* /scim/* /v1/*
 	handle @api {
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle {
 		reverse_proxy console:3000 {

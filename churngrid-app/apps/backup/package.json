@@ -1,0 +1,10 @@
+{
+  "name": "@churngrid/backup",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@churngrid/storage": "workspace:*",
+    "zod": "^4.0.0"
+  }
+}

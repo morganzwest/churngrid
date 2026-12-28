@@ -8,6 +8,8 @@ await build({
     api: 'apps/api/src/api.ts',
     worker: 'apps/api/src/worker.ts',
     prepare: 'apps/api/src/prepare.ts',
+    'first-owner': 'apps/api/src/first-owner.ts',
+    backup: 'apps/backup/src/main.ts',
     guard: 'apps/guard/src/main.ts',
   },
   outdir: 'dist',

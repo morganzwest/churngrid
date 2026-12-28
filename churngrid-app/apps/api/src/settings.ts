@@ -35,6 +35,12 @@ import { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
 
 const secret = z.string().min(1);
+/** What nobody may run an installation with: the password of a developer's machine, and whatever somebody could guess. */
+export const guessable = (value: string) =>
+  value.length < 16 ||
+  new Set(value).size < 8 ||
+  /local-development-only|change-?me|password|example|churngrid|postgres|qwerty|1234567/i.test(value);
+const ownSecret = secret.refine((value) => !guessable(value));
 const Identity = z.object({ arn: secret, accessKeyId: secret, secretAccessKey: secret });
 const Apps = z.partialRecord(z.enum(BOOKS_KINDS), z.strictObject({ id: secret, secret }));
 const json = <T>(shape: z.ZodType<T>) =>
@@ -59,12 +65,10 @@ const Settings = z
     }),
     CHURNGRID_PORT: z.coerce.number().int().min(1).max(65_535).default(8000),
     CHURNGRID_LISTEN: z.string().default('0.0.0.0'),
-    // How many proxies of your own stand between people and the API
-    CHURNGRID_PROXIES: z.coerce.number().int().min(1).max(5).default(1),
     CHURNGRID_MAIL: z.url({ protocol: /^smtps?$/ }).optional(),
     CHURNGRID_MAIL_FROM: z.string().default('ChurnGrid <no-reply@localhost>'),
-    CHURNGRID_DATABASE_URL: secret,
-    CHURNGRID_TOKEN_PRIVATE_KEY: secret,
+    CHURNGRID_DATABASE_URL: secret.refine((url) => !guessable(decodeURIComponent(URL.parse(url)?.password ?? ''))),
+    CHURNGRID_TOKEN_PRIVATE_KEY: ownSecret,
     CHURNGRID_GUARD: z.url(),
     // The addresses that connections leave from, for the firewall of whoever has the database. Separated by commas
     CHURNGRID_OUTGOING: z
@@ -77,7 +81,7 @@ const Settings = z
     CHURNGRID_S3_ENDPOINT: z.url().optional(),
     CHURNGRID_S3_REGION: z.string().default('local'),
     CHURNGRID_S3_KEY_ID: secret,
-    CHURNGRID_S3_SECRET: secret,
+    CHURNGRID_S3_SECRET: ownSecret,
     CHURNGRID_S3_FILES: z.string().default('churngrid-files'),
     CHURNGRID_S3_ANCHORS: z.string().default('churngrid-anchors'),
     CHURNGRID_ANCHOR_DAYS: z.coerce.number().int().min(1).max(3650).default(400),
@@ -97,6 +101,7 @@ const Settings = z
     CHURNGRID_HUBSPOT_ID: secret.optional(),
     CHURNGRID_HUBSPOT_SECRET: secret.optional(),
   })
+  .refine((s) => s.CHURNGRID_KEYS !== 'local' || !guessable(s.CHURNGRID_KEY), { path: ['CHURNGRID_KEY'] })
   .refine((s) => !s.CHURNGRID_HUBSPOT_ID === !s.CHURNGRID_HUBSPOT_SECRET, { path: ['CHURNGRID_HUBSPOT_SECRET'] });
 export type Settings = z.infer<typeof Settings>;
 
@@ -111,7 +116,7 @@ export function readSettings(env: Record<string, string | undefined> = process.e
   // Names only. A value may be a secret
   if (!read.success)
     throw new Error(
-      `These settings are missing or not valid: ${[...new Set(read.error.issues.map((i) => i.path.join('.')))].join(', ')}`,
+      `ChurnGrid did not start. Missing, not valid or easy to guess in infra/.env: ${[...new Set(read.error.issues.map((i) => i.path.join('.')))].join(', ')}. docs/RUNNING.md says what each one is.`,
     );
   return read.data;
 }

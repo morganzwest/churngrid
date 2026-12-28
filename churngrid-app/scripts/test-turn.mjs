@@ -2,7 +2,7 @@
 import { turn } from './turn.mjs';
 
 const WITHOUT_DOCKER =
-  /^(\.\/)?packages\/((contract|tokens|egress|books|ui|testing)\b|(maps\/test\/records|scores\/test\/(hourly|rules|together))\.test\.ts$)/;
+  /^(\.\/)?packages\/((contract|tokens|egress|books|ui|testing)\b|(maps\/test\/records|scores\/test\/(hourly|rules|together))\.test\.ts$)|^(\.\/)?apps\/(backup\b|api\/test\/(settings|first-run|post)\.test\.ts$)/;
 
 export default async () => {
   // `pnpm check` holds the turn for all the suites it runs

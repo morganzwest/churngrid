@@ -35,7 +35,8 @@ import { batchFolder, copyFolder, folderOf, type Item, looksFolder, pathOf, runF
 
 export { LockedAnchors } from './anchors.ts';
 export { connectStorage } from './connect.ts';
-export { DamagedFile } from './format.ts';
+export { DamagedFile, decrypt, encrypt, HEADER, readHeader } from './format.ts';
+export { Mirror, stamp, stamped } from './mirror.ts';
 export { type Item, PARTS } from './path.ts';
 export { prepareBuckets } from './prepare.ts';
 
