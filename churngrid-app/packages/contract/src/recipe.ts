@@ -182,12 +182,15 @@ export const OneRecord = z
         z.strictObject({
           table: TableId,
           rows: z.array(z.record(z.string(), Value)).max(10_000),
-          // The day the rows are as of, when they were read out of a copy. Without it they are as of the day asked about
+          // For rows that were read out of a copy: the first day that the table can speak for today, and the day it is
+          // read as of, both as the engine gives them. Without them the model's facts say since when a table is known,
+          // and the rows are as of the day asked about
+          first: Day.optional(),
           until: Day.optional(),
         }),
       )
       .max(50),
-    // Tables whose rows cannot be told for this record, such as when nobody approved its name (FR-118). Facts about them
+    // Tables whose rows cannot be told for this record, such as when another record has the same ID (FR-118). Facts about them
     // are unknown. A table that is in neither list has no rows
     unmatched: z.array(TableId).max(50).optional(),
     // It was read out of the copies. What is odd about it, such as a fee below zero, is then no reason to refuse it

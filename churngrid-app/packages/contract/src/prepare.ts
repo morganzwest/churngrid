@@ -119,8 +119,11 @@ export const Check = z
     z.strictObject({ code: z.literal('balance'), level: z.enum(['ok', 'warn']), share: z.number().min(0).max(1) }),
     // Records that did not end in "yes". Without enough of them there is nothing to compare with
     z.strictObject({ code: z.literal('others'), level: z.literal('stop'), found: count, needed: count }),
-    // Records left out because their outcome has no day, and records that older copies have and the newest one lacks
-    z.strictObject({ code: z.enum(['no_day', 'gone']), level: z.literal('warn'), found: count }),
+    // Records left out because their outcome has no day, records that older copies have and the newest one lacks, and
+    // records of which nobody knows when they began, so that they are learned from for all of the time
+    z.strictObject({ code: z.enum(['no_day', 'gone', 'no_start']), level: z.literal('warn'), found: count }),
+    // Every record has an outcome already, so there would be none to score
+    z.strictObject({ code: z.literal('nobody'), level: z.literal('warn') }),
     // The rows of a joined table stop some time before its newest copy was made. Later days are not learned from
     z.strictObject({
       code: z.literal('stopped'),
@@ -139,9 +142,10 @@ export const Check = z
       ranked: z.number().min(0).max(1),
       leave_out: LeaveOut,
     }),
-    // A column, a table or a detail that is there for one group far more than for the other
+    // A column, a table or a detail that is there for one group far more than for the other. With `leak_value` it is one
+    // of its values that hardly anybody has but those with a "yes"
     z.strictObject({
-      code: z.enum(['leak_filled', 'leak_covers']),
+      code: z.enum(['leak_filled', 'leak_value', 'leak_covers']),
       level: z.enum(['warn', 'stop']),
       label: Text,
       yes: z.number().min(0).max(1),
