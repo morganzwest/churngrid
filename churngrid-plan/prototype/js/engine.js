@@ -300,7 +300,7 @@
     const idx = opts.idx || indexTables(tables, map, recipe), feats = opts.feats || featureList(tables, map, recipe), rows = [], o = map.outcome, oj = o.col ? idx.col[o.col] : -1;
     const start = r => map.start ? toDay(r[idx.col[map.start]]) : null;
     if (!opts.train) {
-      for (const id of opts.ids || idx.ids) { const r = idx.byId.get(id); if (!r) continue; if (!opts.ids) { const s = start(r); if (s !== null && s > opts.asOf) continue; if (o.kind === 'date') { const l = toDay(r[oj]); if (l !== null && l <= opts.asOf) continue; } else if (o.kind === 'yesno' && !opts.all && !isBlank(r[oj])) continue; } rows.push({ id, asOf: opts.asOf, x: factsFor(idx, map, feats, id, r, opts.asOf) }); }
+      for (const id of opts.ids || idx.ids) { const r = idx.byId.get(id); if (!r) continue; if (!opts.ids) { const s = start(r); if (s !== null && s > opts.asOf) continue; if (o.kind === 'date') { const l = toDay(r[oj]); if (l !== null && l <= opts.asOf) continue; } else if (o.kind === 'yesno' && !opts.all && toYes(r[oj]) === 1) continue; } rows.push({ id, asOf: opts.asOf, x: factsFor(idx, map, feats, id, r, opts.asOf) }); }
       return { idx, feats, rows };
     }
     /* without a start date a record began with its first row in another table. Before it there would be a client who has nothing and never leaves */
@@ -441,11 +441,11 @@
     const { idx } = set, o = map.outcome, others = [...ids].filter(id => !ended(set, map, id)).length, table = k => idx.child[k].t.name;
     if (others < LIMITS.minOutcomes) add('stop', 'others', `${others} records that did not end in “yes”`, `At least ${LIMITS.minOutcomes} are needed. Without them there is nothing to compare with.`);
     const undated = o.kind === 'yesno' && o.at ? idx.ids.filter(id => { const r = idx.byId.get(id); return toYes(r[idx.col[o.col]]) !== null && toDay(r[idx.col[o.at]]) === null; }).length : 0;
-    if (undated) add('warn', 'no_day', `${undated} records left out`, 'Their outcome is known, but not the day it was recorded.');
+    if (undated) add('warn', 'no_day', `${undated} records left out of training`, 'Their outcome is known, but not the day it was recorded.');
     const never = o.kind === 'date' && [...set.began.values()].filter(s => s === null).length; if (never) add('warn', 'no_start', `${never} records with no start`, 'They have no start date and no dated row, so they are learned from for all of the time, as if they had always been there.');
-    if (o.col && !idx.ids.some(id => { const r = idx.byId.get(id), v = r[idx.col[o.col]], s = map.start ? toDay(r[idx.col[map.start]]) : null; return (o.kind === 'date' ? !(toDay(v) !== null && toDay(v) <= E.today()) : toYes(v) === null) && !(s !== null && s > E.today()); })) add('warn', 'nobody', 'Nobody to score', 'Every record has an outcome already. Leave it blank for those who are still active.');
+    if (o.col && !idx.ids.some(id => { const r = idx.byId.get(id), v = r[idx.col[o.col]], s = map.start ? toDay(r[idx.col[map.start]]) : null; return (o.kind === 'date' ? !(toDay(v) !== null && toDay(v) <= E.today()) : toYes(v) !== 1) && !(s !== null && s > E.today()); })) add('warn', 'nobody', 'Nobody to score', 'For every record the outcome has happened already, or the start is still to come. Add some that are active now.');
     for (const [k, c] of Object.entries(idx.child)) { const last = c.says(E.today())[1]; if (last < E.today() && feats.some(f => f.step && f.step.table === k)) add('warn', 'stopped', `${table(k)} stops on ${iso(last - 1)}`, 'From then on its facts are as they were on that day, because everybody would seem to have gone quiet. Copy it again, or leave it out.', { join: k }); }
-    const leaks = findLeaks(set, map); if (leaks.length) leaks.forEach(l => add(l.level, 'leak', `${l.label} ${l.level === 'stop' ? 'gives' : 'may give'} the answer away`, l.why, l)); else add('ok', 'leak', 'No fact gives the answer away', 'No single fact predicts the outcome suspiciously well, and nothing dated after the reference date is used.');
+    const leaks = findLeaks(set, map); if (leaks.length) leaks.forEach(l => add(l.level, 'leak', `${l.label} ${l.level === 'stop' ? 'gives' : 'may give'} the answer away`, l.why + (l.level === 'stop' ? ' Nobody can allow it.' : ''), l)); else add('ok', 'leak', 'No fact gives the answer away', 'No single fact predicts the outcome suspiciously well, and nothing dated after the reference date is used.');
     return out;
   }
   const ended = (set, map, id) => { const o = map.outcome, v = set.idx.byId.get(id)[set.idx.col[o.col]]; if (o.kind !== 'date') return toYes(v) === 1; const d = toDay(v); return d !== null && d <= E.today(); };

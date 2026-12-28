@@ -453,7 +453,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 The map holds: the main table with one row for each record; the ID; the name; who looks after it; the start date; the contract length; the money; the outcome; what to do with every other column; and the joins.
 
 - **FR-49** ChurnGrid suggests the whole map from names, types and values. A person confirms it. Nothing is saved until they do.
-- **FR-50** The outcome is one of two kinds. **A date** is best: the day the client left, blank if they have not. **Yes or no**, with the date it was recorded if there is one. With no date, testing falls back to a random split and says that this is weaker (FR-69).
+- **FR-50** The outcome is one of two kinds. **A date** is best: the day the client left, blank if they have not. **Yes or no**, with the date it was recorded if there is one. With no date, testing falls back to a random split and says that this is weaker (FR-69). Only "yes" means that it has happened. A record with "no" or a blank is still active, so it is scored in every run.
 - **FR-51** Every column has one use:
 
 | Use | Meaning | Suggested for |
@@ -537,11 +537,11 @@ Checked on the Train page and in setup, before anyone can train.
 |---|---|---|
 | **FR-64** Records with history | Fewer than 100 | Records that older copies have and the newest one lacks. Records with neither a start date nor a dated row, which seem to have been there for all of the time. A joined table whose rows stopped |
 | **FR-65** Known "yes" outcomes | Fewer than 30, or fewer than 30 records that ended otherwise | Fewer than 100, or fewer than 25 in the test: results are marked "Low confidence" everywhere they appear |
-| **FR-66** Dated outcomes | – | No dates: weaker, random test. Records left out because nobody recorded the day. Every record has an outcome already, so there is nobody to score |
+| **FR-66** Dated outcomes | – | No dates: weaker, random test. Records left out because nobody recorded the day. For every record the outcome has happened already, or the start is still to come, so there is nobody to score |
 | **FR-67** Leaks | A single fact separates the outcomes almost perfectly (over 95 in 100), by its size or by its separate values. Judged row by row, and also record by record for facts whose past values are not known, because a value that was changed when the client left, such as a fee set to zero, stands in for all the dates before. The first copy that holds such a record is what is judged. For the months since the start and to renewal it is the start date and the length that are judged, because leaving when a contract ends is what there is to learn. For an average out of a joined table with dates it is the row in the middle of the time of each "yes" record. The others are always judged by the same days, so that a price that went up for everybody is no sign. Also a column that is filled in for over 60% of one group and under 5% of the other, and a table with no dates that covers one group far more than the other (a gap over 50 points), such as a list that holds only current clients. Also one value that over 60% of the "yes" records have and hardly anybody else. A table with dates stops training only when the clients who left have lost their rows | The same, once fewer than a quarter of the "yes" records have such a value. A fact over 85 in 100 record by record, or a gap over 25 points, with at least 30 records in both groups. A value that is held almost only by "yes" records, and by too many for chance |
 | **FR-68** Balance | – | Over half the rows are "yes" |
 
-Every stop says what is missing and offers the next move: *Add a source*, or *Leave it out*. While there is no model, ChurnGrid still shows clients by renewal date, labelled as a plain list and not a prediction.
+Every stop says what is missing and offers the next move: *Add a source*, or *Leave it out*. Nobody can allow a fact that a leak check stopped, whatever their role. A model that knows the answer would look perfect in its test and fail in use. While there is no model, ChurnGrid still shows clients by renewal date, labelled as a plain list and not a prediction.
 
 ### 8.2 Testing honestly
 
@@ -607,7 +607,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 ### 9.3 Everyone
 
-- **FR-89** A scoring run covers all active records: after each sync, once a day if no sync has led to one, when a version goes live, or by hand. Each run keeps its version, its data date, counts by band and every score with its reasons.
+- **FR-89** A scoring run covers all active records, which is everyone who has started and for whom the outcome has not happened (FR-50): after each sync, once a day if no sync has led to one, when a version goes live, or by hand. Each run keeps its version, its data date, counts by band and every score with its reasons.
 - **FR-90** Clients are ranked by value at risk, not by chance alone. A record with no money mapped is ranked by chance, below those with one.
 - **FR-91** A file of records can be checked, scored and copied back with chance, band, main reasons and version added. Rows with errors are listed with their reason, and the rest are scored.
 - **FR-92** Changes since the last run are shown in points, only between runs of the same version. When the version changed, the page says so instead of showing a misleading jump.
@@ -914,6 +914,7 @@ Base address: the installation's own address, which is `https://api.churngrid.ex
 | POST | `/v1/goals/{goal}/batches` | Score up to 100,000 records in the background | `scores:write` |
 | GET | `/v1/goals/{goal}/scores/{record_id}` | The latest score for a record | `scores:read` |
 | GET | `/v1/goals/{goal}/runs` | Scoring runs, newest first | `scores:read` |
+| GET | `/v1/goals/{goal}/runs/{run}/scores` | All records in one run, the highest value at risk first. `latest` stands for the newest run, and `?became_high=true` gives only those who were not at high risk before | `scores:read` |
 | PUT | `/v1/tables/{table}/records/{id}` | Add or change one record | `records:write` |
 | GET | `/v1/goals/{goal}/models` | Versions and their test results | `models:read` |
 
@@ -997,7 +998,7 @@ Errors all have one shape (RFC 9457, `application/problem+json`):
 
 | Event | When |
 |---|---|
-| `score.high` | A record becomes high risk |
+| `score.high` | A record becomes high risk: one call for each scoring run, and one for a record scored by itself |
 | `run.finished` | A scoring run finishes |
 | `model.live` | A version goes live |
 | `source.drift` | A source changes shape |
@@ -1005,7 +1006,7 @@ Errors all have one shape (RFC 9457, `application/problem+json`):
 
 A webhook has one address and any of these events. A workspace can have 20.
 
-`score.high` is sent for a record that was not at high risk in the run before, by a run or by one score alone. A run sends at most 100 of them, those with the most at risk first, and `run.finished` says how many there are in all.
+`score.high` is about records that were not at high risk in the run before. A scoring run sends one call for all of them, with how many there are and the address in the public API where the list is. If there are none it sends nothing. After the first run that is everyone at high risk. Moving the line where high risk begins makes nobody newly high. One record that is scored by itself sends its own call, with its chance and main reason.
 
 - **FR-128** Sent by HTTPS with `ChurnGrid-Event`, `ChurnGrid-Timestamp` and `ChurnGrid-Signature`, which is HMAC-SHA256 of `timestamp.body` with the webhook's own secret. Receivers should refuse anything over 5 minutes old. The Guide has checking code in Python and JavaScript.
 - **FR-129** Tried again with growing waits for 24 hours. The webhook is paused, and someone is told, if nothing at all arrived there meanwhile: one call that fails alone may be the fault of the receiver's code. What waits while it is paused is not sent later. Addresses pass the outbound guard every time, not only when saved. Redirects are not followed.
