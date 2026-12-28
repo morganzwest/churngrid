@@ -198,7 +198,7 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
   await makeDue(a.s.t.db, new Date(`${later}-10T12:00:00Z`));
   expect((await ended()).problem).toMatchObject({ month: next });
   // Nobody was scored near the end of a month that is two years ahead
-  await makeDue(a.s.t.db, new Date(`${monthsFrom(month, 24)}-03T12:00:00Z`));
+  await makeDue(a.s.t.db, new Date(`${monthsFrom(month, 24)}-10T12:00:00Z`));
   expect((await ended()).problem).toMatchObject({
     month: monthsFrom(month, 23),
     why: expect.stringMatching(/^Nobody was scored near the end of/),

@@ -175,9 +175,13 @@ describe('an evaluation', () => {
     };
     const request = asked();
     expect(await evaluate(request)).toEqual(NONE);
-    expect(await recent()).toMatchObject({
-      ...{ id: null, object: null, answer: null, problem: 'This record was erased in ChurnGrid.' },
-    });
+    // What is kept for a repeat says nothing about anybody, and the page does not list it
+    expect(await recent()).toBeUndefined();
+    const [kept] = await t.asAdmin(
+      (admin) => admin`select record_id, object_id, answer, problem from churngrid.hubspot_calls`,
+    );
+    const problem = 'This record was erased in ChurnGrid.';
+    expect(kept).toEqual({ record_id: null, object_id: null, answer: null, problem });
     expect(await evaluate(request)).toEqual(NONE);
     expect(scored).toHaveLength(1);
   });
