@@ -215,7 +215,8 @@ def test_more_rows_than_fit_in_memory_give_the_same_copy(monkeypatch: pytest.Mon
             wrote[(name, 0)] = scratch.seek(0, io.SEEK_END)
             scratch.seek(0)
             held = scratch.read()
-            assert b"T-1" not in held and b"C-1" not in held
+            # Long enough not to turn up in encrypted bytes by chance, as three letters do in one run of ten
+            assert b"T-1234" not in held and b"/03/2025" not in held
             return copy.finish([], [None] * MOST_PARTS)  # type: ignore[list-item]
 
     whole = made("memory")
