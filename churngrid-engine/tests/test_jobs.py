@@ -12,6 +12,7 @@ import polars as pl
 import pytest
 from churngrid_contract.models import (
     Checked,
+    DatasetEraseResult,
     DatasetResult,
     Described,
     FactsPreview,
@@ -172,6 +173,45 @@ def test_a_dataset_says_how_many_rows_had_a_contact(storage: Storage) -> None:
     assert made.dataset.contacted == 2
     # What is learned from is the same
     assert made.dataset.fingerprint == freeze(storage, data).dataset.fingerprint
+def test_a_dataset_without_one_record_is_the_one_that_never_had_it(storage: Storage) -> None:
+    made = freeze(storage, storage.prepared(LATE)).dataset
+    past = load(FilePass.model_validate(storage.given("set", made.size)), made.fingerprint)
+    gone = past.rows.filter(pl.col("outcome"))["record_id"][0]
+    left = replace(past, rows=past.rows.filter(pl.col("record_id") != gone))
+
+    def erase(size: int) -> Any:
+        body = {
+            "do": "erase",
+            "file": storage.given("set", size),
+            "into": storage.given("set"),
+            "ids": [gone],
+        }
+        return ask(DatasetEraseResult, body)
+
+    before = storage.files["/set"]
+    first = erase(made.size)
+    assert storage.files["/set"] != before
+    assert (first.erased, first.rows) == (made.rows - left.rows.height, left.rows.height)
+    assert (first.records, first.outcomes) == (made.records - 1, made.outcomes - 1)
+    assert first.fingerprint == fingerprint(left)
+    assert load(FilePass.model_validate(storage.given("set", first.size)), first.fingerprint).rows.equals(
+        left.rows
+    )
+    # Asked again, it finds nothing, writes nothing and says the same
+    written = storage.files["/set"]
+    again = erase(first.size)
+    assert (again.erased, again.fingerprint, again.size) == (0, first.fingerprint, first.size)
+    assert storage.files["/set"] == written
+
+
+def test_one_of_an_earlier_engine_can_still_be_erased_from(storage: Storage, monkeypatch) -> None:
+    made = freeze(storage, storage.prepared(LATE)).dataset
+    monkeypatch.setattr("churngrid_engine.dataset.PREPARE_VERSION", 2)
+    given = storage.given("set", made.size)
+    with pytest.raises(CannotDoError):
+        load(FilePass.model_validate(given), made.fingerprint)
+    body = {"do": "erase", "file": given, "into": storage.given("set"), "ids": ["nobody"]}
+    assert ask(DatasetEraseResult, body).fingerprint == made.fingerprint
 
 
 def test_a_dataset_is_read_back_as_it_was(storage: Storage) -> None:

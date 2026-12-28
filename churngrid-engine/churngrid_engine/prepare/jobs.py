@@ -10,6 +10,8 @@ import polars as pl
 from churngrid_contract.models import (
     Checked,
     CheckRequest,
+    DatasetEraseRequest,
+    DatasetEraseResult,
     DatasetRequest,
     DatasetResult,
     Described,
@@ -22,7 +24,7 @@ from churngrid_contract.models import (
 )
 from churngrid_service.errors import CannotDoError
 
-from churngrid_engine.dataset import contacted, save
+from churngrid_engine.dataset import contacted, erase, save
 from churngrid_engine.facts import AS_OF, OUTCOME, PREPARE_VERSION, RECORD, Facts
 
 from . import everyone, history, prepare
@@ -56,6 +58,9 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
             return _checked(CheckRequest.model_validate_json(text), report)
         case "dataset":
             return _dataset(DatasetRequest.model_validate_json(text), report)
+        case "erase":
+            asked = DatasetEraseRequest.model_validate_json(text)
+            return _said(DatasetEraseResult, erase(asked.file, asked.into, {one.root for one in asked.ids}))
         case _:
             raise CannotDoError("The engine does not know how to do this.")
 
