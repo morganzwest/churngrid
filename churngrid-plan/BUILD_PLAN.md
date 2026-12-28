@@ -864,7 +864,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `actions` | Follow-ups and what happened |
 | `digests`, `digest_people`, `digest_sends` | Weekly digest settings, which person gets which manager's list, and what was sent to whom. No contents |
 | `reports` | Monthly reports: month, address, fingerprint, version, who made it, and when a record was erased from it |
-| `api_keys`, `webhooks`, `webhook_deliveries` | Outside access. Keys as hashes, secrets sealed |
+| `api_keys`, `webhooks`, `webhook_calls` | Outside access. Keys as hashes, secrets sealed |
 | `hubspot_connections`, `hubspot_maps`, `hubspot_calls` | HubSpot account, record type to question, and log |
 | `accounting_connections` | Xero, QuickBooks and Sage: company, sealed tokens, when each ends |
 | `connections`, `jev_answers`, `lookup_cache` | Jev and Companies House: switch, limit, spend and kept answers |
