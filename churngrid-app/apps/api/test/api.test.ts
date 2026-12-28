@@ -457,10 +457,14 @@ describe('every route in an organisation', () => {
     const { headers, org, workspace } = await person();
     const form = { code: 'made-up', state: 'made-up' };
     const back = () => call('POST /workspaces/:workspace/hubspot/connected', org, headers, form, workspace);
-    for (let i = 0; i < 20; i++) expect((await back()).status).not.toBe(429);
-    const answer = await back();
-    expect(answer.status).toBe(429);
-    expect(Number(answer.headers.get('retry-after'))).toBeGreaterThan(0);
+    // A new minute may begin on the way, and then it takes up to 20 more
+    const answers = [];
+    do answers.push(await back());
+    while (answers.at(-1)?.status !== 429 && answers.length < 50);
+    expect(answers.length).toBeGreaterThan(20);
+    expect(answers.length).toBeLessThanOrEqual(41);
+    expect(answers.at(-1)?.status).toBe(429);
+    expect(Number(answers.at(-1)?.headers.get('retry-after'))).toBeGreaterThan(0);
   });
   it('answers HubSpot itself only when its signature fits, and never asks it to sign in', async () => {
     const send = (what: string, body: string, secret = APP.secret) => {
