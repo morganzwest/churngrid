@@ -28,6 +28,10 @@ export const reports: Record<string, Route<unknown>> = {
       return done;
     },
   ),
+  'POST /reports/stop': route('build', z.strictObject({ goal: text }), async ({ reports }, place, form) => {
+    await reports.stop(inside(place), form);
+    return done;
+  }),
   'POST /reports/settings': route(
     'config',
     z.strictObject({ goal: text, auto: z.boolean().optional(), names: z.boolean().optional() }),

@@ -1,5 +1,5 @@
 'use client';
-import { dayName, pounds, type ReportData, reportName, reportWords, short, sure } from '@churngrid/contract';
+import { chanceOf, pounds, type ReportData, reportName, reportWords, short } from '@churngrid/contract';
 import { addDays, Button, Card, Empty, Figures, Head, KeyValues, LineChart, Message, Table } from '@churngrid/ui';
 import { CircleCheck, Download, Search } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -12,6 +12,8 @@ import { useLive } from '../../../../../lib/live.ts';
 import { ClientLink, capital } from '../../../../../lib/scores.tsx';
 import { ago, day, shortDay } from '../../../../../lib/time.ts';
 import { type ReportRow, useDownload } from '../monthly.tsx';
+
+type Top = ReportData['top'][number];
 
 /** One monthly report, in the same words and figures as its PDF (FR-160, FR-161). */
 export function Screen() {
@@ -46,6 +48,8 @@ export function Screen() {
     );
   const { data } = page;
   const { noun, nouns, past } = data.question;
+  // Dashes alone say nothing
+  const [knowsValue, knowsPaid] = [data.run.value !== null, data.flow.left.money !== null];
   const words = reportWords(data);
   // Whoever was never scored has no page
   const who = ({ id, name }: { id: string; name: string | null }, scored = true) => {
@@ -81,20 +85,24 @@ export function Screen() {
       <Figures items={words.figures} />
       {data.forecast && words.forecast && (
         <Card title={words.forecast.title} about={words.forecast.about}>
-          <LineChart
-            label={words.forecast.rows.map(([when, much]) => `${when}: ${much}`).join(', ')}
-            along={data.forecast.months.map((_, i) => shortDay(addDays(data.forecast?.day ?? data.made, 30 * i)))}
-            alongName="Every 30 days"
-            series={[{ name: 'Expected', colour: 'c1', values: data.forecast.months.map((m) => m.expected) }]}
-            range={{
-              name: 'Likely range',
-              low: data.forecast.months.map((m) => m.low),
-              high: data.forecast.months.map((m) => m.high),
-            }}
-            write={(amount) => short(amount, 4)}
-            height={220}
-            close
-          />
+          {words.forecast.either ? (
+            <Figures items={words.forecast.either} />
+          ) : (
+            <LineChart
+              label={words.forecast.rows.map(([when, much]) => `${when}: ${much}`).join(', ')}
+              along={data.forecast.months.map((_, i) => shortDay(addDays(data.forecast?.day ?? data.made, 30 * i)))}
+              alongName="Every 30 days"
+              series={[{ name: 'Expected', colour: 'c1', values: data.forecast.months.map((m) => m.expected) }]}
+              range={{
+                name: 'Likely range',
+                low: data.forecast.months.map((m) => m.low),
+                high: data.forecast.months.map((m) => m.high),
+              }}
+              write={(amount) => short(amount, 4)}
+              height={220}
+              close
+            />
+          )}
           <p className="hint">{words.forecast.range}</p>
         </Card>
       )}
@@ -127,33 +135,37 @@ export function Screen() {
               columns={[
                 { title: capital(noun), cell: (r) => who(r, r.chance !== null) },
                 { title: 'Day', cell: (r) => shortDay(r.day) },
-                { title: 'A month', number: true, cell: (r) => money(r.money) },
+                ...(knowsPaid
+                  ? [
+                      {
+                        title: 'Paid a month',
+                        number: true,
+                        cell: (r: ReportData['left'][number]) => money(r.money),
+                      },
+                    ]
+                  : []),
                 {
                   title: 'Chance given',
                   number: true,
-                  cell: (r) => (r.chance === null ? 'Not scored' : `${sure(r.chance)}, ${r.band}`),
+                  cell: (r) => (r.chance === null ? 'Not scored' : `${chanceOf(r.chance, data.bands)}, ${r.band}`),
                 },
               ]}
             />
           )}
         </Card>
       </div>
-      <Card
-        title="Highest value at risk"
-        about={`Scored on ${dayName(data.run.day)} by version ${data.run.version}.`}
-        flush
-      >
+      <Card title={words.top.title} about={words.top.about} flush>
         <Table
-          label="Highest value at risk"
+          label={words.top.title}
           dense
           rows={data.top}
           rowKey={(r) => r.id}
           columns={[
             { title: capital(noun), cell: (r) => who(r) },
             { title: 'Manager', cell: (r) => r.owner ?? '–' },
-            { title: 'A month', number: true, cell: (r) => money(r.money) },
-            { title: 'Chance', number: true, cell: (r) => sure(r.chance) },
-            { title: 'Value at risk', number: true, cell: (r) => money(r.value) },
+            ...(knowsValue ? [{ title: 'Pays a month', number: true, cell: (r: Top) => money(r.money) }] : []),
+            { title: 'Chance', number: true, cell: (r) => chanceOf(r.chance, data.bands) },
+            ...(knowsValue ? [{ title: 'Value at risk', number: true, cell: (r: Top) => money(r.value) }] : []),
           ]}
         />
       </Card>
@@ -161,7 +173,7 @@ export function Screen() {
         <div className="stack">
           {words.notes.map(({ title, text }) => (
             <div key={title}>
-              <strong>{title}</strong>
+              <h3>{title}</h3>
               <p>{text}</p>
             </div>
           ))}

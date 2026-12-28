@@ -3,7 +3,7 @@ import { asc, type Db, eq, schema } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { dayOf, type WithEngine } from '@churngrid/recipes';
 import type { Workspace } from '@churngrid/sources';
-import { fingerprintOf, write } from './work.ts';
+import { cut, fingerprintOf, write } from './work.ts';
 
 const { reports } = schema;
 type Ids = ReadonlyMap<string, readonly string[]>;
@@ -24,6 +24,22 @@ export async function reportsWith(o: Pick<WithEngine, 'db' | 'store'>, tenant: W
   return found;
 }
 
+/** Who has exactly this name in a report about one question. Reports stay when the copies that they came from have gone. */
+export async function namedInReports(
+  o: Pick<WithEngine, 'db' | 'store'>,
+  tenant: Workspace,
+  asked: { goal: string; name: string },
+): Promise<string[]> {
+  const name = cut(asked.name.trim());
+  const found = new Set<string>();
+  for await (const { report, data } of kept(o, tenant)) {
+    const { large } = data.forecast ?? {};
+    if (report.goalId === asked.goal)
+      for (const one of [...data.top, ...data.left, large, large?.second]) if (one?.name === name) found.add(one.id);
+  }
+  return [...found];
+}
+
 /**
  * Takes records out of every finished report, which nothing else ever changes (FR-161). Gives how many reports had one.
  * `keeper` is the only connection that may do it.
@@ -40,16 +56,14 @@ export async function eraseFromReports(
     const half = data.changed !== null && fingerprintOf(file) !== report.fingerprint;
     if (!now && !half) continue;
     const fingerprint = await write(o, tenant, report, now ?? data);
-    await o.keeper.withTenant(tenant, (tx) =>
-      tx.update(reports).set({ fingerprint, changedAt: new Date() }).where(eq(reports.id, report.id)),
-    );
-    await o.db.withTenant(tenant, (tx) =>
-      append(tx, tenant, {
+    await o.keeper.withTenant(tenant, async (tx) => {
+      await tx.update(reports).set({ fingerprint, changedAt: new Date() }).where(eq(reports.id, report.id));
+      await append(tx, tenant, {
         type: 'report.changed',
         text: `${reportName(report.number)}: one record erased from the ${monthName(report.month)} report`,
         ...{ goal: report.goalId, ref: report.id, detail: { before: report.fingerprint, fingerprint } },
-      }),
-    );
+      });
+    });
     changed += 1;
   }
   return changed;

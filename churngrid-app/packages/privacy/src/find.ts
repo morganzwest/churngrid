@@ -4,7 +4,7 @@ import { noteKey } from '@churngrid/enrich';
 import { aboutOf, meansOne, tableNames } from '@churngrid/maps';
 import { CannotDo, type Work } from '@churngrid/queue';
 import type { WithEngine } from '@churngrid/recipes';
-import { reportsWith } from '@churngrid/reports';
+import { namedInReports, reportsWith } from '@churngrid/reports';
 import { goals, version } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { copiesOf, heldOf, partsOf, rowsIn, trace } from './files.ts';
@@ -253,16 +253,17 @@ const idsOf = (owners: Traced['owners']) => {
 };
 const once = <T>(all: T[]): T[] => [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
 
-/** Records of the main table with exactly this name. People ask by name, and the page takes an ID (FR-152). */
+/** Records with exactly this name, in the main table or in a report. People ask by name, and the page takes an ID (FR-152). */
 export async function idsNamed(o: WithEngine, work: Work, asked: { goal: string; name: string }): Promise<string[]> {
   const map = await o.db.withTenant(work.tenant, async (tx) => (await version(tx, asked.goal, 'map'))?.body.map);
-  if (!map?.name) return [];
+  const reported = await namedInReports(o, work.tenant, asked);
+  if (!map?.name) return reported;
   const copies = await copiesOf(o.db, work.tenant);
   const { told } = await rowsIn(o, work, partsOf(await heldOf(o, work.tenant, copies, map.main)), {
     ...{ key: null, meant: [{ column: map.name, exact: [asked.name], tidy: [] }] },
     tell: [map.id],
   });
-  return told.get(map.id) ?? [];
+  return [...new Set([...(told.get(map.id) ?? []), ...reported])];
 }
 
 /** What another system sent about it since the last copy of each table. */

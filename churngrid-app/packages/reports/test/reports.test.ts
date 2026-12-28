@@ -7,7 +7,7 @@ import { clients } from '../../models/test/clients.ts';
 import { COUNT } from '../../scores/test/calls.ts';
 import { startScores } from '../../scores/test/start.ts';
 import { fault, somebody } from '../../sources/test/start.ts';
-import { makeDue, Reports, reportWork } from '../src/index.ts';
+import { makeDue, namedInReports, Reports, reportWork } from '../src/index.ts';
 import { firstOf, lastOf, monthsFrom } from '../src/months.ts';
 import { readPdf } from './plain/read.ts';
 
@@ -28,9 +28,7 @@ beforeAll(async () => {
 afterAll(() => a?.stop());
 const inside = <T>(work: Parameters<typeof a.s.t.db.withTenant<T>>[1]) => a.s.t.db.withTenant(made.who, work);
 async function ended() {
-  await expect
-    .poll(async () => (await reports.page(made.who)).working, { timeout: 120_000, interval: 200 })
-    .toBe(false);
+  await expect.poll(async () => (await reports.page(made.who)).working, { timeout: 120_000, interval: 200 }).toBeNull();
   return reports.page(made.who);
 }
 async function make() {
@@ -46,7 +44,7 @@ it('has no month before one was scored near its end', async () => {
     .poll(async () => (await watching.monitor(made.who)).working, { timeout: 240_000, interval: 300 })
     .toBe(false);
   expect(await reports.page(made.who)).toMatchObject({
-    ...{ working: false, problem: null, live: 1, dated: true, next: null, reports: [] },
+    ...{ working: null, problem: null, live: 1, dated: true, next: null, reports: [] },
     ...{ months: [], settings: { auto: false, names: true } },
   });
   expect(await fault(reports.make(made.who, { goal: made.goal, month }))).toBeDefined();
@@ -95,9 +93,11 @@ it('has the figures of the pages that they come from, and counts who came and we
 
   // The Overview, the list of clients, and the pages of the forecast and of monitoring
   expect(data.run).toEqual({
-    ...{ day: last, version: 1, records: run?.records, high: run?.high, value: run?.value },
+    ...{ day: last, version: 1, horizon: run?.horizon, records: run?.records },
+    ...{ high: run?.high, value: run?.value, unvalued: run?.unvalued },
   });
-  expect(data.earlier).toEqual({ day: lastOf(monthsFrom(month, -1)), high: 3 });
+  // Counted from the chance where high risk begins now, whatever that run had counted
+  expect(data.earlier).toEqual({ day: lastOf(monthsFrom(month, -1)), high: 1 });
   const { rows } = await a.scores.clients(who, { search: '', sort: 'value', down: true, page: 0 });
   expect(data.top).toEqual(
     rows.slice(0, 10).map(({ id, name, owner, money, chance, value }) => ({ id, name, owner, money, chance, value })),
@@ -108,6 +108,12 @@ it('has the figures of the pages that they come from, and counts who came and we
     months: forecast?.result.months.map(({ expected, low, high }) => ({ expected, low, high })),
   });
   expect([data.past, data.contact]).toEqual([null, null]);
+  const [workspace] = await inside((tx) => tx.select().from(schema.workspaces));
+  expect(data.workspace).toBe(workspace?.name);
+  // Whoever is named in it can be found by that name, for as long as it is kept
+  const [one] = data.left;
+  expect(await namedInReports(a.s.parts, who, { goal: made.goal, name: one?.name ?? '' })).toEqual([one?.id]);
+  expect(await namedInReports(a.s.parts, who, { goal: made.goal, name: 'Nobody Ltd' })).toEqual([]);
 
   const pdf = await readPdf(await reports.download(who, report.id));
   expect(pdf).toMatchObject({ pages: 2, loose: [] });
@@ -173,7 +179,7 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
   await reports.set(who, { goal, auto: true });
   const { settings, next: day, reports: before } = await reports.page(who);
   expect(settings).toEqual({ auto: true, names: false });
-  expect(day).toMatch(/-02$/);
+  expect(day).toEqual({ month: next, day: `${monthsFrom(month, 2)}-02`, waits: false });
   await makeDue(a.s.t.db);
   expect((await ended()).reports).toHaveLength(before.length);
   // As if it had been on for longer
@@ -183,6 +189,15 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
   const { reports: after } = await ended();
   expect(after).toHaveLength(before.length + 1);
   expect(after[0]).toMatchObject({ month, person: 'system' });
+  // The newest copy is from before the end of the month after it, so that one waits, but only until the 10th
+  const later = monthsFrom(month, 2);
+  await makeDue(a.s.t.db, new Date(`${later}-03T12:00:00Z`));
+  expect((await reports.page(who)).working).toBeNull();
+  await makeDue(a.s.t.db, new Date(`${later}-10T12:00:00Z`));
+  expect((await reports.page(who)).working).toMatchObject({ month: next, stopping: false });
+  await reports.stop(who, { goal });
+  expect(await ended()).toMatchObject({ problem: null, reports: { length: after.length } });
+  expect(await fault(reports.stop(who, { goal }))).toBeDefined();
   // Nobody was scored near the end of a month that is two years ahead
   await makeDue(a.s.t.db, new Date(`${monthsFrom(month, 24)}-03T12:00:00Z`));
   expect((await ended()).problem).toMatchObject({

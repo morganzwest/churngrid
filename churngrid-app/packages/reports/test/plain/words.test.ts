@@ -1,6 +1,6 @@
 import { ReportData, reportWords, withoutRecords } from '@churngrid/contract';
 import { expect, it } from 'vitest';
-import { november } from './data.ts';
+import { november, withLarge } from './data.ts';
 
 it('says the month in a few sentences', () => {
   const data = ReportData.parse(november());
@@ -8,7 +8,7 @@ it('says the month in a few sentences', () => {
   expect(title).toBe('November 2026 report');
   expect(summary).toEqual([
     '12 clients were at high risk on 28 November 2026, 2 more than on 31 October 2026. All clients together carried £84.3k of value at risk.',
-    '4 clients left in November, taking £2,500 of monthly revenue with them. 2 of the 3 with an earlier score had been marked as medium or high risk.',
+    '4 clients left in November, who together paid £2,500 a month. 2 of the 3 with an earlier score had been marked as medium or high risk.',
     'Monthly revenue from the clients of 1 December 2026 is expected to go from £95.2k to £92k in 3 months, if nothing is done differently.',
   ]);
   expect(figures.map((f) => f.value)).toEqual(['12', '£84.3k', '4', '£95.2k']);
@@ -18,9 +18,9 @@ it('says the month in a few sentences', () => {
 
 it('leaves out what nobody knows', () => {
   const none = { records: 5, money: null };
-  const { summary, figures, month, notes, forecast } = reportWords(
+  const { summary, figures, month, notes, forecast, top } = reportWords(
     november({
-      run: { day: '2026-11-28', version: 1, records: 5, high: 1, value: null },
+      run: { day: '2026-11-28', version: 1, horizon: 90, records: 5, high: 1, value: null, unvalued: 5 },
       earlier: null,
       flow: { before: none, after: none, joined: null, left: { records: 0, money: null } },
       left: [],
@@ -29,28 +29,30 @@ it('leaves out what nobody knows', () => {
       past: null,
     }),
   );
-  expect(summary).toEqual(['1 client was at high risk on 28 November 2026.', 'No clients left in November.']);
+  expect(summary).toEqual([
+    '1 client was at high risk on 28 November 2026. There is no earlier count to compare this with.',
+    'No clients left in November.',
+  ]);
+  expect(top.title).toBe('Highest chance to leave');
   expect(figures.map((f) => f.value)).toEqual(['1', 'Not known', '0', 'Not known']);
   expect(month).toEqual([
     ['Clients', '5', '5', 'No change'],
     ['Clients who left', '', '', '0'],
   ]);
   expect(forecast).toBeNull();
-  expect(notes[1]?.text).toContain('Nobody can say yet');
+  expect(notes[1]?.text).toContain('The first answer comes 90 days after the first scores.');
 });
 
 it('gives two forecasts when one client brings in much of the money', () => {
-  const { forecast } = november();
-  if (!forecast) throw new Error('No forecast');
-  const large = {
-    ...{ id: 'C-05', name: null, money: 40_000, chance: 0.3 },
-    ...{ others: { expected: 53_000, low: 51_000, high: 54_500 }, second: null },
-  };
-  const { summary, forecast: said } = reportWords(november({ forecast: { ...forecast, large } }));
+  const { summary, forecast: said } = reportWords(november(withLarge(null)));
   expect(summary.at(-1)).toBe(
-    'C-05 brings in 42% of the monthly revenue of £95.2k. In 3 months that is likely to be about £93k if they stay, and £53k if they leave.',
+    'C-60 brings in 42% of the monthly revenue of £95.2k. In 3 months that is likely to be about £93k if they stay, and £53k if they leave.',
   );
-  expect(said?.range).toContain('too narrow');
+  expect(said?.range).toContain('two figures here and not one');
+  expect(said?.either).toEqual([
+    { name: 'If they stay, in 3 months', value: '£93k', note: 'Likely £91k to £94.5k' },
+    { name: 'If they leave, in 3 months', value: '£53k', note: 'Likely £51k to £54.5k' },
+  ]);
 });
 
 it('mentions contact only once two months in a row say the same', () => {
@@ -63,7 +65,7 @@ it('mentions contact only once two months in a row say the same', () => {
     return `${summary.join(' ')} ${notes[0]?.text}`;
   };
   expect(said('more_staying')).toContain(
-    'linked to about 9 clients who stayed, worth roughly £97.2k a year. The likely range is 3 to 15.',
+    'linked to about 9 clients who stayed, worth roughly £97.2k a year. The true number should be between 3 and 15, 19 times in 20.',
   );
   expect(said('more_leaving')).toContain('left more often than similar ones');
   expect(said('unconfirmed')).toContain('two months in a row');
@@ -73,8 +75,9 @@ it('mentions contact only once two months in a row say the same', () => {
 
 it('takes a record out of the lists, and what it added to the figures', () => {
   const now = withoutRecords(november(), new Set(['C-17', 'C-05']), '2027-01-09');
+  // Whoever is gone may have been at high risk before as well
   expect(now).toMatchObject({
-    changed: '2027-01-09',
+    ...{ changed: '2027-01-09', earlier: null },
     run: { records: 117, high: 11, value: 57_900 },
     flow: { before: { records: 119, money: 94_500 }, left: { records: 3, money: 1_000 } },
     warned: { scored: 2, marked: 1 },
@@ -85,14 +88,58 @@ it('takes a record out of the lists, and what it added to the figures', () => {
 });
 
 it('drops a forecast that was about the erased record', () => {
-  const { forecast } = november();
-  if (!forecast) throw new Error('No forecast');
-  const large = {
-    ...{ id: 'C-60', name: 'Tidewater', money: 40_000, chance: 0.3 },
-    ...{ others: { expected: 1, low: 1, high: 1 }, second: { id: 'C-61', name: 'Alder & Rowe' } },
+  const data = november(withLarge('Tidewater', { id: 'C-61', name: 'Alder & Rowe' }));
+  for (const id of ['C-60', 'C-61']) expect(withoutRecords(data, new Set([id]), '2027-01-09')?.forecast).toBeNull();
+});
+
+it('takes somebody who came and left in the same month from the new ones, and still adds up', () => {
+  const now = withoutRecords(november(), new Set(['C-20']), '2027-01-09');
+  expect(now?.flow).toMatchObject({
+    ...{ before: { records: 120, money: 96_000 }, after: { records: 118, money: 95_200 } },
+    ...{ joined: { records: 1, money: 1_100 }, left: { records: 3, money: 1_900 } },
+  });
+  // Nobody of the first list has gone, so its figures can still be compared
+  expect(now?.earlier).toEqual(november().earlier);
+});
+
+it('says it rightly for one, for nobody, and for what nobody knows', () => {
+  const one = (change: Partial<ReportData>, money: number | null = 600) => {
+    const left = { records: 1, money };
+    const data = november({ flow: { ...november().flow, left }, left: november().left.slice(0, 1), ...change });
+    return reportWords(data).summary[1];
   };
-  for (const id of ['C-60', 'C-61'])
-    expect(
-      withoutRecords(november({ forecast: { ...forecast, large } }), new Set([id]), '2027-01-09')?.forecast,
-    ).toBeNull();
+  const [none, scored] = [
+    { scored: 0, marked: 0 },
+    { scored: 1, marked: 0 },
+  ];
+  expect(one({ warned: none })).toBe(
+    '1 client left in November, who paid £600 a month. It had not been scored before.',
+  );
+  expect(one({ warned: scored }, 0)).toBe('1 client left in November. It had not been marked as medium or high risk.');
+  const nobody = { flow: { ...november().flow, left: { records: 0, money: 0 } }, left: [] };
+  expect(reportWords(november(nobody)).summary[1]).toBe('No clients left in November.');
+  // There was one, and nobody may know any more who it was
+  const { summary, left } = reportWords(november({ ...nobody, changed: '2027-01-09' }));
+  expect(summary[1]).toBe('No clients are listed as having left in November.');
+  expect(left).toBe('Nobody is listed here any more.');
+  const { run, forecast } = november();
+  expect(reportWords(november({ run: { ...run, unvalued: 3 } })).summary[0]).toContain(
+    'value at risk, without the 3 whose amount is not known.',
+  );
+  const same = forecast && { ...forecast, months: forecast.months.map((m) => ({ ...m, expected: 95_200.2 })) };
+  expect(reportWords(november({ forecast: same })).summary.at(-1)).toContain('is expected to stay at about £95.2k');
+});
+
+it('works a change out from the figures that people see', () => {
+  const { flow } = november();
+  const [before, after] = [
+    { records: 5, money: 1_000.4 },
+    { records: 5, money: 1_000.6 },
+  ];
+  expect(reportWords(november({ flow: { ...flow, before, after } })).month).toContainEqual([
+    'Monthly revenue',
+    '£1,000',
+    '£1,001',
+    '+£1',
+  ]);
 });

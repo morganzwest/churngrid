@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { dueMonth, firstOf, lastOf, monthsFrom, monthsWith, nextDay, runFor } from '../../src/months.ts';
+import { dueMonth, firstOf, isReady, lastOf, monthsFrom, monthsWith, nextDay, runFor } from '../../src/months.ts';
 
 it('counts months over the end of a year and through a leap February', () => {
   expect(monthsFrom('2026-01', -1)).toBe('2025-12');
@@ -35,4 +35,13 @@ it('is due on the 2nd at eight in the United Kingdom', () => {
   expect(dueMonth(new Date('2026-07-02T07:00:00Z'))).toBe('2026-06');
   expect(dueMonth(new Date('2026-07-01T23:30:00Z'))).toBe('2026-05');
   expect(nextDay('2026-11')).toBe('2027-01-02');
+});
+
+it('waits for data from after the last day, but not for ever', () => {
+  // Copied during the last day, which was not over
+  expect(isReady('2026-11', '2026-11-30', '2026-12-02')).toBe(false);
+  expect(isReady('2026-11', '2026-12-01', '2026-12-02')).toBe(true);
+  expect(isReady('2026-11', '2026-11-23', '2026-12-09')).toBe(false);
+  expect(isReady('2026-11', '2026-11-23', '2026-12-10')).toBe(true);
+  expect(isReady('2026-11', null, '2026-12-09')).toBe(false);
 });

@@ -313,7 +313,8 @@ async function namesOf(tx: Tx, goalId: string, some: { record_id: string }[]) {
 }
 
 const holds = (table: string) => sql`${snapshots.tables} ? ${table}`;
-async function copiedOf(tx: Tx, table: string): Promise<string | null> {
+/** The day up to which this table is known. */
+export async function copiedOf(tx: Tx, table: string): Promise<string | null> {
   // One that finds nothing new keeps no copy, and says that the rows are still the same
   const [last] = await tx
     .select({ at: sql<Date>`coalesce(${sources.syncedAt}, ${snapshots.takenAt})`.mapWith(snapshots.takenAt) })

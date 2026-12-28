@@ -467,6 +467,8 @@ export const MonthResult = z
           name: z.string().nullable(),
           day: Day,
           money: z.number().min(0).nullable(),
+          // Came in the same month
+          joined: z.boolean(),
         }),
       )
       .max(5000),

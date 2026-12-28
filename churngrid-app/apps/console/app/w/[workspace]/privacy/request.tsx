@@ -211,8 +211,9 @@ function WhatGoes({ found, noun }: { found: Found; noun: string }) {
           )}
           {found.reports.length > 0 && (
             <li>
-              Its lines in {many(found.reports.length, 'monthly report')}: {found.reports.join(', ')}. A PDF that
-              somebody has downloaded stays as it is.
+              Its lines in {many(found.reports.length, 'monthly report')}: {found.reports.join(', ')}. The figures
+              beside them change too, and each report gets a new fingerprint. A PDF that somebody has downloaded stays
+              as it is.
             </li>
           )}
           <li>The name and the ID, wherever people wrote them in notes and reasons.</li>

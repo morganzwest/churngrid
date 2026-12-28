@@ -1,6 +1,15 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dayName, pounds, type ReportData, reportName, reportWords, short, sure } from '@churngrid/contract';
+import {
+  chanceOf,
+  dayName,
+  pounds,
+  type ReportData,
+  reportName,
+  reportWords,
+  short,
+  shortDay,
+} from '@churngrid/contract';
 import PDFDocument from 'pdfkit';
 
 /** An image has nothing but the program, and beside it these two files. */
@@ -117,8 +126,7 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
       text,
       (shown) => {
         styled(style);
-        let cut = shown;
-        while (doc.widthOfString(cut) > at.width && cut.length > 1) cut = `${cut.slice(0, -2).trimEnd()}…`;
+        const cut = fitting(doc, shown, at.width);
         doc.text(cut, at.x + (style.align === 'right' ? at.width - doc.widthOfString(cut) : 0), y, {
           lineBreak: false,
         });
@@ -187,36 +195,43 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
   list.end();
   y += 8;
 
-  const box = (width - 24) / 4;
-  const from = y;
-  for (const [i, { name, value, note }] of words.figures.entries()) {
-    const at = { title: '', x: LEFT + i * (box + 8) + 9, width: box - 16 };
-    drawn(() => doc.rect(at.x - 9, from, box, 60).fill(PALE));
-    const group = doc.struct('Div');
-    root.add(group);
-    y = from + 8;
-    line(group, 'P', name, at, { size: 8.5, color: GREY });
-    y = from + 20;
-    line(group, 'P', value, at, { size: 16, bold: true });
-    y = from + 43;
-    line(group, 'P', note, at, { size: 8, color: GREY });
-    group.end();
-  }
-  y = from + 80;
+  const boxes = (items: { name: string; value: string; note: string }[]) => {
+    const each = (width - 8 * (items.length - 1)) / items.length;
+    const from = y;
+    for (const [i, { name, value, note }] of items.entries()) {
+      const at = { title: '', x: LEFT + i * (each + 8) + 9, width: each - 16 };
+      drawn(() => doc.rect(at.x - 9, from, each, 60).fill(PALE));
+      const group = doc.struct('Div');
+      root.add(group);
+      y = from + 8;
+      line(group, 'P', name, at, { size: 8.5, color: GREY });
+      y = from + 20;
+      line(group, 'P', value, at, { size: 16, bold: true });
+      y = from + 43;
+      line(group, 'P', note, at, { size: 8, color: GREY });
+      group.end();
+    }
+    y = from + 80;
+  };
+  boxes(words.figures);
 
-  if (words.forecast && data.forecast) {
-    const { title, about, range, rows } = words.forecast;
+  const { forecast } = data;
+  if (words.forecast && forecast) {
+    const { title, about, range, rows, either } = words.forecast;
     heading(title);
-    const { months } = data.forecast;
-    const { low } = scaleOf(months);
-    const scale = low > 0 ? ` The scale starts at ${short(low, 4)}.` : '';
+    const { low } = scaleOf(forecast.months);
+    const scale =
+      low > 0 && !either ? ` The scale starts at ${short(low, 4)}, so a change looks larger than it is.` : '';
     paragraph(`${about} ${range}${scale}`, { size: 9, color: GREY }, { after: 8 });
-    const options: How = {
-      alt: `A chart of the monthly revenue to expect. ${rows.map(([when, much, likely]) => `${when}: ${much}${likely && `, likely ${likely}`}.`).join(' ')}`,
-      bbox: [LEFT, y, LEFT + width, y + 160],
-    };
-    root.add(doc.struct('Figure', options as object, () => chart(doc, months, { x: LEFT, y, width })));
-    y += 172;
+    if (either) boxes(either);
+    else {
+      const options: How = {
+        alt: `A chart of the monthly revenue to expect. ${rows.map(([when, much, likely]) => `${when}: ${much}${likely && `, likely ${likely}`}.`).join(' ')}`,
+        bbox: [LEFT, y, LEFT + width, y + 160],
+      };
+      root.add(doc.struct('Figure', options as object, () => chart(doc, forecast, { x: LEFT, y, width })));
+      y += 172;
+    }
   }
 
   heading('How the month went', 60 + words.month.length * 17);
@@ -236,40 +251,44 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
   const who = ({ id, name }: { id: string; name: string | null }) =>
     name !== null && [...name].every((c) => has(doc, c)) ? name : id;
   const money = (amount: number | null) => (amount === null ? '–' : pounds(amount));
-  heading('Highest value at risk');
-  paragraph(
-    `Scored on ${dayName(data.run.day)} by version ${data.run.version}.`,
-    { size: 9, color: GREY },
-    { after: 8 },
-  );
-  table(
+  heading(words.top.title);
+  paragraph(words.top.about, { size: 9, color: GREY }, { after: 8 });
+  type Cell<R> = Column & { money?: true; cell: (r: R) => string };
+  /** Without the columns of money where nobody knows any, because dashes alone say nothing. */
+  const listed = <R>(columns: Cell<R>[], known: boolean, rows: R[]) => {
+    const shown = columns.filter((c) => known || !c.money);
+    table(
+      shown,
+      rows.map((r) => shown.map((c) => c.cell(r))),
+    );
+  };
+  listed<ReportData['top'][number]>(
     [
-      { title: capital(question.noun), x: 0, width: 185 },
-      { title: 'Manager', x: 192, width: 105 },
-      { title: 'A month', x: 300, width: 58, number: true },
-      { title: 'Chance', x: 364, width: 52, number: true },
-      { title: 'Value at risk', x: 424, width: 75, number: true },
+      { title: capital(question.noun), x: 0, width: 185, cell: who },
+      { title: 'Manager', x: 192, width: 105, cell: (r) => r.owner ?? '–' },
+      { title: 'Pays a month', x: 300, width: 62, number: true, money: true, cell: (r) => money(r.money) },
+      { title: 'Chance', x: 368, width: 50, number: true, cell: (r) => chanceOf(r.chance, data.bands) },
+      { title: 'Value at risk', x: 424, width: 75, number: true, money: true, cell: (r) => money(r.value) },
     ],
-    data.top.map((r) => [who(r), r.owner ?? '–', money(r.money), sure(r.chance), money(r.value)]),
+    data.run.value !== null,
+    data.top,
   );
   heading(`${capital(question.nouns)} who ${question.past}`);
   paragraph(words.left, { size: 9, color: GREY }, { after: data.left.length === 0 ? 14 : 8 });
   if (data.left.length > 0)
-    table(
+    listed<ReportData['left'][number]>(
       [
-        { title: capital(question.noun), x: 0, width: 185 },
-        { title: 'Day', x: 192, width: 100 },
-        { title: 'A month', x: 300, width: 58, number: true },
-        { title: 'Chance given', x: 364, width: 60, number: true },
-        { title: 'Risk', x: 434, width: 65, number: true },
+        { title: capital(question.noun), x: 0, width: 185, cell: who },
+        { title: 'Day', x: 192, width: 100, cell: (r) => dayName(r.day) },
+        { title: 'Paid a month', x: 300, width: 62, number: true, money: true, cell: (r) => money(r.money) },
+        {
+          ...{ title: 'Chance given', x: 368, width: 60, number: true },
+          cell: (r) => (r.chance === null ? 'Not scored' : chanceOf(r.chance, data.bands)),
+        },
+        { title: 'Risk', x: 434, width: 65, number: true, cell: (r) => (r.band === null ? '–' : capital(r.band)) },
       ],
-      data.left.map((r) => [
-        who(r),
-        dayName(r.day),
-        money(r.money),
-        r.chance === null ? 'Not scored' : sure(r.chance),
-        r.band === null ? '–' : capital(r.band),
-      ]),
+      data.flow.left.money !== null,
+      data.left,
     );
   for (const { title, text } of words.notes) {
     heading(title);
@@ -300,7 +319,22 @@ function has(doc: PDFKit.PDFDocument, letter: string): boolean {
   return font.hasGlyphForCodePoint(letter.codePointAt(0) ?? 0);
 }
 
-type Months = NonNullable<ReportData['forecast']>['months'];
+/** As much of it as there is room for. By halves, because the library remembers every text that it has ever measured. */
+function fitting(doc: PDFKit.PDFDocument, text: string, width: number): string {
+  if (doc.widthOfString(text) <= width) return text;
+  const letters = [...text].slice(0, 200);
+  const first = (n: number) => `${letters.slice(0, n).join('').trimEnd()}…`;
+  let [fits, not] = [1, letters.length + 1];
+  while (not - fits > 1) {
+    const middle = (fits + not) >> 1;
+    if (doc.widthOfString(first(middle)) <= width) fits = middle;
+    else not = middle;
+  }
+  return first(fits);
+}
+
+type Forecast = NonNullable<ReportData['forecast']>;
+type Months = Forecast['months'];
 const STEPS = [1, 2, 2.5, 5, 10];
 /** It begins near the lowest amount, because amounts are often within a few per cent of each other. */
 function scaleOf(months: Months) {
@@ -312,7 +346,7 @@ function scaleOf(months: Months) {
 }
 
 /** What to expect as a line, with the likely range around it. */
-function chart(doc: PDFKit.PDFDocument, months: Months, at: { x: number; y: number; width: number }): void {
+function chart(doc: PDFKit.PDFDocument, { day, months }: Forecast, at: { x: number; y: number; width: number }): void {
   const height = 140;
   const [x0, x1] = [at.x + 46, at.x + at.width - 4];
   const { low, high, step } = scaleOf(months);
@@ -330,7 +364,7 @@ function chart(doc: PDFKit.PDFDocument, months: Months, at: { x: number; y: numb
     i === 0 ? doc.moveTo(X(i), Y(expected)) : doc.lineTo(X(i), Y(expected));
   doc.lineWidth(2).strokeColor(BLUE).stroke();
   for (const i of months.keys()) {
-    const label = i === 0 ? 'Today' : `${i * 30} days`;
+    const label = i === 0 ? shortDay(day) : `${i * 30} days`;
     const back = i === months.length - 1 ? 1 : i === 0 ? 0 : 0.5;
     doc.fillColor(GREY).text(label, X(i) - back * doc.widthOfString(label), at.y + height + 6, { lineBreak: false });
   }

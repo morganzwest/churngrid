@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { idOf, Month, MonthResult, monthName, newId, REPORT_LISTED, ReportData, reportName } from '@churngrid/contract';
-import { and, type Db, desc, eq, lt, schema, sql, type Tx } from '@churngrid/db';
+import { and, type Db, desc, eq, gte, lt, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { tell } from '@churngrid/notifications';
 import { CannotDo, enqueue, type Handler } from '@churngrid/queue';
@@ -8,9 +8,9 @@ import { dayOf, type WithEngine } from '@churngrid/recipes';
 import { bandOf, SYSTEM } from '@churngrid/scores';
 import { goal } from '@churngrid/settings';
 import { askService, type Workspace } from '@churngrid/sources';
-import { dataOf, type ImpactPage, ready, Watching } from '@churngrid/watching';
+import { copiedOf, dataOf, type ImpactPage, ready, Watching } from '@churngrid/watching';
 import { z } from 'zod';
-import { dueMonth, firstOf, lastOf, monthsFrom, passed, runFor } from './months.ts';
+import { dueMonth, firstOf, isReady, lastOf, monthsFrom, passed, runFor } from './months.ts';
 import { reportPdf } from './pdf.ts';
 
 const { jobs, modelVersions, reportPeople, reports, reportSettings, runs, scores, workspaces } = schema;
@@ -21,7 +21,7 @@ export const jobsOf = (goalId: string) => and(eq(jobs.kind, REPORT), sql`${jobs.
 export const ask = (tx: Tx, tenant: Workspace, goalId: string, month: string) =>
   enqueue(tx, tenant, { kind: REPORT, refs: { report: newId('report'), goal: goalId, month } });
 
-/** On the 2nd of each month, about the month before (FR-160). */
+/** On the 2nd of each month, about the month before, or later if the data is not copied every day (FR-160). */
 export async function makeDue(db: Db, now = new Date()): Promise<void> {
   const month = dueMonth(now);
   const due = await db.withoutTenant((tx) =>
@@ -32,6 +32,8 @@ export async function makeDue(db: Db, now = new Date()): Promise<void> {
   for (const { org_id: orgId, workspace_id: workspaceId, goal_id: goalId } of due) {
     const tenant = { orgId, workspaceId, actor: SYSTEM };
     await db.withTenant(tenant, async (tx) => {
+      const main = (await ready(tx, goalId))?.settings.map.body.map.main;
+      if (main && !isReady(month, await copiedOf(tx, main), dayOf(now))) return;
       // Another worker may have been first
       const mine = await tx
         .update(reportSettings)
@@ -44,6 +46,8 @@ export async function makeDue(db: Db, now = new Date()): Promise<void> {
 }
 
 export const fingerprintOf = (file: Uint8Array) => createHash('sha256').update(file).digest('hex');
+/** Nobody's name needs more, and a cell can hold thousands of letters. */
+export const cut = (name: string) => (name.length > 120 ? `${[...name].slice(0, 119).join('')}…` : name);
 /** Puts both files there. The same report always gives the same two, so a job that begins again changes nothing. */
 export async function write(
   o: Pick<WithEngine, 'store'>,
@@ -94,14 +98,25 @@ export const make = (o: WithEngine): Handler => ({
         .orderBy(sql`${scores.value} desc nulls last`, desc(scores.chance), scores.rank)
         .limit(REPORT_LISTED);
       const [settings] = await tx.select().from(reportSettings).where(eq(reportSettings.goalId, goalId));
-      const [workspace] = await tx.select({ name: workspaces.name }).from(workspaces);
+      const [workspace] = await tx
+        .select({ name: workspaces.name })
+        .from(workspaces)
+        .where(eq(workspaces.id, tenant.workspaceId));
       // The first of a month is compared with the last before it, and of the same version, or the difference says nothing
       const before = all.find((r) => r.day < first && r.day < run.day);
+      const earlier = before?.versionId === run.versionId ? before : undefined;
       return {
         ...{ now, question, run, top, workspace: workspace?.name ?? '' },
         names: settings?.names ?? true,
         horizons: new Map(all.map((r) => [r.id, r.horizon])),
-        earlier: before?.versionId === run.versionId ? before : undefined,
+        // From the same chance on, wherever high risk began at that time
+        earlier: earlier && {
+          day: earlier.day,
+          high: await tx.$count(
+            scores,
+            and(eq(scores.goalId, goalId), eq(scores.runId, earlier.id), gte(scores.chance, run.high)),
+          ),
+        },
       };
     });
     const { now, question, run, names } = found;
@@ -136,11 +151,11 @@ export const make = (o: WithEngine): Handler => ({
       contact: look.said && (await contactOf(tx, goalId, look.said)),
       number: (await tx.select({ n: sql<number>`coalesce(max(${reports.number}), 0) + 1` }).from(reports))[0]?.n ?? 1,
     }));
-    const named = (record: string, name: string | null) => ({ id: record, name: names ? (name ?? record) : null });
-    const left = who.map(({ record_id, name, day, money }) => {
+    const named = (record: string, name: string | null) => ({ id: record, name: names ? cut(name ?? record) : null });
+    const left = who.map(({ record_id, name, day, money, joined }) => {
       const score = given.get(record_id);
       return {
-        ...{ ...named(record_id, name), day, money },
+        ...{ ...named(record_id, name), day, money, joined },
         ...{ chance: score?.chance ?? null, band: score ? bandOf(score.chance, score) : null },
       };
     });
@@ -148,10 +163,11 @@ export const make = (o: WithEngine): Handler => ({
     const data: ReportData = {
       ...{ month, workspace: found.workspace, question, made: dayOf(new Date()), changed: null, names },
       run: {
-        ...{ day: run.day, version: run.version, records: run.records, high: run.highRecords, value: run.value },
+        ...{ day: run.day, version: run.version, horizon: run.horizon as ReportData['run']['horizon'] },
+        ...{ records: run.records, high: run.highRecords, value: run.value, unvalued: run.unvalued },
       },
       bands: { high: run.high, medium: run.medium },
-      earlier: found.earlier ? { day: found.earlier.day, high: found.earlier.highRecords } : null,
+      earlier: found.earlier ?? null,
       flow,
       left: left.slice(0, REPORT_LISTED),
       warned: {
@@ -159,7 +175,7 @@ export const make = (o: WithEngine): Handler => ({
         marked: left.filter((r) => r.band === 'high' || r.band === 'medium').length,
       },
       top: found.top.map(({ recordId, name, owner, money, chance, value }) => {
-        return { ...named(recordId, name), owner, money, chance, value };
+        return { ...named(recordId, name), owner: owner && cut(owner), money, chance, value };
       }),
       forecast:
         forecast && forecast.result.missing === null
@@ -177,6 +193,8 @@ export const make = (o: WithEngine): Handler => ({
       contact,
       past: known ?? null,
     };
+    // Whoever has lost the job must not write over what another worker has made of it since
+    work.signal.throwIfAborted();
     const fingerprint = await write(o, tenant, { id, number }, data);
     return {
       save: async (tx) => {
@@ -198,6 +216,8 @@ export const make = (o: WithEngine): Handler => ({
   },
   async stopped(tx, tenant, how, _problem, refs) {
     const { report: id } = Refs.parse(refs);
+    // Another worker has finished it since
+    if ((await tx.$count(reports, eq(reports.id, id))) > 0) return;
     for (const file of ['report.json', 'report.pdf'] as const)
       await o.store.remove(tenant, { kind: 'report', report: id, file });
     // Nobody waits in front of the page for one that the clock began

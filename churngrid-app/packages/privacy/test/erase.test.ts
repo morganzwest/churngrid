@@ -10,7 +10,7 @@ import { clients, HEAD } from '../../models/test/clients.ts';
 import { Batches, SingleScores } from '../../scores/src/index.ts';
 import { COUNT } from '../../scores/test/calls.ts';
 import { startScores } from '../../scores/test/start.ts';
-import { fault, send, settled } from '../../sources/test/start.ts';
+import { fault, looked, send, settled } from '../../sources/test/start.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
 
@@ -63,7 +63,7 @@ async function reported() {
     a.s.t.asAdmin((admin) => admin`update churngrid.runs set day = ${day} where id = ${page.run?.id ?? ''}`);
   await on(last);
   await reports.make(who, { goal, month: last.slice(0, 7) });
-  await expect.poll(async () => (await reports.page(who)).working, { timeout: 60_000 }).toBe(false);
+  await expect.poll(async () => (await reports.page(who)).working, { timeout: 60_000 }).toBeNull();
   report = await reports.report(who, (await reports.page(who)).reports[0]?.id ?? '');
   await on(run?.day ?? '');
 }
@@ -226,6 +226,7 @@ it('does not bring it back with the next copy', async () => {
   const [source] = await inside((tx) => tx.select().from(sources).orderBy(sources.createdAt));
   const rows = clients({ count: COUNT }).map((row) => row.slice(0, -1));
   const upload = await send(a.s, who, 'Clients.csv', csv(HEAD.slice(0, -1), rows), 2);
+  await looked(a.s, who, upload);
   await a.s.sources.replace(who, { id: source?.id ?? '', upload });
   expect(await settled(a.s, who, source?.id ?? '')).toMatchObject({ status: 'ok' });
   await a.scored(who);

@@ -488,6 +488,7 @@ describe('every route in an organisation', () => {
       'GET /workspaces/:workspace/reports': 'read',
       'GET /workspaces/:workspace/reports/one': 'read',
       'POST /workspaces/:workspace/reports/make': 'build',
+      'POST /workspaces/:workspace/reports/stop': 'build',
       'POST /workspaces/:workspace/reports/settings': 'config',
       'POST /workspaces/:workspace/reports/people': 'config',
       'POST /workspaces/:workspace/reports/download': 'read',

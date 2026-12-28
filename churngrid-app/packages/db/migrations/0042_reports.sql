@@ -3,7 +3,7 @@ create table churngrid.report_settings (
   org_id       text not null,
   workspace_id text not null,
   goal_id      text not null primary key,
-  -- Whether reports show names. Without them they have IDs, and the files hold no names at all
+  -- Whether reports show the names of records. Without them they have IDs, and the files do not hold the names either
   names        boolean not null default true,
   -- The newest month whose report was begun by the clock. Null while that is switched off
   done         text check (done ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),

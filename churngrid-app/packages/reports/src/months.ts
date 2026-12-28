@@ -5,6 +5,8 @@ const NEAR = 45;
 const BACK = 12;
 /** On this day of the month, from this hour, the report about the month before is made. Scoring everyone is over then. */
 const [DAY, HOUR] = [2, 8];
+/** By this day of the month even data that is copied once a week has been copied. */
+const PATIENCE = 10;
 
 const addDays = (day: string, many: number) => new Date(Date.parse(day) + many * 86_400_000).toISOString().slice(0, 10);
 /** The month so many months before or after this one, as `2026-11`. */
@@ -33,6 +35,12 @@ export function dueMonth(now: Date): string {
   const due = here.slice(8, 13) >= `${String(DAY).padStart(2, '0')} ${String(HOUR).padStart(2, '0')}`;
   return monthsFrom(here.slice(0, 7), due ? -1 : -2);
 }
+/**
+ * Whether to begin with the report about a month. Its data has to be from after the last day, and not every source is copied
+ * every day. After some days it is begun all the same, and then it says what is missing.
+ */
+export const isReady = (month: string, copied: string | null, today: string): boolean =>
+  (copied !== null && copied > lastOf(month)) || today >= addDays(lastOf(month), PATIENCE);
 /** The day on which the next one is made by itself, after the one about `done`. */
 export const nextDay = (done: string) => `${monthsFrom(done, 2)}-${String(DAY).padStart(2, '0')}`;
 /** Whether so many days after this one had passed by the end of a month. */

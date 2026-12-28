@@ -18,6 +18,7 @@ import {
   Field,
   Message,
   Pager,
+  Progress,
   SearchBox,
   Table,
   Toggle,
@@ -25,7 +26,7 @@ import {
 } from '@churngrid/ui';
 import { Clock, Download, File } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused, save } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
@@ -46,13 +47,13 @@ export interface ReportRow {
 }
 interface ReportsPage {
   goal: { id: string; question: Question };
-  working: boolean;
+  working: { month: string; percent: number; doing: string | null; stopping: boolean } | null;
   problem: { month: string; why: string } | null;
   live: number | null;
   dated: boolean;
   months: string[];
   settings: ReportSettings;
-  next: string | null;
+  next: { month: string; day: string; waits: boolean } | null;
   people: { id: string; name: string; email: string; told: boolean }[];
   reports: ReportRow[];
 }
@@ -69,15 +70,23 @@ export function Monthly() {
   const [chosen, setChosen] = useState('');
   const [turned, setTurned] = useState(0);
   const download = useDownload();
+  const working = useRef('');
+  useEffect(() => {
+    if (!page) return;
+    const { current: was } = working;
+    if (was && !page.working && page.reports[0]?.month === was && !page.problem)
+      say(`The ${monthName(was)} report is ready`);
+    working.current = page.working?.month ?? '';
+  }, [page, say]);
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { goal, settings, months, reports } = page;
   const { noun, nouns, past } = goal.question;
   const why = can(organisation.role, 'config') ? undefined : whoCan('config');
-  const send = (path: string, form: object, words: string) =>
+  const send = (path: string, form: object, words?: string) =>
     doing(path, async () => {
       try {
         await ask(`${at}/reports/${path}`, { goal: goal.id, ...form }, me.token);
-        say(words);
+        if (words) say(words);
       } catch (e) {
         if (!(e instanceof Refused)) throw e;
         say(e.message, 'bad');
@@ -106,6 +115,25 @@ export function Monthly() {
   return (
     <div className="stack">
       {problem && <Message tone="bad">{problem}</Message>}
+      {page.working && (
+        <div role="status">
+          <Message
+            tone="info"
+            title={`The ${monthName(page.working.month)} report is being made.`}
+            below={<Progress percent={page.working.percent} label="Making the report" />}
+            actions={
+              can(organisation.role, 'build') && (
+                <Button small busy={page.working.stopping || busy === 'stop'} onClick={() => send('stop', {})}>
+                  Stop
+                </Button>
+              )
+            }
+          >
+            {page.working.doing ? `${page.working.doing}. ` : 'It starts in a moment. '}
+            It is listed below when it is ready.
+          </Message>
+        </div>
+      )}
       {page.problem && !page.working && (
         <Message tone="bad" title={`The ${page.problem.month && monthName(page.problem.month)} report was not made.`}>
           {page.problem.why}
@@ -138,9 +166,9 @@ export function Monthly() {
                 <div>
                   <Button
                     kind="primary"
-                    busy={page.working || busy === 'make'}
+                    busy={page.working !== null || busy === 'make'}
                     why={can(organisation.role, 'build') ? undefined : whoCan('build')}
-                    onClick={() => send('make', { month }, 'The report is being made')}
+                    onClick={() => send('make', { month })}
                   >
                     {page.working ? 'Being made' : 'Make the report'}
                   </Button>
@@ -155,9 +183,11 @@ export function Monthly() {
           <Card
             title="Every month"
             about={
-              page.next
-                ? `Next on ${dayName(page.next)}, about the month before.`
-                : 'Switched off. Reports are only made by hand.'
+              !page.next
+                ? 'Switched off. Reports are only made by hand.'
+                : page.next.waits
+                  ? `The ${monthName(page.next.month)} report waits until the data has been copied after that month, or until the 10th.`
+                  : `Next on ${dayName(page.next.day)}, about ${monthName(page.next.month)}.`
             }
           >
             <div className="stack">
@@ -213,10 +243,11 @@ export function Monthly() {
               { title: 'Scored by', cell: (r) => `Version ${r.version}` },
               { title: 'Fingerprint', cell: (r) => <code>{r.fingerprint.slice(0, 12)}</code> },
               {
-                title: '',
+                title: 'What you can do',
+                actions: true,
                 cell: (r) => (
                   <Button small icon={Download} busy={download.busy === r.id} onClick={() => download.start(r)}>
-                    Download PDF
+                    Download PDF<span className="sr"> of {monthName(r.month)}</span>
                   </Button>
                 ),
               },
@@ -240,8 +271,8 @@ function People(props: {
   const searched = words.trim().toLowerCase();
   const found = people.filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(searched));
   return (
-    <div className="stack">
-      <strong>Tell these people when one is ready</strong>
+    <fieldset className="stack">
+      <legend>Tell these people when one is ready</legend>
       {people.length > FEW && (
         <SearchBox
           label="Search people"
@@ -252,6 +283,9 @@ function People(props: {
           }}
         />
       )}
+      {!people.some((p) => p.told) && (
+        <p className="muted">Nobody is told yet. The report is still made, and is listed below.</p>
+      )}
       {found.length === 0 && <p className="muted">Nobody here has this in their name or address.</p>}
       {found.slice(from * FEW, (from + 1) * FEW).map((p) => (
         <Toggle key={p.id} checked={p.told} why={why} onChange={(told) => tell(p.id, told)}>
@@ -261,9 +295,9 @@ function People(props: {
       <Pager page={from} size={FEW} total={found.length} onPage={setFrom} />
       <p className="hint">
         They get a link that needs a sign-in, and never the file. It is under the bell, and by email unless they
-        switched off “{MAIL_GROUPS.reports}”. Whoever has no account can be sent the PDF by you.
+        switched off “{MAIL_GROUPS.reports}”. You can send the PDF to anybody who has no account.
       </p>
-    </div>
+    </fieldset>
   );
 }
 

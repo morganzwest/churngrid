@@ -1,6 +1,13 @@
 import type { ReportData } from '@churngrid/contract';
 import { FIRST } from '@churngrid/settings';
 
+/** The forecast with one made-up client that brings in 42% of the money. */
+export const withLarge = (name: string | null, second: { id: string; name: string } | null = null) => {
+  const { forecast } = november();
+  if (!forecast) throw new Error('No forecast');
+  const others = { expected: 53_000, low: 51_000, high: 54_500 };
+  return { forecast: { ...forecast, large: { id: 'C-60', name, money: 40_000, chance: 0.3, others, second } } };
+};
 /** A made-up month of made-up companies. */
 export const november = (change: Partial<ReportData> = {}): ReportData => ({
   month: '2026-11',
@@ -9,7 +16,7 @@ export const november = (change: Partial<ReportData> = {}): ReportData => ({
   made: '2026-12-02',
   changed: null,
   names: true,
-  run: { day: '2026-11-28', version: 4, records: 118, high: 12, value: 84_300 },
+  run: { day: '2026-11-28', version: 4, horizon: 90, records: 118, high: 12, value: 84_300, unvalued: 0 },
   bands: { high: 0.3, medium: 0.1 },
   earlier: { day: '2026-10-31', high: 10 },
   flow: {
@@ -19,9 +26,17 @@ export const november = (change: Partial<ReportData> = {}): ReportData => ({
     left: { records: 4, money: 2_500 },
   },
   left: [
-    { id: 'C-17', name: 'Larkfield Dental', day: '2026-11-12', money: 1_500, chance: 0.42, band: 'high' },
-    { id: 'C-20', name: 'Osprey Joinery', day: '2026-11-03', money: 600, chance: 0.04, band: 'low' },
-    { id: 'C-88', name: 'Meridian Foods', day: '2026-11-30', money: 400, chance: null, band: null },
+    {
+      id: 'C-17',
+      name: 'Larkfield Dental',
+      day: '2026-11-12',
+      money: 1_500,
+      chance: 0.42,
+      band: 'high',
+      joined: false,
+    },
+    { id: 'C-20', name: 'Osprey Joinery', day: '2026-11-03', money: 600, chance: 0.04, band: 'low', joined: true },
+    { id: 'C-88', name: 'Meridian Foods', day: '2026-11-30', money: 400, chance: null, band: null, joined: false },
   ],
   warned: { scored: 3, marked: 2 },
   top: [

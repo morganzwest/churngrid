@@ -737,6 +737,7 @@ class WhoItem(Message):
     name: str | None
     day: date_aliased
     money: Annotated[float | None, Field(ge=0.0)]
+    joined: bool
 
 
 class MonthResult(Message):

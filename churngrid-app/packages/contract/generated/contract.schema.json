@@ -3704,13 +3704,17 @@
                   "null"
                 ],
                 "minimum": 0
+              },
+              "joined": {
+                "type": "boolean"
               }
             },
             "required": [
               "record_id",
               "name",
               "day",
-              "money"
+              "money",
+              "joined"
             ],
             "additionalProperties": false
           }

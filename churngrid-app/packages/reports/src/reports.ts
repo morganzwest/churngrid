@@ -1,12 +1,13 @@
 import { Fault, monthName, ReportData, type ReportSettings, reportName } from '@churngrid/contract';
 import { and, type Db, desc, eq, inArray, schema, type Tenant, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
+import { cancel } from '@churngrid/queue';
 import { dayOf } from '@churngrid/recipes';
 import { type Goal, goal } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import type { Store } from '@churngrid/storage';
 import { ready } from '@churngrid/watching';
-import { dueMonth, monthsWith, nextDay } from './months.ts';
+import { dueMonth, monthsFrom, monthsWith, nextDay } from './months.ts';
 import { ask, fingerprintOf, jobsOf, runsOf } from './work.ts';
 
 const { jobs, reportPeople, reports, reportSettings } = schema;
@@ -26,7 +27,7 @@ export interface ReportRow {
 export interface ReportsPage {
   goal: Goal;
   /** One is being made. */
-  working: boolean;
+  working: { month: string; percent: number; doing: string | null; stopping: boolean } | null;
   /** Why the last one was not made. */
   problem: { month: string; why: string } | null;
   live: number | null;
@@ -35,8 +36,8 @@ export interface ReportsPage {
   /** Months with a run near their end, the newest first. */
   months: string[];
   settings: ReportSettings;
-  /** The day of the next one that is made by the clock. */
-  next: string | null;
+  /** The next one that is made by the clock, and on which day. That day is over when it waits for a copy of the data. */
+  next: { month: string; day: string; waits: boolean } | null;
   people: { id: string; name: string; email: string; told: boolean }[];
   reports: ReportRow[];
 }
@@ -77,19 +78,21 @@ export class Reports {
           .where(jobsOf(asked.id))
           .orderBy(desc(jobs.createdAt), desc(jobs.id))
           .limit(1);
-        const { month } = (last?.refs ?? {}) as { month?: string };
+        const { month = '' } = (last?.refs ?? {}) as { month?: string };
+        const today = dayOf(new Date());
+        const next = settings?.done ? { month: monthsFrom(settings.done, 1), day: nextDay(settings.done) } : null;
         return {
           goal: asked,
-          working: last?.status === 'waiting' || last?.status === 'running',
-          problem:
-            last?.status === 'failed'
-              ? { month: month ?? '', why: last.problem ?? 'The work could not be done.' }
+          working:
+            last?.status === 'waiting' || last?.status === 'running'
+              ? { month, percent: last.progress, doing: last.doing, stopping: last.cancelAsked }
               : null,
+          problem: last?.status === 'failed' ? { month, why: last.problem ?? 'The work could not be done.' } : null,
           live: now?.version.number ?? null,
           dated: now?.dated ?? true,
-          months: monthsWith(await runsOf(tx, asked.id), dayOf(new Date())),
+          months: monthsWith(await runsOf(tx, asked.id), today),
           settings: { auto: Boolean(settings?.done), names: settings?.names ?? true },
-          next: settings?.done ? nextDay(settings.done) : null,
+          next: next && { ...next, waits: next.day < today },
           people: people
             .filter((p) => p.active)
             .map(({ id, name, email }) => ({ id, name, email, told: told.has(id) })),
@@ -117,6 +120,15 @@ export class Reports {
       await append(tx, tenant, {
         ...{ type: 'report.made', text: `Asked for the ${monthName(form.month)} report`, goal: id },
       });
+    });
+  }
+
+  async stop(tenant: Workspace, form: { goal: string }): Promise<void> {
+    await this.#o.db.withTenant(tenant, async (tx) => {
+      const { id: goalId } = await goal(tx, form.goal);
+      const [last] = await tx.select().from(jobs).where(jobsOf(goalId)).orderBy(desc(jobs.createdAt)).limit(1);
+      if (!last || !(await cancel(tx, last.id))) throw new Fault('not-allowed', 'No report is being made now.');
+      await append(tx, tenant, { type: 'report.made', text: 'Making a monthly report was stopped', goal: goalId });
     });
   }
 
