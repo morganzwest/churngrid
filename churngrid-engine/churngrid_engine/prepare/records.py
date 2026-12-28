@@ -318,18 +318,17 @@ def _first_filled(asked: Asked, fact: Fact, step: Step | None, main: Main, table
     """The day of the first copy that has what the fact is worked out from. A column can come later than its
     table."""
     if table is not None and table.taken is not None:
-        rows, day = table.rows, table.taken[table.keys // max(1, len(main.records))]
+        rows, day, oldest = table.rows, table.taken[table.keys // max(1, len(main.records))], table.taken[0]
     else:
-        rows, day = main.rows, windows.day_of(main.keys)
+        rows, day, oldest = main.rows, windows.day_of(main.keys), day_number(asked.main.taken[0])
     used = (
         STEPS[step.kind].wants(step, asked)
         if step
         else [(asked.kind(asked.map.main, fact.column), fact.column)]
     )
     first = [day[rows[called(*want)].is_not_null().to_numpy()] for want in used]
-    # Nothing in it at all, as far back as it goes
-    start = day.min(initial=ALWAYS)
-    return day_of_number(max(int(some.min()) if len(some) else int(start) for some in first))
+    # With nothing in it at all, that is known since the oldest copy
+    return day_of_number(max(int(some.min()) if len(some) else int(oldest) for some in first))
 
 
 def facts_of(asked: Asked) -> tuple[Fact, ...]:

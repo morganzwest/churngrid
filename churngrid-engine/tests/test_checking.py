@@ -368,6 +368,68 @@ def test_a_price_that_went_up_is_no_leak() -> None:
     assert "no_leak" in lines(replace(given, tables={**given.tables, CLIENTS: made}))
 
 
+@pytest.mark.parametrize("plans", [1, 3, 10])
+@pytest.mark.parametrize("raised", [date(2025, 7, 1), date(2025, 9, 1), date(2025, 11, 1)])
+def test_a_bill_that_went_up_for_everybody_is_no_leak(plans: int, raised: date) -> None:
+    """Those who left are seen at an earlier time than those who stayed."""
+    chance = np.random.default_rng(plans)
+    months = [date(2024 + m // 12, 1 + m % 12, 1) for m in range(35)]
+    stays = chance.geometric(0.03, 400)
+    left = {i: TODAY - timedelta(days=1064 - 30 * int(n)) for i, n in enumerate(stays) if n < 35}
+    rows = [
+        {"ref": f"DEMO-{i:04}", "sent": day, "amount": (20 + 5 * (i % plans)) * (1.1 if day >= raised else 1)}
+        for i in range(400)
+        for day in months
+        if day < left.get(i, TODAY)
+    ]
+    given = firm(400, 0, each=lambda i, _: {"left": left.get(i)}, tables={BILLS: rows})
+    assert not [line for code, line in lines(given, 30).items() if code.startswith("leak")]
+
+
+def test_who_left_before_the_first_review_lost_no_rows() -> None:
+    """A review every 90 days, and a third of those who leave do so before their first."""
+
+    def early(i: int, gone: bool) -> Row:
+        since = date(2024, 6, 1) + timedelta(days=(i * 37) % 700)
+        stayed = 35 + i % 55 if i % 3 else 200 + i
+        return {"since": since, "left": since + timedelta(days=stayed) if gone else None}
+
+    clients = [client(i, i < 120, **early(i, i < 120)) for i in range(400)]
+    rows = [
+        {"ref": c["ref"], "sent": day}
+        for c in clients
+        for n in range(1, 20)
+        if (day := c["since"] + timedelta(days=90 * n)) < (c["left"] or TODAY)
+    ]
+    assert "leak_covers" not in lines(firm(400, 120, each=early, tables={BILLS: rows}))
+
+
+def test_a_firm_that_grows_fast_has_no_leak_in_its_start_dates() -> None:
+    """Those who joined after the first copy could not have left before it."""
+    chance = np.random.default_rng(5)
+    begun = [TODAY - timedelta(days=int(-365 * np.log2(1 - 0.95 * x))) for x in chance.random(1500)]
+    left = [day + timedelta(days=int(n)) for day, n in zip(begun, chance.exponential(900, 1500), strict=True)]
+    rows = [
+        client(i, False, since=since, left=gone if gone < TODAY else None)
+        for i, (since, gone) in enumerate(zip(begun, left, strict=True))
+    ]
+    days = [TODAY - timedelta(days=30 * n) for n in range(14, -1, -1)]
+    copies = [
+        (
+            day,
+            [
+                {**row, "left": row["left"] if row["left"] and row["left"] <= day else None}
+                for row in rows
+                if row["since"] <= day
+            ],
+        )
+        for day in days
+    ]
+    given = firm()
+    made = asked(TODAY, {CLIENTS: copies}).tables[CLIENTS]
+    assert "no_leak" in lines(replace(given, tables={**given.tables, CLIENTS: made}))
+
+
 def test_leaving_after_the_first_year_is_no_leak() -> None:
     """Contracts of a year, and everybody who leaves does so when it ends."""
 

@@ -12,7 +12,7 @@ from churngrid_engine.facts import AS_OF, OUTCOME, RECORD, History
 
 from . import everyone, windows
 from .at import At
-from .records import Ready, number_of, reach
+from .records import ALWAYS, Ready, number_of, reach
 from .steps import Step
 from .tables import called
 
@@ -111,25 +111,29 @@ class _Ends:
         self.ended = newest.select(RECORD, yes=ended.fill_null(False))
         self.yes = self.of(self.rows)
         self.record = number_of(ready.main.records, self.rows[RECORD])
-        self.day = self.rows[AS_OF].to_physical().cast(pl.Int64).to_numpy()
+        self.day = _days(self.rows)
+        starts = newest.select(RECORD, start=ready.starts())
+        start = self.rows.select(RECORD).join(starts, on=RECORD, how="left", maintain_order="left")["start"]
+        self.start = start.to_physical().cast(pl.Int64).fill_null(-ALWAYS).to_numpy()
 
     def of(self, rows: pl.DataFrame) -> np.ndarray:
         """Whether the record of each row ended in "yes"."""
         return rows.join(self.ended, on=RECORD, how="left", maintain_order="left")["yes"].to_numpy()
 
     def first_kept(self, table: str | None) -> tuple[At, np.ndarray]:
-        """Everybody as the first copy that holds them has them, and who to compare: those with a "yes" for
-        whom that copy stands in for the days before it, and all the others. Both from the same time, or a
-        price that went up since would look like a sign."""
+        """What to compare, and whom. Of those with a "yes" the ones for whom the first copy that holds them
+        stands in for the days before it, as that copy has them. And all the others at the same time."""
         main = self.ready.main
         if self.past.dated:
-            day = windows.day_of(main.keys[main.first[self.record]])
+            first = windows.day_of(main.keys[main.first[self.record]])
         else:
             # Without a day for the outcome, only the newest copy is learned from
-            day = self.day
+            first = self.day
         if table and (taken := self.ready.joined[table].taken) is not None:
-            day = np.maximum(day, taken[0])
-        return At(self.ready, self.record, day, now=True), ~self.yes | (self.day <= day)
+            first = np.maximum(first, taken[0])
+        some = self.yes & (self.day <= first)
+        day = np.where(self.yes, first, _same_time(first[some], first))
+        return At(self.ready, self.record, day, now=True), some | (~self.yes & (day >= first))
 
     def compared(self, some: np.ndarray) -> bool:
         return min((self.yes & some).sum(), (~self.yes & some).sum()) >= ENOUGH
@@ -145,6 +149,17 @@ class _Ends:
         """Whether enough of the "yes" is among them to spoil what is learned. As copies build up, fewer and
         fewer have a value from afterwards."""
         return bool((self.yes & some).sum() >= self.yes.sum() / 4)
+
+
+def _same_time(days: np.ndarray, since: np.ndarray) -> np.ndarray:
+    """For each of the others one of these days, not before `since`, or -1 when there is none. A price that
+    went up for everybody would look like a sign if those who stayed were judged by a later time."""
+    days = np.sort(days)
+    first = np.searchsorted(days, since)
+    left = len(days) - first
+    # Spread over all of them, and the same each time
+    place = first + np.arange(len(since)) * 7919 % np.maximum(left, 1)
+    return np.append(days, -1)[np.where(left > 0, place, len(days))]
 
 
 def _leaks(ends: _Ends) -> Iterator[Line]:
@@ -191,8 +206,14 @@ def _leak(ends: _Ends, fact: Fact, step: Step | None) -> Line | None:
         return None
     # The rows of those who left may still be there, with what they held taken out. Of each record the row in
     # the middle, because the last one is where an honest sign of leaving would be
-    place = pl.int_range(pl.len()).over(RECORD) == pl.len().over(RECORD) // 2
-    rows = rows.filter(place)
+    truth = pl.Series(ends.of(rows))
+    middle = rows.filter(truth).filter(
+        pl.int_range(pl.len()).over(RECORD) == pl.len().over(RECORD) // 2,
+    )
+    others = rows.filter(~truth).group_by(RECORD, maintain_order=True).agg(pl.col(AS_OF).min())
+    day = _same_time(_days(middle), _days(others))
+    others = others.with_columns(pl.Series(AS_OF, day, dtype=pl.Int32).cast(pl.Date))
+    rows = pl.concat([middle, rows.join(others, on=[RECORD, AS_OF], how="semi")])
     yes = ends.of(rows)
     fewest = min(yes.sum(), (~yes).sum())
     if fewest < ENOUGH:
@@ -269,7 +290,7 @@ def _covers(ends: _Ends, table: str) -> tuple[str, Shares] | None:
         there = at.covered(table)
     else:
         at = At(ends.ready, ends.record, ends.day)
-        some = ends.day >= at.says(table)[0] + A_WHILE
+        some = ends.day >= np.maximum(at.says(table)[0], ends.start) + A_WHILE
         # Any row at all for those who left, and a recent one for the others, who had more time to get one.
         # More rows for those who left may be the very reason they did. Hardly any can only mean that their
         # rows were removed
@@ -282,6 +303,10 @@ def _covers(ends: _Ends, table: str) -> tuple[str, Shares] | None:
     if gap <= (SMALL_GAP if ends.plenty(some) else GAP):
         return None
     return "stop" if gap > GAP and ends.most(some) else "warn", (yes, rest)
+
+
+def _days(rows: pl.DataFrame) -> np.ndarray:
+    return rows[AS_OF].to_physical().cast(pl.Int64).to_numpy()
 
 
 def _ranked(rows: pl.DataFrame, fact: Fact) -> float:

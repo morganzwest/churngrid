@@ -329,6 +329,11 @@ def test_a_column_that_came_later_is_known_since_then() -> None:
     assert (known["column:fee"], known["column:staff"], known["ratio:fee/staff"]) == (MARCH, JUNE, JUNE)
 
 
+def test_a_table_with_nothing_in_it_is_known_since_its_first_copy() -> None:
+    known = {f.key: f.known_from for f in gather(asked(TODAY, firm([client(1)]))).facts}
+    assert known[f"{DETAILS}:lookup:tier"] == TODAY
+
+
 def test_an_id_that_was_taken_away_still_leads_to_its_rows() -> None:
     copies = [(JUNE, [client(1)]), (TODAY, [client(1, ref=None)])]
     made = facts(firm(copies, [bill(1, TODAY - timedelta(days=5))]))
