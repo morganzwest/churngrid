@@ -271,6 +271,20 @@ class LeftOutItem(Message):
     why: Annotated[str, Field(max_length=200)]
 
 
+class IdMatch(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    main: Annotated[str, Field(max_length=80, min_length=1)]
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    found: Annotated[int, Field(ge=0, le=9007199254740991)]
+    single: bool
+    tidied: Annotated[int, Field(ge=0, le=9007199254740991)]
+    shared: Annotated[int, Field(ge=0, le=9007199254740991)]
+    clash: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
 class JobClaims(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -332,6 +346,68 @@ class Mark(Message):
     until: Annotated[str, Field(max_length=80)]
 
 
+class Key(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class MatchMain(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
+    id: Annotated[str, Field(max_length=80, min_length=1)]
+    name: Annotated[str | None, Field(max_length=80, min_length=1)]
+    keys: Annotated[list[Key], Field(max_length=200, min_length=1)]
+    outcome: Annotated[str | None, Field(max_length=80, min_length=1)]
+
+
+class Main(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    happened: Annotated[int | None, Field(ge=0, le=9007199254740991)]
+
+
+class Id(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class Name(RootModel[str]):
+    root: Annotated[str, Field(max_length=80, min_length=1)]
+
+
+class MatchTable(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
+    ids: Annotated[list[Id], Field(max_length=200)]
+    names: Annotated[list[Name], Field(max_length=200)]
+    guesses: FilePass | None
+
+
+class Record(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=200, min_length=1)]
+    name: Annotated[str, Field(max_length=300)]
+    alike: Annotated[int, Field(ge=0, le=100)]
+
+
+class NameGuess(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=300, min_length=1)]
+    rows: Annotated[int, Field(ge=1, le=9007199254740991)]
+    close: Literal["same", "close", "possible", "several", "none"]
+    records: Annotated[list[Record], Field(max_length=5)]
+
+
 class Link(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -346,6 +422,18 @@ class NameLinks(Message):
     )
     table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
     links: Annotated[list[Link], Field(max_length=200000)]
+
+
+class NameMatch(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    column: Annotated[str, Field(max_length=80, min_length=1)]
+    main: Annotated[str, Field(max_length=80, min_length=1)]
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    found: Annotated[int, Field(ge=0, le=9007199254740991)]
+    single: bool
+    names: Annotated[int, Field(ge=0, le=9007199254740991)]
 
 
 class RelatedItem(Message):
@@ -404,7 +492,7 @@ class PreparedRow(Message):
     values: Annotated[list[float | str | bool | None], Field(max_length=700)]
 
 
-class Record(RootModel[str]):
+class Record1(RootModel[str]):
     root: Annotated[str, Field(max_length=200, min_length=1)]
 
 
@@ -945,6 +1033,32 @@ class FactsPreview(Message):
     rows: Annotated[list[PreparedRow], Field(max_length=50)]
 
 
+class MatchRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["match"]
+    main: MatchMain
+    tables: Annotated[list[MatchTable], Field(max_length=50)]
+
+
+class Table(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(pattern="^tbl_[0-9A-HJKMNP-TV-Z]{26}$")]
+    id: IdMatch | None
+    name: NameMatch | None
+
+
+class MatchResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    main: Main
+    tables: Annotated[list[Table], Field(max_length=50)]
+
+
 class ScoreResult(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1230,7 +1344,7 @@ class PreviewRequest(Message):
     )
     do: Literal["preview"]
     data: Prepared
-    records: Annotated[list[Record], Field(max_length=50)]
+    records: Annotated[list[Record1], Field(max_length=50)]
 
 
 class ShowRequest(Message):

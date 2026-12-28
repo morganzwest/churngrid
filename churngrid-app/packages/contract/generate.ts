@@ -14,6 +14,7 @@ import {
   TableCopyResult,
 } from './src/database.ts';
 import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
+import { MatchRequest, MatchResult, NameGuess } from './src/matching.ts';
 import {
   Checked,
   CheckRequest,
@@ -61,6 +62,9 @@ const all = {
   JobEvent,
   LookRequest,
   LookResult,
+  MatchRequest,
+  MatchResult,
+  NameGuess,
   OneRecord,
   PassageClaims,
   Prepared,

@@ -37,10 +37,10 @@ def source_name(plan: ColumnPlan) -> str:
     return plan.called or plan.name
 
 
-def read_part(given: FilePass) -> pa.Table:
-    """One part of an earlier copy."""
+def read_part(given: FilePass, columns: list[str] | None = None) -> pa.Table:
+    """One part of an earlier copy, or only some columns of it."""
     with fetch_sealed(given, LARGEST) as file:
-        return pq.read_table(Sealed(file, base64.b64decode(given.key), given.size or 0))
+        return pq.read_table(Sealed(file, base64.b64decode(given.key), given.size or 0), columns=columns)
 
 
 def typed(column: pa.Array, plan: ColumnPlan) -> pa.Array:

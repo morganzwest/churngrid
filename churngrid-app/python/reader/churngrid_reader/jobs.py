@@ -13,6 +13,8 @@ from churngrid_contract.models import (
     FilePass,
     LookRequest,
     LookResult,
+    MatchRequest,
+    MatchResult,
 )
 from churngrid_service.errors import CannotDoError
 from churngrid_service.files import fetch_sealed
@@ -20,6 +22,7 @@ from churngrid_service.files import fetch_sealed
 from .comparing import Comparing
 from .copying import Copy, source_name
 from .database import compare_table, connect, copy_table
+from .matching import match
 from .parse import LARGEST
 from .profile import Profile
 from .reading import Whole, read
@@ -147,5 +150,7 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
             return connect(body, report)
         case "copy-table":
             return copy_table(body, report)
+        case "match":
+            return MatchResult.model_validate(match(MatchRequest.model_validate(body), report)).model_dump()
         case _:
             raise CannotDoError("The reader does not know how to do this.")

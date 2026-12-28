@@ -415,6 +415,16 @@
       ],
       "additionalProperties": false
     },
+    "Closeness": {
+      "type": "string",
+      "enum": [
+        "same",
+        "close",
+        "possible",
+        "several",
+        "none"
+      ]
+    },
     "ColumnFlag": {
       "type": "string",
       "enum": [
@@ -1607,6 +1617,60 @@
       ],
       "additionalProperties": false
     },
+    "IdMatch": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "main": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "found": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "single": {
+          "type": "boolean"
+        },
+        "tidied": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "shared": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clash": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "column",
+        "main",
+        "rows",
+        "found",
+        "single",
+        "tidied",
+        "shared",
+        "clash"
+      ],
+      "additionalProperties": false
+    },
     "JobClaims": {
       "type": "object",
       "properties": {
@@ -1813,6 +1877,268 @@
       ],
       "additionalProperties": false
     },
+    "MatchMain": {
+      "type": "object",
+      "properties": {
+        "parts": {
+          "minItems": 1,
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FilePass"
+          }
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "keys": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "parts",
+        "id",
+        "name",
+        "keys",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "MatchRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "match"
+        },
+        "main": {
+          "$ref": "#/$defs/MatchMain"
+        },
+        "tables": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MatchTable"
+          }
+        }
+      },
+      "required": [
+        "do",
+        "main",
+        "tables"
+      ],
+      "additionalProperties": false
+    },
+    "MatchResult": {
+      "type": "object",
+      "properties": {
+        "main": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "records": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "happened": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "rows",
+            "records",
+            "happened"
+          ],
+          "additionalProperties": false
+        },
+        "tables": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "table": {
+                "type": "string",
+                "pattern": "^tbl_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/IdMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NameMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "table",
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "main",
+        "tables"
+      ],
+      "additionalProperties": false
+    },
+    "MatchTable": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string",
+          "pattern": "^tbl_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "parts": {
+          "minItems": 1,
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FilePass"
+          }
+        },
+        "ids": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "names": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "guesses": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilePass"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "table",
+        "parts",
+        "ids",
+        "names",
+        "guesses"
+      ],
+      "additionalProperties": false
+    },
+    "NameGuess": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "close": {
+          "$ref": "#/$defs/Closeness"
+        },
+        "records": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "alike": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "alike"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "name",
+        "rows",
+        "close",
+        "records"
+      ],
+      "additionalProperties": false
+    },
     "NameLinks": {
       "type": "object",
       "properties": {
@@ -1849,6 +2175,48 @@
       "required": [
         "table",
         "links"
+      ],
+      "additionalProperties": false
+    },
+    "NameMatch": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "main": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "found": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "single": {
+          "type": "boolean"
+        },
+        "names": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "column",
+        "main",
+        "rows",
+        "found",
+        "single",
+        "names"
       ],
       "additionalProperties": false
     },
