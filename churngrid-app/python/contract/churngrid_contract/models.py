@@ -412,6 +412,7 @@ class NotUsed(Message):
     not_scored: Annotated[int, Field(ge=0, le=9007199254740991)]
     already_left: Annotated[int, Field(ge=0, le=9007199254740991)]
     leaving: Annotated[int, Field(ge=0, le=9007199254740991)]
+    no_copy: Annotated[int, Field(ge=0, le=9007199254740991)]
     gone_from_data: Annotated[int, Field(ge=0, le=9007199254740991)]
     alone: Annotated[int, Field(ge=0, le=9007199254740991)]
 

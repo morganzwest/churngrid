@@ -5,6 +5,7 @@ import hashlib
 import tempfile
 import urllib.request
 from collections.abc import Iterable, Iterator
+from http.client import HTTPResponse
 from typing import IO
 
 from churngrid_contract.models import FilePass
@@ -27,6 +28,20 @@ def _checked(url: str) -> str:
     return url
 
 
+def _arriving(answer: HTTPResponse, most: int) -> Iterator[bytes]:
+    """A connection that breaks off is not an altered file, and the same work can be tried again."""
+    while chunk := answer.read(most):
+        # Before a short piece is handed on, because whoever gets it would call the file damaged
+        if len(chunk) == most:
+            yield chunk
+        else:
+            break
+    if answer.length:
+        raise ConnectionError("The file did not arrive whole")
+    if chunk:
+        yield chunk
+
+
 def fetch(given: FilePass, most: int, wait: float = 60) -> IO[bytes]:
     """A whole file on this machine's scratch disk, gone once closed. Refuses one that is larger than expected."""
     if given.size is None or given.size > most:
@@ -35,7 +50,7 @@ def fetch(given: FilePass, most: int, wait: float = 60) -> IO[bytes]:
         out = tempfile.TemporaryFile()
         size = 0
         try:
-            for piece in decrypt(iter(lambda: answer.read(PIECE), b""), base64.b64decode(given.key)):
+            for piece in decrypt(_arriving(answer, PIECE), base64.b64decode(given.key)):
                 size += len(piece)
                 out.write(piece)
             if size != given.size:
@@ -55,7 +70,7 @@ def fetch_sealed(given: FilePass, most: int, wait: float = 60) -> IO[bytes]:
     try:
         with _storage.open(_checked(str(given.url)), timeout=wait) as answer:
             left = sealed_size(given.size)
-            while chunk := answer.read(min(PIECE * 4, left + 1)):
+            for chunk in _arriving(answer, PIECE * 4):
                 left -= len(chunk)
                 if left < 0:
                     break

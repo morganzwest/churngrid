@@ -1,11 +1,18 @@
+import base64
 import hashlib
 import io
+import json
+import socketserver
+import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from churngrid_contract.models import FilePass
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from churngrid_service.files import fetch, fetch_sealed
 from churngrid_service.sealed import HEADER, PIECE, DamagedFileError, Sealed, decrypt, encrypt
 
 KEY = hashlib.sha256(b"shared example").digest()
@@ -74,3 +81,29 @@ def test_a_part_that_was_altered_is_noticed_when_it_is_read() -> None:
         Sealed(io.BytesIO(EXAMPLE[: HEADER + PIECE + 16]), KEY, PIECE).readall()
     with pytest.raises(DamagedFileError):
         Sealed(io.BytesIO(EXAMPLE), KEY, size - 1)
+
+
+@pytest.mark.parametrize("get", [fetch, fetch_sealed])
+@pytest.mark.parametrize("whole", [True, False])
+@pytest.mark.parametrize("came", [0, 100, PIECE])
+def test_a_broken_connection_is_not_an_altered_file(get: Callable, whole: bool, came: int) -> None:
+    """Part of a file, from a storage that says how long all of it is, or that this is all of it."""
+    told, error = (len(EXAMPLE), ConnectionError) if whole else (came, DamagedFileError)
+
+    class Half(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            while self.rfile.readline().strip():
+                pass
+            self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % told)
+            self.wfile.write(EXAMPLE[:came])
+
+    with socketserver.TCPServer(("127.0.0.1", 0), Half) as server:
+        threading.Thread(target=server.handle_request).start()
+        given = {
+            "url": f"http://127.0.0.1:{server.server_address[1]}/",
+            "key": base64.b64encode(KEY).decode(),
+            "size": len(PLAIN),
+            "headers": {},
+        }
+        with pytest.raises(error):
+            get(FilePass.model_validate_json(json.dumps(given)), len(PLAIN))

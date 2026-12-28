@@ -364,6 +364,7 @@ export type ForecastResult = z.infer<typeof ForecastResult>;
 export const ImpactRequest = z
   .strictObject({
     do: z.literal('impact'),
+    // With copies of the main table from all of the time of the contacts, spread evenly when there are too many of them
     prepared: Prepared,
     runs: z.array(PastRun).max(400),
     // Finished ones only
@@ -409,8 +410,10 @@ export const ImpactResult = z
       repeated: count,
       not_scored: count,
       already_left: count,
-      // Two weeks after the contact the day they would leave was in the data already
+      // Two weeks after the contact people may already have known that they would leave
       leaving: count,
+      // From before the oldest copy given, so nobody can say who was known to be leaving then
+      no_copy: count,
       gone_from_data: count,
       alone: count,
     }),
