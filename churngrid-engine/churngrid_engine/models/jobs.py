@@ -21,7 +21,17 @@ from churngrid_service.sealed import DamagedFileError
 from pydantic import ValidationError
 
 from churngrid_engine.dataset import load
-from churngrid_engine.prepare import RecordRefusedError, facts_of_one, facts_today, records_today
+from churngrid_engine.prepare import (
+    Asked,
+    RecordRefusedError,
+    days_of,
+    everyone,
+    facts_of_one,
+    gather,
+    prepare,
+    records_today,
+    rows_today,
+)
 
 from .bundles import MANIFEST, MODEL, BundleRefusedError, Version, fingerprint, open_bundle, written
 from .keeping import Kept, fetched, saved
@@ -59,24 +69,46 @@ def train_version(body: dict[str, Any], report: Say) -> dict[str, Any]:
 def score_everybody(body: dict[str, Any], report: Say) -> dict[str, Any]:
     asked = ScoreManyRequest.model_validate_json(json.dumps(body))
     version = opened(asked.bundle)
-    facts = facts_today(asked.prepared, lambda percent, doing=None: report(percent * 6 // 10, doing))
+    ready = gather(Asked.of(asked.prepared))
+    report(40)
+    facts, days = prepare(ready, everyone(ready), now=True), days_of(ready)
+    del ready
     report(60, "Working out the scores and their reasons")
     table, start = results(version, facts, records_today(asked.prepared))
-    report(90, "Saving the scores")
+    report(75, "Saving the scores")
+    saved_as = send_table(table, asked.results)
+    report(80)
+    into, kept = {given.table: given.file for given in asked.rows}, []
+    for own in rows_today(Asked.of(asked.prepared)) if into else ():
+        first, until = days.get(own.table, (None, None))
+        kept.append(
+            {
+                "table": own.table,
+                "columns": list(own.columns),
+                "first": first,
+                "until": until,
+                "rows": own.rows.height,
+                "size": send_table(own.rows, into[own.table])["size"],
+            }
+        )
+        report(min(99, 80 + 20 * len(kept) // len(into)))
     said = {
         "scored": table.height,
         "as_of": asked.prepared.today,
         "starting_point": start,
         "facts": [fact.model_dump() for fact in version.manifest.facts],
         "windows": list(version.windows),
-        "results": send_table(table, asked.results),
+        "results": saved_as,
+        "rows": kept,
     }
     return json.loads(ScoreManyResult.model_validate(said).to_json())
 
 
 def send_table(table: pl.DataFrame, given) -> dict[str, str | int]:
     with tempfile.TemporaryFile() as out:
-        table.write_parquet(out, compression="zstd", row_group_size=10_000)
+        # One record is read by reading its group, so a wide table gets smaller ones
+        group = min(10_000, max(2_000, 250_000 // table.width))
+        table.write_parquet(out, compression="zstd", row_group_size=group)
         out.seek(0)
         return send(given, iter(lambda: out.read(1024 * 1024), b""))
 

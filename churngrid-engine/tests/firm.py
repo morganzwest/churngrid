@@ -5,9 +5,11 @@ from datetime import date, timedelta
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
+import polars as pl
 from churngrid_contract.models import DataMap, Link, OneRecord, Recipe
 
-from churngrid_engine.prepare import Asked, Ready
+from churngrid_engine.facts import RECORD
+from churngrid_engine.prepare import Asked, Own, Ready
 from churngrid_engine.prepare.tables import frame_of, held
 
 CLIENTS, BILLS, DETAILS, CALLS = (f"tbl_{'0' * 25}{i}" for i in range(1, 5))
@@ -166,6 +168,26 @@ def alone(
             **more,
         }
     )
+
+
+def of_run(kept: Sequence[Own], record: str, says: Mapping[str, tuple[date, date]]) -> OneRecord:
+    """The rows of one record, out of what a run wrote down."""
+
+    def rows(own: Own) -> list[Row]:
+        mine = own.rows.filter(pl.col(RECORD) == record).iter_rows(named=True)
+        return [{name: row[f"c{i}"] for i, name in enumerate(own.columns)} for row in mine]
+
+    main, *others = kept
+    told = main.rows.row(by_predicate=pl.col(RECORD) == record, named=True)
+    one = alone(
+        {"id": record},
+        {own.table: rows(own) for own in others},
+        says,
+        stored=True,
+        unmatched=[own.table for i, own in enumerate(others) if told[f"told_{i}"] is False],
+    )
+    own = {k: v for k, v in texts(rows(main)[0]).items() if v is not None}
+    return OneRecord.model_validate({**one.model_dump(exclude_unset=True), "record": own})
 
 
 def shapes(ready: Ready) -> list[Any]:

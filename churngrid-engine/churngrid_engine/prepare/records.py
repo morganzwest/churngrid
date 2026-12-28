@@ -269,7 +269,7 @@ def gather(asked: Asked, sent: Sent | None = None) -> Ready:
         kind = STEPS[step.kind]
         wants[getattr(step, "table", asked.map.main)] += kind.wants(step, asked)
     raw = asked.main.frames(mine)
-    main = _main(asked, raw)
+    main = main_of(asked, raw)
     joined = {
         table: _joined(asked, join, main, raw, wants[table], sent)
         for table, join in asked.joins.items()
@@ -378,7 +378,7 @@ def _column_facts(asked: Asked) -> Iterator[Fact]:
         )
 
 
-def _main(asked: Asked, raw: Sequence[pl.DataFrame]) -> Main:
+def main_of(asked: Asked, raw: Sequence[pl.DataFrame]) -> Main:
     record = called("text", asked.map.id)
     frames = [frame.with_columns(pl.col(record).alias(RECORD)) for frame in raw]
     repeated = [frame[RECORD].drop_nulls().is_duplicated().any() for frame in frames]
@@ -443,7 +443,7 @@ def _joined(
     if join.date:
         dated: Want = ("day", join.date)
         rows = table.newest([link, dated, *wants])
-        record, known = _whose(asked, join, main, copies, rows, sent)
+        record, known = whose(asked, join, main, copies, rows, sent)
         taken = day_number(table.taken[-1])
         if sent:
             span = Span.told(sent.first.get(table.id, -ALWAYS), sent.until.get(table.id, taken))
@@ -464,7 +464,7 @@ def _joined(
     found = []
     known = np.zeros(len(records), bool)
     for i, frame in enumerate(frames):
-        record, known = _whose(asked, join, main, copies, frame, sent)
+        record, known = whose(asked, join, main, copies, frame, sent)
         frame = frame.with_columns(pl.Series(ROW, record))
         there = frame.filter(pl.col(ROW) >= 0)
         if there[ROW].is_duplicated().any():
@@ -477,7 +477,7 @@ def _joined(
     return Joined(keys[order], rows[order], known, np.array([day_number(day) for day in table.taken]))
 
 
-def _whose(
+def whose(
     asked: Asked,
     join: Join,
     main: Main,

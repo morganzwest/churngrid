@@ -15,11 +15,13 @@ from churngrid_contract.models import (
 )
 from churngrid_service.errors import CannotDoError
 from conftest import Storage
+from firm import of_run
 from golden import LATE
 
 from churngrid_engine.models import jobs
 from churngrid_engine.models.bundles import MANIFEST, MODEL, BundleRefusedError
 from churngrid_engine.models.keeping import Kept
+from churngrid_engine.prepare import Own
 
 from .made_up import quiet
 from .stored import Body, held, version_of
@@ -50,6 +52,17 @@ def one_of(data: Body, version: Body, row: Body, move: list[Body] | None = None)
     }
 
 
+def one_of_run(storage: Storage, done: ScoreManyResult, data: Body, version: Body, record: str) -> Body:
+    said = json.loads(done.to_json())["rows"]
+    kept = [
+        Own(own["table"], own["columns"], pl.read_parquet(io.BytesIO(held(storage, own["table"]))))
+        for own in said
+    ]
+    days = {own["table"]: (own["first"], own["until"]) for own in said if own["first"]}
+    one = json.loads(of_run(kept, record, days).to_json())
+    return {**one_of(data, version, {data["map"]["id"]: record}), "one": one}
+
+
 def rows_of(case: Body) -> dict[str, Body]:
     (table,) = case["tables"]
     names = [column["name"] for column in table["columns"]]
@@ -60,6 +73,7 @@ def test_a_run_and_one_record_agree_to_four_places(storage: Storage, made: tuple
     data, version = made
     said: list[tuple[int, str | None]] = []
     asked = {"do": "score", "bundle": version, "prepared": data, "results": storage.given("results")}
+    asked["rows"] = [{"table": t["table"], "file": storage.given(t["table"])} for t in data["tables"]]
     done = ScoreManyResult.model_validate_json(
         json.dumps(jobs.score_everybody(asked, lambda percent, doing=None: said.append((percent, doing))))
     )
@@ -73,6 +87,10 @@ def test_a_run_and_one_record_agree_to_four_places(storage: Storage, made: tuple
         answer = jobs.score_one(claims(), one_of(data, version, rows[row["record_id"]]))
         score = ScoreAnswer.model_validate_json(json.dumps(answer)).score
         assert round(score.probability, 4) == round(row["probability"], 4)
+        # And again with nothing but what the run wrote down about it
+        again = jobs.score_one(claims(), one_of_run(storage, done, data, version, row["record_id"]))
+        assert "refused" not in again
+        assert again["score"]["probability"] == score.probability
         points = {reason.fact: reason.points for reason in score.reasons}
         assert points == pytest.approx(
             {f.key: row[f"points_{i}"] for i, f in enumerate(done.facts)}, abs=1e-4
@@ -104,7 +122,13 @@ def test_one_question_cannot_bring_endless_rows(made: tuple[Body, Body]) -> None
 def test_nothing_altered_is_used(storage: Storage, made: tuple[Body, Body]) -> None:
     data, version = made
     row = rows_of(LATE)[LATE["now"][0][0]]
-    asked = {"do": "score", "bundle": version, "prepared": data, "results": storage.given("results")}
+    asked = {
+        "do": "score",
+        "bundle": version,
+        "prepared": data,
+        "results": storage.given("results"),
+        "rows": [],
+    }
     model = held(storage, "model")
     # Written with the right key, and still not what was trained
     other = model.replace(b"0", b"1", 1)

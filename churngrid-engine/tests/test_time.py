@@ -6,12 +6,27 @@ from typing import Any
 
 import polars as pl
 import pytest
-from firm import BILLS, CALLS, CLIENTS, DETAILS, STEPS, Row, alone, asked, data_map, of_others, recipe, shapes
+from firm import (
+    BILLS,
+    CALLS,
+    CLIENTS,
+    DETAILS,
+    STEPS,
+    Row,
+    alone,
+    asked,
+    data_map,
+    of_others,
+    of_run,
+    recipe,
+    shapes,
+)
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from churngrid_engine.facts import AS_OF, RECORD
-from churngrid_engine.prepare import days_of, everyone, facts_of_one, gather, prepare
+from churngrid_engine.prepare import days_of, everyone, facts_of_one, gather, prepare, rows_today
+from churngrid_engine.prepare.matching import is_id
 from churngrid_engine.prepare.steps import STEPS as KINDS
 
 DAY = date(2026, 6, 10)
@@ -182,6 +197,34 @@ def test_one_record_alone_is_the_same_as_among_others(data: st.DataObject) -> No
     )
     pair = (pl.col(RECORD) == one["id"]) & (pl.col(AS_OF) == day)
     assert prepare(ready, everybody.filter(pair)).rows.equals(prepare(ready, everybody).rows.filter(pair))
+
+
+@many
+@given(st.data())
+def test_one_record_out_of_the_rows_of_a_run_is_the_same_as_in_it(data: st.DataObject) -> None:
+    size, before = data.draw(firms())
+    links = {f"Firm {i}": f"R{i}" for i in range(1, size + 1)}
+    given = asked(TODAY, later(data.draw, size, before), links)
+    ready = gather(given)
+    together = prepare(ready, everyone(ready), now=True).rows
+    kept = list(rows_today(given))
+    for i, join in enumerate(given.joins.values()):
+        if join.by == "id":
+            own = pl.col(f"c{kept[0].columns.index(join.main)}")
+            # Whoever has no ID in the other table is neither told nor untold (FR-118)
+            lacks = kept[0].rows.select(is_id(own).fill_null(False).not_()).to_series()
+            assert kept[0].rows[f"told_{i}"].is_null().equals(lacks, check_names=False)
+    for own in kept[1:]:
+        join = given.joins[own.table]
+        if join.date:
+            day = f"c{own.columns.index(join.date)}"
+            assert own.rows.equals(
+                own.rows.sort(RECORD, day, descending=[False, True], nulls_last=True, maintain_order=True)
+            )
+    for row in together.iter_rows(named=True):
+        one = of_run(kept, row[RECORD], days_of(ready))
+        made, _ = facts_of_one(data_map(), recipe(), shapes(ready), one, TODAY, ready.facts)
+        assert made.rows.row(0, named=True) == row
 
 
 FIRST = {
