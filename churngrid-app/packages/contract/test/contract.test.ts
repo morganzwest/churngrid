@@ -12,6 +12,7 @@ import {
   newId,
   PERMISSIONS,
   Problem,
+  pounds,
   problem,
   ROLES,
   ScoreRequest,
@@ -184,6 +185,9 @@ describe('ids, problems and words', () => {
       { field: 'monthly_fee', message: 'Enter a number.' },
     ]);
     expect(Problem.parse(p).status).toBe(422);
+  });
+  it('put a minus before the pound sign', () => {
+    expect([-670, -2.5, 0, 1200].map(pounds)).toEqual(['-£670', '-£2.5', '£0', '£1,200']);
   });
   it('do not use words the plan avoids', () => {
     const shown = [...Object.values(WORDS), ...Object.values(PERMISSIONS).map((p) => p.allows)];

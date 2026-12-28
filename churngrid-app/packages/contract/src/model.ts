@@ -109,12 +109,14 @@ export const GroupTested = z
     records: count,
     yes: count,
     yes_records: count,
-    // How many a "yes" was expected of
-    expected: z.number().min(0),
+    // How many rows were expected to be a "yes"
+    expected: count,
     // Of the "yes" rows, those in the riskiest tenth of everybody
     found: count,
     // Null with too few to say
     ranking: Chance.nullable(),
+    // The same in the other groups of the fact, which is what it is compared with
+    others: Chance.nullable(),
     // Whether there are enough to say anything about it
     enough: z.boolean(),
     // What luck does not explain: it tells who will be a "yes" from who will not less well than in the other groups of

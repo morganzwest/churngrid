@@ -6,7 +6,7 @@ import type { Bands } from './settings.ts';
 export const percent = (share: number, digits = 0) =>
   `${(share * 100).toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 export const pounds = (amount: number) =>
-  `£${amount.toLocaleString('en-GB', { maximumFractionDigits: amount < 10 ? 2 : 0 })}`;
+  `${amount < 0 ? '-' : ''}£${Math.abs(amount).toLocaleString('en-GB', { maximumFractionDigits: Math.abs(amount) < 10 ? 2 : 0 })}`;
 /** Never "0%" or "100%", because nobody can be that sure. */
 export const sure = (chance: number) => (chance < 0.01 ? 'Under 1%' : chance > 0.99 ? 'Over 99%' : percent(chance));
 /**

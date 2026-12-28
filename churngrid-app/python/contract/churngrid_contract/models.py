@@ -454,9 +454,10 @@ class GroupTested(Message):
     records: Annotated[int, Field(ge=0, le=9007199254740991)]
     yes: Annotated[int, Field(ge=0, le=9007199254740991)]
     yes_records: Annotated[int, Field(ge=0, le=9007199254740991)]
-    expected: Annotated[float, Field(ge=0.0)]
+    expected: Annotated[int, Field(ge=0, le=9007199254740991)]
     found: Annotated[int, Field(ge=0, le=9007199254740991)]
     ranking: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    others: Annotated[float | None, Field(ge=0.0, le=1.0)]
     enough: bool
     findings: Annotated[list[Literal["harder_to_tell", "more_left", "fewer_left"]], Field(max_length=2)]
     place: Annotated[int | None, Field(ge=1, le=9007199254740991)]
