@@ -246,9 +246,21 @@ async function scoreOne(page: Page) {
   await tab.getByRole('button', { name: 'Score', exact: true }).click();
   await expect(page.getByText('No active client fits “nobody of this name”')).toBeVisible();
   await looksRight(page);
+  // Suggestions that arrive after the button was pressed would cover the answer
+  let press = () => {};
+  const pressed = new Promise<void>((done) => {
+    press = done;
+  });
+  await page.route('**/score/find?*', async (r) => {
+    await pressed;
+    await r.continue();
+  });
   await tab.getByRole('combobox', { name: 'Client name or ID' }).fill(name.toLowerCase());
   await tab.getByRole('button', { name: 'Score', exact: true }).click();
+  press();
   await expect(tab.getByRole('heading', { name })).toBeVisible();
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await page.unroute('**/score/find?*');
   await expect(main(page).getByRole('region', { name: 'Newest single scores' }).getByText(name)).toBeVisible();
   await looksRight(page);
 

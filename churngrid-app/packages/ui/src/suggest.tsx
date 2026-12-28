@@ -49,6 +49,8 @@ export function Suggest(props: {
       e.stopPropagation();
     };
     if (!visible) {
+      // Whatever is still to come would cover the answer
+      if (['Enter', 'Escape'].includes(e.key)) close();
       if (e.key !== 'ArrowDown') return;
       take();
       return show(false, 0);
@@ -92,6 +94,8 @@ export function Suggest(props: {
           show(false);
         }}
         onKeyDown={onKeyDown}
+        // Suggestions that come after somebody has gone on stay away
+        onBlur={() => !visible && close()}
       />
       <button
         type="button"
