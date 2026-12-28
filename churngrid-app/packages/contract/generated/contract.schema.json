@@ -2803,6 +2803,28 @@
       ],
       "additionalProperties": false
     },
+    "HowMany": {
+      "type": "object",
+      "properties": {
+        "records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "money": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "records",
+        "money"
+      ],
+      "additionalProperties": false
+    },
     "IdMatch": {
       "type": "object",
       "properties": {
@@ -3581,6 +3603,104 @@
         "random_forest",
         "logistic_regression"
       ]
+    },
+    "MonthRequest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "const": "month"
+        },
+        "prepared": {
+          "$ref": "#/$defs/Prepared"
+        },
+        "first": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "last": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        }
+      },
+      "required": [
+        "do",
+        "prepared",
+        "first",
+        "last"
+      ],
+      "additionalProperties": false
+    },
+    "MonthResult": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "$ref": "#/$defs/HowMany"
+        },
+        "after": {
+          "$ref": "#/$defs/HowMany"
+        },
+        "joined": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HowMany"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left": {
+          "$ref": "#/$defs/HowMany"
+        },
+        "who": {
+          "maxItems": 5000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "record_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "day": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "money": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "record_id",
+              "name",
+              "day",
+              "money"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "before",
+        "after",
+        "joined",
+        "left",
+        "who"
+      ],
+      "additionalProperties": false
     },
     "MonthTested": {
       "type": "object",

@@ -444,6 +444,36 @@ export const PastResult = z
   .meta({ id: 'PastResult' });
 export type PastResult = z.infer<typeof PastResult>;
 
+/** Who came and who left in one month, by the newest copy (FR-160). */
+export const MonthRequest = z
+  .strictObject({ do: z.literal('month'), prepared: Prepared, first: Day, last: Day })
+  .meta({ id: 'MonthRequest' });
+export type MonthRequest = z.infer<typeof MonthRequest>;
+/** How many, and what they pay a month today. Null when no column says what anybody pays. */
+const Many = z.strictObject({ records: count, money: z.number().min(0).nullable() }).meta({ id: 'HowMany' });
+export const MonthResult = z
+  .strictObject({
+    // Active as the month began, and as it ended
+    before: Many,
+    after: Many,
+    // Null when no column says when anybody began. Then all of them count as having been there before
+    joined: Many.nullable(),
+    left: Many,
+    // Those who left, who pays the most first
+    who: z
+      .array(
+        z.strictObject({
+          record_id: z.string(),
+          name: z.string().nullable(),
+          day: Day,
+          money: z.number().min(0).nullable(),
+        }),
+      )
+      .max(5000),
+  })
+  .meta({ id: 'MonthResult' });
+export type MonthResult = z.infer<typeof MonthResult>;
+
 /** Monthly revenue to expect from today's records (FR-143, FR-144). */
 export const ForecastRequest = z
   .strictObject({

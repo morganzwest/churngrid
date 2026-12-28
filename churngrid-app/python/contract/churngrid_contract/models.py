@@ -500,6 +500,14 @@ class GroupTested(Message):
     place: Annotated[int | None, Field(ge=1, le=9007199254740991)]
 
 
+class HowMany(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    money: Annotated[float | None, Field(ge=0.0)]
+
+
 class IdMatch(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -711,6 +719,27 @@ class Meant(Message):
     column: Annotated[str, Field(max_length=80, min_length=1)]
     exact: Annotated[list[ExactItem1], Field(max_length=20000)]
     tidy: Annotated[list[TidyItem1], Field(max_length=20000)]
+
+
+class WhoItem(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    record_id: str
+    name: str | None
+    day: date_aliased
+    money: Annotated[float | None, Field(ge=0.0)]
+
+
+class MonthResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    before: HowMany
+    after: HowMany
+    joined: HowMany | None
+    left: HowMany
+    who: Annotated[list[WhoItem], Field(max_length=5000)]
 
 
 class MonthTested(Message):
@@ -2291,6 +2320,16 @@ class ImpactRequest(Message):
     prepared: Prepared
     runs: Annotated[list[PastRun], Field(max_length=400)]
     contacts: Annotated[list[Contact1], Field(max_length=20000)]
+
+
+class MonthRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["month"]
+    prepared: Prepared
+    first: date_aliased
+    last: date_aliased
 
 
 class PastRequest(Message):
