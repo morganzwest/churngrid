@@ -15,7 +15,9 @@ class Tenure(StepKind):
         if start is None:
             return None
         known = asked.main.taken[0]
-        name = f"Months since {label(start).lower()}"
+        called = label(start).lower()
+        # A column called Client Since would make "since client since"
+        name = f"Months since {'the start' if called.endswith('since') else called}"
         return fact(step, "tenure", name, asked.map.main, unit="months", known_from=known)
 
     def work(self, step, at):

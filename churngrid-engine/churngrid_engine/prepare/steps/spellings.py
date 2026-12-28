@@ -93,7 +93,10 @@ class Spellings(StepKind):
 
     def why(self, step, seen):
         counts = seen.counts(step.column)
-        found = [fix.was for fix in step.fix if fix.was in counts]
+        # One that somebody keeps apart is in the list too, as becoming itself
+        found = [fix.was for fix in step.fix if fix.was in counts and fix.was != fix.becomes]
+        if not found:
+            return "Every spelling stays as it is.", 0
         rows = sum(counts[was] for was in found)
         return f"{many(len(found), 'variation')} merged across {many(rows, 'row')}.", rows
 

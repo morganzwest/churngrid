@@ -3,15 +3,18 @@
 import re
 from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 
 import polars as pl
 import pytest
+from churngrid_contract.models import Recipe
 from firm import BILLS, CALLS, CLIENTS, DETAILS, data_map, recipe
 from firm import asked as firm
 from golden import CASES, STAFFED, asked
 
 from churngrid_engine.prepare import Asked
+from churngrid_engine.prepare.steps.tenure import Tenure
 from churngrid_engine.prepare.suggesting import describe, suggest
 from churngrid_engine.prepare.tables import held
 
@@ -46,6 +49,32 @@ def test_which_spelling_stays() -> None:
         "Tech": "Technology",
         "health": "Health",
     }
+
+
+def test_a_spelling_kept_apart_is_not_counted_as_merged() -> None:
+    def said(*kept: str) -> tuple[str, int | None]:
+        made = suggest(asked(STAFFED)).model_dump()
+        for step in made["steps"]:
+            for fix in step.get("fix", []):
+                if fix["was"] in kept:
+                    fix["becomes"] = fix["was"]
+        told = describe(asked(STAFFED, recipe=Recipe.model_validate(made)))
+        (line,) = (line for line in told if line["step"]["kind"] == "spellings")
+        return line["why"], line["count"]
+
+    assert said() == ("4 variations merged across 4 rows.", 4)
+    assert said("RETAIL")[0].startswith("3 variations merged")
+    assert said("RETAIL", "retail", "Tech", "health") == ("Every spelling stays as it is.", 0)
+
+
+def test_a_start_that_ends_with_since_is_not_said_twice() -> None:
+    def called(start: str) -> str:
+        made = Tenure().fact(SimpleNamespace(id="s1"), small(map=data_map(start=start)))  # type: ignore[arg-type]
+        assert made
+        return made.label
+
+    assert called("client_since") == "Months since the start"
+    assert called("joined_on") == "Months since joined on"
 
 
 def test_what_is_known_afterwards_is_never_suggested() -> None:
