@@ -28,6 +28,7 @@ import { useLive } from '../../../../../lib/live.ts';
 import { METHODS, QUALITY, StageBadge, type VersionPage } from '../../../../../lib/models.tsx';
 import { many, number } from '../../../../../lib/sources.ts';
 import { ago, day, month } from '../../../../../lib/time.ts';
+import { Groups } from './groups.tsx';
 
 export function Screen() {
   const { version } = useParams<{ version: string }>();
@@ -238,6 +239,7 @@ function Good({ page }: { page: VersionPage }) {
           },
         ]}
       />
+      <Groups page={page} monthly={monthly(best)} />
       <div className="cols">
         <Card title="How many can you find?" about={`Tested on ${tested(page)}, which it never saw in training.`}>
           <LineChart

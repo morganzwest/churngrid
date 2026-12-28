@@ -104,6 +104,7 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 3. Open the version and read "How good is it?". Check that:
    - Of its riskiest tenth, about 34 of 274 really left, against 8 by chance. That is 34 of the 81 there were to find. A simple rule finds about 15.
    - Each client is counted once for every month of the test, and the page says how many different clients that was.
+   - "Is it as good for everyone?" names a group for which this version is less good, or says that none stands out. With so few who left, most groups read "Too few to tell". "Show all" has the numbers of each.
    - The slider under "What can your team handle?" changes both numbers.
 4. "What drives it" should name the days since the last contract, slow first replies, late payment and a change in support tickets. **Leaving Reason** and **Status** must not be there. "Where it came from" goes back to every copy, and "Technical detail" has the measures a data scientist would ask for.
 

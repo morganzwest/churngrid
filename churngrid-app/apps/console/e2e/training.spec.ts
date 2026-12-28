@@ -2,7 +2,7 @@ import { clients, HEAD } from '../../../packages/models/test/clients.ts';
 import { workbook } from './files.ts';
 import { main, save } from './firm.ts';
 import { dialog, slow, started, title } from './sources.ts';
-import { expect, looksRight, phone, test } from './test.ts';
+import { expect, looksRight, type Page, phone, test } from './test.ts';
 
 test.use({ expected: [/status of (404|409|422)/] });
 test.use({ actionTimeout: 15_000 });
@@ -78,6 +78,10 @@ test('data is checked, a version is trained, told about on another page and look
   await expect(page.getByText('A simple rule does as well.')).toBeVisible();
   await expect(page.getByRole('img', { name: /^Share of the clients who left that are found/ })).toBeVisible();
   await looksRight(page);
+  await expect(page.getByText(/No group stands out|Too few to tell/).first()).toBeVisible();
+  await page.getByText(/^Show all \d+ groups$/).click();
+  await expect(page.getByRole('table', { name: 'How it did for each group' })).toBeVisible();
+  await looksRight(page);
   const contacts = page.getByRole('slider', { name: 'Contacts' });
   const before = await contacts.getAttribute('aria-valuetext');
   await contacts.press('ArrowRight');
@@ -91,6 +95,7 @@ test('data is checked, a version is trained, told about on another page and look
     await expect(page.getByRole('tabpanel').getByText(words).first()).toBeVisible();
     await looksRight(page);
   }
+  await oneGroupStandsOut(page);
   // Going live needs a reason, and says what it replaces
   await page.getByRole('button', { name: 'Put live' }).click();
   await expect(dialog(page).getByText('Nothing. No version is live yet')).toBeVisible();
@@ -109,3 +114,33 @@ test('data is checked, a version is trained, told about on another page and look
   await page.goto(`${base}/versions/9`);
   await expect(page.getByText('There is no such version here.')).toBeVisible();
 });
+
+/** The same page as if the engine had found a group. No clients this few would have one for certain. */
+async function oneGroupStandsOut(page: Page): Promise<void> {
+  const group = { fact: 'column:sector', label: 'Sector', unit: 'none', low: null, high: null, enough: true };
+  const counts = { rows: 300, records: 60, yes: 97, yes_records: 31, expected: 41.4, found: 12, ranking: 0.71 };
+  const none = { findings: [], place: null };
+  await page.route('**/versions/one?*', async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    body.result.by_group = [
+      { ...group, ...counts, ...none, value: 'Care' },
+      { ...group, ...counts, value: 'Law', findings: ['more_left'], place: 1 },
+      { ...group, ...counts, ...none, value: 'Retail', yes: 4, yes_records: 2, ranking: null, enough: false },
+      { ...group, ...counts, ...none, label: 'Monthly fee', unit: 'money', value: null, low: 1200 },
+      { ...group, ...counts, ...none, value: null },
+    ];
+    await route.fulfill({ response: answer, json: body });
+  });
+  await page.reload();
+  await expect(page.getByText('It expected 41 to leave, and 97 did.')).toBeVisible();
+  await expect(page.getByText('Based on 60 clients in the test, 31 of whom left.')).toBeVisible();
+  await expect(page.getByText('Take its percentages here as too low.')).toBeVisible();
+  await page.getByText('Show all 5 groups').click();
+  for (const name of ['Sector: Retail', 'Monthly fee: £1,200 or more', 'Sector: not known'])
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await looksRight(page);
+  await page.unroute('**/versions/one?*');
+  await page.reload();
+  await expect(page.getByText('It expected 41 to leave')).toHaveCount(0);
+}
