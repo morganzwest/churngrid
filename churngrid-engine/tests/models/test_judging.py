@@ -6,7 +6,16 @@ from hypothesis import strategies as st
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from churngrid_engine.facts import OUTCOME, RECORD
-from churngrid_engine.models.judging import detail, judged, listed, quality, ranking, simple_rule
+from churngrid_engine.models.judging import (
+    detail,
+    in_tenth,
+    judged,
+    listed,
+    many_alike,
+    quality,
+    ranking,
+    simple_rule,
+)
 
 from .made_up import FACTS, fact
 
@@ -38,7 +47,7 @@ def test_counts_by_hand() -> None:
     chance = np.linspace(0.95, 0.0, 20)
     rows = pl.DataFrame({RECORD: [f"C-{i // 2}" for i in range(20)], OUTCOME: y})
     said = judged("boosted_trees", chance, rows)
-    assert said["tenth"] == {"rows": 2, "found": 1, "by_chance": 1}
+    assert said["tenth"] == {"rows": 2, "found": 1, "by_chance": 1, "records": 1, "yes_records": 1}
     assert (said["yes"], said["records"], said["yes_records"]) == (6, 10, 6)
     assert said["quality"] == "too_few"
     more = detail(chance, y)
@@ -63,13 +72,14 @@ def test_counts_by_hand() -> None:
     ],
 )
 def test_quality_in_words(rank: float, yes: int, no: int, word: str) -> None:
-    assert quality(rank, yes, no) == word
+    assert quality(rank, yes, yes, no) == word
 
 
 def test_finds_the_best_single_column_and_puts_unknown_last() -> None:
     y = [True] * 10 + [False] * 30
     rows = pl.DataFrame(
         {
+            RECORD: [f"C-{i}" for i in range(40)],
             OUTCOME: y,
             "tickets": [None, *range(9, 0, -1), *([0.0] * 30)],
             "late": [1.0] * 40,
@@ -79,7 +89,36 @@ def test_finds_the_best_single_column_and_puts_unknown_last() -> None:
         },
         strict=False,
     )
-    rule = simple_rule(FACTS, rows, rows)
+    rule = simple_rule(FACTS, rows, rows, np.array(y, dtype=float))
     assert (rule["fact"], rule["highest_first"], rule["found"]) == ("tickets", True, 4)
     assert rule["curve"][-1] == {"rows": 40, "found": 10.0}
-    assert simple_rule([fact("sector", "Sector", "category")], rows, rows) is None
+    assert simple_rule([fact("sector", "Sector", "category")], rows.head(9), rows, np.zeros(40)) is None
+
+
+def test_the_simple_rule_is_chosen_without_the_test() -> None:
+    def rows(tickets: list[float], late: list[float]) -> pl.DataFrame:
+        ids = [f"C-{i}" for i in range(40)]
+        return pl.DataFrame({RECORD: ids, OUTCOME: y, "tickets": tickets, "late": late})
+
+    y, right, wrong = [True] * 10 + [False] * 30, [1.0] * 10 + [0.0] * 30, [float(i % 2) for i in range(40)]
+    facts = [each for each in FACTS if each.key in ("tickets", "late")]
+    rule = simple_rule(facts, rows(right, wrong), rows(wrong, right), np.array(y, dtype=float))
+    assert rule["fact"] == "tickets" and not rule["as_good"]
+
+
+def test_those_with_the_same_chance_share_what_happened() -> None:
+    """Whatever order the rows are in."""
+    y = np.arange(500) < 50
+    for order in (np.arange(500), np.arange(500)[::-1]):
+        assert {round(each["happened"], 9) for each in detail(np.full(500, 0.1), y[order])["groups"]} == {0.1}
+
+
+def test_one_record_on_many_dates_is_not_many_records() -> None:
+    rows = pl.DataFrame({RECORD: ["a"] * 24 + ["b", "c"]})
+    assert many_alike(rows) == pytest.approx(26**2 / (24**2 + 2))
+    assert many_alike(rows.unique()) == 3
+
+
+def test_a_place_in_the_riskiest_tenth_is_shared() -> None:
+    got = in_tenth(np.array([0.9, 0.5, 0.5, 0.5, 0.5] + [0.1] * 15))
+    assert got.tolist() == [1, 0.25, 0.25, 0.25, 0.25] + [0] * 15

@@ -47,20 +47,21 @@ class Learned:
         raw = np.zeros((rows.height, len(self.facts)))
         for at, column in enumerate(self.columns):
             raw[:, column.fact] += parts[:, at]
-        average = float(self.calibration.chance(np.array([start]))[0])
+        first = float(self.calibration.chance(np.array([start]))[0])
         total = raw.sum(axis=1)
         chance = self.calibration.chance(start + total)
-        # In proportion, so that they add up from the average to the chance (FR-87)
-        scale = np.divide(chance - average, total, out=np.zeros_like(total), where=np.abs(total) > 1e-9)
-        return Explained(chance, average, raw * scale[:, None] * 100, raw)
+        # In proportion, so that they add up from the starting point to the chance (FR-87)
+        scale = np.divide(chance - first, total, out=np.zeros_like(total), where=np.abs(total) > 1e-9)
+        return Explained(chance, first, raw * scale[:, None] * 100, raw)
 
 
 @dataclass(frozen=True)
 class Explained:
-    """`points` out of 100 for each row and fact. With `average`, those of one row add up to its chance."""
+    """`points` out of 100 for each row and fact. With `starting_point`, those of a row add up to its
+    chance. That is the chance of a record with nothing unusual, and not the average of them all."""
 
     chance: np.ndarray
-    average: float
+    starting_point: float
     points: np.ndarray
     raw: np.ndarray
 
@@ -82,19 +83,15 @@ def learn(
     method: Method, facts: Sequence[Fact], rows: pl.DataFrame, seed: int, step: Callable[[str], None]
 ) -> Learned:
     """Each pass teaches on two thirds of the records and asks about the others, which it has never seen."""
-    y = rows[OUTCOME].to_numpy().astype(np.float64)
+    y, columns = rows[OUTCOME].to_numpy().astype(np.float64), encoding(facts, rows)
+    x = encode(columns, facts, rows)
     side, asked = sides(rows, PASSES, f"pass/{seed}"), np.empty(len(y))
     for number in range(PASSES):
         step(f"pass {number + 1} of {PASSES}")
         here = side == number
-        others = rows.filter(~here)
-        columns = encoding(facts, others)
-        taught = fit(method, encode(columns, facts, others), y[~here], seed + number)
-        asked[here] = taught.raw(encode(columns, facts, rows.filter(here)))
+        asked[here] = fit(method, x[~here], y[~here], seed + number).raw(x[here])
     step("learning from all of these months")
-    columns = encoding(facts, rows)
-    fitted = fit(method, encode(columns, facts, rows), y, seed)
-    return Learned(tuple(facts), tuple(columns), fitted, calibrate(asked, y))
+    return Learned(tuple(facts), tuple(columns), fit(method, x, y, seed), calibrate(asked, y))
 
 
 def calibrate(raw: np.ndarray, y: np.ndarray) -> Calibration:

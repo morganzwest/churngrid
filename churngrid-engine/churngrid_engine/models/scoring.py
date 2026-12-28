@@ -50,7 +50,7 @@ def in_order(horizon: int, main: np.ndarray, others: dict[int, np.ndarray]) -> d
 
 
 def results(version: Version, facts: Facts, records: pl.DataFrame) -> tuple[pl.DataFrame, float]:
-    """The table of a run, one row for each record, and the average that every score started from."""
+    """The table of a run, one row for each record, and where every score started from."""
     rows = fitting(version, facts)
     main, windows = scored(version, rows)
     table = rows.select(RECORD).join(
@@ -62,7 +62,7 @@ def results(version: Version, facts: Facts, records: pl.DataFrame) -> tuple[pl.D
         *(pl.Series(f"within_{days}", chance) for days, chance in windows.items()),
         *(rows[key].alias(f"value_{at}") for at, key in enumerate(keys)),
         *(pl.Series(f"points_{at}", main.points[:, at]) for at in range(len(keys))),
-    ).sort(RECORD), main.average
+    ).sort(RECORD), main.starting_point
 
 
 def one(version: Version, facts: Facts, move: Sequence[MoveItem]) -> dict[str, Any]:
@@ -77,7 +77,7 @@ def one(version: Version, facts: Facts, move: Sequence[MoveItem]) -> dict[str, A
     return {
         "record_id": rows[RECORD][0],
         "probability": float(main.chance[0]),
-        "average": main.average,
+        "starting_point": main.starting_point,
         **(
             {"chances": {str(days): float(chance[0]) for days, chance in windows.items()}}
             if len(windows) > 1
@@ -98,6 +98,8 @@ def one(version: Version, facts: Facts, move: Sequence[MoveItem]) -> dict[str, A
 
 
 def _moved(rows: pl.DataFrame, facts: dict[str, Fact], move: Sequence[MoveItem]) -> pl.DataFrame:
+    if len({each.fact for each in move}) < len(move):
+        raise CannotDoError("The same fact was moved twice.")
     changed = []
     for each in move:
         value, fact = each.value, facts.get(each.fact)
@@ -124,7 +126,10 @@ def _unusual(version: Version, values: Sequence[Any]) -> list[dict[str, str]]:
             if value not in known.values:
                 said = f"“{value[:80]}” was never seen in training, or too rarely. It counts as “other”."
                 found.append({"field": fact.key, "message": f"{fact.label}: {said}"})
-        elif known.highest is not None and value > FAR_ABOVE * known.highest > 0:
+        elif known.highest is None:
+            said = "is hardly ever known in training, or always the same, so it changes nothing here."
+            found.append({"field": fact.key, "message": f"{fact.label} {said}"})
+        elif value > FAR_ABOVE * max(known.highest, 0):
             said = f"far above anything in training (highest about {_short(known.highest)})"
             found.append({"field": fact.key, "message": f"{fact.label} is {said}, so take care."})
     return found

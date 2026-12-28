@@ -5,7 +5,7 @@ import hmac
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from importlib.metadata import version
+from importlib import metadata
 from typing import Any, Literal
 
 import numpy as np
@@ -20,7 +20,7 @@ from .methods import DEEPEST, MOST_TREES, THREADS, Fitted, Linear, Method, Trees
 from .shapes import Known
 
 MANIFEST, MODEL = "manifest.json", "model.json"
-LARGEST = {MANIFEST: 8 * 1024**2, MODEL: 128 * 1024**2}
+LARGEST = {MANIFEST: 8 * 1024**2, MODEL: 32 * 1024**2}
 WINDOWS = (30, 60, 90, 180)
 
 
@@ -63,7 +63,7 @@ class Version:
 
 
 def libraries() -> dict[str, str]:
-    return {name: version(name) for name in ("numpy", "polars", "xgboost-cpu")}
+    return {name: metadata.version(name) for name in ("numpy", "polars", "xgboost-cpu")}
 
 
 def _text(data: Any) -> bytes:
@@ -107,6 +107,7 @@ def open_bundle(files: Mapping[str, bytes], expected: str, threads: int = THREAD
     except (
         ValidationError,
         ValueError,
+        OverflowError,
         KeyError,
         TypeError,
         AttributeError,
@@ -150,40 +151,85 @@ def _fitted(method: Method, plain: Any, columns: int, threads: int) -> Fitted:
 
 
 def check_trees(plain: Any, method: Method, columns: int) -> None:
-    """XGBoost trusts what it reads, so every place that a tree points at is checked first."""
-    learner = plain["learner"]
-    shape, booster = learner["learner_model_param"], learner["gradient_booster"]
-    objective = {"boosted_trees": "binary:logistic", "random_forest": "reg:squarederror"}[method]
-    if (learner["objective"]["name"], booster["name"]) != (objective, "gbtree"):
-        raise ValueError("kind")
-    if (int(shape["num_feature"]), int(shape["num_class"]), int(shape["num_target"])) != (columns, 0, 1):
-        raise ValueError("shape")
-    trees = booster["model"]["trees"]
+    """XGBoost trusts what it reads. Whatever is around the trees has to be exactly what this engine writes,
+    and every place that a tree points at is checked."""
+    booster = plain["learner"]["gradient_booster"]["model"]
+    trees, start = booster["trees"], plain["learner"]["learner_model_param"]["base_score"]
     if not 0 < len(trees) <= MOST_TREES:
         raise ValueError("too many trees")
-    if int(booster["model"]["gbtree_model_param"]["num_trees"]) != len(trees):
-        raise ValueError("number of trees")
-    if booster["model"]["tree_info"] != [0] * len(trees):
-        raise ValueError("tree groups")
-    for tree in trees:
-        _check_tree(tree, columns)
+    # A version outlives the library that made it
+    if [type(part) for part in plain["version"]] != [int] * 3:
+        raise ValueError("version")
+    if plain != _around(plain["version"], trees, start, method, columns):
+        raise ValueError("not as written")
+    if not 0 < float(start.removeprefix("[").removesuffix("]")) < 1:
+        raise ValueError("start")
+    for place, tree in enumerate(trees):
+        _check_tree(tree, place, columns)
 
 
-def _check_tree(tree: Any, columns: int) -> None:
-    left, right, parents, used = (
-        np.array(tree[name], dtype=np.int64)
-        for name in ("left_children", "right_children", "parents", "split_indices")
-    )
-    many = int(tree["tree_param"]["num_nodes"])
-    each = ("base_weights", "default_left", "loss_changes", "split_conditions", "split_type", "sum_hessian")
-    if not 0 < many < 2 ** (DEEPEST + 1) or any(len(tree[name]) != many for name in each):
+def _around(version: Any, trees: list[Any], start: str, method: Method, columns: int) -> dict[str, Any]:
+    many, boosted = len(trees), method == "boosted_trees"
+    objective: dict[str, Any] = {"name": "reg:squarederror"}
+    if boosted:
+        objective = {"name": "binary:logistic", "reg_loss_param": {"scale_pos_weight": "1"}}
+    return {
+        "version": version,
+        "learner": {
+            "attributes": {},
+            "feature_names": [],
+            "feature_types": [],
+            "learner_model_param": {
+                "base_score": start,
+                "boost_from_average": "0",
+                "num_class": "0",
+                "num_feature": str(columns),
+                "num_target": "1",
+            },
+            "objective": objective,
+            "gradient_booster": {
+                "name": "gbtree",
+                "model": {
+                    "cats": {"enc": [], "feature_segments": [], "sorted_idx": []},
+                    "gbtree_model_param": {
+                        "num_parallel_tree": "1" if boosted else str(many),
+                        "num_trees": str(many),
+                    },
+                    # Which trees belong to each round
+                    "iteration_indptr": list(range(many + 1)) if boosted else [0, many],
+                    "tree_info": [0] * many,
+                    "trees": trees,
+                },
+            },
+        },
+    }
+
+
+# For each node, and nothing else
+PLACES = ("left_children", "right_children", "parents", "split_indices", "default_left", "split_type")
+AMOUNTS = ("base_weights", "loss_changes", "split_conditions", "sum_hessian")
+CATEGORIES = ("categories", "categories_nodes", "categories_segments", "categories_sizes")
+NOBODY = 2**31 - 1
+
+
+def _check_tree(tree: Any, place: int, columns: int) -> None:
+    many = len(tree["parents"])
+    if not 0 < many < 2 ** (DEEPEST + 1) or set(tree) != {"id", "tree_param", *PLACES, *AMOUNTS, *CATEGORIES}:
         raise ValueError("nodes")
-    if any(len(nodes) != many for nodes in (left, right, parents, used)):
-        raise ValueError("nodes")
-    if (int(tree["tree_param"]["num_feature"]), int(tree["tree_param"]["size_leaf_vector"])) != (columns, 1):
+    param = {"num_deleted": "0", "num_feature": str(columns), "num_nodes": str(many), "size_leaf_vector": "1"}
+    if (tree["id"], tree["tree_param"]) != (place, param) or any(tree[name] for name in CATEGORIES):
         raise ValueError("tree shape")
-    if tree["categories"] or tree["categories_nodes"] or any(tree["split_type"]):
-        raise ValueError("categories")
+    if any(len(tree[name]) != many for name in (*PLACES, *AMOUNTS)):
+        raise ValueError("nodes")
+    if any(type(value) is not int for name in PLACES for value in tree[name]):
+        raise ValueError("places")
+    left, right, parents, used, default, kind = (np.array(tree[name], dtype=np.int64) for name in PLACES)
+    amounts = np.array([tree[name] for name in AMOUNTS], dtype=np.float64)
+    # More than this is more than a leaf can ever say, and reasons are divided by the last of them
+    if not (np.abs(amounts) < 1e30).all() or not (amounts[-1] > 0).all():
+        raise ValueError("amounts")
+    if kind.any() or not np.isin(default, (0, 1)).all():
+        raise ValueError("kinds")
     here = np.arange(many)
     leaf = left == -1
     if not np.array_equal(leaf, right == -1) or used.min() < 0 or used.max() >= columns:
@@ -193,7 +239,7 @@ def _check_tree(tree: Any, columns: int) -> None:
     children = np.concatenate([left[inner], right[inner]])
     if (children <= np.concatenate([inner, inner])).any() or not np.array_equal(np.sort(children), here[1:]):
         raise ValueError("children")
-    if not np.array_equal(parents[children], np.concatenate([inner, inner])):
+    if parents[0] != NOBODY or not np.array_equal(parents[children], np.concatenate([inner, inner])):
         raise ValueError("parents")
     depth = np.zeros(many, dtype=np.int64)
     for node in inner:

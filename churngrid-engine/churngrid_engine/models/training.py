@@ -6,12 +6,14 @@ from typing import Any, Protocol
 
 import numpy as np
 import polars as pl
+from churngrid_contract.models import Fact
 from churngrid_service.errors import CannotDoError
 
 from churngrid_engine import VERSION
 from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, PREPARE_VERSION, RECORD, History
 
 from .bundles import WINDOWS, Manifest, Part, libraries
+from .encoding import encoding
 from .judging import ENOUGH_TO_JUDGE, detail, judged, ranking, simple_rule
 from .learning import Learned, learn
 from .methods import METHODS, Method
@@ -21,6 +23,8 @@ from .splitting import Split, split
 # Records with a "yes", to learn a window from (FR-141), and to be sure of a version (FR-65)
 ENOUGH_TO_LEARN = 30
 ENOUGH_TO_BE_SURE = 100
+# The same for the test alone
+ENOUGH_TESTED = 25
 # Rows of the test that the average pushes are taken from
 SAMPLE = 2000
 
@@ -54,7 +58,7 @@ class _Steps:
 def train(history: History, methods: Sequence[Method], seed: int, dataset: str, say: Say) -> Trained:
     rows, facts, horizon = history.rows, history.facts, history.horizon
     parts = split(rows, horizon, history.dated)
-    _enough(parts)
+    _enough(facts, parts)
     others = [days for days in WINDOWS if days != horizon] if HAPPENED in rows.columns else []
     steps = _Steps(len(methods) + 1 + 2 * len(others), say)
 
@@ -62,7 +66,7 @@ def train(history: History, methods: Sequence[Method], seed: int, dataset: str, 
     results: dict[Method, tuple[dict[str, Any], np.ndarray]] = {}
     for method in methods:
         taught = learn(method, facts, parts.train, seed, steps.of(METHODS[method]))
-        chance = taught.explain(parts.test).chance
+        chance = taught.chances(parts.test)
         results[method] = (judged(method, chance, parts.test), chance)
     # The one that ranks best (FR-70). On a tie, the one named first
     order = sorted(methods, key=lambda method: -results[method][0]["average_precision"])
@@ -81,7 +85,7 @@ def train(history: History, methods: Sequence[Method], seed: int, dataset: str, 
     sample = parts.test.gather_every(max(1, parts.test.height // SAMPLE))
     push = np.abs(windows[horizon].explain(sample).points).mean(axis=0)
     seen = known(facts, rows)
-    rule = simple_rule(facts, parts.train, parts.test)
+    rule = simple_rule(facts, parts.train, parts.test, chance)
     yes_records = rows.filter(pl.col(OUTCOME))[RECORD].n_unique()
     windows = dict(sorted(windows.items()))
     manifest = Manifest(
@@ -108,20 +112,21 @@ def train(history: History, methods: Sequence[Method], seed: int, dataset: str, 
         "rows": rows.height,
         "records": rows[RECORD].n_unique(),
         "yes_records": yes_records,
-        "low_confidence": yes_records < ENOUGH_TO_BE_SURE,
+        "low_confidence": yes_records < ENOUGH_TO_BE_SURE or result["yes_records"] < ENOUGH_TESTED,
         "split": {
             "kind": "time" if parts.months else "random",
             "from": parts.months and parts.months[0],
             "to": parts.months and parts.months[1],
+            "few_dates": parts.few_dates,
             "train": parts.train.height,
             "gap": parts.gap,
             "test": parts.test.height,
         },
         "methods": [results[method][0] for method in order],
         **detail(chance, y),
-        "rule": rule and rule | {"as_good": rule["found"] >= result["tenth"]["found"]},
+        "rule": rule,
         "drives": [
-            {"fact": facts[at].key, "label": facts[at].label, "points": min(100.0, float(push[at]))}
+            {"fact": facts[at].key, "label": facts[at].label, "points": float(push[at])}
             for at in np.argsort(-push, kind="stable")
         ],
         "windows": [told[days] for days in sorted(told)],
@@ -133,16 +138,32 @@ def train(history: History, methods: Sequence[Method], seed: int, dataset: str, 
     return Trained(manifest, windows, shown)
 
 
-def _enough(parts: Split) -> None:
+def _enough(facts: Sequence[Fact], parts: Split) -> None:
     """The checks before training are stricter (8.1). This is what no sum can do without."""
-    for rows, where in ((parts.train, "to learn from"), (parts.test, "to be tested on")):
-        yes = rows.filter(pl.col(OUTCOME))[RECORD].n_unique()
-        least = ENOUGH_TO_JUDGE if rows is parts.train else 1
-        if yes < least or rows.filter(~pl.col(OUTCOME))[RECORD].n_unique() < least:
-            raise CannotDoError(
-                f"There are too few known outcomes {where}. "
-                "Add older records, or a source that goes further back."
-            )
+    if parts.train.is_empty():
+        raise CannotDoError(
+            "The history is too short for a question about this many days. "
+            "Add older records, or ask about fewer days."
+        )
+    # With too few to be tested on, the version says so itself (FR-69)
+    if _fewest(parts.train) < ENOUGH_TO_JUDGE:
+        raise CannotDoError(
+            "There are too few known outcomes to learn from. "
+            "Add older records, or a source that goes further back."
+        )
+    if not encoding(facts, parts.train):
+        raise CannotDoError("No fact is known for enough records, or all of them have the same value.")
+
+
+def _fewest(rows: pl.DataFrame) -> int:
+    """How many different records left, or how many stayed, whichever is fewer."""
+    return min(rows.filter(side)[RECORD].n_unique() for side in (pl.col(OUTCOME), ~pl.col(OUTCOME)))
+
+
+def _can_learn(facts: Sequence[Fact], parts: Split) -> bool:
+    """Whether a window has enough of its own (FR-141)."""
+    enough = _fewest(parts.train) >= ENOUGH_TO_LEARN and _fewest(parts.test) >= ENOUGH_TO_JUDGE
+    return enough and parts.months is not None and bool(encoding(facts, parts.train))
 
 
 def _told(days: int, chance: np.ndarray, parts: Split) -> dict[str, Any]:
@@ -165,6 +186,8 @@ def _told(days: int, chance: np.ndarray, parts: Split) -> dict[str, Any]:
         "rows": len(y),
         "expected": float(chance.sum()),
         "left": int(y.sum()),
+        "records": parts.test[RECORD].n_unique(),
+        "left_records": parts.test.filter(OUTCOME)[RECORD].n_unique(),
         "ranking": ranking(chance, y),
         "dates": months,
     }
@@ -184,17 +207,15 @@ def _window(
         "rows": 0,
         "expected": 0.0,
         "left": 0,
+        "records": 0,
+        "left_records": 0,
         "ranking": None,
         "dates": [],
     }
     if rows.is_empty():
         return None, nothing
     parts = split(rows, days, history.dated)
-    few = [
-        part.filter(pl.col(OUTCOME))[RECORD].n_unique() < least
-        for part, least in ((parts.train, ENOUGH_TO_LEARN), (parts.test, ENOUGH_TO_JUDGE))
-    ]
-    if any(few) or not parts.months:
+    if not _can_learn(history.facts, parts):
         return None, nothing
     seed += days
     tried = learn(method, history.facts, parts.train, seed, lambda doing: step(f"{doing}, for a test"))

@@ -1,4 +1,5 @@
 import copy
+import dataclasses
 import json
 import pickle  # noqa: TID251
 import re
@@ -111,7 +112,7 @@ def deepen(plain: dict) -> None:
         "split_type",
         "sum_hessian",
     ):
-        tree[name] = [0] * many
+        tree[name] = [1 if name == "sum_hessian" else 0] * many
     tree["tree_param"]["num_nodes"] = str(many)
 
 
@@ -146,6 +147,21 @@ HOSTILE = {
     "another kind": lambda plain: plain["90"]["learner"]["gradient_booster"].update(name="gblinear"),
     "another objective": lambda plain: plain["90"]["learner"]["objective"].update(name="rank:pairwise"),
     "more columns": lambda plain: plain["90"]["learner"]["learner_model_param"].update(num_feature="99"),
+    "rounds that start before the first tree": lambda plain: booster(plain).update(
+        iteration_indptr=[-1, 150]
+    ),
+    "rounds that start after the last tree": lambda plain: booster(plain).update(iteration_indptr=[150, 150]),
+    "a number too large to count with": at_node("split_conditions", 1e300),
+    "a number too large for a place": at_node("left_children", 2**70),
+    "text for a number": at_node("split_conditions", "1"),
+    "nobody in a node": at_node("sum_hessian", 0),
+    "names of columns": lambda plain: plain["90"]["learner"].update(feature_names=["a"]),
+    "something more": lambda plain: booster(plain).update(more=[]),
+    "something more in a tree": lambda plain: first(plain).update(more=[]),
+    "a version that is none": lambda plain: plain["90"].update(version=["3", "5", "0"]),
+    "a start that is no chance": lambda plain: plain["90"]["learner"]["learner_model_param"].update(
+        base_score="[7E0]"
+    ),
     "a window too few": lambda plain: plain.pop("90"),
 }
 
@@ -176,28 +192,33 @@ def test_a_manifest_that_does_not_fit_is_refused(trained: dict[str, Trained], me
         opened(altered(trained[method], change, MANIFEST))
 
 
-def test_holds_no_row_and_no_rare_name() -> None:
-    """T-19. Two records have a sector and a fee of their own."""
+@pytest.mark.parametrize("own", [98765.43, 487.0])
+def test_holds_no_row_and_no_rare_name(own: float) -> None:
+    """T-19. Two records have a sector and a fee of their own, and only they have a number of tickets."""
     made = one_window(history(300))
     odd = pl.col(RECORD).is_in(["DEMO-00001", "DEMO-00002"])
     rows = made.rows.with_columns(
         pl.when(odd).then(pl.lit("Lighthouse keeping")).otherwise("sector").alias("sector"),
-        pl.when(odd).then(98765.43).otherwise("fee").alias("fee"),
+        pl.when(odd).then(own).otherwise(pl.min_horizontal("fee", 400.0)).alias("fee"),
+        pl.when(odd).then(own).alias("tickets"),
     )
     for method in METHODS:
-        version = train(
-            History(facts=made.facts, rows=rows, horizon=90, today=made.today, dated=True),
-            [method],
-            1,
-            DATASET,
-            quiet,
-        )
+        version = train(dataclasses.replace(made, rows=rows), [method], 1, DATASET, quiet)
         files = written(version.manifest, version.windows)
         whole = b"".join(files.values())
         assert b"Lighthouse" not in whole and b"DEMO-0" not in whole
         numbers = np.array(re.findall(rb"[:,\[](-?[0-9][0-9.eE+-]*)", whole), dtype=np.float64)
-        assert len(numbers) > 50 and np.abs(numbers - 98765.43).min() > 1
+        assert len(numbers) > 50 and np.abs(numbers - own).min() > 1e-6
         assert "Lighthouse" not in json.dumps(version.shown, default=str)
+        (tickets,) = (each for each in version.shown["facts"] if each["fact"]["key"] == "tickets")
+        assert tickets["low"] is tickets["high"] is None
+
+
+def test_a_sentence_is_not_a_category() -> None:
+    made = one_window(history(200))
+    rows = made.rows.with_columns(pl.col("sector").replace("Care", "so " * 80))
+    version = train(dataclasses.replace(made, rows=rows), ["logistic_regression"], 1, DATASET, quiet)
+    assert sorted(version.shown["facts"][-1]["values"]) == ["Building", "Law", "Retail"]
 
 
 def test_says_which_facts_it_wants(trained: dict[str, Trained]) -> None:

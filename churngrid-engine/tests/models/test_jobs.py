@@ -2,31 +2,27 @@
 
 import io
 import json
-from typing import Any
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import polars as pl
 import pytest
 from churngrid_contract.models import (
     Bundle,
-    DatasetResult,
     JobClaims,
     ScoreAnswer,
     ScoreManyResult,
-    TrainResult,
 )
 from churngrid_service.errors import CannotDoError
-from churngrid_service.sealed import decrypt
-from conftest import KEY, Storage
+from conftest import Storage
 from golden import LATE
 
 from churngrid_engine.models import jobs
-from churngrid_engine.models.bundles import MANIFEST, MODEL, BundleRefusedError, fingerprint
+from churngrid_engine.models.bundles import MANIFEST, MODEL, BundleRefusedError
 from churngrid_engine.models.keeping import Kept
-from churngrid_engine.prepare.jobs import run
 
 from .made_up import quiet
-
-type Body = dict[str, Any]
+from .stored import Body, held, version_of
 
 
 def claims(org: str = "A") -> JobClaims:
@@ -34,37 +30,10 @@ def claims(org: str = "A") -> JobClaims:
     return JobClaims.model_validate({"for": "engine", "kind": "score", "expires": 1, **ids})
 
 
-def held(storage: Storage, name: str) -> bytes:
-    return b"".join(decrypt([storage.files[f"/{name}"]], KEY))
-
-
-def bundle(storage: Storage, print_: str, sizes: dict[str, int]) -> Body:
-    files = {name: storage.given(name, sizes[name]) for name in ("manifest", "model")}
-    return {"fingerprint": print_, **files}
-
-
 @pytest.fixture
 def made(storage: Storage) -> tuple[Body, Body]:
-    """What a workspace has once it has trained: its data, and the version's files."""
     data = storage.prepared(LATE)
-    dataset = DatasetResult.model_validate_json(
-        json.dumps(run({"do": "dataset", "data": data, "into": storage.given("set")}, quiet))
-    ).dataset
-    asked = {
-        "do": "train",
-        "dataset": {"file": storage.given("set", dataset.size), "fingerprint": dataset.fingerprint},
-        "methods": ["logistic_regression", "boosted_trees"],
-        "seed": 5,
-        "manifest": storage.given("manifest"),
-        "model": storage.given("model"),
-    }
-    shown = TrainResult.model_validate_json(json.dumps(jobs.train_version(asked, quiet)))
-    # In the order they rank, whatever order was asked for
-    assert {each.method for each in shown.methods} == {"boosted_trees", "logistic_regression"}
-    files = {MANIFEST: held(storage, "manifest"), MODEL: held(storage, "model")}
-    assert fingerprint(files) == shown.fingerprint
-    assert shown.records == 450
-    return data, bundle(storage, shown.fingerprint, shown.sizes.model_dump())
+    return data, version_of(storage, data)
 
 
 def one_of(data: Body, version: Body, row: Body, move: list[Body] | None = None) -> Body:
@@ -117,6 +86,11 @@ def test_a_record_that_makes_no_sense_gets_an_answer(made: tuple[Body, Body]) ->
     answer = jobs.score_one(claims(), one_of(data, version, {**row, number: "many"}))
     assert "score" not in answer
     assert [refused["field"] for refused in answer["refused"]] == [number]
+    many = {**row, **{"x" * 400 + str(i): 1 for i in range(1200)}}
+    answer = jobs.score_one(claims(), one_of(data, version, many))
+    assert len(ScoreAnswer.model_validate_json(json.dumps(answer)).refused) == 1000
+    with pytest.raises(CannotDoError, match="right parts"):
+        jobs.score_one(claims(), {"bundle": version})
 
 
 def test_nothing_altered_is_used(storage: Storage, made: tuple[Body, Body]) -> None:
@@ -129,8 +103,10 @@ def test_nothing_altered_is_used(storage: Storage, made: tuple[Body, Body]) -> N
     storage.files["/model"] = storage.sealed(other)
     with pytest.raises(CannotDoError, match="not the ones"):
         jobs.score_everybody(asked, quiet)
-    with pytest.raises(CannotDoError, match="not the ones"):
+    with pytest.raises(CannotDoError, match="not the ones") as caught:
         jobs.score_one(claims("B"), one_of(data, version, row))
+    # The app is told apart from any other refusal, and raises an alert (FR-79)
+    assert caught.value.altered
     # Without the right key
     storage.files["/model"] = storage.sealed(model)[:-1] + b"\0"
     with pytest.raises(CannotDoError, match="not the ones"):
@@ -162,3 +138,18 @@ def test_versions_in_memory_belong_to_one_organisation(storage: Storage, made: t
     assert len(asked) == 4
     with pytest.raises(BundleRefusedError):
         kept.version("A", given.model_copy(update={"fingerprint": "0" * 64}))
+
+
+def test_one_opens_a_version_while_the_others_wait(storage: Storage, made: tuple[Body, Body]) -> None:
+    files = {MANIFEST: held(storage, "manifest"), MODEL: held(storage, "model")}
+    asked: list[int] = []
+
+    def get(_: Bundle) -> dict[str, bytes]:
+        asked.append(1)
+        time.sleep(0.2)
+        return files
+
+    kept, given = Kept(get=get), Bundle.model_validate(made[1])
+    with ThreadPoolExecutor(8) as many:
+        found = list(many.map(lambda _: kept.version("A", given), range(8)))
+    assert len(asked) == 1 and all(version is found[0] for version in found)

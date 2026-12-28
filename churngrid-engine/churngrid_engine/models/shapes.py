@@ -1,6 +1,5 @@
 """What each fact was like in the rows a version learned from: enough to notice a change, and never a row."""
 
-import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -8,14 +7,14 @@ import polars as pl
 from churngrid_contract.base import Message
 from churngrid_contract.models import Fact
 
-from .encoding import shared_values
+from .encoding import rough, shared_values, spread
 
 
 class Known(Message):
     """`shares`: one for each group that `cuts` make, or for each of `values` and one for all others. The last
     is for unknown."""
 
-    # Rounded up, so that it is nobody's own number (T-19). Null for a category
+    # Rounded, so that it is nobody's own number (T-19). Null for a category, or when few records have one
     highest: float | None
     # Between them lie all but the most unusual values
     low: float | None
@@ -25,12 +24,8 @@ class Known(Message):
     shares: list[float]
 
 
-def rounded(value: float, digits: int, how=round) -> float:
-    if value == 0 or not math.isfinite(value):
-        return 0.0
-    size = 10.0 ** (math.floor(math.log10(abs(value))) - digits + 1)
-    # Through text, because 3 * 0.1 is not 0.3 to a computer
-    return float(f"{how(value / size) * size:.{digits}g}")
+def in_two_digits(value: float) -> float:
+    return float(f"{value:.1e}")
 
 
 def known(facts: Sequence[Fact], rows: pl.DataFrame) -> list[Known]:
@@ -43,12 +38,14 @@ def _known(fact: Fact, rows: pl.DataFrame) -> Known:
     values: list[str] = []
     if fact.kind == "category":
         values = shared_values(rows, fact.key)
-    elif len(sure := rows[fact.key].drop_nulls()):
-        highest = rounded(float(sure.max()), 2, math.ceil)
-        low, high = (rounded(float(sure.quantile(q)), 2) for q in (0.02, 0.98))
-        cuts = [0.5]
-        if fact.kind == "number":
-            cuts = sorted({rounded(float(sure.quantile(i / 7)), 3) for i in range(1, 7)})
+    elif fact.kind == "yes_no":
+        highest, low, high, cuts = 1.0, 0.0, 1.0, [0.5]
+    elif numbers := spread(rows, fact.key):
+        sure = rows[fact.key].drop_nulls()
+        highest = in_two_digits(float(sure.max()))
+        asked = [0.02, 0.98, *(i / 7 for i in range(1, 7))]
+        low, high, *cuts = rough(np.array([sure.quantile(q) for q in asked]), numbers).tolist()
+        cuts = sorted(set(cuts))
     empty = Known(highest=highest, low=low, high=high, cuts=cuts, values=values, shares=[])
     return empty.model_copy(update={"shares": shares(fact, empty, rows).tolist()})
 

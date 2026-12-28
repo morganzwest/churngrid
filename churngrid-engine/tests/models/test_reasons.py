@@ -20,7 +20,7 @@ def test_parts_add_up_on_ten_thousand_rows(trained: Versions, method: str) -> No
     assert rows.height == 10_000
     learned = trained[method].windows[90]
     said = learned.explain(rows)
-    assert np.abs(said.average + said.points.sum(axis=1) / 100 - said.chance).max() < 1e-6
+    assert np.abs(said.starting_point + said.points.sum(axis=1) / 100 - said.chance).max() < 1e-6
     # The same with or without the reasons, to the four places that people see
     assert np.abs(learned.chances(rows) - said.chance).max() < 1e-5
 
@@ -65,7 +65,7 @@ def test_any_record_gets_a_chance_and_parts_that_add_up(trained: Versions, row: 
     rows = pl.DataFrame([row], schema=kinds, orient="row")
     said = trained[method].windows[90].explain(rows)
     assert 0 <= said.chance[0] <= 1
-    assert abs(said.average + said.points.sum() / 100 - said.chance[0]) < 1e-6
+    assert abs(said.starting_point + said.points.sum() / 100 - said.chance[0]) < 1e-6
 
 
 def test_a_value_of_a_category_counts_for_the_whole_fact(past: History, trained: Versions) -> None:

@@ -18,11 +18,9 @@ def fetched(given: Bundle, wait: float = 60) -> dict[str, bytes]:
     return files
 
 
-def saved(files: dict[str, bytes], manifest: FilePass, model: FilePass) -> dict[str, int]:
-    """The sizes, which whoever reads them later has to know."""
+def saved(files: dict[str, bytes], manifest: FilePass, model: FilePass) -> None:
     for name, one in ((MANIFEST, manifest), (MODEL, model)):
         send(one, [files[name]])
-    return {"manifest": len(files[MANIFEST]), "model": len(files[MODEL])}
 
 
 type Get = Callable[[Bundle], dict[str, bytes]]
@@ -35,20 +33,31 @@ class Kept:
         self._most, self._size, self._get = most, 0, get
         self._lock = threading.Lock()
         self._held: OrderedDict[tuple[str, str], tuple[Version, int]] = OrderedDict()
+        # Whoever asks for a version that is being opened waits for it
+        self._opening: dict[tuple[str, str], threading.Lock] = {}
 
     def version(self, organisation: str, given: Bundle) -> Version:
         key = (organisation, given.fingerprint)
         with self._lock:
-            if key in self._held:
-                self._held.move_to_end(key)
-                return self._held[key][0]
-        files = self._get(given)
-        # One record is not worth sharing out
-        version, size = open_bundle(files, given.fingerprint, threads=1), sum(map(len, files.values()))
-        with self._lock:
-            if key not in self._held:
-                self._held[key] = (version, size)
-                self._size += size
-            while self._size > self._most and len(self._held) > 1:
-                self._size -= self._held.popitem(last=False)[1][1]
-        return version
+            opening = self._opening.setdefault(key, threading.Lock())
+        with opening:
+            with self._lock:
+                if key in self._held:
+                    self._held.move_to_end(key)
+                    return self._held[key][0]
+            try:
+                files = self._get(given)
+                # One record is not worth sharing out
+                version, size = (
+                    open_bundle(files, given.fingerprint, threads=1),
+                    sum(map(len, files.values())),
+                )
+                with self._lock:
+                    self._held[key] = (version, size)
+                    self._size += size
+                    while self._size > self._most and len(self._held) > 1:
+                        self._size -= self._held.popitem(last=False)[1][1]
+            finally:
+                with self._lock:
+                    self._opening.pop(key, None)
+            return version

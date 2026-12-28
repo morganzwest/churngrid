@@ -10,11 +10,13 @@ from churngrid_service.errors import CannotDoError
 from hypothesis import given
 from hypothesis import strategies as st
 
-from churngrid_engine.facts import AS_OF, RECORD, Facts, History
+from churngrid_engine.facts import AS_OF, OUTCOME, RECORD, Facts, History
 from churngrid_engine.models.bundles import Version
 from churngrid_engine.models.methods import METHODS
 from churngrid_engine.models.scoring import in_order, one, results
-from churngrid_engine.models.training import Trained
+from churngrid_engine.models.training import Trained, train
+
+from .made_up import DATASET, FACTS, TODAY, quiet
 
 chances = st.floats(0, 1)
 
@@ -59,18 +61,18 @@ def test_one_record_gets_the_score_it_has_in_a_run(
     past: History, trained: dict[str, Trained], method: str
 ) -> None:
     version, facts = version_of(trained[method]), today(past)
-    table, average = results(version, facts, people(facts))
+    table, start = results(version, facts, people(facts))
     assert table[RECORD].to_list() == sorted(facts.rows[RECORD])
     keys = [fact.key for fact in facts.facts]
     for row in table.head(40).iter_rows(named=True):
         alone = Facts(facts.facts, facts.rows.filter(pl.col(RECORD) == row[RECORD]))
         got = ScoreResult.model_validate(one(version, alone, []))
         assert got.probability == pytest.approx(row["probability"], abs=1e-6)
-        assert got.average == average
+        assert got.starting_point == start
         points = {reason.fact: reason.points for reason in got.reasons}
         assert points == pytest.approx({key: row[f"points_{i}"] for i, key in enumerate(keys)}, abs=1e-4)
         # What is on the screen adds up to the score (FR-86)
-        assert 100 * average + sum(points.values()) == pytest.approx(100 * got.probability, abs=1e-6)
+        assert 100 * start + sum(points.values()) == pytest.approx(100 * got.probability, abs=1e-6)
         assert [abs(r.points) for r in got.reasons] == sorted(
             (abs(r.points) for r in got.reasons), reverse=True
         )
@@ -105,6 +107,51 @@ def test_what_if_moves_one_fact_and_nothing_else(past: History, trained: dict[st
     assert {r["fact"]: r["value"] for r in unknown["reasons"]}["late"] is None
 
 
+def test_the_same_fact_cannot_be_moved_twice(past: History, trained: dict[str, Trained]) -> None:
+    move = [MoveItem(fact="tickets", value=1.0), MoveItem(fact="tickets", value=2.0)]
+    with pytest.raises(CannotDoError, match="twice"):
+        one(version_of(trained["boosted_trees"]), first(past), move)
+
+
+def test_reasons_that_pull_against_each_other() -> None:
+    """Either can be more than 100 points, and together they are still the chance."""
+    r = np.random.default_rng(3)
+    a = r.normal(size=6000)
+    b = 0.95 * a + 0.31 * r.normal(size=6000)
+    rows = pl.DataFrame(
+        {
+            RECORD: [f"DEMO-{i}" for i in range(6000)],
+            AS_OF: [TODAY] * 6000,
+            "tickets": a,
+            "late": b,
+            OUTCOME: r.random(6000) < 1 / (1 + np.exp(-(5 * a - 5 * b - 2))),
+        }
+    )
+    facts = tuple(each for each in FACTS if each.key in ("tickets", "late"))
+    made = train(
+        History(facts=facts, rows=rows, horizon=90, today=TODAY, dated=False),
+        ["logistic_regression"],
+        1,
+        DATASET,
+        quiet,
+    )
+    said = [
+        ScoreResult.model_validate(one(version_of(made), Facts(facts, rows[int(i)].drop(OUTCOME)), []))
+        for i in np.argsort(-np.abs(a))[:20]
+    ]
+    assert max(abs(reason.points) for each in said for reason in each.reasons) > 100
+    for each in said:
+        whole = 100 * each.starting_point + sum(reason.points for reason in each.reasons)
+        assert whole == pytest.approx(100 * each.probability, abs=1e-6)
+
+
+def test_a_number_beyond_all_sense_is_only_far_away(past: History, trained: dict[str, Trained]) -> None:
+    for made in trained.values():
+        huge = one(version_of(made), first(past, tickets=1e300), [])
+        assert huge["probability"] == one(version_of(made), first(past, tickets=1e6), [])["probability"]
+        assert "tickets" in [warning["field"] for warning in huge["warnings"]]
+
+
 @pytest.mark.parametrize(
     ("fact", "value"), [("no", 1.0), ("tickets", "many"), ("sector", 3.0), ("direct_debit", 2.0)]
 )
@@ -123,7 +170,16 @@ def test_warns_about_what_it_never_saw(past: History, trained: dict[str, Trained
         return [warning["field"] for warning in one(version, first(past, **changed), [])["warnings"]]
 
     assert warned(tickets=float(highest), sector="Law") == []
+    assert warned(tickets=highest * 1.4) == [] and warned(tickets=highest * 1.6) == ["tickets"]
     assert warned(tickets=highest * 1.7, sector="Shipping") == ["tickets", "sector"]
+
+
+def test_a_run_with_nobody_starts_where_the_others_do(past: History, trained: dict[str, Trained]) -> None:
+    facts = today(past)
+    nobody = dataclasses.replace(facts, rows=facts.rows.head(0))
+    for made in trained.values():
+        table, start = results(version_of(made), nobody, people(facts))
+        assert table.is_empty() and start == results(version_of(made), facts, people(facts))[1]
 
 
 def test_facts_of_another_recipe_are_refused(past: History, trained: dict[str, Trained]) -> None:

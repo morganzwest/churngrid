@@ -9,5 +9,5 @@ def test_says_what_it_is_in_the_shared_contract() -> None:
         "contract": 1,
         "name": "churngrid",
         "version": churngrid_engine.VERSION,
-        "can": ["windows", "compare_methods"],
+        "can": ["windows", "forecast", "compare_methods", "impact", "drift"],
     }

@@ -5,8 +5,9 @@ from datetime import date
 
 import polars as pl
 
-from churngrid_engine.facts import AS_OF, OUTCOME
+from churngrid_engine.facts import AS_OF, OUTCOME, RECORD
 
+from .judging import ENOUGH_TO_JUDGE
 from .learning import sides
 
 
@@ -18,18 +19,23 @@ class Split:
     gap: int
     # The first and last month of the test. None when it was split at random
     months: tuple[date, date] | None
+    # At random, although there are dates
+    few_dates: bool = False
 
 
 def split(rows: pl.DataFrame, horizon: int, dated: bool) -> Split:
     dates = rows[AS_OF].unique().sort()
     # With fewer than six dates, three of them would be more than half
-    return _by_time(rows, dates, horizon) if dated and len(dates) >= 6 else _at_random(rows)
+    return _by_time(rows, dates, horizon) if dated and len(dates) >= 6 else _at_random(rows, dated)
 
 
 def _by_time(rows: pl.DataFrame, dates: pl.Series, horizon: int) -> Split:
     n = max(3, round(len(dates) * 0.25))
-    yes = rows.filter(pl.col(OUTCOME))[AS_OF]
-    while n < len(dates) // 2 and (yes >= dates[-n]).sum() < 25:
+    yes = rows.filter(OUTCOME)
+    while n < len(dates) // 2:
+        seen = yes.filter(pl.col(AS_OF) >= dates[-n])[RECORD]
+        if len(seen) >= 25 and seen.n_unique() >= ENOUGH_TO_JUDGE:
+            break
         n += 1
     first = dates[-n]
     # A row to learn from has to be settled before the test starts
@@ -38,7 +44,7 @@ def _by_time(rows: pl.DataFrame, dates: pl.Series, horizon: int) -> Split:
     return Split(train, test, rows.height - train.height - test.height, (first, dates[-1]))
 
 
-def _at_random(rows: pl.DataFrame) -> Split:
+def _at_random(rows: pl.DataFrame, dated: bool) -> Split:
     # The same records every time, so that two versions of one dataset had the same test
     held = pl.Series(sides(rows, 4, "test") == 0)
-    return Split(rows.filter(~held), rows.filter(held), 0, None)
+    return Split(rows.filter(~held), rows.filter(held), 0, None, few_dates=dated)

@@ -14,10 +14,10 @@ from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, RECORD, History
 from churngrid_engine.models.bundles import fingerprint, written
 from churngrid_engine.models.learning import PASSES, sides
 from churngrid_engine.models.methods import LEAF_ROWS, METHODS
-from churngrid_engine.models.splitting import split
-from churngrid_engine.models.training import Trained, train
+from churngrid_engine.models.splitting import Split, split
+from churngrid_engine.models.training import Trained, _can_learn, train
 
-from .made_up import DATASET, TODAY, asked, history, one_window, quiet
+from .made_up import DATASET, FACTS, TODAY, asked, history, one_window, quiet
 
 
 def print_of(made: Trained) -> str:
@@ -52,6 +52,7 @@ def test_uses_more_months_when_few_left_but_never_over_half() -> None:
 def test_splits_at_random_by_record_without_enough_dates(undated: bool) -> None:
     rows = history(400, dates=24 if undated else 5).rows
     parts = split(rows, 90, dated=not undated)
+    assert parts.few_dates == (not undated)
     assert parts.months is None and parts.gap == 0
     assert not set(parts.train[RECORD]) & set(parts.test[RECORD])
     assert 0.2 < parts.test[RECORD].n_unique() / rows[RECORD].n_unique() < 0.3
@@ -73,19 +74,24 @@ def test_a_record_is_always_on_one_side(rows: list[tuple[int, bool]], salt: str)
 
 
 def test_no_method_is_asked_about_a_record_that_taught_it(past: History, monkeypatch) -> None:
-    """Whoever learns gets rows of some records, and is then asked only about the others."""
     import churngrid_engine.models.learning as learning
 
-    seen: list[tuple[str, set[str]]] = []
-    real = learning.encode
-    monkeypatch.setattr(
-        learning, "encode", lambda c, f, rows: (seen.append(set(rows[RECORD])), real(c, f, rows))[1]
-    )
+    class Spy:
+        def __init__(self, x: np.ndarray) -> None:
+            self.taught = set(x[:, 0])
+
+        def raw(self, x: np.ndarray) -> np.ndarray:
+            seen.append((self.taught, set(x[:, 0])))
+            return x[:, 0]
+
+    seen: list[tuple[set[float], set[float]]] = []
+    numbers = past.rows[RECORD].rank("dense").to_numpy().astype(float)
+    monkeypatch.setattr(learning, "encode", lambda *_: numbers[:, None])
+    monkeypatch.setattr(learning, "fit", lambda _, x, *__: Spy(x))
     learning.learn("logistic_regression", past.facts, past.rows, 1, lambda _: None)
-    everyone = set(past.rows[RECORD])
-    for number in range(PASSES):
-        taught, asked = seen[2 * number], seen[2 * number + 1]
-        assert not taught & asked and taught | asked == everyone
+    assert len(seen) == PASSES
+    for taught, others in seen:
+        assert not taught & others and taught | others == set(numbers)
 
 
 # ---------- what comes out
@@ -179,7 +185,96 @@ def test_says_what_is_missing_when_nobody_left() -> None:
         train(nobody, ["boosted_trees"], 1, DATASET, quiet)
 
 
+def alone(key: str, values: np.ndarray, y: np.ndarray, facts=None) -> dict:
+    """What is shown when one fact is all there is to learn from, a record on each row."""
+    kind = pl.String if values.dtype.kind in "UO" else pl.Float64
+    rows = pl.DataFrame(
+        {
+            RECORD: [f"DEMO-{i}" for i in range(len(y))],
+            AS_OF: [TODAY] * len(y),
+            key: pl.Series(values.tolist(), dtype=kind),
+            OUTCOME: y,
+        }
+    )
+    facts = tuple(each for each in FACTS if each.key == key)
+    made = History(facts=facts, rows=rows, horizon=90, today=TODAY, dated=False)
+    return train(made, ["logistic_regression", "boosted_trees"], 1, DATASET, quiet).shown
+
+
+def test_numbers_close_together_and_far_from_zero_still_count() -> None:
+    """Such as the year somebody joined."""
+    r = np.random.default_rng(1)
+    years = r.integers(2015, 2025, 3000).astype(float)
+    shown = alone("fee", years, r.random(3000) < np.where(years >= 2023, 0.5, 0.02))
+    assert shown["methods"][0]["quality"] == "good"
+    (fee,) = shown["facts"]
+    assert (fee["low"], fee["high"]) == (2015, 2024)
+
+
+def test_one_value_of_a_category_can_be_the_simple_rule() -> None:
+    r = np.random.default_rng(1)
+    sector = r.choice(np.array(["Care", "Retail", "Law", "Building"]), 3000)
+    shown = alone("sector", sector, r.random(3000) < np.where(sector == "Retail", 0.3, 0.02))
+    rule = shown["rule"]
+    assert (rule["fact"], rule["value"], rule["highest_first"]) == ("sector", "Retail", True)
+    # It is the whole truth here, so no version can be better
+    assert rule["as_good"]
+
+
+def test_a_better_version_than_the_simple_rule() -> None:
+    made = one_window(history(1500, strength=1.5))
+    assert not train(made, ["logistic_regression"], 1, DATASET, quiet).shown["rule"]["as_good"]
+
+
+def test_nothing_to_learn_from() -> None:
+    with pytest.raises(CannotDoError, match="No fact is known"):
+        alone("fee", np.full(400, 7.0), np.arange(400) % 4 == 0)
+
+
+def test_nobody_left_lately_is_too_few_to_judge() -> None:
+    made = one_window(history(400, 0.05))
+    dates = made.rows[AS_OF].unique().sort()
+    first = dates[len(dates) // 2 - 1]
+    calm = made.rows.with_columns((pl.col(OUTCOME) & (pl.col(AS_OF) < first)).alias(OUTCOME))
+    shown = train(dataclasses.replace(made, rows=calm), list(METHODS), 1, DATASET, quiet).shown
+    assert {each["quality"] for each in shown["methods"]} == {"too_few"}
+    assert shown["low_confidence"] and shown["yes_records"] > 100
+
+
+def test_a_history_too_short_for_the_question() -> None:
+    made = history(400, 0.05, horizon=180, dates=7)
+    with pytest.raises(CannotDoError, match="too short"):
+        train(made, ["logistic_regression"], 1, DATASET, quiet)
+
+
+def test_low_confidence_under_a_hundred_who_left(trained: dict[str, Trained]) -> None:
+    assert not trained["boosted_trees"].shown["low_confidence"]
+    few = train(one_window(history(100, 0.01, 3)), ["logistic_regression"], 1, DATASET, quiet).shown
+    assert few["yes_records"] < 100 and few["low_confidence"]
+
+
 # ---------- when, as well as whether (FR-141, FR-142)
+
+
+@pytest.mark.parametrize(
+    ("taught", "tested", "enough"),
+    [
+        ((30, 30), (10, 10), True),
+        ((29, 90), (50, 50), False),
+        ((90, 29), (50, 50), False),
+        ((90, 90), (9, 50), False),
+        ((90, 90), (50, 9), False),
+    ],
+)
+def test_what_a_window_needs(taught: tuple[int, int], tested: tuple[int, int], enough: bool) -> None:
+    def rows(left: int, stayed: int) -> pl.DataFrame:
+        # Each on two dates, which makes nobody count twice
+        ids = [f"C-{i}" for i in range(left + stayed)] * 2
+        numbers = [float(i % 5) for i in range(len(ids))]
+        return pl.DataFrame({RECORD: ids, "fee": numbers, OUTCOME: ([True] * left + [False] * stayed) * 2})
+
+    fee = tuple(each for each in FACTS if each.key == "fee")
+    assert _can_learn(fee, Split(rows(*taught), rows(*tested), 0, (TODAY, TODAY))) == enough
 
 
 def test_leaves_out_windows_with_too_few() -> None:
@@ -188,6 +283,15 @@ def test_leaves_out_windows_with_too_few() -> None:
     assert set(told) == {30, 60, 90, 180}
     assert not told[30]["learned"] and told[30]["dates"] == [] and 30 not in made.windows
     assert set(made.windows) == {days for days, each in told.items() if each["learned"]}
+
+
+def test_a_window_in_which_everybody_leaves_is_left_out() -> None:
+    """The question can be answered, although a longer window has nobody who stayed."""
+    made = history(300, 0.3, horizon=30, seed=2)
+    soon = made.rows.with_columns(pl.coalesce(HAPPENED, pl.col(AS_OF).dt.offset_by("40d")).alias(HAPPENED))
+    soon = soon.with_columns(pl.min_horizontal(HAPPENED, pl.col(AS_OF).dt.offset_by("40d")).alias(HAPPENED))
+    made = train(dataclasses.replace(made, rows=soon), ["logistic_regression"], 1, DATASET, quiet)
+    assert set(made.windows) == {30}
 
 
 def test_finds_the_pace_that_they_leave_at(trained: dict[str, Trained]) -> None:

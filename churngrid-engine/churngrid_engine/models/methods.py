@@ -16,11 +16,12 @@ METHODS: dict[Method, str] = {
     "random_forest": "Random forest",
     "logistic_regression": "Logistic regression",
 }
-# The same number everywhere, because the last digit of a sum depends on how it was shared out (FR-77)
+# The last digit of a sum depends on how it was shared out, so a job that trains always gets this many (FR-77).
+# The service sees to it
 THREADS = 4
 # With fewer rows than this, sharing the work out takes longer than the work
 WORTH_SHARING = 50_000
-# No leaf rests on fewer rows than this, so that none describes one record (T-19)
+# No leaf rests on fewer rows than this (T-19)
 LEAF_ROWS = 12
 MOST_TREES = 2000
 DEEPEST = 12
@@ -34,9 +35,11 @@ class Trees:
         return self.booster.predict(_matrix(x), output_margin=True).astype(np.float64)
 
     def pushes(self, x: np.ndarray) -> tuple[np.ndarray, float]:
-        """Exact Shapley values, path dependent (FR-86), and the average that they start from."""
-        parts = self.booster.predict(_matrix(x), pred_contribs=True).astype(np.float64)
-        return parts[:, :-1], float(parts[0, -1]) if len(parts) else 0.0
+        """Exact Shapley values, path dependent (FR-86), and where they start from."""
+        # The start is the same for every row, so with none of them a blank one tells it
+        asked = x if len(x) else np.full((1, x.shape[1]), np.nan)
+        parts = self.booster.predict(_matrix(asked), pred_contribs=True).astype(np.float64)
+        return parts[: len(x), :-1], float(parts[0, -1])
 
     def plain(self) -> Any:
         return json.loads(self.booster.save_raw("json"))
