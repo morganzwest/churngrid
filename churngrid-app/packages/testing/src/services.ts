@@ -63,6 +63,11 @@ async function startService(project: string, module: string, publicKey: string, 
     },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
+  let ours = false;
+  child.on('exit', (code) => {
+    // Otherwise every test after it fails without a word about why
+    if (!ours) console.error(`${module} ended by itself at ${new Date().toISOString()}, with code ${code}`);
+  });
   const address = `http://127.0.0.1:${port}`;
   for (let tries = 0; ; tries++) {
     if (await answers(`${address}/health`)) break;
@@ -72,6 +77,7 @@ async function startService(project: string, module: string, publicKey: string, 
   return {
     address,
     stop: async () => {
+      ours = true;
       await new Promise<void>((done) => {
         child.once('exit', () => done());
         child.kill();
