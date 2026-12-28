@@ -14,6 +14,18 @@ import {
   TableCopyResult,
 } from './src/database.ts';
 import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims, ScoreRequest, ScoreResult } from './src/engine.ts';
+import {
+  Checked,
+  CheckRequest,
+  DatasetRequest,
+  DatasetResult,
+  Described,
+  FactsPreview,
+  PreviewRequest,
+  Shown,
+  ShowRequest,
+  SuggestRequest,
+} from './src/prepare.ts';
 import { Problem } from './src/problems.ts';
 import {
   CompareRequest,
@@ -29,14 +41,20 @@ import { Fact, OneRecord, Prepared } from './src/recipe.ts';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const check = process.argv.includes('--check');
 const all = {
+  Checked,
+  CheckRequest,
   CompareRequest,
   CompareResult,
   ConnectRequest,
   ConnectResult,
   CopyRequest,
   CopyResult,
+  DatasetRequest,
+  DatasetResult,
+  Described,
   EngineAbout,
   Fact,
+  FactsPreview,
   FileChoices,
   FilePass,
   JobClaims,
@@ -46,9 +64,13 @@ const all = {
   OneRecord,
   PassageClaims,
   Prepared,
+  PreviewRequest,
   Problem,
   ScoreRequest,
   ScoreResult,
+  Shown,
+  ShowRequest,
+  SuggestRequest,
   TableCompareRequest,
   TableCompareResult,
   TableCopyRequest,

@@ -3,6 +3,7 @@ export * from './database.ts';
 export * from './engine.ts';
 export * from './ids.ts';
 export * from './permissions.ts';
+export * from './prepare.ts';
 export * from './problems.ts';
 export * from './reading.ts';
 export * from './recipe.ts';

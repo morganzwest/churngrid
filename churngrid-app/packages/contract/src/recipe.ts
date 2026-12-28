@@ -9,7 +9,7 @@ import { ColumnType } from './reading.ts';
  */
 const TableId = idOf('table');
 const Column = z.string().min(1).max(80);
-const StepId = z.string().min(1).max(40);
+export const StepId = z.string().min(1).max(40);
 
 /** What is done with a column of the main table (FR-51). `role`: it is the outcome, a date or a length named below. */
 export const ColumnUse = z.enum(['use', 'show', 'after', 'overwritten', 'role']).meta({ id: 'ColumnUse' });
@@ -179,6 +179,9 @@ export const OneRecord = z
     related: z
       .array(z.strictObject({ table: TableId, rows: z.array(z.record(z.string(), Value)).max(10_000) }))
       .max(50),
+    // Tables whose rows cannot be told for this record, such as when nobody approved its name (FR-118). Facts about them
+    // are unknown. A table that is in neither list has no rows
+    unmatched: z.array(TableId).max(50).optional(),
   })
   .meta({ id: 'OneRecord' });
 export type OneRecord = z.infer<typeof OneRecord>;
