@@ -1026,6 +1026,8 @@ A webhook has one address and any of these events. A workspace can have 20.
 - **FR-137** A record that cannot be scored (no live version, not found, invalid fields) lets the workflow carry on, with `churngrid_risk` empty and the reason in ChurnGrid's log.
 - **FR-138** Disconnecting deletes the tokens and stops the action. So does removing the app in HubSpot.
 
+**HubSpot as a source.** Companies, contacts, deals and tickets are copied like the tables of a database (6.1), through the connection that the workspace has already. Contacts, deals and tickets say which company they belong to. Only an Owner or an Admin can connect HubSpot, but whoever may add sources can then copy its records, and the page says so before it is connected. HubSpot has no permission that only reads and still lets the app keep properties of its own. So the access that the reader is lent could also change records. It ends after 30 minutes, and the guard lets it go to HubSpot only.
+
 The action's definition, as in the prototype. An app has one for every account, so it names all four record types. Shortened here to two of the six answers:
 
 ```json
@@ -1053,7 +1055,7 @@ The action's definition, as in the prototype. An app has one for every account, 
       "actionName": "Send record for evaluation",
       "appDisplayName": "ChurnGrid",
       "actionDescription": "Scores this record and says why",
-      "actionCardContent": "Evaluate with {{question}}",
+      "actionCardContent": "Question: {{question}}",
       "inputFieldLabels": { "question": "Question" },
       "outputFieldLabels": { "churngrid_chance": "Chance", "churngrid_risk": "Risk" }
     } }

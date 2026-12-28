@@ -57,7 +57,8 @@
   function catalogue(type, seed, n) {
     const u = uni(seed, n), t = (name, cols, rows, label) => ({ name, cols, rows, label: label || name });
     const clients = t('clients', COLS.clients, u.clients), invoices = t('invoices', COLS.invoices, u.invoices), tickets = t('tickets', COLS.tickets, u.tickets), staff = t('staff', COLS.staff, PEOPLE.map((p, i) => [`S-${i + 1}`, p, i % 2 ? 'Leeds' : 'Bristol', '2021-0' + (i + 1) + '-04']));
-    if (type === 'hubspot') { const d = deals(seed); return [t('companies', COLS.companies, u.clients, 'Companies'), t('deals', d.cols, d.rows, 'Deals')]; }
+    if (type === 'hubspot') { const d = deals(seed), ends = new Date().toISOString().slice(0, 10), people = u.clients.map((c, i) => [String(51200000000 + i * 91), c[0], ['Sam', 'Alex', 'Robin', 'Jo'][i % 4], `Example ${i + 1}`, `office${i + 1}@client.example`, ['Owner', 'Office manager', 'Finance'][i % 3], ends]);
+      return [t('companies', COLS.companies, u.clients, 'Companies'), t('contacts', ['hs_object_id', 'Company ID', 'firstname', 'lastname', 'email', 'jobtitle', 'lastmodifieddate'], people, 'Contacts'), t('deals', d.cols, d.rows, 'Deals'), t('hubspot_tickets', COLS.tickets, u.tickets, 'Tickets')]; }
     if (['xero', 'quickbooks', 'sage'].includes(type)) { const b = books(type, seed, n); return [t(type + '_invoices', b.cols, b.rows, 'Sales invoices')]; }
     if (type === 's3') return [t('invoices', COLS.invoices, u.invoices, 'invoices/*.parquet'), t('tickets', COLS.tickets, u.tickets, 'tickets/2026.csv'), t('clients', COLS.clients, u.clients, 'exports/clients.csv')];
     return [clients, invoices, tickets, staff];

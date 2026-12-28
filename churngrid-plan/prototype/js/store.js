@@ -165,7 +165,7 @@ const SEEDS = {
   },
   async deals(w, say) { // a second question in the same workspace, from HubSpot deals
     const now = E.today(), T = d => Date.now() - d * DAY, first = w.gid, t = MOCK.deals(77), g = newGoal('Deals that may be lost'); w.goals.push(g); w.gid = g.id;
-    const s = addSource(w, { type: 'hubspot', name: 'HubSpot', detail: 'Harbour demo account 20260041', schedule: 'Every hour' }, [{ name: 'deals', cols: t.cols, rows: t.rows }], T(50), 'Alex Marlow'); s.log.push({ at: T(0.04), text: 'Synced', ok: true }); s.lastSync = T(0.04);
+    const s = addSource(w, { type: 'hubspot', name: 'HubSpot', detail: 'Harbour demo account (account 20260041)', schedule: 'Every hour' }, [{ name: 'deals', cols: t.cols, rows: t.rows }], T(50), 'Alex Marlow'); s.log.push({ at: T(0.04), text: 'Synced', ok: true }); s.lastSync = T(0.04);
     w.conn.hubspot = { on: true, account: 'Harbour demo account', portal: '20260041', at: T(50), by: 'Alex Marlow', write: true, log: [], maps: [{ type: 'companies', goal: first, match: 'client_id' }, { type: 'deals', goal: g.id, match: 'hs_object_id' }] }; audit('hubspot.connected', 'HubSpot connected', { at: T(50), by: 'Alex Marlow', wide: true }, w);
     firstVersions(w, { noun: 'deal', nouns: 'deals', will: 'be lost', past: 'lost', stay: 'won', horizon: 60, valueMonths: 1, question: 'Which open deals are likely to be lost?' }, { at: T(48), by: 'Jon Feld' }); w.versions.bands[0].data = { high: 0.6, medium: 0.4 };
     saveVersion('map', E.suggestMap(w.tables.filter(x => x.key === 'deals')), 'HubSpot deals, one row per deal', { at: T(48), by: 'Jon Feld' }, w); saveVersion('recipe', { steps: E.suggestRecipe(w.tables, cur('map', w).data) }, 'Suggested steps', { at: T(48), by: 'Jon Feld', mapV: 1 }, w);
@@ -182,7 +182,7 @@ const SEEDS = {
   },
   async brightmoor(w) {
     const T = d => Date.now() - d * DAY, u = MOCK.universe(w.seed, w.n), C = MOCK.COLS; firstVersions(w, CHURN, { at: T(4), by: 'Jon Feld' });
-    addSource(w, { type: 'hubspot', name: 'HubSpot companies', detail: 'Demo account 20260077', schedule: 'Every hour' }, [{ name: 'companies', cols: C.companies, rows: u.clients }], T(4), 'Jon Feld'); w.conn.hubspot = { on: true, account: 'Brightmoor demo account', portal: '20260077', at: T(4), by: 'Alex Marlow', write: true, log: [], maps: [{ type: 'companies', goal: w.gid, match: 'hs_object_id' }] };
+    addSource(w, { type: 'hubspot', name: 'HubSpot companies', detail: 'Brightmoor demo account (account 20260077)', schedule: 'Every hour' }, [{ name: 'companies', cols: C.companies, rows: u.clients }], T(4), 'Jon Feld'); w.conn.hubspot = { on: true, account: 'Brightmoor demo account', portal: '20260077', at: T(4), by: 'Alex Marlow', write: true, log: [], maps: [{ type: 'companies', goal: w.gid, match: 'hs_object_id' }] };
     saveVersion('map', E.suggestMap(w.tables), 'HubSpot companies', { at: T(4), by: 'Jon Feld' }, w); saveVersion('recipe', { steps: E.suggestRecipe(w.tables, cur('map', w).data) }, 'Suggested steps', { at: T(4), by: 'Jon Feld', mapV: 1 }, w); notify('model', 'Not enough history to train yet', 'See what is missing and what to do about it.', 'train', { at: T(4) }, w);
   },
   async calder(w, say) {
