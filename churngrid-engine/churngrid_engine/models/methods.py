@@ -32,7 +32,8 @@ class Trees:
     booster: xgb.Booster
 
     def raw(self, x: np.ndarray) -> np.ndarray:
-        return self.booster.predict(_matrix(x), output_margin=True).astype(np.float64)
+        # Straight from the numbers: for one record, making a matrix takes far longer than the answer (NFR-1)
+        return self.booster.inplace_predict(x, predict_type="margin").astype(np.float64)
 
     def pushes(self, x: np.ndarray) -> tuple[np.ndarray, float]:
         """Exact Shapley values, path dependent (FR-86), and where they start from."""

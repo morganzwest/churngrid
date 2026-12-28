@@ -1,13 +1,16 @@
 """Whether contact was followed by more staying (FR-145, FR-146).
 
 Each contact is compared with similar records that nobody had contacted. Both sides are followed from the same
-day, two weeks after the contact, when both were still there. Whoever is contacted after that day still counts
-as not contacted. Leaving them out would remove records that had stayed, and flatter the contacts."""
+day, two weeks after the contact, when both were still there and nobody knew that they would leave. Hardly
+anybody calls a client who has given notice, so beside those any contact would seem to help. Whoever is
+contacted after that day still counts as not contacted. Leaving them out would remove records that had stayed,
+and flatter the contacts."""
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+from statistics import NormalDist
 from typing import Any
 
 import numpy as np
@@ -22,6 +25,17 @@ STALE = 45
 SETTLE = 14
 # Fewer contacts, or fewer known to have left on both sides together, are too few for an answer
 CONTACTS, LEFT = 30, 10
+
+NOT_USED = (
+    "early",
+    "repeated",
+    "not_scored",
+    "already_left",
+    "leaving",
+    "no_copy",
+    "gone_from_data",
+    "alone",
+)
 
 
 @dataclass(frozen=True)
@@ -50,21 +64,28 @@ class Pair:
     others_left: tuple[bool, ...]
 
 
+# A chance is held this far from certain, or it would have no odds
+LEAST = 1e-4
+
+
 def odds(chance: np.ndarray) -> np.ndarray:
-    held = np.clip(chance, 1e-4, 0.9999)
+    held = np.clip(chance, LEAST, 1 - LEAST)
     return np.log(held / (1 - held))
 
 
 def compare(
-    contacts: Sequence[Contact], runs: Sequence[Run], records: pl.DataFrame, horizon: int, until: date
+    contacts: Sequence[Contact],
+    runs: Sequence[Run],
+    records: pl.DataFrame,
+    horizon: int,
+    since: date,
+    until: date,
 ) -> tuple[list[Pair], dict[str, int]]:
-    """`until` is the day the data goes up to. Of runs on one day, the last one given is used."""
-    not_used = dict.fromkeys(("early", "repeated", "not_scored", "already_left", "alone"), 0)
+    """`records` says on which day each left, and from when on that may have been `known`. `since` is
+    the day of the oldest copy, and `until` the day the data goes up to. Of runs on one day, the last one
+    given is used."""
+    not_used = dict.fromkeys(NOT_USED, 0)
     window = timedelta(days=horizon)
-    happened = dict(records.select(RECORD, HAPPENED).iter_rows())
-    called: dict[str, list[date]] = {}
-    for contact in contacts:
-        called.setdefault(contact.record, []).append(contact.at)
     days = {run.as_of: at for at, run in enumerate(runs)}
     chosen: dict[int, list[Contact]] = {}
     used: dict[str, date] = {}
@@ -77,6 +98,9 @@ def compare(
         if contact.at + timedelta(days=SETTLE) + window > until:
             not_used["early"] += 1
             continue
+        if contact.at + timedelta(days=SETTLE) < since:
+            not_used["no_copy"] += 1
+            continue
         near = [day for day in days if timedelta(0) <= contact.at - day <= timedelta(days=STALE)]
         if near:
             chosen.setdefault(days[max(near)], []).append(contact)
@@ -85,10 +109,9 @@ def compare(
 
     pairs = []
     for at in sorted(chosen):
-        # What is gone from the data cannot be followed, on either side
-        pool = _Pool(runs[at].scores().filter(pl.col(RECORD).is_in(list(happened))), happened)
+        pool = _Pool(runs[at].scores(), records, contacts, window)
         for contact in chosen[at]:
-            found = pool.pair(contact, called, window)
+            found = pool.pair(contact)
             if isinstance(found, str):
                 not_used[found] += 1
             else:
@@ -97,67 +120,91 @@ def compare(
 
 
 class _Pool:
-    """Everybody in one run, in the order of their chance."""
+    """Everybody in one run who can be compared, in the order of their chance."""
 
-    def __init__(self, scores: pl.DataFrame, happened: Mapping[str, date | None]) -> None:
-        scores = scores.sort("probability", RECORD)
+    def __init__(
+        self,
+        scores: pl.DataFrame,
+        records: pl.DataFrame,
+        contacts: Sequence[Contact],
+        window: timedelta,
+    ) -> None:
+        # What is gone from the data cannot be followed, on either side
+        self.lost = set(scores[RECORD]) - set(records[RECORD])
+        scores = scores.join(records, on=RECORD).sort("probability", RECORD)
         self.who = scores[RECORD].to_list()
         self.chance = scores["probability"].to_numpy()
         self.odds = odds(self.chance)
         self.place = {record: at for at, record in enumerate(self.who)}
-        self.happened = happened
+        self.left, self.known = (
+            np.array([(day or date.max).toordinal() for day in scores[column]])
+            for column in (HAPPENED, "known")
+        )
+        here = [each for each in contacts if each.record in self.place]
+        self.called = np.array([self.place[each.record] for each in here], dtype=np.int64)
+        self.called_on = np.array([each.at.toordinal() for each in here], dtype=np.int64)
+        self.window = window
+        self.free: dict[date, np.ndarray] = {}
 
-    def gone(self, record: str, day: date) -> bool:
-        left = self.happened[record]
-        return left is not None and left <= day
+    def gone(self, at: int, day: date) -> bool:
+        return bool(self.left[at] <= day.toordinal())
 
-    def pair(self, contact: Contact, called: Mapping[str, list[date]], window: timedelta) -> Pair | str:
+    def _free(self, day: date) -> np.ndarray:
+        """Who can stand beside somebody contacted on this day: still there two weeks later, with nobody
+        knowing better, and not contacted themselves. Worked out once for each day, or a mailing to everybody
+        would take hours to compare."""
+        start = (day + timedelta(days=SETTLE)).toordinal()
+        free = (self.left > start) & (self.known > start)
+        lately = (self.called_on > (day - self.window).toordinal()) & (self.called_on <= start)
+        free[self.called[lately]] = False
+        return np.flatnonzero(free)
+
+    def pair(self, contact: Contact) -> Pair | str:
         me = self.place.get(contact.record)
         if me is None:
-            return "not_scored"
+            return "gone_from_data" if contact.record in self.lost else "not_scored"
         start = contact.at + timedelta(days=SETTLE)
-        if self.gone(contact.record, start):
+        if self.gone(me, start):
             return "already_left"
-        others: list[int] = []
-        for at in self._nearest(me):
-            who = self.who[at]
-            if self.gone(who, start) or any(
-                contact.at - window < day <= start for day in called.get(who, ())
-            ):
-                continue
-            others.append(at)
-            if len(others) == EACH:
-                break
+        if self.known[me] <= start.toordinal():
+            return "leaving"
+        if contact.at not in self.free:
+            self.free[contact.at] = self._free(contact.at)
+        others = self._nearest(me, self.free[contact.at])
         if not others:
             return "alone"
-        end = start + window
+        end = start + self.window
         return Pair(
             contact,
             float(self.chance[me]),
-            self.gone(contact.record, end),
+            self.gone(me, end),
             tuple(self.who[at] for at in others),
             tuple(float(self.chance[at]) for at in others),
-            tuple(self.gone(self.who[at], end) for at in others),
+            tuple(self.gone(at, end) for at in others),
         )
 
-    def _nearest(self, me: int):
+    def _nearest(self, me: int, free: np.ndarray) -> list[int]:
         """Outwards from one place, the closest chance first, as far as counts as similar."""
-        below, above, mine = me - 1, me + 1, self.odds[me]
-        while True:
-            down = mine - self.odds[below] if below >= 0 else math.inf
-            up = self.odds[above] - mine if above < len(self.odds) else math.inf
+        above, mine = int(np.searchsorted(free, me)), self.odds[me]
+        below = above - 1
+        others: list[int] = []
+        while len(others) < EACH:
+            down = mine - self.odds[free[below]] if below >= 0 else math.inf
+            up = self.odds[free[above]] - mine if above < len(free) else math.inf
             if min(down, up) > NEAR:
-                return
+                break
             if down < up:
-                yield below
+                others.append(int(free[below]))
                 below -= 1
             else:
-                yield above
+                others.append(int(free[above]))
                 above += 1
+        return others
 
 
-def effect(pairs: Sequence[Pair]) -> dict[str, Any]:
-    """The difference in the share that left, and where it should be 19 times in 20."""
+def effect(pairs: Sequence[Pair], answers: int = 1) -> dict[str, Any]:
+    """The difference in the share that left, and where it should be 19 times in 20. With several `answers`
+    side by side, that is how often all of them are right together."""
     n = len(pairs)
     if not n:
         nothing = ("contacted", "similar", "before", "similar_before", "difference", "low", "high")
@@ -167,7 +214,7 @@ def effect(pairs: Sequence[Pair]) -> dict[str, Any]:
     # What each similar one counts for. One with a slightly smaller chance than the contacted one counts for a
     # little more, or calling the riskiest first would look as if it made them leave
     counts = [
-        (who, gone, pair.chance / chance / len(pair.others) / n)
+        (who, gone, max(pair.chance, LEAST) / max(chance, LEAST) / len(pair.others) / n)
         for pair in pairs
         for who, chance, gone in zip(pair.others, pair.chances, pair.others_left, strict=True)
     ]
@@ -181,10 +228,12 @@ def effect(pairs: Sequence[Pair]) -> dict[str, Any]:
         parts[who] = parts.get(who, 0) + (gone - similar / whole) * share
     # One more on each side, or nobody leaving would seem to be certain
     doubt = sum(part**2 for part in parts.values()) + 1 / n**2 + sum(share**2 for _, _, share in counts) / n
+    # With a few contacts, what the similar ones count for can come to more than everybody
+    similar = min(1.0, similar)
     difference = similar - contacted
-    wide = 1.96 * math.sqrt(doubt)
+    wide = NormalDist().inv_cdf(1 - 0.025 / answers) * math.sqrt(doubt)
     low, high = max(-1.0, difference - wide), min(1.0, difference + wide)
-    if n < CONTACTS or (contacted + similar) * n < LEFT:
+    if n < CONTACTS or left + similar * n < LEFT - 1e-9:
         answer = "too_early"
     elif low > 0:
         answer = "more_staying"

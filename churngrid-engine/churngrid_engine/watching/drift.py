@@ -24,8 +24,13 @@ def drift(facts: Sequence[Fact], known: Sequence[Known], rows: pl.DataFrame) -> 
     for fact, like in zip(facts, known, strict=True):
         was, now = (np.maximum(share, LEAST) for share in (np.array(like.shares), shares(fact, like, rows)))
         change = float(((now - was) * np.log(now / was)).sum())
-        # Few records never have quite the same shares, even when nothing changed
-        apart = rows.height * float(((now - was) ** 2 / was).sum())
+        # Few records never have quite the same shares, even when nothing changed. Nor did those learned from
+        apart = (
+            rows.height
+            * like.records
+            / max(1, rows.height + like.records)
+            * float(((now - was) ** 2 / was).sum())
+        )
         if change < SHIFTING or apart < _luck(len(was) - 1, BY_LUCK / len(facts)):
             state = "steady"
         else:

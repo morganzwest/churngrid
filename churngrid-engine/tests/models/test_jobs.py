@@ -93,6 +93,14 @@ def test_a_record_that_makes_no_sense_gets_an_answer(made: tuple[Body, Body]) ->
         jobs.score_one(claims(), {"bundle": version})
 
 
+def test_one_question_cannot_bring_endless_rows(made: tuple[Body, Body]) -> None:
+    asked = one_of(*made, rows_of(LATE)[LATE["now"][0][0]])
+    table = asked["map"]["main"]
+    asked["one"]["related"] = [{"table": table, "rows": [{}] * 5_001}] * 2
+    with pytest.raises(CannotDoError, match="10,000 rows"):
+        jobs.score_one(claims(), asked)
+
+
 def test_nothing_altered_is_used(storage: Storage, made: tuple[Body, Body]) -> None:
     data, version = made
     row = rows_of(LATE)[LATE["now"][0][0]]
@@ -138,6 +146,35 @@ def test_versions_in_memory_belong_to_one_organisation(storage: Storage, made: t
     assert len(asked) == 4
     with pytest.raises(BundleRefusedError):
         kept.version("A", given.model_copy(update={"fingerprint": "0" * 64}))
+
+
+def test_a_version_opened_twice_is_counted_once(storage: Storage, made: tuple[Body, Body]) -> None:
+    """While the first try fails, a second waits and a third comes in."""
+    files = {MANIFEST: held(storage, "manifest"), MODEL: held(storage, "model")}
+    given, tries = Bundle.model_validate(made[1]), []
+
+    def get(_: Bundle) -> dict[str, bytes]:
+        tries.append(1)
+        if len(tries) == 1:
+            time.sleep(0.3)
+            raise OSError
+        time.sleep(0.5)
+        return files
+
+    kept = Kept(most=2 * sum(map(len, files.values())), get=get)
+    with ThreadPoolExecutor(2) as many:
+        first = many.submit(kept.version, "A", given)
+        time.sleep(0.1)
+        second = many.submit(kept.version, "A", given)
+        with pytest.raises(OSError):
+            first.result()
+        kept.version("A", given)
+        second.result()
+    assert len(tries) == 3
+    kept.version("B", given)
+    kept.version("A", given)
+    # Both still fit
+    assert len(tries) == 4
 
 
 def test_one_opens_a_version_while_the_others_wait(storage: Storage, made: tuple[Body, Body]) -> None:

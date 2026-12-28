@@ -1,6 +1,7 @@
 """Everybody's scores and one record's (FR-80 to FR-85, FR-141, FR-142)."""
 
 import dataclasses
+import math
 
 import numpy as np
 import polars as pl
@@ -14,6 +15,7 @@ from churngrid_engine.facts import AS_OF, OUTCOME, RECORD, Facts, History
 from churngrid_engine.models.bundles import Version
 from churngrid_engine.models.methods import METHODS
 from churngrid_engine.models.scoring import in_order, one, results
+from churngrid_engine.models.shapes import not_above
 from churngrid_engine.models.training import Trained, train
 
 from .made_up import DATASET, FACTS, TODAY, quiet
@@ -162,9 +164,20 @@ def test_a_move_that_makes_no_sense_is_refused(
         one(version_of(trained["boosted_trees"]), first(past), [MoveItem(fact=fact, value=value)])
 
 
+def test_the_highest_is_nobodys_own_number() -> None:
+    given = [37, 90_000, 0.004, -37, 0, 1.7e308, 5e-324]
+    assert [not_above(value) for value in given[:5]] == pytest.approx([40, 100_000, 0.005, -30, 0])
+    assert all(value <= not_above(value) < math.inf for value in given)
+    # A tenth is not quite a tenth to a computer
+    tenths = [digit * 10.0**size for digit in range(1, 10) for size in range(-6, 7)]
+    assert all(not_above(value) > value for value in tenths)
+
+
 def test_warns_about_what_it_never_saw(past: History, trained: dict[str, Trained]) -> None:
     version = version_of(trained["boosted_trees"])
-    highest = past.rows["tickets"].max()
+    # What a version keeps is the next round number up
+    highest = not_above(past.rows["tickets"].max())
+    assert highest > past.rows["tickets"].max()
 
     def warned(**changed: object) -> list[str]:
         return [warning["field"] for warning in one(version, first(past, **changed), [])["warnings"]]

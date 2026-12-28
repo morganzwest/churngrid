@@ -82,6 +82,8 @@ def send_table(table: pl.DataFrame, given) -> dict[str, str | int]:
 
 
 _kept = Kept()
+# In one question, over all tables. Many more would keep everybody else waiting (T-20)
+MOST_ROWS = 10_000
 
 
 def score_one(claims: JobClaims, body: dict[str, Any]) -> dict[str, Any]:
@@ -90,6 +92,8 @@ def score_one(claims: JobClaims, body: dict[str, Any]) -> dict[str, Any]:
         asked = ScoreRequest.model_validate_json(json.dumps(body))
     except ValidationError as error:
         raise CannotDoError("The question does not have the right parts.") from error
+    if sum(len(related.rows) for related in asked.one.related) > MOST_ROWS:
+        raise CannotDoError(f"One record can bring at most {MOST_ROWS:,} rows of other tables.")
     try:
         version = _kept.version(claims.org, asked.bundle)
     except (BundleRefusedError, DamagedFileError) as error:

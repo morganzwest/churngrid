@@ -3,6 +3,7 @@
 import base64
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -19,6 +20,8 @@ from churngrid_contract.models import (
     PastResult,
     PastRun,
     Prepared,
+    Recipe,
+    TableCopies,
 )
 from churngrid_service.errors import CannotDoError
 from churngrid_service.files import fetch_sealed
@@ -27,11 +30,14 @@ from churngrid_service.sealed import Sealed
 from churngrid_engine.facts import RECORD
 from churngrid_engine.models.jobs import opened
 from churngrid_engine.models.scoring import fitting
-from churngrid_engine.prepare import facts_today, records_today
+from churngrid_engine.prepare import Asked, facts_today, gather, records_today
+from churngrid_engine.prepare.steps import CLEANING
+from churngrid_engine.prepare.tables import called
+from churngrid_engine.prepare.windows import day_of, record_of
 
 from .drift import drift
-from .forecast import forecast
-from .impact import Contact, Run, compare, effect
+from .forecast import Month, forecast
+from .impact import CONTACTS, Contact, Run, compare, effect
 from .past import came_true, over
 
 # The results of one run
@@ -88,8 +94,11 @@ def _forecast(asked: ForecastRequest) -> dict[str, Any]:
             missing = "records"
     if missing:
         return _said(ForecastResult, {"missing": missing, **nothing})
-    months = [(month.expected, month.left) for month in asked.dates]
-    return _said(ForecastResult, {"missing": None, **forecast(scores, windows, months)})
+    tested = {
+        window.days: [Month(month.as_of, month.expected, month.left) for month in window.dates]
+        for window in asked.windows
+    }
+    return _said(ForecastResult, {"missing": None, **forecast(scores, windows, tested)})
 
 
 def _impact(asked: ImpactRequest, report: Report) -> dict[str, Any]:
@@ -101,15 +110,19 @@ def _impact(asked: ImpactRequest, report: Report) -> dict[str, Any]:
         if one.horizon == asked.prepared.horizon
     ]
     report(20)
-    pairs, not_used = compare(contacts, runs, records, asked.prepared.horizon, until)
+    records = records.join(_known(asked.prepared), on=RECORD, how="left")
+    since = min(copy.taken for copy in _main(asked.prepared).copies)
+    pairs, not_used = compare(contacts, runs, records, asked.prepared.horizon, since, until)
     kinds: dict[str, list[Any]] = {}
     for pair in pairs:
         kinds.setdefault(pair.contact.kind, []).append(pair)
     fees = records.filter(pl.col(RECORD).is_in({pair.contact.record for pair in pairs}), pl.col("money") > 0)
+    # With many kinds, luck alone would soon give one of them an answer
+    answers = max(1, sum(len(of) >= CONTACTS for of in kinds.values()))
     most = sorted(kinds, key=lambda kind: (-len(kinds[kind]), kind))[:100]
     said = {
         "all": effect(pairs),
-        "kinds": [{"kind": kind, **effect(kinds[kind])} for kind in most],
+        "kinds": [{"kind": kind, **effect(kinds[kind], answers)} for kind in most],
         "money": fees["money"].mean(),
         "not_used": not_used,
         "compared": [
@@ -130,8 +143,27 @@ def _followed(prepared: Prepared) -> tuple[pl.DataFrame, date]:
     """Everybody, and the day the data goes up to. Nothing is known about any day after the newest copy."""
     if prepared.map.outcome.kind != "date":
         raise CannotDoError("This needs the day of each outcome. This question is answered with yes or no.")
-    main = next(table for table in prepared.tables if table.table == prepared.map.main)
-    return records_today(prepared), min(prepared.today, max(copy.taken for copy in main.copies))
+    newest = max(copy.taken for copy in _main(prepared).copies)
+    return records_today(prepared), min(prepared.today, newest)
+
+
+def _main(prepared: Prepared) -> TableCopies:
+    return next(table for table in prepared.tables if table.table == prepared.map.main)
+
+
+def _known(prepared: Prepared) -> pl.DataFrame:
+    """From when on people may have known that somebody was leaving: the day after the last copy that did not
+    say so. The first copy that does can be a month late, and all that time nobody would have called them."""
+    recipe = Recipe(steps=[step for step in prepared.recipe.steps if step.kind in CLEANING])
+    main = gather(replace(Asked.of(prepared), recipe=recipe)).main
+    said = main.rows[called("day", prepared.map.outcome.column)].is_not_null().to_numpy()
+    rows = pl.DataFrame({"number": record_of(main.keys[said]), "copy": day_of(main.keys[said])})
+    first = rows.group_by("number").agg(pl.col("copy").min().cast(pl.Int32).cast(pl.Date))
+    copies = pl.DataFrame({"copy": sorted({copy.taken for copy in _main(prepared).copies})}).with_columns(
+        (pl.col("copy").shift(1) + pl.duration(days=1)).fill_null(pl.col("copy")).alias("known")
+    )
+    first = first.join(copies, on="copy")
+    return first.select(main.records.gather(first["number"]).alias(RECORD), "known")
 
 
 def _results(run: PastRun, columns: list[str] | None = None) -> pl.DataFrame:

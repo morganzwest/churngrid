@@ -53,8 +53,9 @@ class Kept:
                     sum(map(len, files.values())),
                 )
                 with self._lock:
+                    # When the first try fails, two who waited can both open it
+                    self._size += size - self._held.get(key, (None, 0))[1]
                     self._held[key] = (version, size)
-                    self._size += size
                     while self._size > self._most and len(self._held) > 1:
                         self._size -= self._held.popitem(last=False)[1][1]
             finally:

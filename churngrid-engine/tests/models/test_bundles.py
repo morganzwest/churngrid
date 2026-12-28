@@ -192,7 +192,7 @@ def test_a_manifest_that_does_not_fit_is_refused(trained: dict[str, Trained], me
         opened(altered(trained[method], change, MANIFEST))
 
 
-@pytest.mark.parametrize("own", [98765.43, 487.0])
+@pytest.mark.parametrize("own", [98765.43, 487.0, 90000.0])
 def test_holds_no_row_and_no_rare_name(own: float) -> None:
     """T-19. Two records have a sector and a fee of their own, and only they have a number of tickets."""
     made = one_window(history(300))

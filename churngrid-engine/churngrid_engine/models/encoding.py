@@ -90,11 +90,20 @@ def rough(values: np.ndarray, like: Spread) -> np.ndarray:
 
 def encode(columns: Sequence[Encoded], facts: Sequence[Fact], rows: pl.DataFrame) -> np.ndarray:
     """One column for each `Encoded`. Unknown is NaN, which is not the same as any other value (FR-54)."""
-    made = np.empty((rows.height, len(columns)), dtype=np.float32)
+    made = np.full((rows.height, len(columns)), math.nan, dtype=np.float32)
+    named: dict[int, dict[str | None, int]] = {}
     for at, column in enumerate(columns):
-        values = rows[facts[column.fact].key]
         if column.spread is None:
-            values = values == column.is_value
-        numbers = values.cast(pl.Float64).fill_null(math.nan).to_numpy()
-        made[:, at] = numbers if column.spread is None else rough(numbers, column.spread)
+            named.setdefault(column.fact, {})[column.is_value] = at
+        else:
+            numbers = rows[facts[column.fact].key].cast(pl.Float64).to_numpy()
+            made[:, at] = rough(numbers, column.spread)
+    # Each category is read once, not once for each of its values, or a single score takes too long (NFR-1)
+    for fact, places in named.items():
+        values = rows[facts[fact].key].to_list()
+        known = [row for row, value in enumerate(values) if value is not None]
+        made[np.ix_(known, list(places.values()))] = 0
+        ones = [(row, places[value]) for row, value in enumerate(values) if value in places]
+        if ones:
+            made[tuple(zip(*ones, strict=True))] = 1
     return made

@@ -54,7 +54,16 @@ def results(version: Version, facts: Facts, records: pl.DataFrame) -> tuple[pl.D
     rows = fitting(version, facts)
     main, windows = scored(version, rows)
     table = rows.select(RECORD).join(
-        records.select(RECORD, "name", "owner", "money", "term"), on=RECORD, how="left", maintain_order="left"
+        records.select(
+            RECORD,
+            "name",
+            "owner",
+            "money",
+            "term",
+        ),
+        on=RECORD,
+        how="left",
+        maintain_order="left",
     )
     keys = [fact.key for fact in version.manifest.facts]
     return table.with_columns(
@@ -130,7 +139,7 @@ def _unusual(version: Version, values: Sequence[Any]) -> list[dict[str, str]]:
             said = "is hardly ever known in training, or always the same, so it changes nothing here."
             found.append({"field": fact.key, "message": f"{fact.label} {said}"})
         elif value > FAR_ABOVE * max(known.highest, 0):
-            said = f"far above anything in training (highest about {_short(known.highest)})"
+            said = f"far above anything in training (nothing was above {_short(known.highest)})"
             found.append({"field": fact.key, "message": f"{fact.label} is {said}, so take care."})
     return found
 

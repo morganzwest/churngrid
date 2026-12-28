@@ -50,13 +50,43 @@ def test_a_planted_change_is_noticed_and_an_ordinary_month_is_not() -> None:
     assert after(sector=pl.lit("Shipping")) == others | {"sector": "changed"}
 
 
+def test_a_table_younger_than_the_history_is_no_change() -> None:
+    """Its facts are blank for everybody before it began, and never again."""
+    past = history(500)
+    late = pl.when(pl.col(AS_OF) >= past.rows[AS_OF].unique().sort()[-8]).then("late")
+    rows = past.rows.with_columns(late=late)
+    last = rows.filter(pl.col(AS_OF) == rows[AS_OF].max())
+    seen = known(past.facts, rows)
+    assert {each["state"] for each in drift(FACTS, seen, last)} == {"steady"}
+    gone = drift(FACTS, seen, last.with_columns(late=pl.lit(None, pl.Float64)))
+    assert (gone[0]["fact"], gone[0]["state"]) == ("late", "changed")
+
+
+def test_a_few_other_clients_are_no_change() -> None:
+    """What never changes for a client was learned from few of them, however many months there were."""
+    r, alarms = np.random.default_rng(1), 0
+    facts = [fact(f"n{i}", f"N {i}") for i in range(20)]
+    for _ in range(60):
+
+        def clients(name: str) -> pl.DataFrame:
+            ids = {RECORD: [f"{name}-{i}" for i in range(100)]}
+            return pl.DataFrame(ids | {each.key: r.normal(size=100) for each in facts})
+
+        months = pl.DataFrame({AS_OF: [date(2025, month, 1) for month in range(1, 13)]})
+        seen = known(facts, clients("old").join(months, how="cross"))
+        alarms += any(each["state"] != "steady" for each in drift(facts, seen, clients("new")))
+    assert alarms <= 6
+
+
 def test_few_records_do_not_look_like_a_change() -> None:
     r = np.random.default_rng(1)
     facts = [fact(f"n{i}", f"N {i}") for i in range(20)]
 
     def rows(many: int) -> pl.DataFrame:
         ids = [f"C-{i}" for i in range(many)]
-        return pl.DataFrame({RECORD: ids} | {each.key: r.normal(size=many) for each in facts})
+        return pl.DataFrame(
+            {RECORD: ids, AS_OF: [RUN] * many} | {each.key: r.normal(size=many) for each in facts}
+        )
 
     seen = known(facts, rows(5000))
     alarms = [any(each["state"] != "steady" for each in drift(facts, seen, rows(40))) for _ in range(100)]

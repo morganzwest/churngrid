@@ -1,5 +1,6 @@
 """Did it work? (FR-145, FR-146)"""
 
+import time
 from datetime import date, timedelta
 
 import numpy as np
@@ -27,15 +28,22 @@ def tried(
     contacts: list[Contact],
     chances: dict[str, float],
     left: dict[str, date] | None = None,
+    since: date = DAY,
     until: date = UNTIL,
+    known: dict[str, date] | None = None,
 ):
+    """Everybody's leaving is `known` on the day itself, unless it says otherwise."""
     left = left or {}
     people = pl.DataFrame(
-        {RECORD: list(chances), HAPPENED: [left.get(who) for who in chances]},
-        schema_overrides={HAPPENED: pl.Date},
+        {
+            RECORD: list(chances),
+            HAPPENED: [left.get(who) for who in chances],
+            "known": [(left | (known or {})).get(who) for who in chances],
+        },
+        schema_overrides={HAPPENED: pl.Date, "known": pl.Date},
     )
     scores = pl.DataFrame({RECORD: list(chances), "probability": list(chances.values())})
-    return compare(contacts, [Run(DAY, lambda: scores)], people, HORIZON, until)
+    return compare(contacts, [Run(DAY, lambda: scores)], people, HORIZON, since, until)
 
 
 CLOSE = {"me": 0.30, "a": 0.31, "b": 0.28, "c": 0.33, "d": 0.36, "far": 0.60}
@@ -69,6 +77,8 @@ def test_contacts_that_cannot_be_used() -> None:
     _, not_used = tried([call("me"), call("me", 9 + HORIZON), call("me", 10 + HORIZON)], CLOSE)
     # The last one is far enough from the first, but no run is recent enough
     assert (not_used["repeated"], not_used["not_scored"]) == (1, 1)
+    assert tried([call("me")], CLOSE, since=on(24))[1]["no_copy"] == 0
+    assert tried([call("me")], CLOSE, since=on(25))[1]["no_copy"] == 1
     assert tried([call("me", 45)], CLOSE)[1]["not_scored"] == 0
     assert tried([call("me", 46)], CLOSE)[1]["not_scored"] == 1
     assert tried([call("me", -1)], CLOSE)[1]["not_scored"] == 1
@@ -78,9 +88,27 @@ def test_contacts_that_cannot_be_used() -> None:
 
 def test_what_is_gone_from_the_data_is_not_compared() -> None:
     scores = pl.DataFrame({RECORD: ["me", "a", "b"], "probability": [0.3, 0.3, 0.3]})
-    people = pl.DataFrame({RECORD: ["me", "b"], HAPPENED: [None, None]}, schema_overrides={HAPPENED: pl.Date})
-    (pair,), _ = compare([call("me")], [Run(DAY, lambda: scores)], people, HORIZON, UNTIL)
-    assert pair.others == ("b",)
+    nobody = {HAPPENED: pl.lit(None, pl.Date), "known": pl.lit(None, pl.Date)}
+    people = pl.DataFrame({RECORD: ["me", "b"]}).with_columns(**nobody)
+    contacts = [call("me"), call("a", 40)]
+    (pair,), not_used = compare(contacts, [Run(DAY, lambda: scores)], people, HORIZON, DAY, UNTIL)
+    assert pair.others == ("b",) and not_used["gone_from_data"] == 1
+
+
+def test_whoever_had_given_notice_is_on_neither_side() -> None:
+    going = dict.fromkeys(["a", "b", "far"], on(60))
+    # On the day both sides are followed from, or a day later
+    notice = {"a": on(24), "b": on(25), "far": on(24)}
+    (pair,), not_used = tried([call("me"), call("far")], CLOSE, going, known=notice)
+    assert pair.others == ("b", "c", "d") and not_used["leaving"] == 1
+
+
+def test_a_mailing_to_nearly_everybody_is_compared_in_seconds() -> None:
+    chances = {f"r{i:05}": 0.2 for i in range(20_000)}
+    started = time.perf_counter()
+    found, not_used = tried([call(who) for who in list(chances)[:-3]], chances)
+    assert len(found) == 19_997 and set(found[0].others) == set(list(chances)[-3:])
+    assert not any(not_used.values()) and time.perf_counter() - started < 20
 
 
 def pairs(many: int, left: int, similar_left: int, chance: float = 0.2) -> list[Pair]:
@@ -98,11 +126,27 @@ def test_the_four_answers() -> None:
     assert effect(pairs(100, 12, 14))["answer"] == "no_clear_difference"
 
 
+def test_ten_who_left_are_enough_however_they_add_up() -> None:
+    assert effect(pairs(49, 0, 10))["answer"] != "too_early"
+    assert effect(pairs(31, 1, 9))["answer"] != "too_early"
+    assert effect(pairs(31, 1, 8))["answer"] == "too_early"
+
+
+def test_a_share_is_never_more_than_everybody() -> None:
+    got = effect(pairs(1, 0, 1, chance=0.3))
+    assert (got["similar"], got["difference"], got["high"]) == (1, 1, 1)
+
+
+def test_a_similar_one_who_was_certain_to_stay() -> None:
+    never = [Pair(call(f"me{i}"), 0.0, False, (f"a{i}",), (0.0,), (False,)) for i in range(40)]
+    assert effect(never)["similar"] == 0
+
+
 def test_the_numbers() -> None:
     got = effect(pairs(100, 10, 20))
     assert (got["contacts"], got["left"]) == (100, 10)
     assert (got["contacted"], got["similar"], got["difference"]) == pytest.approx((0.1, 0.2, 0.1))
-    wide = 1.96 * np.sqrt((0.1 * 0.9 + 0.2 * 0.8) / 100 + 2 / 100**2)
+    wide = 1.959964 * np.sqrt((0.1 * 0.9 + 0.2 * 0.8) / 100 + 2 / 100**2)
     assert (got["low"], got["high"]) == pytest.approx((0.1 - wide, 0.1 + wide))
     # The similar ones had a slightly smaller chance to begin with
     assert effect(pairs(100, 10, 20, chance=0.24))["similar"] == pytest.approx(0.24)
@@ -121,7 +165,9 @@ def answers(seeds: range, **about) -> list[dict]:
     found = []
     for seed in seeds:
         made = company(seed, **about)
-        found.append(effect(compare(made.contacts, made.runs, made.records, HORIZON, made.until)[0]))
+        found.append(
+            effect(compare(made.contacts, made.runs, made.records, HORIZON, made.since, made.until)[0])
+        )
     return found
 
 
@@ -133,6 +179,22 @@ def test_nothing_is_found_where_nothing_is(whim: float) -> None:
     assert sum(each["answer"] == "more_leaving" for each in found) <= 0.08 * len(found)
     assert sum(each["low"] <= 0 <= each["high"] for each in found) >= 0.92 * len(found)
     assert abs(np.mean([each["difference"] for each in found])) < 0.01
+
+
+@pytest.mark.parametrize(("copied", "since"), [(1, 0), (30, 0), (7, 180)])
+def test_notice_given_early_does_not_look_like_help(copied: int, since: int) -> None:
+    """Nobody calls a client who has already given notice, and every one of those leaves. With a copy a month,
+    the data says so later than people knew, and when the first copies are gone it cannot say."""
+    found = answers(range(40), clients=800, calls=30, notice=0.6, copied=copied, since=since)
+    assert sum(each["answer"] == "more_staying" for each in found) <= 0.1 * len(found)
+
+
+def test_many_kinds_give_an_answer_by_luck_no_more_often_than_one() -> None:
+    one, of_five = effect(pairs(100, 10, 23)), effect(pairs(100, 10, 23), answers=5)
+    assert (one["answer"], of_five["answer"]) == ("more_staying", "no_clear_difference")
+    assert (one["high"] - one["low"]) * 2.576 / 1.96 == pytest.approx(
+        of_five["high"] - of_five["low"], abs=1e-4
+    )
 
 
 def test_a_strong_effect_is_found_in_most() -> None:

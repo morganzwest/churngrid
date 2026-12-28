@@ -86,6 +86,8 @@ def train(history: History, methods: Sequence[Method], seed: int, dataset: str, 
     push = np.abs(windows[horizon].explain(sample).points).mean(axis=0)
     seen = known(facts, rows)
     rule = simple_rule(facts, parts.train, parts.test, chance)
+    if rule and result["quality"] in ("too_few", "guessing"):
+        rule["as_good"] = True
     yes_records = rows.filter(pl.col(OUTCOME))[RECORD].n_unique()
     windows = dict(sorted(windows.items()))
     manifest = Manifest(

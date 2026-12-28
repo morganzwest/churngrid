@@ -111,6 +111,8 @@ def test_random_outcomes_are_no_better_than_guessing(seed: int) -> None:
     made = one_window(history(150 + 150 * (seed % 3), 0.02, 200 + seed, strength=0))
     made = train(made, list(METHODS), 1, DATASET, quiet)
     assert {each["quality"] for each in made.shown["methods"]} <= {"guessing", "too_few"}
+    # And never better than sorting by one column
+    assert made.shown["rule"]["as_good"]
 
 
 def test_chances_mean_what_they_say() -> None:

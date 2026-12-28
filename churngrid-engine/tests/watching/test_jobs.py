@@ -14,7 +14,7 @@ from models.stored import version_of
 
 from churngrid_engine.facts import HAPPENED, RECORD
 from churngrid_engine.prepare import records_today
-from churngrid_engine.watching.jobs import run
+from churngrid_engine.watching.jobs import _known, run
 
 TODAY = date.fromisoformat(STAFFED["today"])
 
@@ -79,13 +79,14 @@ def test_past_runs(storage: Storage) -> None:
 
 def test_a_forecast_and_what_may_be_missing(storage: Storage) -> None:
     rows = everybody()
-    months = [{"as_of": "2026-01-01", "rows": 40, "expected": 5.0, "left": 6}]
+    dates = [{"as_of": "2026-01-01", "rows": 40, "expected": 5.0, "left": 6}]
+    windows = [{"days": 30, "dates": dates}, {"days": 90, "dates": dates}]
 
     def forecast(rows: pl.DataFrame, **changed: Any) -> Any:
         data_map = {**STAFFED["map"], **changed}
         return ask(
             ForecastResult,
-            {"do": "forecast", "map": data_map, "run": past_run(storage, "run", 0, rows), "dates": months},
+            {"do": "forecast", "map": data_map, "run": past_run(storage, "run", 0, rows), "windows": windows},
         )
 
     got = forecast(rows)
@@ -97,8 +98,19 @@ def test_a_forecast_and_what_may_be_missing(storage: Storage) -> None:
     assert forecast(rows.with_columns(money=pl.lit(None, pl.Float64))).missing == "records"
 
 
+def copied_before(storage: Storage, days: int, but: str = "") -> dict[str, Any]:
+    """The company with an older copy, in which nobody `but` one had a day of leaving."""
+    prepared, now = storage.prepared(STAFFED), frame(STAFFED["tables"][0])
+    column = STAFFED["map"]["outcome"]["column"]
+    kept = pl.when(pl.col(STAFFED["map"]["id"]) == but).then(column).alias(column)
+    parts = storage.copy(f"older{days}", now.with_columns(kept), STAFFED["map"]["id"])
+    main = next(each for each in prepared["tables"] if each["table"] == STAFFED["map"]["main"])
+    main["copies"].insert(0, {"taken": str(TODAY - timedelta(days=days)), "parts": parts})
+    return prepared
+
+
 def test_whether_contact_helped(storage: Storage) -> None:
-    rows, prepared = everybody(), storage.prepared(STAFFED)
+    rows, prepared = everybody(), copied_before(storage, 300)
     ids = rows[RECORD].to_list()
     contacts = [
         {"id": f"a{i}", "record_id": record, "at": TODAY - timedelta(days=days), "kind": kind}
@@ -112,9 +124,44 @@ def test_whether_contact_helped(storage: Storage) -> None:
     assert got.all.answer == "too_early"
     used = got.not_used
     assert (used.early, used.not_scored) == (1, 1)
-    assert got.all.contacts + used.already_left == 2 and got.all.contacts == len(got.compared) > 0
+    assert (
+        got.all.contacts + used.already_left + used.leaving == 2 and got.all.contacts == len(got.compared) > 0
+    )
     assert sum(kind.contacts for kind in got.kinds) == got.all.contacts
     assert got.money > 0
+    # With today's copy alone, nobody can say who was known to be leaving
+    alone = {"do": "impact", "prepared": storage.prepared(STAFFED), "runs": runs, "contacts": contacts}
+    got = ask(ImpactResult, alone)
+    assert got.all.answer == "too_early" and (got.all.contacts, got.not_used.no_copy) == (0, 3)
+
+
+def test_each_of_two_kinds_has_a_wider_range(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
+    rows, prepared = everybody(), copied_before(storage, 300)
+    contacts = [
+        {"id": record, "record_id": record, "at": TODAY - timedelta(days=190), "kind": kind}
+        for record, kind in zip(rows[RECORD][:36], ["A", "B"] * 18, strict=True)
+    ]
+    body = {"do": "impact", "prepared": prepared, "contacts": contacts}
+    body["runs"] = [past_run(storage, "a", 200, rows)]
+
+    def wide(enough: int) -> list[float]:
+        monkeypatch.setattr("churngrid_engine.watching.jobs.CONTACTS", enough)
+        kinds = sorted(ask(ImpactResult, body).kinds, key=lambda each: each.kind)
+        return [each.high - each.low for each in kinds]
+
+    # When both have enough contacts for an answer, and when neither has
+    both, neither = wide(1), wide(1000)
+    assert len(both) == 2 and all(a > b * 1.05 for a, b in zip(both, neither, strict=True))
+
+
+def test_since_when_somebody_is_known_to_leave(storage: Storage) -> None:
+    now, column = frame(STAFFED["tables"][0]), STAFFED["map"]["outcome"]["column"]
+    some = now.filter(pl.col(column).is_not_null())[STAFFED["map"]["id"]][0]
+    prepared = copied_before(storage, 50, but=some)
+    found = dict(_known(Prepared.model_validate_json(json.dumps(prepared))).iter_rows())
+    assert found.pop(some) == TODAY - timedelta(days=50)
+    # The others at any time after that copy
+    assert len(found) > 5 and set(found.values()) == {TODAY - timedelta(days=49)}
 
 
 def test_what_cannot_be_asked(storage: Storage) -> None:

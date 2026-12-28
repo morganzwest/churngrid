@@ -1,6 +1,6 @@
 """Revenue to expect (FR-143, FR-144)."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 import numpy as np
 import polars as pl
@@ -11,7 +11,7 @@ from churngrid_engine.facts import HAPPENED, RECORD
 from churngrid_engine.models.bundles import Version
 from churngrid_engine.models.scoring import results
 from churngrid_engine.models.training import train
-from churngrid_engine.watching.forecast import forecast, gone_by, missed_by
+from churngrid_engine.watching.forecast import Month, forecast, gone_by, missed_by
 
 from .future import TODAY, cut_off
 
@@ -38,7 +38,7 @@ def test_the_sums() -> None:
     rows = scores(
         [100, 300, None, 0], ["A", "B", "B", None], within_30=[0.5, 0.1, 0.9, 0.9], within_90=[0.5, 0.2, 1, 1]
     )
-    got = forecast(rows, [30, 90], [])
+    got = forecast(rows, [30, 90], {})
     assert (got["total"], got["records"], got["no_money"], got["miss"]) == (400, 2, 2, 0.1)
     assert [month["month"] for month in got["months"]] == [0, 1, 2, 3]
     now, first, *_, last = got["months"]
@@ -52,34 +52,72 @@ def test_the_sums() -> None:
         ("C0", pytest.approx(50)),
     ]
     assert [(each["owner"], each["records"]) for each in got["owners"]] == [("B", 1), ("A", 1)]
-    assert forecast(rows.with_columns(owner=pl.lit(None, pl.String)), [30, 90], [])["owners"] == []
+    assert forecast(rows.with_columns(owner=pl.lit(None, pl.String)), [30, 90], {})["owners"] == []
+
+
+def months(*pairs: tuple[float, int]) -> list[Month]:
+    return [Month(date(2026, 1, 1) + timedelta(days=30 * at), e, left) for at, (e, left) in enumerate(pairs)]
 
 
 def test_past_misses_beyond_luck() -> None:
-    assert missed_by([]) == missed_by([(2.0, 9)]) == 0.1
+    least = (0.1, pytest.approx(0.128))
+    assert missed_by([], 30) == missed_by(months((2.0, 9)), 30) == least
     # As far out as luck alone would be
-    assert missed_by([(100.0, 110), (100.0, 90)]) == 0.1
-    assert missed_by([(100.0, 150), (100.0, 50)]) == pytest.approx(0.49, abs=0.01)
+    assert missed_by(months((100.0, 110), (100.0, 90)), 30) == least
+    out = [(100.0, 150), (100.0, 50)]
+    # Two months of their own, and one window seen from two days
+    assert missed_by(months(*out), 30) == pytest.approx((0.49, 0.49 * 1.886), abs=0.01)
+    assert missed_by(months(*out), 180)[1] > 0.49 * 2.5
+    # Two months far apart are still only two
+    far = months(out[0], (0, 0), (0, 0), (0, 0), out[1])
+    assert missed_by(far, 30) == missed_by(months(*out), 30)
 
 
-@pytest.mark.parametrize("off", [0.0, 0.1, 0.3])
-def test_the_range_holds_the_truth_eight_times_in_ten(off: float) -> None:
-    """Each month a version is out by a share that nobody knows, before and after today."""
-    r = np.random.default_rng(1)
-    held = []
-    for _ in range(400):
-        money = np.exp(r.normal(6, 0.7, 500))
-        within = np.clip(np.exp(r.normal(-2.4, 0.6, 500)), 0, 0.6)
-        months = [(40.0, int(r.poisson(40 * max(0, 1 + off * r.normal())))) for _ in range(6)]
-        got = forecast(
-            scores(list(money), [None] * 500, within_30=list(within), within_90=list(within)),
-            [30, 90],
-            months,
-        )
-        left = r.random(500) < within * max(0, 1 + off * r.normal())
-        held.append(got["months"][1]["low"] <= money[~left].sum() <= got["months"][1]["high"])
-    # Six months say how far out it usually is only roughly
-    assert 0.72 < np.mean(held) < 0.93
+def test_an_early_month_has_the_miss_of_a_short_window() -> None:
+    rows = scores([100.0] * 2000, [None] * 2000, within_30=[0.1] * 2000, within_90=[0.3] * 2000)
+    calm, wild = months(*[(200.0, 200)] * 4), months(*[(200.0, 300), (200.0, 100)] * 2)
+    now, first, second, _ = forecast(rows, [30, 90], {30: wild, 90: calm})["months"]
+    assert first["expected"] - first["low"] > 2 * (second["expected"] - second["low"]) > 0
+    assert now["low"] == now["high"]
+
+
+@pytest.mark.parametrize(("swing", "lasts"), [(0.0, 0.0), (0.2, 0.0), (0.4, 0.0), (0.4, 0.8)])
+def test_the_range_holds_the_truth_eight_times_in_ten(swing: float, lasts: float) -> None:
+    """The risk of everybody swings from month to month, and nobody knows how. A bad month may last."""
+    held = [stayed_inside(np.random.default_rng(seed), swing, lasts) for seed in range(250)]
+    assert 0.75 < np.mean(held) < 0.95
+    # For each of the six months, and not only taken together
+    assert np.mean(held, axis=0).min() > 0.71
+
+
+def stayed_inside(r: np.random.Generator, swing: float, lasts: float) -> list[bool]:
+    """24 months of a made-up company, what a version that knows the risk of each client apart from the
+    swings would have expected in the last tests, and whether the next six months fell inside the range."""
+    clients, past = 400, 24
+    mood = [r.normal() * swing]
+    for _ in range(past + 5):
+        mood.append(lasts * mood[-1] + r.normal() * swing * np.sqrt(1 - lasts**2))
+    risk = np.clip(np.exp(np.log(0.022) + r.normal(0, 0.8, clients)), 0, 0.5)
+    left = r.random((clients, past + 6)) < np.clip(risk[:, None] * np.exp(mood), 0, 0.9)
+
+    def expected(seen: int, months: int) -> np.ndarray:
+        """From the usual pace in the months seen so far."""
+        pace = left[:, :seen].sum() / (risk.sum() * seen)
+        return 1 - (1 - np.clip(risk * pace, 0, 0.9)) ** months
+
+    tested, now = {}, {}
+    for months in (1, 2, 3, 6):
+        dates = range(past - months + 1)[-6:]
+        said = float(expected(dates[0], months).sum())
+        tested[30 * months] = [
+            Month(TODAY - timedelta(days=30 * (past - at)), said, int(left[:, at : at + months].any(1).sum()))
+            for at in dates
+        ]
+        now[f"within_{30 * months}"] = list(expected(past, months))
+    money = np.exp(r.normal(6, 0.7, clients))
+    got = forecast(scores(list(money), [None] * clients, **now), list(tested), tested)["months"][1:]
+    real = [money[~left[:, past : past + ahead].any(1)].sum() for ahead in range(1, 7)]
+    return [month["low"] <= stayed <= month["high"] for month, stayed in zip(got, real, strict=True)]
 
 
 def test_the_whole_way_from_history_to_the_range() -> None:
@@ -92,9 +130,13 @@ def test_the_whole_way_from_history_to_the_range() -> None:
             RECORD, name=RECORD, owner=pl.lit(None, pl.String), money="fee", term=pl.lit(None, pl.Float64)
         )
         table, _ = results(Version(made.manifest, made.windows), today, people)
-        tested = max(made.shown["windows"], key=lambda window: window["days"] * window["learned"])
-        months = [(month["expected"], month["left"]) for month in tested["dates"]]
-        for month in forecast(table, list(made.windows), months)["months"][1:]:
+        tested = {
+            window["days"]: [
+                Month(date.fromisoformat(str(m["as_of"])), m["expected"], m["left"]) for m in window["dates"]
+            ]
+            for window in made.shown["windows"]
+        }
+        for month in forecast(table, list(made.windows), tested)["months"][1:]:
             day = TODAY + timedelta(days=30 * month["month"])
             stayed = after.filter(pl.col(HAPPENED).is_null() | (pl.col(HAPPENED) > day))
             real = people.join(stayed, on=RECORD, how="semi")["money"].sum()
