@@ -90,4 +90,7 @@ it('an axis starts at zero, reaches the largest value and has few steps', () => 
       return ticks[0] === 0 && (ticks.at(-1) ?? 0) >= max * (1 - 1e-9) && ticks.length >= 2 && ticks.length <= 6;
     }),
   );
+  // From just under the lowest value, for a change that zero would hide
+  expect(nice(421_000, 354_000)).toEqual([340_000, 360_000, 380_000, 400_000, 420_000, 440_000]);
+  expect(nice(500, 500)).toHaveLength(2);
 });

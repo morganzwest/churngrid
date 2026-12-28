@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { renewal } from '../src/scores.ts';
+import { renewal } from '../src/renewals.ts';
 import { bandOf, cut, reasonsIn, shortReasons, valueAtRisk } from '../src/words.ts';
 
 it('works out what could be lost', () => {

@@ -1,0 +1,19 @@
+{
+  "name": "@churngrid/actions",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@churngrid/contract": "workspace:*",
+    "@churngrid/db": "workspace:*",
+    "@churngrid/ledger": "workspace:*",
+    "@churngrid/recipes": "workspace:*",
+    "@churngrid/settings": "workspace:*"
+  },
+  "devDependencies": {
+    "@churngrid/testing": "workspace:*"
+  }
+}

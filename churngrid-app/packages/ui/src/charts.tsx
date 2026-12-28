@@ -6,6 +6,7 @@ import { nice } from './scale.ts';
 function Frame(props: {
   label: string;
   legend?: readonly { name: string; colour: string }[];
+  note?: ReactNode;
   columns: readonly string[];
   rows: readonly (readonly string[])[];
   draw: (width: number, point: (tip: ReactNode, x: number, y: number) => void, leave: () => void) => ReactNode;
@@ -44,6 +45,7 @@ function Frame(props: {
       <div ref={box} className="chart" role="img" aria-label={props.label}>
         {width > 0 && props.draw(width, point, leave)}
       </div>
+      {props.note && <p className="hint">{props.note}</p>}
       {tip && (
         <div ref={tipBox} className="tip" popover="manual">
           {tip.content}
@@ -121,16 +123,26 @@ export function LineChart(props: {
   range?: { name: string; low: readonly number[]; high: readonly number[] };
   write: (value: number) => string;
   height?: number;
+  /**
+   * Begins the scale just under the lowest value, for changes that nobody would see otherwise. It says so under the chart.
+   */
+  close?: boolean;
 }) {
   const { along, series, range, write } = props;
   const height = props.height ?? 220;
   const left = 52;
-  const ticks = nice(Math.max(...series.flatMap((s) => s.values), ...(range?.high ?? [])));
+  const all = [...series.flatMap((s) => s.values), ...(range?.high ?? []), ...(range?.low ?? [])];
+  const ticks = nice(Math.max(...all), props.close ? Math.min(...all) : 0);
+  const [bottom = 0] = ticks;
   const top = ticks.at(-1) ?? 1;
   return (
     <Frame
       label={props.label}
-      legend={series.map((s) => ({ name: s.name, colour: `var(--${s.colour})` }))}
+      legend={[
+        ...series.map((s) => ({ name: s.name, colour: `var(--${s.colour})` })),
+        ...(range ? [{ name: range.name, colour: 'color-mix(in srgb, var(--c1) 28%, transparent)' }] : []),
+      ]}
+      note={bottom > 0 && `The scale starts at ${write(bottom)}, so a change looks larger than it is.`}
       columns={[
         props.alongName,
         ...series.map((s) => s.name),
@@ -143,7 +155,7 @@ export function LineChart(props: {
       ])}
       draw={(width, point, leave) => {
         const x = (i: number) => left + (along.length < 2 ? 0.5 : i / (along.length - 1)) * (width - left - RIGHT);
-        const y = (v: number) => height - BOTTOM - (v / top) * (height - TOP - BOTTOM);
+        const y = (v: number) => height - BOTTOM - ((v - bottom) / (top - bottom)) * (height - TOP - BOTTOM);
         const path = (points: (readonly [number, number])[], breaks: readonly number[] = []) =>
           points
             .map(([i, v], n) => {
@@ -298,6 +310,157 @@ export function ColumnChart(props: {
   );
 }
 
+const LANE = 30;
+const ABOVE = 74;
+/**
+ * What happened over some months, with a line for each kind and a mark for each day. Above them is one figure over the
+ * same months. As a table it has one row for each month.
+ */
+export function LaneChart(props: {
+  label: string;
+  from: string;
+  to: string;
+  line: {
+    name: string;
+    points: readonly { day: string; value: number }[];
+    /** Where a new line begins, because what comes before it cannot be compared. */
+    breaks: readonly number[];
+    limit: { name: string; value: number };
+    write: (value: number) => string;
+  };
+  lanes: readonly { name: string; marks: readonly { day: string; count: number }[] }[];
+}) {
+  const { line, lanes } = props;
+  const from = Date.parse(props.from);
+  const span = Date.parse(props.to) - from || 1;
+  const write = (day: string, how: Intl.DateTimeFormatOptions) =>
+    new Date(day).toLocaleDateString('en-GB', { ...how, timeZone: 'UTC' });
+  const months: string[] = [];
+  for (
+    const at = new Date(`${props.from.slice(0, 7)}-01`);
+    at.getTime() <= from + span;
+    at.setUTCMonth(at.getUTCMonth() + 1)
+  )
+    months.push(at.toISOString().slice(0, 7));
+  const top = Math.max(line.limit.value * 1.15, ...line.points.map((p) => p.value)) || 1;
+  const left = 104;
+  const height = ABOVE + lanes.length * LANE + BOTTOM;
+  const say = (day: string, name: string, value: string) => (
+    <>
+      <b>{write(day, { day: 'numeric', month: 'long', year: 'numeric' })}</b>
+      <div>
+        {name}: {value}
+      </div>
+    </>
+  );
+  return (
+    <Frame
+      label={props.label}
+      columns={['Month', `${line.name}, last`, ...lanes.map((l) => l.name)]}
+      rows={months.map((month) => {
+        const last = line.points.findLast((p) => p.day.startsWith(month));
+        const count = (marks: (typeof lanes)[number]['marks']) =>
+          marks.filter((m) => m.day.startsWith(month)).reduce((sum, m) => sum + m.count, 0);
+        return [
+          write(`${month}-01`, { month: 'long', year: 'numeric' }),
+          last ? line.write(last.value) : 'None',
+          ...lanes.map((l) => count(l.marks).toLocaleString('en-GB')),
+        ];
+      })}
+      draw={(width, point, leave) => {
+        const x = (day: string) => left + ((Date.parse(day) - from) / span) * (width - left - RIGHT);
+        const y = (value: number) => ABOVE - 12 - (value / top) * (ABOVE - 24);
+        const every = Math.ceil(months.length / Math.max(2, Math.floor((width - left) / 64)));
+        const mark = (key: string, cx: number, cy: number, r: number, hot: boolean, tip: ReactNode) => (
+          <g
+            key={key}
+            onPointerMove={(e) => point(tip, e.clientX, e.clientY)}
+            onPointerDown={(e) => point(tip, e.clientX, e.clientY)}
+          >
+            <circle cx={cx} cy={cy} r={r} fill={`var(--${hot ? 'c2' : 'c1'})`} />
+            <circle cx={cx} cy={cy} r={Math.max(11, r)} fill="transparent" />
+          </g>
+        );
+        return (
+          <svg viewBox={`0 0 ${width} ${height}`} height={height} aria-hidden="true" onPointerLeave={leave}>
+            <text x={0} y={16}>
+              {line.name}
+            </text>
+            <text x={left - 8} y={y(line.limit.value) + 4} textAnchor="end">
+              {line.limit.name}
+            </text>
+            <line
+              x1={left}
+              x2={width - RIGHT}
+              y1={y(line.limit.value)}
+              y2={y(line.limit.value)}
+              stroke="var(--ref)"
+              strokeDasharray="5 4"
+            />
+            <line x1={left} x2={width - RIGHT} y1={y(0)} y2={y(0)} stroke="var(--grid)" />
+            <path
+              d={line.points
+                .map(
+                  (p, i) =>
+                    `${i && !line.breaks.includes(i) ? 'L' : 'M'}${x(p.day).toFixed(1)} ${y(p.value).toFixed(1)}`,
+                )
+                .join('')}
+              fill="none"
+              stroke="var(--c1)"
+              strokeWidth={2}
+            />
+            {line.points.map((p) =>
+              mark(
+                p.day,
+                x(p.day),
+                y(p.value),
+                line.points.length > 60 ? 2 : 3,
+                p.value >= line.limit.value,
+                say(p.day, line.name, line.write(p.value)),
+              ),
+            )}
+            {lanes.map((lane, i) => {
+              const at = ABOVE + LANE * i + LANE / 2;
+              return (
+                <g key={lane.name}>
+                  <text x={0} y={at + 4}>
+                    {lane.name.length > 15 ? `${lane.name.slice(0, 14)}…` : lane.name}
+                  </text>
+                  <line x1={left} x2={width - RIGHT} y1={at} y2={at} stroke="var(--grid)" />
+                  {lane.marks.map((m) =>
+                    mark(
+                      m.day,
+                      x(m.day),
+                      at,
+                      Math.min(8, 3 + Math.sqrt(m.count - 1)),
+                      false,
+                      say(m.day, lane.name, m.count.toLocaleString('en-GB')),
+                    ),
+                  )}
+                </g>
+              );
+            })}
+            {months.map(
+              (month, i) =>
+                i > 0 &&
+                (months.length - 1 - i) % every === 0 && (
+                  <text
+                    key={month}
+                    x={x(`${month}-01`)}
+                    y={height - BOTTOM + 20}
+                    textAnchor={x(`${month}-01`) > width - 40 ? 'end' : 'middle'}
+                  >
+                    {write(`${month}-01`, { month: 'short', year: '2-digit' })}
+                  </text>
+                ),
+            )}
+          </svg>
+        );
+      }}
+    />
+  );
+}
+
 /** What raised or lowered one score. Red raises the risk and blue lowers it, and the sign says so too. */
 export function Reasons(props: {
   items: readonly { name: string; value: string; points: number }[];
@@ -327,6 +490,48 @@ export function Reasons(props: {
         ))}
       </div>
       {props.footnote && <p className="hint">{props.footnote}</p>}
+    </div>
+  );
+}
+
+/** Two shares for each of a few things, one bar under the other, such as a group and the one that it is compared with. */
+export function Pairs(props: {
+  names: readonly [string, string];
+  items: readonly { name: string; note: string; values: readonly [number, number] }[];
+  write: (value: number) => string;
+}) {
+  // Room for the figure after the longest bar
+  const most = 1.25 * Math.max(...props.items.flatMap((i) => i.values)) || 1;
+  return (
+    <div>
+      <div className="legend" aria-hidden="true">
+        {props.names.map((name, i) => (
+          <span key={name}>
+            <i className={i ? 'striped' : undefined} style={i ? {} : { background: 'var(--c1)' }} />
+            {name}
+          </span>
+        ))}
+      </div>
+      <div className="pair">
+        {props.items.map((item) => (
+          <div key={item.name}>
+            <span>
+              <strong>{item.name}</strong>
+              <small>{item.note}</small>
+            </span>
+            {props.names.map((name, i) => (
+              <span key={name} className="pb">
+                <i
+                  className={i ? 'striped' : undefined}
+                  style={{ width: `${Math.max(0.5, (100 * (item.values[i] ?? 0)) / most)}%` }}
+                />
+                <span className="sr">{name}: </span>
+                <em>{props.write(item.values[i] ?? 0)}</em>
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

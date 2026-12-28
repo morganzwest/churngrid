@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { Actions } from '@churngrid/actions';
 import { Auth, breachedList } from '@churngrid/auth';
 import { BOOKS_KINDS } from '@churngrid/contract';
 import { connect } from '@churngrid/db';
@@ -225,6 +226,7 @@ export function makeParts(s: Settings) {
     health: new Health({ db, store }, copies),
     notifications: new Notifications({ db }),
     single: new SingleScores({ db, store, engine, tokens }, copies),
+    actions: new Actions({ db }),
     anchors,
     engine,
     reader: new Inside(s.CHURNGRID_READER),

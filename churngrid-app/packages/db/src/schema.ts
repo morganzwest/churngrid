@@ -1,4 +1,7 @@
 import {
+  ACTION_KINDS,
+  ACTION_OUTCOMES,
+  ACTION_STATUSES,
   BOOKS_KINDS,
   CONNECTED,
   type ColumnPlan,
@@ -634,6 +637,24 @@ export const scores = churngrid.table('scores', {
   value: doublePrecision('value'),
   reasons: jsonb('reasons').$type<ShortReason[]>().notNull(),
   newlyHigh: boolean('newly_high').notNull(),
+});
+export const actions = churngrid.table('actions', {
+  id: text('id').primaryKey(),
+  ...inWorkspace,
+  goalId: text('goal_id').notNull(),
+  recordId: text('record_id').notNull(),
+  kind: text('kind', { enum: ACTION_KINDS }).notNull(),
+  note: text('note').notNull().default(''),
+  owner: text('owner').notNull(),
+  due: text('due').notNull(),
+  status: text('status', { enum: ACTION_STATUSES }).notNull().default('todo'),
+  outcome: text('outcome', { enum: ACTION_OUTCOMES }),
+  doneOn: text('done_on'),
+  changes: integer('changes').notNull().default(0),
+  chance: doublePrecision('chance').notNull(),
+  versionId: text('version_id'),
+  person: text('person').notNull(),
+  createdAt: when('created_at').defaultNow(),
 });
 export const outsideServices = churngrid.table('outside_services', {
   ...inWorkspace,

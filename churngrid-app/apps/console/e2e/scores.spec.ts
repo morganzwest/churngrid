@@ -1,5 +1,6 @@
 import { clients, HEAD } from '../../../packages/models/test/clients.ts';
 import { CALLS, COUNT, calls } from '../../../packages/scores/test/calls.ts';
+import { actions } from './actions.ts';
 import { workbook } from './files.ts';
 import { choose, main, save } from './firm.ts';
 import { mailsTo } from './people.ts';
@@ -117,6 +118,12 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await expect(page.getByText('First score')).toBeVisible();
   await expect(page.getByText(/^Points add up from a starting point of/)).toBeVisible();
   await looksRight(page);
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await expect(page.getByText('The last 12 months at a glance')).toBeVisible();
+  await expect(page.getByRole('tabpanel').getByText('Calls').last()).toBeVisible();
+  await looksRight(page);
+  await choose(page, 'Kind', 'Scores');
+  await expect(page.getByText('1 entry of this kind.')).toBeVisible();
   await page.getByRole('tab', { name: 'Source data' }).click();
   await expect(page.getByRole('tabpanel').getByText('Support Plan')).toBeVisible();
   await looksRight(page);
@@ -175,6 +182,7 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await names.first().click();
   await expect(title(page)).not.toHaveText('Clients');
   await scoreOne(page);
+  await actions(page, base);
 });
 
 /** Rows that are in no source, one of them with a problem, and what is left once they are deleted. */

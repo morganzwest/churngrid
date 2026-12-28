@@ -1325,6 +1325,19 @@ ul.list {
 }
 .list .grow {
   flex: 1;
+  min-width: 0;
+}
+/* Inside a card that has room around it already */
+.list.plain > * {
+  align-items: flex-start;
+  padding-inline: 0;
+}
+.list .when {
+  flex: 0 0 56px;
+  padding-top: 1px;
+}
+.wraps {
+  overflow-wrap: anywhere;
 }
 .list.wrap > * {
   flex-wrap: wrap;
@@ -2073,8 +2086,9 @@ p.inset,
   border-radius: 0 2px 2px 0;
   flex: none;
 }
-.pb.s i {
-  background: var(--ref);
+/* Beside a bar of another colour, so that the colour is not all that tells them apart */
+i.striped {
+  background: repeating-linear-gradient(90deg, var(--ref) 0 3px, transparent 3px 5px);
 }
 .pb em {
   font-style: normal;

@@ -22,10 +22,12 @@ import {
   Flow,
   Head,
   KeyValues,
+  LaneChart,
   LineChart,
   Menu,
   Message,
   Pager,
+  Pairs,
   Pick,
   Progress,
   Ramp,
@@ -399,6 +401,7 @@ export function Screen() {
               content: (
                 <LineChart
                   label="Expected monthly revenue, January to June"
+                  close
                   along={MONTHS}
                   alongName="Month"
                   write={(v) => (v === 0 ? '£0' : `£${Math.round(v / 1000)}k`)}
@@ -433,6 +436,37 @@ export function Screen() {
               ),
             },
             {
+              id: 'lanes',
+              title: 'What happened when',
+              content: (
+                <LaneChart
+                  label="What happened with a client in a year"
+                  from="2026-01-01"
+                  to="2026-12-28"
+                  line={{
+                    name: 'Score',
+                    points: ['2026-03-31', '2026-06-30', '2026-09-30', '2026-12-28'].map((day, i) => ({
+                      day,
+                      value: [0.08, 0.12, 0.19, 0.31][i] ?? 0,
+                    })),
+                    breaks: [2],
+                    limit: { name: 'High 25%', value: 0.25 },
+                    write: (v) => `${Math.round(v * 100)}%`,
+                  }}
+                  lanes={[
+                    {
+                      name: 'Tickets',
+                      marks: [
+                        { day: '2026-04-11', count: 1 },
+                        { day: '2026-10-02', count: 4 },
+                      ],
+                    },
+                    { name: 'Actions', marks: [{ day: '2026-10-08', count: 1 }] },
+                  ]}
+                />
+              ),
+            },
+            {
               id: 'bars',
               title: 'Largest first',
               content: (
@@ -442,6 +476,20 @@ export function Screen() {
                     { name: 'Months since last order', value: 6.2 },
                     { name: 'Tickets in the last 90 days', value: 4.8 },
                     { name: 'Late invoices', value: 1.4 },
+                  ]}
+                />
+              ),
+            },
+            {
+              id: 'pairs',
+              title: 'Two groups',
+              content: (
+                <Pairs
+                  names={['Contacted', 'Similar, not contacted']}
+                  write={(v) => `${Math.round(v * 100)}%`}
+                  items={[
+                    { name: 'All actions', note: '86 contacts', values: [0.08, 0.17] },
+                    { name: 'Call the client', note: '49 contacts', values: [0.1, 0.16] },
                   ]}
                 />
               ),

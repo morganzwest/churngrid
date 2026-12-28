@@ -4,6 +4,7 @@
  */
 import { randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
+import { Actions } from '@churngrid/actions';
 import { Auth, type Mail } from '@churngrid/auth';
 import { Digests, sendDigests } from '@churngrid/digest';
 import { Inside, Outside } from '@churngrid/egress';
@@ -234,6 +235,7 @@ const services = {
   notifications: new Notifications(parts),
   batches: new Batches(parts, copies),
   single: new SingleScores(parts, copies),
+  actions: new Actions(parts),
 };
 const api = makeApi({ ...services, address, log: say });
 serve({

@@ -30,6 +30,8 @@ export const day = (at: string) =>
     year: 'numeric',
     ...(at.length === 10 ? { timeZone: 'UTC' } : {}),
   });
+/** Today in the United Kingdom, where days are counted. A page may be open since yesterday. */
+export const todayHere = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/London' });
 /** "28 Dec", where the year is clear and there is little room. */
 export const shortDay = (at: string) =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });

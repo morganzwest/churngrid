@@ -135,13 +135,22 @@ it('shows one client with every reason and its own rows, and writes down that it
   const days = table?.rows.map((r) => String(r[table.columns.indexOf('Call Date')])) ?? [];
   expect(days).toEqual([...days].sort().reverse());
 
+  // Every call once and on its day, and the score of today
+  const timeline = await a.scores.timeline(who, { record: id });
+  const callDays = timeline.past.flatMap((e) => (e.kind === 'row' ? [e.day] : []));
+  expect(callDays).toEqual(days);
+  expect(timeline.past.filter((e) => e.kind === 'score')).toMatchObject([{ chance, version: 1, days: 1 }]);
+  expect(timeline).toMatchObject({ rowsKept: true, undated: [], tables: [{ name: 'Calls', cut: false, blank: 0 }] });
+
   expect(await entries(who, 'record.viewed')).toEqual([
     { text: 'One client opened', ref: id },
     { text: 'The rows of one client opened', ref: id },
+    { text: 'The timeline of one client opened', ref: id },
   ]);
   expect(await fault(a.scores.client(who, { record: 'C-0' }))).toBe('No client with this ID was scored here.');
   expect(await a.scores.rows(who, { record: 'C-0' })).toEqual({ day: null, main: [], tables: [] });
-  expect(await entries(who, 'record.viewed')).toHaveLength(2);
+  expect(await fault(a.scores.timeline(who, { record: 'C-0' }))).toBe('No client with this ID was scored here.');
+  expect(await entries(who, 'record.viewed')).toHaveLength(3);
 });
 
 it('keeps everything from another workspace', async () => {
@@ -149,6 +158,7 @@ it('keeps everything from another workspace', async () => {
   const stranger = await somebody(a.s.t.db);
   const run = page.run?.id ?? '';
   expect(await fault(a.scores.client(stranger, { goal: made.goal, record: page.first[0]?.id ?? '' }))).toBeDefined();
+  expect(await fault(a.scores.timeline(stranger, { goal: made.goal, record: page.first[0]?.id ?? '' }))).toBeDefined();
   expect(await fault(a.scores.run(stranger, { run }))).toBe('There is no such run here.');
   expect(await fault(a.scores.copy(stranger, { run }))).toBe('There is no such run here.');
   expect(await inside(stranger, (tx) => tx.select().from(scores))).toEqual([]);

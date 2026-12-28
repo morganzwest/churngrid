@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const from = process.argv[2];
 // Ours on the left, Carbon's on the right
 const NAMES = {
+  Activity: 'activity',
   Bell: 'notification',
   Box: 'cube',
   Branch: 'branch',
@@ -33,6 +34,7 @@ const NAMES = {
   Filter: 'filter',
   Fingerprint: 'fingerprint-recognition',
   Flow: 'flow',
+  Growth: 'growth',
   History: 'recently-viewed',
   Info: 'information',
   Inspect: 'search--locate',
@@ -53,9 +55,11 @@ const NAMES = {
   Recipe: 'data-refinery',
   Refresh: 'renew',
   Save: 'save',
+  Scales: 'scales',
   Search: 'search',
   Shield: 'security',
   Sun: 'light',
+  Tasks: 'list--checked',
   Trash: 'trash-can',
   TriangleAlert: 'warning--alt',
   Undo: 'undo',

@@ -1,10 +1,11 @@
 'use client';
 import { chanceOf, percent, pounds } from '@churngrid/contract';
 import { Badge, Card, Empty, Figures, Head, LineChart, Message, Segmented, Squares, Table } from '@churngrid/ui';
-import { Branch, Calendar, CircleCheck, Database, TriangleAlert } from '@churngrid/ui/icons';
+import { Branch, Calendar, CircleCheck, Database, Tasks, TriangleAlert } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { type ActionsPage, useWhyNot } from '../../../../lib/actions.tsx';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, type Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
@@ -35,10 +36,16 @@ export function Screen() {
   const at = useAt();
   const { page, problem, busy, doing } = useLive<OverviewPage>(`${at}/overview`);
   const [sources, setSources] = useState<SourceRow[] | 'unknown'>();
+  const [overdue, setOverdue] = useState(0);
   useEffect(() => {
     ask<{ sources: SourceRow[] }>(`${at}/sources`).then(
       (found) => setSources(found.sources),
       () => setSources('unknown'),
+    );
+    // Nothing is said when it cannot be read. The page for actions says it
+    ask<ActionsPage>(`${at}/actions`).then(
+      (found) => setOverdue(found.all.overdue),
+      () => {},
     );
   }, [at]);
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
@@ -62,7 +69,7 @@ export function Screen() {
             </Empty>
           </Card>
         )}
-        {live !== null && <Attention {...{ page, sources }} />}
+        {live !== null && <Attention {...{ page, sources, overdue }} />}
         {live === null && <Renewals page={page} />}
       </>
     );
@@ -90,7 +97,7 @@ export function Screen() {
         </>
       )}
       <div className="cols">
-        <Attention {...{ page, sources }} />
+        <Attention {...{ page, sources, overdue }} />
         <Trend page={page} />
       </div>
     </>
@@ -265,7 +272,9 @@ function First({ page }: { page: OverviewPage }) {
   );
 }
 
-function Attention({ page, sources }: { page: OverviewPage; sources: SourceRow[] | 'unknown' | undefined }) {
+function Attention(props: { page: OverviewPage; sources: SourceRow[] | 'unknown' | undefined; overdue: number }) {
+  const { page, sources, overdue } = props;
+  const whyNot = useWhyNot();
   const { workspace } = useHere();
   const at = `/w/${workspace.id}`;
   const all = [
@@ -286,6 +295,19 @@ function Attention({ page, sources }: { page: OverviewPage; sources: SourceRow[]
             text: `Version ${page.live} is live until you replace it.`,
             to: `${at}/versions/${page.newer}`,
             go: 'Check it',
+          },
+        ]
+      : []),
+    ...(overdue > 0
+      ? [
+          {
+            icon: Tasks,
+            title: `${many(overdue, 'action is', 'actions are')} overdue`,
+            text: whyNot
+              ? 'Their owners can finish them, or give them a new day.'
+              : 'Finish them, or give them a new day.',
+            to: `${at}/actions`,
+            go: 'See the actions',
           },
         ]
       : []),

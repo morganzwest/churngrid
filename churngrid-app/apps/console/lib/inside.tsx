@@ -22,6 +22,7 @@ import {
   Meter,
   Plus,
   Recipe,
+  Tasks,
   User,
   Users,
 } from '@churngrid/ui/icons';
@@ -103,6 +104,7 @@ export function Inside({ children }: { children: ReactNode }) {
             places: [
               { title: 'Overview', href: `${at}/overview`, icon: Dashboard },
               { title: 'Clients', href: `${at}/clients`, icon: Company },
+              { title: 'Actions', href: `${at}/actions`, icon: Tasks },
               { title: 'Reports', href: `${at}/reports`, icon: File },
               { title: 'Score one client', href: `${at}/score`, icon: Meter },
             ],

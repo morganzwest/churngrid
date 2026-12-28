@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { Actions } from '@churngrid/actions';
 import { Auth, type Mail } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { can, newId, ROLES } from '@churngrid/contract';
@@ -70,6 +71,7 @@ const services = () => {
     notifications: new Notifications(parts),
     batches: new Batches(parts, copies),
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
+    actions: new Actions(parts),
   };
 };
 let n = 0;
@@ -435,11 +437,19 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/score/files': 'build',
       'POST /workspaces/:workspace/score/files/copy': 'read',
       'POST /workspaces/:workspace/score/files/remove': 'build',
+      'GET /workspaces/:workspace/clients/timeline': 'read',
       'GET /workspaces/:workspace/runs': 'read',
       'GET /workspaces/:workspace/runs/one': 'read',
       'POST /workspaces/:workspace/runs': 'promote',
       'POST /workspaces/:workspace/runs/copy': 'read',
       'POST /workspaces/:workspace/runs/stop': 'promote',
+      'GET /workspaces/:workspace/actions': 'read',
+      'POST /workspaces/:workspace/actions': 'act',
+      'POST /workspaces/:workspace/actions/change': 'act',
+      'POST /workspaces/:workspace/actions/start': 'act',
+      'POST /workspaces/:workspace/actions/finish': 'act',
+      'POST /workspaces/:workspace/actions/reopen': 'act',
+      'POST /workspaces/:workspace/actions/remove': 'act',
       'GET /workspaces/:workspace/sources': 'read',
       'GET /workspaces/:workspace/sources/one': 'read',
       'POST /workspaces/:workspace/sources': 'build',
@@ -519,7 +529,7 @@ describe('every route in an organisation', () => {
       for (const [route, { needs }] of Object.entries(ROUTES).filter(([r]) => r !== 'POST /leave')) {
         const { status } = await call(route, org, headers, { wrong: true }, workspace);
         // Those that read one thing are asked without saying which
-        const read = route.startsWith('GET') && !/\/(one|rows|preview)$/.test(route);
+        const read = route.startsWith('GET') && !/\/(one|rows|preview|timeline)$/.test(route);
         // Nobody is on a list of data health before there is a data map, nor scored before a version is live
         const early = route.endsWith('/health/list') ? 404 : route.endsWith('/score/find') ? 409 : undefined;
         const good = early ?? (read ? 200 : 422);

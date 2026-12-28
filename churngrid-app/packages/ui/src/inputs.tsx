@@ -1,5 +1,5 @@
 'use client';
-import { type ComponentPropsWithRef, type CSSProperties, type ReactNode, useId, useRef } from 'react';
+import { type ComponentPropsWithRef, type CSSProperties, type ReactNode, useRef } from 'react';
 import { useField } from './field.tsx';
 import { Search, X } from './icons.tsx';
 import { useValue } from './value.ts';
@@ -99,11 +99,11 @@ export function Toggle(props: Omit<OnOff, 'name' | 'value'> & { hideLabel?: bool
 }
 
 /** Several choices, or agreeing. Waits for the form to be saved. */
-export function Checkbox(props: OnOff) {
+export function Checkbox(props: OnOff & { hideLabel?: boolean }) {
   return (
     <label className="check">
       <input type="checkbox" name={props.name} value={props.value} {...tick(props)} />
-      <span>{props.children}</span>
+      <span className={props.hideLabel ? 'sr' : undefined}>{props.children}</span>
     </label>
   );
 }
@@ -122,15 +122,15 @@ interface OneOf {
 }
 /** One of two to four things worth seeing together. Otherwise use a dropdown. */
 export function Choice(props: OneOf & { name?: string }) {
-  const own = useId();
+  const field = useField(props.label);
   const [value, setValue] = useValue(props.value, props.defaultValue ?? '', props.onChange);
   return (
-    <div className="row" role="radiogroup" aria-label={props.label}>
+    <div className="row" role="radiogroup" {...field}>
       {props.options.map((o) => (
         <label key={o.value} className="check">
           <input
             type="radio"
-            name={props.name ?? own}
+            name={props.name ?? field.id}
             value={o.value}
             checked={o.value === value}
             disabled={o.disabled}

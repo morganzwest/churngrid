@@ -1,3 +1,4 @@
+import type { Actions } from '@churngrid/actions';
 import type { Auth, Place } from '@churngrid/auth';
 import { Fault, type Permission } from '@churngrid/contract';
 import type { Digests } from '@churngrid/digest';
@@ -18,6 +19,7 @@ import { PerMinute } from './answers.ts';
 /** What the routes are made of. */
 export interface Services {
   approvals: Approvals;
+  actions: Actions;
   auth: Auth;
   batches: Batches;
   connections: Connections;

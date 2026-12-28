@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { Fault, Related, Row, Value } from '@churngrid/contract';
-import { type RunRow, SORTS } from '@churngrid/scores';
+import { type RunRow, SORTS, type TimelineEvent } from '@churngrid/scores';
 import type { Workspace } from '@churngrid/sources';
 import { z } from 'zod';
 import { PerMinute, waiting } from './answers.ts';
@@ -46,6 +46,17 @@ export const scores: Record<string, Route<unknown>> = {
   ),
   'GET /clients/rows': route('read', z.strictObject({ ...some, ...record }), ({ scores }, place, form) =>
     scores.rows(inside(place), form),
+  ),
+  'GET /clients/timeline': route(
+    'read',
+    z.strictObject({ ...some, ...record }),
+    async ({ auth, scores }, place, form) => {
+      const found = await scores.timeline(inside(place), form);
+      const all = [...found.past, ...found.coming].flatMap((e) => (e.kind === 'action' ? [e.person] : []));
+      const named = await known(auth, place, all);
+      const say = (events: TimelineEvent[]) => events.map((e) => (e.kind === 'action' ? named(e) : e));
+      return { ...found, past: say(found.past), coming: say(found.coming) };
+    },
   ),
   'GET /runs': route('read', z.strictObject({ ...some, ...page }), async ({ auth, scores }, place, form) => {
     const { runs, ...page } = await scores.runs(inside(place), form);

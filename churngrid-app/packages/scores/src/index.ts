@@ -15,5 +15,6 @@ export {
   SORTS,
 } from './scores.ts';
 export { type OneScore, type ScoreOnePage, type Sent, SingleScores } from './single.ts';
+export type { Timeline, TimelineEvent } from './timeline.ts';
 export { type Band, bandOf, cell, type Reason, reason } from './words.ts';
-export { afterLive, liveVersion, scoreDue } from './work.ts';
+export { afterLive, allWork, liveVersion, scoreDue } from './work.ts';

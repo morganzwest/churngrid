@@ -3,6 +3,7 @@
  * here without an account somewhere else, so these are checks of our own. The numbers are sections of RFC 7644.
  */
 import { randomBytes } from 'node:crypto';
+import { Actions } from '@churngrid/actions';
 import { Auth, type Mail, type Place } from '@churngrid/auth';
 import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { Digests } from '@churngrid/digest';
@@ -78,6 +79,7 @@ beforeAll(async () => {
     notifications: new Notifications(parts),
     batches: new Batches(parts, copies),
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
+    actions: new Actions(parts),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });
   const from = { address: '203.0.113.7' };

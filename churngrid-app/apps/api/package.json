@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@churngrid/actions": "workspace:*",
     "@churngrid/auth": "workspace:*",
     "@churngrid/contract": "workspace:*",
     "@churngrid/db": "workspace:*",

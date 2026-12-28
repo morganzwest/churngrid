@@ -83,7 +83,9 @@ export async function save(path: string, body: object, token: string, name: stri
 
 /** Puts the focus on a control, with whatever is said beneath it in sight. */
 export function goTo(control: Element | null | undefined): void {
-  (control as HTMLElement | null | undefined)?.focus();
+  // The real field of a list or a day is hidden behind the one that people see
+  const seen = control?.closest('.dd')?.querySelector<HTMLElement>('input:not([type=hidden]), button');
+  (seen ?? (control as HTMLElement | null | undefined))?.focus();
   // Once what is said there has been drawn
   requestAnimationFrame(() => control?.closest('.f')?.scrollIntoView({ block: 'nearest' }));
 }

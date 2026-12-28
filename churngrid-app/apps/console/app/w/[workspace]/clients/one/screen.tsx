@@ -1,10 +1,24 @@
 'use client';
 import { chanceOf, factValue, percent, pounds } from '@churngrid/contract';
-import { Card, Empty, Figures, Head, KeyValues, LineChart, Message, Reasons, Table, Tabs } from '@churngrid/ui';
-import { CircleCheck, History, Link as LinkIcon } from '@churngrid/ui/icons';
+import {
+  Button,
+  Card,
+  Empty,
+  Figures,
+  Head,
+  KeyValues,
+  LineChart,
+  Message,
+  Pager,
+  Reasons,
+  Table,
+  Tabs,
+} from '@churngrid/ui';
+import { CircleCheck, History, Link as LinkIcon, Tasks } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
+import { type ActionsPage, ActionTable, NewAction, useWhyNot } from '../../../../../lib/actions.tsx';
 import { useAt } from '../../../../../lib/add-file.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
@@ -23,6 +37,7 @@ import {
 } from '../../../../../lib/scores.tsx';
 import { many, number } from '../../../../../lib/sources.ts';
 import { day, moment } from '../../../../../lib/time.ts';
+import { Timeline } from './timeline.tsx';
 
 /** The ID is in the query, because an ID may hold a slash. */
 export function Screen() {
@@ -36,7 +51,13 @@ export function Screen() {
 function Client() {
   const { workspace } = useHere();
   const id = useSearchParams().get('id') ?? '';
-  const { page, problem } = useLive<ClientPage>(`${useAt()}/clients/one?record=${encodeURIComponent(id)}`);
+  const at = useAt();
+  const { page, problem } = useLive<ClientPage>(`${at}/clients/one?record=${encodeURIComponent(id)}`);
+  const [shown, setShown] = useState(0);
+  const actions = useLive<ActionsPage>(`${at}/actions?show=all&page=${shown}&record=${encodeURIComponent(id)}`);
+  const [tab, setTab] = useState('why');
+  const [adding, setAdding] = useState(false);
+  const why = useWhyNot();
   const back = `/w/${workspace.id}/clients${listed.query}`;
   if (!page)
     return problem ? (
@@ -57,17 +78,21 @@ function Client() {
         title={client.name}
         above={<Link href={back}>{capital(question.nouns)}</Link>}
         actions={
-          !old &&
-          page.live !== null && (
-            <>
-              <Link className="btn" href={`${score}&tab=whatif`}>
-                Try a what-if
-              </Link>
-              <Link className="btn" href={score}>
-                Score this {question.noun}
-              </Link>
-            </>
-          )
+          <>
+            {!old && page.live !== null && (
+              <>
+                <Link className="btn" href={`${score}&tab=whatif`}>
+                  Try a what-if
+                </Link>
+                <Link className="btn" href={score}>
+                  Score this {question.noun}
+                </Link>
+              </>
+            )}
+            <Button kind="primary" why={why} onClick={() => setAdding(true)}>
+              Create an action
+            </Button>
+          </>
         }
       >
         {[client.id === client.name ? '' : client.id, client.owner && `looked after by ${client.owner}`]
@@ -114,13 +139,57 @@ function Client() {
       />
       <Tabs
         label={client.name}
+        value={tab}
+        onChange={setTab}
         tabs={[
           { id: 'why', title: 'Why', content: <Why page={page} /> },
+          { id: 'timeline', title: 'Timeline', content: <Timeline {...{ id, question, bands }} /> },
           { id: 'facts', title: 'Source data', content: <Rows id={id} noun={question.noun} show="main" /> },
           { id: 'rows', title: 'Related rows', content: <Rows id={id} noun={question.noun} show="tables" /> },
+          {
+            id: 'actions',
+            title: actions.page ? `Actions (${number(actions.page.found)})` : 'Actions',
+            content: <TheirActions live={actions} noun={question.noun} shown={shown} onPage={setShown} />,
+          },
         ]}
       />
+      {adding && (
+        <NewAction
+          whom={[{ id: client.id, name: client.name }]}
+          onClose={() => setAdding(false)}
+          onDone={() => {
+            setAdding(false);
+            setTab('actions');
+            actions.doing('', async () => {});
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function TheirActions(props: {
+  live: ReturnType<typeof useLive<ActionsPage>>;
+  noun: string;
+  shown: number;
+  onPage: (page: number) => void;
+}) {
+  const { page, problem, busy, doing } = props.live;
+  if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
+  return (
+    <Card flush>
+      {problem && <Message tone="bad">{problem}</Message>}
+      {page.actions.length === 0 ? (
+        <Empty icon={Tasks} title="Nothing planned">
+          No action has been created for this {props.noun}.
+        </Empty>
+      ) : (
+        <>
+          <ActionTable {...{ page, busy, doing }} days="Due or done" />
+          <Pager page={props.shown} size={page.size} total={page.found} onPage={props.onPage} />
+        </>
+      )}
+    </Card>
   );
 }
 

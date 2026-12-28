@@ -1,5 +1,5 @@
 export { Button, type ButtonProps, LinkButton } from './button.tsx';
-export { Bars, ColumnChart, LineChart, Reasons, type Series } from './charts.tsx';
+export { Bars, ColumnChart, LaneChart, LineChart, Pairs, Reasons, type Series } from './charts.tsx';
 export { Code, CopyText } from './code.tsx';
 export { CodeBoxes } from './code-boxes.tsx';
 export { DateField } from './date.tsx';

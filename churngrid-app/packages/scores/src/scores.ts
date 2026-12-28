@@ -1,14 +1,25 @@
-import { type Bands, type Fact, Fault, type RowsKept, type Tested, type Value } from '@churngrid/contract';
+import {
+  type Bands,
+  type DataMap,
+  type Fact,
+  Fault,
+  type RowsKept,
+  type Tested,
+  type Value,
+} from '@churngrid/contract';
 import { and, asc, type Db, desc, eq, gte, isNull, lt, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { newest } from '@churngrid/maps';
+import { dayOf } from '@churngrid/recipes';
 import { type Goal, goal, live, version } from '@churngrid/settings';
 import { type Copies, type Parts, readManifest, type Workspace } from '@churngrid/sources';
 import { NoSuchFile } from '@churngrid/storage';
+import { renewal } from './renewals.ts';
+import { type Timeline, timelineOf } from './timeline.ts';
 import { type Band, bandOf, cell, inWords, type Reason, reason, reasonsIn, WHY } from './words.ts';
 import { lastJob, liveVersion, scoreAll, stopAll } from './work.ts';
 
-const { modelVersions, runs, scores } = schema;
+const { actions, modelVersions, runs, scores } = schema;
 type Run = typeof runs.$inferSelect;
 type Score = typeof scores.$inferSelect;
 const PAGE = 15;
@@ -20,6 +31,9 @@ const COPIED = 50_000;
 /** A list without scores is read out of the copy itself, as long as that takes a moment only. */
 const PLAIN = 200_000;
 const RELATED = 50;
+/** On the timeline of one record: of each table, and of all of them together. */
+const EVENTS = 1_000;
+const ALL_EVENTS = 5_000;
 
 /** One record of a run, for every list. */
 export interface ScoreRow {
@@ -286,20 +300,7 @@ export class Scores {
     const found = await this.#db.withTenant(tenant, async (tx) => {
       const { row: _, ...common } = await commonOf(tx, form.goal);
       const theirs = and(eq(scores.goalId, common.goal.id), eq(scores.recordId, form.record));
-      // One point for each day, the last run of it
-      const past = await tx
-        .selectDistinctOn([runs.day], {
-          run: runs.id,
-          day: runs.day,
-          chance: scores.chance,
-          version: modelVersions.number,
-        })
-        .from(scores)
-        .innerJoin(runs, eq(runs.id, scores.runId))
-        .innerJoin(modelVersions, eq(modelVersions.id, runs.versionId))
-        .where(theirs)
-        .orderBy(desc(runs.day), desc(scores.at))
-        .limit(200);
+      const past = await daysOf(tx, common.goal.id, form.record).limit(200);
       const [newest, earlier] = past;
       if (!newest) throw new Fault('not-found', `No ${common.goal.question.noun} with this ID was scored here.`);
       await append(tx, tenant, {
@@ -380,26 +381,15 @@ export class Scores {
   async #rows(tenant: Workspace, form: { goal?: string | undefined; record: string }): Promise<ClientRows | undefined> {
     const kept = await this.#db.withTenant(tenant, async (tx) => {
       const { id, question } = await goal(tx, form.goal);
-      const [run] = await tx.select().from(runs).where(eq(runs.goalId, id)).orderBy(desc(runs.at)).limit(1);
-      if (!run?.rows) return;
-      const [scored] = await tx
-        .select({ id: scores.recordId })
-        .from(scores)
-        .where(and(of(run), eq(scores.recordId, form.record)));
-      if (!scored) return;
-      await append(tx, tenant, {
-        type: 'record.viewed',
-        text: `The rows of one ${question.noun} opened`,
-        goal: id,
-        ref: form.record,
-      });
-      const [made] = await tx
-        .select({ mapNumber: schema.datasets.mapNumber })
-        .from(modelVersions)
-        .innerJoin(schema.datasets, eq(schema.datasets.id, modelVersions.datasetId))
-        .where(eq(modelVersions.id, run.versionId));
-      const map = made && (await version(tx, id, 'map', made.mapNumber))?.body.map;
-      return map && { run, rows: run.rows, map };
+      const kept = await keptOf(tx, id, form.record);
+      if (kept)
+        await append(tx, tenant, {
+          type: 'record.viewed',
+          text: `The rows of one ${question.noun} opened`,
+          goal: id,
+          ref: form.record,
+        });
+      return kept;
     });
     if (!kept) return;
     const { run, map } = kept;
@@ -432,6 +422,71 @@ export class Scores {
         }),
       ),
     };
+  }
+
+  /** Everything with a day of its own about one record, in one list (FR-147). Opening it is written down as well. */
+  async timeline(tenant: Workspace, form: { goal?: string | undefined; record: string }): Promise<Timeline> {
+    const today = dayOf(new Date());
+    const found = await this.#db.withTenant(tenant, async (tx) => {
+      const { id, question } = await goal(tx, form.goal);
+      const all = await daysOf(tx, id, form.record).limit(4 * EVENTS);
+      if (all.length === 0) throw new Fault('not-found', `No ${question.noun} with this ID was scored here.`);
+      await append(tx, tenant, {
+        type: 'record.viewed',
+        text: `The timeline of one ${question.noun} opened`,
+        goal: id,
+        ref: form.record,
+      });
+      const done = await tx
+        .select()
+        .from(actions)
+        .where(and(eq(actions.goalId, id), eq(actions.recordId, form.record)))
+        .orderBy(desc(actions.createdAt))
+        .limit(EVENTS);
+      const bands = await live(tx, id, 'bands');
+      if (!bands) throw new Error('A question without bands');
+      return { all, done, bands: bands.body, kept: await keptOf(tx, id, form.record) };
+    });
+    const { all, done, bands, kept } = found;
+    return timelineOf({
+      today,
+      bands,
+      scores: all.map(({ day, chance, version }) => ({ day, chance, version })).reverse(),
+      actions: done,
+      kept: kept ? await this.#dated(tenant, kept, form.record) : null,
+    });
+  }
+  async #dated(tenant: Workspace, { run, rows, map }: Kept, record: string) {
+    const names = new Map(run.tables.map((t) => [t.table, t.name]));
+    const read = async (kept: RowsKept, most: number) => {
+      const found = await this.#copies.ofRun(tenant, { run: run.id, table: kept.table }, record, most + 1);
+      return {
+        cut: found.length > most,
+        rows: found.slice(0, most).map((r) => kept.columns.map((_, i) => r[`c${i}`] ?? null)),
+      };
+    };
+    const [main, ...others] = rows;
+    if (!main) return null;
+    try {
+      const [own] = (await read(main, 1)).rows;
+      if (!own) return null;
+      return {
+        map,
+        main: Object.fromEntries(main.columns.map((column, i) => [column, own[i] ?? null])),
+        tables: await Promise.all(
+          others.map(async (kept) => ({
+            table: kept.table,
+            name: names.get(kept.table) ?? 'A table that is gone',
+            columns: kept.columns,
+            ...(await read(kept, Math.min(EVENTS, Math.ceil(ALL_EVENTS / others.length)))),
+          })),
+        ),
+      };
+    } catch (error) {
+      // A newer run has just taken its place
+      if (error instanceof NoSuchFile) return null;
+      throw error;
+    }
   }
 
   async runs(
@@ -515,7 +570,7 @@ export class Scores {
   async #renewals(tenant: Workspace, { table, at, map, columns }: Plain): Promise<OverviewPage['renewals']> {
     const { rows, key, parts } = await readManifest(this.#store, tenant, table, at);
     if (rows > PLAIN) return null;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dayOf(new Date());
     const all = [];
     for await (const row of this.#copies.each(tenant, { table, key, parts }, columns)) {
       const [id, start, term] = [row[map.id], row[map.start], Number(row[map.term])];
@@ -658,6 +713,43 @@ async function runOf(tx: Tx, id: string): Promise<{ run: Run; version: number }>
   if (!found) throw new Fault('not-found', 'There is no such run here.');
   return found;
 }
+/** One point for each day, the last run of it, the newest first. */
+const daysOf = (tx: Tx, goalId: string, record: string) =>
+  tx
+    .selectDistinctOn([runs.day], {
+      run: runs.id,
+      day: runs.day,
+      chance: scores.chance,
+      version: modelVersions.number,
+    })
+    .from(scores)
+    .innerJoin(runs, eq(runs.id, scores.runId))
+    .innerJoin(modelVersions, eq(modelVersions.id, runs.versionId))
+    .where(and(eq(scores.goalId, goalId), eq(scores.recordId, record)))
+    .orderBy(desc(runs.day), desc(scores.at));
+
+interface Kept {
+  run: Run;
+  rows: RowsKept[];
+  map: DataMap;
+}
+/** The rows of the newest run, if this record was in it, and the data map that they were read with. */
+async function keptOf(tx: Tx, goalId: string, record: string): Promise<Kept | undefined> {
+  const [run] = await tx.select().from(runs).where(eq(runs.goalId, goalId)).orderBy(desc(runs.at)).limit(1);
+  if (!run?.rows) return;
+  const [scored] = await tx
+    .select({ id: scores.recordId })
+    .from(scores)
+    .where(and(of(run), eq(scores.recordId, record)));
+  if (!scored) return;
+  const [made] = await tx
+    .select({ mapNumber: schema.datasets.mapNumber })
+    .from(modelVersions)
+    .innerJoin(schema.datasets, eq(schema.datasets.id, modelVersions.datasetId))
+    .where(eq(modelVersions.id, run.versionId));
+  const map = made && (await version(tx, goalId, 'map', made.mapNumber))?.body.map;
+  return map && { run, rows: run.rows, map };
+}
 async function trendOf(tx: Tx, goalId: string): Promise<OverviewPage['trend']> {
   const rows = await tx
     .selectDistinctOn([runs.day], {
@@ -694,19 +786,3 @@ async function plainOf(tx: Tx, goalId: string): Promise<Plain | 'undated' | null
   return { table: map.main, at: table.kept.at, map: { id, name, money, start, term, outcome }, columns };
 }
 
-/** The first end of a contract from today on. A month without that day ends on its last. */
-export function renewal(start: string, term: number, today: string): string | null {
-  const [year = 0, month = 0, day = 0] = start.split('-').map(Number);
-  const [nowYear = 0, nowMonth = 0] = today.split('-').map(Number);
-  const after = (months: number) => {
-    const last = new Date(Date.UTC(year, month + months, 0));
-    last.setUTCDate(Math.min(day, last.getUTCDate()));
-    return last.toISOString().slice(0, 10);
-  };
-  const gone = (nowYear - year) * 12 + nowMonth - month;
-  for (let times = Math.max(1, Math.floor(gone / term)); times < 2400; times++) {
-    const found = after(times * term);
-    if (found >= today) return found;
-  }
-  return null;
-}

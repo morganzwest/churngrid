@@ -199,6 +199,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@churngrid/actions':
+        specifier: workspace:*
+        version: link:../../packages/actions
       '@churngrid/auth':
         specifier: workspace:*
         version: link:../../packages/auth
@@ -330,6 +333,28 @@ importers:
       '@churngrid/tokens':
         specifier: workspace:*
         version: link:../../packages/tokens
+
+  packages/actions:
+    dependencies:
+      '@churngrid/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@churngrid/db':
+        specifier: workspace:*
+        version: link:../db
+      '@churngrid/ledger':
+        specifier: workspace:*
+        version: link:../ledger
+      '@churngrid/recipes':
+        specifier: workspace:*
+        version: link:../recipes
+      '@churngrid/settings':
+        specifier: workspace:*
+        version: link:../settings
+    devDependencies:
+      '@churngrid/testing':
+        specifier: workspace:*
+        version: link:../testing
 
   packages/auth:
     dependencies:

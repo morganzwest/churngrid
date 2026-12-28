@@ -3,6 +3,7 @@ import { pounds } from '@churngrid/contract';
 import {
   Button,
   Card,
+  Checkbox,
   Dropdown,
   Empty,
   Field,
@@ -14,11 +15,13 @@ import {
   Strip,
   Table,
 } from '@churngrid/ui';
-import { Search, Users } from '@churngrid/ui/icons';
+import { Search, Tasks, Users } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
+import { NewAction, useWhyNot, type Whom } from '../../../../lib/actions.tsx';
 import { useAt } from '../../../../lib/add-file.tsx';
+import { keepFocus } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
@@ -34,7 +37,7 @@ import {
   ScoringNow,
   short,
 } from '../../../../lib/scores.tsx';
-import { number } from '../../../../lib/sources.ts';
+import { many, number } from '../../../../lib/sources.ts';
 import { ago, day } from '../../../../lib/time.ts';
 
 const ANY = { search: '', band: '', owner: '', unowned: '', sort: 'rank', down: '', page: '0' };
@@ -55,6 +58,11 @@ export function Screen() {
 
 function Clients() {
   const { workspace } = useHere();
+  const router = useRouter();
+  const whyNot = useWhyNot();
+  // Kept while somebody looks through the pages
+  const [picked, setPicked] = useState<Whom>([]);
+  const [planning, setPlanning] = useState(false);
   const given = useSearchParams();
   const wanted = Object.fromEntries(
     Object.entries(ANY).map(([name, value]) => [name, given.get(name) ?? value]),
@@ -205,7 +213,26 @@ function Clients() {
                     {
                       title: capital(noun),
                       sort: 'name',
-                      cell: (c) => <ClientLink id={c.id}>{c.name}</ClientLink>,
+                      cell: (c) =>
+                        whyNot ? (
+                          <ClientLink id={c.id}>{c.name}</ClientLink>
+                        ) : (
+                          <span className="row tight">
+                            <Checkbox
+                              hideLabel
+                              checked={picked.some((p) => p.id === c.id)}
+                              onChange={(on) =>
+                                setPicked([
+                                  ...picked.filter((p) => p.id !== c.id),
+                                  ...(on ? [{ id: c.id, name: c.name }] : []),
+                                ])
+                              }
+                            >
+                              Select {c.name}
+                            </Checkbox>
+                            <ClientLink id={c.id}>{c.name}</ClientLink>
+                          </span>
+                        ),
                     },
                     {
                       title: 'Chance',
@@ -256,9 +283,42 @@ function Clients() {
           </Card>
         </>
       )}
+      {picked.length > 0 && (
+        <div className="wizfoot">
+          <span role="status">{many(picked.length, noun, nouns)} selected</span>
+          <span className="row tight">
+            <Button
+              onClick={() => {
+                setPicked([]);
+                keepFocus();
+              }}
+            >
+              Clear the selection
+            </Button>
+            <Button
+              kind="primary"
+              icon={Tasks}
+              why={picked.length > MOST ? `At most ${MOST} at once.` : undefined}
+              onClick={() => setPlanning(true)}
+            >
+              Create {many(picked.length, 'action')}
+            </Button>
+          </span>
+        </div>
+      )}
+      {planning && (
+        <NewAction
+          whom={picked}
+          managers={page.owners.length > 0}
+          onClose={() => setPlanning(false)}
+          onDone={() => router.push(`/w/${workspace.id}/actions`)}
+        />
+      )}
     </>
   );
 }
+/** As many as the API takes in one go. */
+const MOST = 200;
 const ORDERS = [
   { value: 'value true', label: 'Most at risk first' },
   { value: 'chance true', label: 'Highest chance first' },
