@@ -440,6 +440,28 @@ class ForecastResult(Message):
     owners: Annotated[list[Owner], Field(max_length=200)]
 
 
+class GroupTested(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fact: Annotated[str, Field(max_length=200, min_length=1)]
+    label: Annotated[str, Field(max_length=200, min_length=1)]
+    unit: Literal["none", "count", "days", "months", "years", "hours", "money", "share"]
+    value: Annotated[str | None, Field(max_length=200)]
+    low: float | None
+    high: float | None
+    rows: Annotated[int, Field(ge=0, le=9007199254740991)]
+    records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    yes: Annotated[int, Field(ge=0, le=9007199254740991)]
+    yes_records: Annotated[int, Field(ge=0, le=9007199254740991)]
+    expected: Annotated[float, Field(ge=0.0)]
+    found: Annotated[int, Field(ge=0, le=9007199254740991)]
+    ranking: Annotated[float | None, Field(ge=0.0, le=1.0)]
+    enough: bool
+    findings: Annotated[list[Literal["harder_to_tell", "more_left", "fewer_left"]], Field(max_length=2)]
+    place: Annotated[int | None, Field(ge=1, le=9007199254740991)]
+
+
 class IdMatch(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1791,6 +1813,7 @@ class TrainResult(Message):
     rule: Rule | None
     drives: Annotated[list[Drive], Field(max_length=1000)]
     windows: Annotated[list[WindowTested], Field(max_length=4)]
+    by_group: Annotated[list[GroupTested] | None, Field(max_length=150)] = None
     facts: Annotated[list[FactRange], Field(max_length=1000)]
 
 

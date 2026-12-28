@@ -93,6 +93,39 @@ export const WindowTested = z
   .meta({ id: 'WindowTested' });
 export type WindowTested = z.infer<typeof WindowTested>;
 
+/**
+ * How it did for some of them, such as one sector or those who are new (FR-172). One value of a fact, or from `low` up to
+ * and not including `high`. With none of the three it is those of whom the fact is not known.
+ */
+export const GroupTested = z
+  .strictObject({
+    fact: FactKey,
+    label: Label,
+    unit: Fact.shape.unit,
+    value: z.string().max(200).nullable(),
+    low: z.number().nullable(),
+    high: z.number().nullable(),
+    rows: count,
+    records: count,
+    yes: count,
+    yes_records: count,
+    // How many a "yes" was expected of
+    expected: z.number().min(0),
+    // Of the "yes" rows, those in the riskiest tenth of everybody
+    found: count,
+    // Null with too few to say
+    ranking: Chance.nullable(),
+    // Whether there are enough to say anything about it
+    enough: z.boolean(),
+    // What luck does not explain: it tells who will be a "yes" from who will not less well than in the other groups of
+    // the fact, or more or fewer were a "yes" than it said
+    findings: z.array(z.enum(['harder_to_tell', 'more_left', 'fewer_left'])).max(2),
+    // 1 for the group with the clearest finding, and so on. Null without one
+    place: z.int().min(1).nullable(),
+  })
+  .meta({ id: 'GroupTested' });
+export type GroupTested = z.infer<typeof GroupTested>;
+
 export const TrainResult = z
   .strictObject({
     fingerprint: Fingerprint,
@@ -143,6 +176,9 @@ export const TrainResult = z
     // The average push of each fact, up or down, in points. Strongest first
     drives: z.array(z.strictObject({ fact: FactKey, label: Label, points: z.number().min(0) })).max(1000),
     windows: z.array(WindowTested).max(4),
+    // Empty when the version is no use to anybody, or no fact has groups. Versions from before this was looked at do not
+    // say
+    by_group: z.array(GroupTested).max(150).optional(),
     // What each fact was like, for the controls of "what if" and of a new record
     facts: z
       .array(
