@@ -122,6 +122,8 @@ Then try files of your own making: a photo renamed to `.csv`, an empty file, a w
 
 **Try to break it:** a wrong password (five in a row and ChurnGrid stops trying for 15 minutes, so that it cannot lock the account), or `127.0.0.1` or `localhost` as the host.
 
+"MySQL or MariaDB" is there too, but the made-up firm has no such database. To try it, use one of your own that has an address on the internet and TLS.
+
 ## 9. Invite somebody
 
 1. In Team, invite `Tom Ashdown`, `tom@harbour.example`, as a Viewer. The email appears on the emails page.

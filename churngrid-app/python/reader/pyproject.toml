@@ -9,6 +9,7 @@ dependencies = [
     "numpy>=2.4",
     "pg8000>=1.31.8",
     "pyarrow>=23.0",
+    "pymysql>=1.2.4",
 ]
 
 [dependency-groups]

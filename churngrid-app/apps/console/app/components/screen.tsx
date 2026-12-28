@@ -452,6 +452,7 @@ export function Screen() {
             options={[
               { value: 'file', icon: FileUp, title: 'Upload a file', note: 'XLSX, CSV, TSV, Parquet or JSON Lines' },
               { value: 'postgres', icon: Database, title: 'PostgreSQL', note: 'Read-only database sign-in' },
+              { value: 'mysql', icon: Database, title: 'MySQL or MariaDB', note: 'Read-only database sign-in' },
             ]}
           />
           <FileDrop accept={['.csv']} onFile={example}>

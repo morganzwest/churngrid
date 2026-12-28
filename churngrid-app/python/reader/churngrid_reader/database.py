@@ -8,6 +8,7 @@ import pyarrow as pa
 from churngrid_contract.models import (
     ConnectRequest,
     ConnectResult,
+    DatabasePass,
     TableCompareRequest,
     TableCompareResult,
     TableCopyRequest,
@@ -15,21 +16,28 @@ from churngrid_contract.models import (
 )
 
 from .comparing import Comparing
+from .connector import Column, Database, Table, look, settle
 from .copying import Copy, read_part, source_name
-from .postgres import Column, Postgres, Table, look, settle
+from .mysql import MySql
+from .postgres import Postgres
 from .refusal import RefusedError
 from .table import Notes
 from .way_out import NoConnectionError
 
 type Report = Callable[[int], None]
+KINDS: dict[str, type[Database]] = {"postgres": Postgres, "mysql": MySql}
+
+
+def sign_in(given: DatabasePass, seconds: float) -> Database:
+    return KINDS[given.kind](given, seconds)
 
 
 def connect(body: dict[str, Any], report: Report) -> dict[str, Any]:
     """Tries to sign in, and says which tables there are (FR-33)."""
     asked = ConnectRequest.model_validate(body)
     try:
-        with Postgres(asked.database, 300) as db:
-            found = {"found": look(db, report)}
+        with sign_in(asked.database, 300) as db:
+            found = {"found": look(db, asked.database.kind, report)}
     except NoConnectionError as error:
         found = {"failed": error.problem}
     return ConnectResult.model_validate(found).model_dump(exclude_unset=True)
@@ -39,7 +47,7 @@ def copy_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
     """Copies one table into parts, asking only for the rows that changed since the last copy where that is safe."""
     asked = TableCopyRequest.model_validate(body)
     try:
-        with Postgres(asked.database, 3000) as db:
+        with sign_in(asked.database, 3000) as db:
             found = _copy(db, asked, report)
     except NoConnectionError as error:
         found = {"failed": error.problem}
@@ -52,7 +60,7 @@ def compare_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
     """Lays the rows of a table beside those of the last copy, when its columns are not the same any more."""
     asked = TableCompareRequest.model_validate(body)
     try:
-        with Postgres(asked.database, 3000) as db:
+        with sign_in(asked.database, 3000) as db:
             found = {"found": _compare(db, asked, report)}
     except NoConnectionError as error:
         found = {"failed": error.problem}
@@ -61,7 +69,7 @@ def compare_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
     return TableCompareResult.model_validate(found).model_dump(exclude_unset=True)
 
 
-def _compare(db: Postgres, asked: TableCompareRequest, report: Report) -> dict[str, Any]:
+def _compare(db: Database, asked: TableCompareRequest, report: Report) -> dict[str, Any]:
     table = _table(db, asked.table)
     left_out = {source_name(column) for column in asked.plan if not column.keep}
     columns = [column for column in table.columns if column.shown not in left_out][:200]
@@ -81,7 +89,7 @@ def _compare(db: Postgres, asked: TableCompareRequest, report: Report) -> dict[s
     return {**result, "columns": [settle(by_name[found["name"]], found) for found in result["columns"]]}
 
 
-def _table(db: Postgres, name: str) -> Table:
+def _table(db: Database, name: str) -> Table:
     table = next((t for t in db.tables() if t.shown == name), None)
     if table is None:
         raise RefusedError(
@@ -91,7 +99,7 @@ def _table(db: Postgres, name: str) -> Table:
     return table
 
 
-def _copy(db: Postgres, asked: TableCopyRequest, report: Report) -> dict[str, Any]:
+def _copy(db: Database, asked: TableCopyRequest, report: Report) -> dict[str, Any]:
     plan = asked.plan
     # Plain values. Some of them are wrapped in classes of their own
     key, last = (plan.model_dump(include={"key", "last"})[name] for name in ("key", "last"))
@@ -131,16 +139,16 @@ def _copy(db: Postgres, asked: TableCopyRequest, report: Report) -> dict[str, An
     }
 
 
-def _added(db: Postgres, table: Table, known: set[str]) -> list[dict[str, Any]]:
+def _added(db: Database, table: Table, known: set[str]) -> list[dict[str, Any]]:
     """Columns nobody has seen before, with what a sample of them holds (FR-46)."""
     new = [column for column in table.columns if column.shown not in known][:200]
     if not new or (seen := db.sample(table, new)) is None:
         return []
-    return [settle(column, found) for column, found in zip(new, seen.result()["columns"], strict=True)]
+    return [settle(column, found) for column, found in zip(new, seen[0].result()["columns"], strict=True)]
 
 
 def _changes(
-    db: Postgres,
+    db: Database,
     made: Copy,
     notes: Notes,
     table: Table,
@@ -164,10 +172,19 @@ def _changes(
     if made.counts.misfits or notes.shortened or any(new[name].null_count for name in key):
         return False
     ids = new.select(key)
+    gone = [ids.slice(0, 0)]
     for given in asked.since.parts:
         part = read_part(given)
         if part.schema.remove_metadata() != made.schema:
             return False
+        gone.append(part.join(ids, key, join_type="left semi").select(key))
         made.put(part.join(ids, key, join_type="left anti").select(made.schema.names).cast(made.schema))
     made.put(new)
+    # Two that differ only in a way that is not kept, such as a space at the end, would both make way for one
+    if not (_all_differ(ids) and _all_differ(pa.concat_tables(gone))):
+        return False
     return made.counts.rows == rows
+
+
+def _all_differ(rows: pa.Table) -> bool:
+    return rows.group_by(rows.column_names).aggregate([]).num_rows == rows.num_rows

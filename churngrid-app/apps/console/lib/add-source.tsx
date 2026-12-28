@@ -22,7 +22,7 @@ import { DatabaseForm, useDatabase } from './add-database.tsx';
 import { FileSteps, useAt, useFile } from './add-file.tsx';
 import { ask, useForm } from './ask.ts';
 import { useHere } from './inside.tsx';
-import { FLAGS, many, number, share, TYPES } from './sources.ts';
+import { FLAGS, KINDS, many, number, share, TYPES } from './sources.ts';
 
 interface Column {
   name: string;
@@ -47,7 +47,7 @@ const suggested = (found: FileProfile): ChosenTable[] =>
 
 /** The four moves of adding a source: its kind, the way in, the tables and a name (FR-32). */
 export function AddSource({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [kind, setKind] = useState<'file' | 'postgres'>();
+  const [kind, setKind] = useState<keyof typeof KINDS>();
   const file = useFile();
   const database = useDatabase();
   const close = (used = false) => {
@@ -69,7 +69,7 @@ export function AddSource({ open, onClose }: { open: boolean; onClose: () => voi
       open={open}
       onClose={close}
       wide
-      title={kind ? { file: 'Upload a file', postgres: 'PostgreSQL' }[kind] : 'Add a source'}
+      title={kind === 'file' ? 'Upload a file' : kind ? KINDS[kind] : 'Add a source'}
       about={kind ? undefined : 'Anything that holds a table.'}
       footer={
         <>
@@ -82,7 +82,8 @@ export function AddSource({ open, onClose }: { open: boolean; onClose: () => voi
         <Pick
           onPick={setKind}
           options={[
-            { value: 'postgres', icon: Database, title: 'PostgreSQL', note: 'Read-only database sign-in' },
+            { value: 'postgres', icon: Database, title: KINDS.postgres, note: 'Read-only database sign-in' },
+            { value: 'mysql', icon: Database, title: KINDS.mysql, note: 'Read-only database sign-in' },
             { value: 'file', icon: FileUp, title: 'Upload a file', note: 'XLSX, CSV, TSV, Parquet or JSON Lines' },
           ]}
         />
@@ -99,13 +100,13 @@ export function AddSource({ open, onClose }: { open: boolean; onClose: () => voi
           <ReadAgain found={upload.found} choices={upload.choices} again={file.again} />
         </Choose>
       )}
-      {kind === 'postgres' && (
+      {kind && kind !== 'file' && (
         // Kept behind the tables, so that going back does not mean typing everything again
         <div hidden={Boolean(connection)}>
-          <DatabaseForm database={database} />
+          <DatabaseForm kind={kind} database={database} />
         </div>
       )}
-      {kind === 'postgres' && connection?.found && (
+      {connection?.found && (
         <Choose
           key={connection.id}
           found={connection.found}
@@ -231,7 +232,7 @@ function Choose(props: {
               table={t}
               chosen={chosen}
               file={props.name}
-              sample={found.kind === 'postgres' && t.looked_at < t.rows}
+              sample={found.kind in KINDS && t.looked_at < t.rows}
               onChange={(to) => change(i, to)}
             />
           );

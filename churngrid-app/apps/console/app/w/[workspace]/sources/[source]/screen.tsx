@@ -463,7 +463,7 @@ function Reconnect({ open, source, onClose, done }: Part) {
       about="It is tried first, and must lead to the same tables. The copies so far stay as they are."
       footer={<Button onClick={close}>Close</Button>}
     >
-      <DatabaseForm database={database} source={id} after={after} />
+      {source.kind !== 'file' && <DatabaseForm kind={source.kind} database={database} source={id} after={after} />}
     </Dialog>
   );
 }

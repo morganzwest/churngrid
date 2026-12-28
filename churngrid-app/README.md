@@ -18,7 +18,7 @@ pnpm db:migrate     # makes the roles and tables
 
 To look at it, run `pnpm try` and open `http://localhost:53000`. It uses a throwaway database and shows the emails it would have sent. [docs/TRYING.md](docs/TRYING.md) goes through everything that works, with the records of a made-up firm.
 
-The tests need a few small servers in Docker: a database, object storage and a key service. They start when a test first asks for them, are shared by every test, use less than 750 MB together, and go away three minutes after the last one.
+The tests need a few small servers in Docker: a database, object storage and a key service. They start when a test first asks for them, are shared by every test, use less than 750 MB together, and go away three minutes after the last one. The tests of MySQL and MariaDB start one of each, with up to 1 GB more between them.
 
 | Local service       | Address                                 |
 | ------------------- | --------------------------------------- |

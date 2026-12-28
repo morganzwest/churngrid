@@ -807,6 +807,7 @@
         "sign-in-refused",
         "no-such-database",
         "too-many-connections",
+        "not-let-in",
         "nothing-readable",
         "broken-off"
       ]
@@ -996,7 +997,8 @@
         "kind": {
           "type": "string",
           "enum": [
-            "postgres"
+            "postgres",
+            "mysql"
           ]
         },
         "host": {
@@ -1844,7 +1846,8 @@
             "json",
             "xlsx",
             "parquet",
-            "postgres"
+            "postgres",
+            "mysql"
           ]
         },
         "separator": {

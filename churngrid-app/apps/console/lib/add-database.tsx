@@ -1,4 +1,5 @@
 'use client';
+import { type DatabaseKind, PORTS } from '@churngrid/contract';
 import { Button, Code, Field, Message, TextArea, TextField } from '@churngrid/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAt, wait } from './add-file.tsx';
@@ -6,10 +7,19 @@ import { ask, goTo, useForm, valuesOf } from './ask.ts';
 import { useHere } from './inside.tsx';
 import type { ConnectionState, Known } from './sources.ts';
 
-const PORT = 5432;
-const READER = `create role churngrid_reader login password 'a long one of your own';
+/** What makes a sign-in that can only read. No password is suggested, so it does not run until somebody puts one in. */
+const READERS: Record<DatabaseKind, (from: string[]) => string> = {
+  postgres: () => `create role churngrid_reader login password <your own, in quotes>;
 grant usage on schema public to churngrid_reader;
-grant select on all tables in schema public to churngrid_reader;`;
+grant select on all tables in schema public to churngrid_reader;`,
+  mysql: (from) =>
+    (from.length ? from : ['%'])
+      .map(
+        (address) => `create user 'churngrid_reader'@'${address}' identified by <your own, in quotes> require ssl;
+grant select on \`your_database\`.* to 'churngrid_reader'@'${address}';`,
+      )
+      .join('\n'),
+};
 
 /** A sign-in on its way in: tried, looked at, and forgotten again if nobody uses it. */
 export function useDatabase() {
@@ -31,12 +41,12 @@ export function useDatabase() {
     },
     [at, me.token],
   );
-  const test = async (form: Record<string, string>) => {
+  const test = async (kind: DatabaseKind, form: Record<string, string>) => {
     drop();
     const mine = new AbortController();
     going.current = mine;
     const { host = '', port = '', database = '', user = '', password = '', authority = '' } = form;
-    const given = { kind: 'postgres', host, port: Number(port) || 0, database, user, password, authority };
+    const given = { kind, host, port: Number(port) || 0, database, user, password, authority };
     const { id } = await ask<{ id: string }>(`${at}/connections`, given, me.token);
     // Closed before the answer came. Its password does not stay for the rest of the day
     if (mine.signal.aborted) return void ask(`${at}/connections/drop`, { id }, me.token).catch(() => {});
@@ -55,6 +65,7 @@ export function useDatabase() {
 
 /** Where a database is and how to sign in to it. A password is never shown again, so it is always entered (FR-34). */
 export function DatabaseForm(props: {
+  kind: DatabaseKind;
   database: ReturnType<typeof useDatabase>;
   /** The source that gets another sign-in. */
   source?: string;
@@ -62,7 +73,7 @@ export function DatabaseForm(props: {
   after?: { field: string; message: string } | undefined;
 }) {
   const at = useAt();
-  const { source } = props;
+  const { kind, source } = props;
   const { connection, test } = props.database;
   const [about, setAbout] = useState<{ addresses: string[]; now: Known | null }>();
   const form = useRef<HTMLFormElement>(null);
@@ -95,7 +106,7 @@ export function DatabaseForm(props: {
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => test(valuesOf(form.current)));
+        run(() => test(kind, valuesOf(form.current)));
       }}
     >
       {message && <Message tone="bad">{message}</Message>}
@@ -104,7 +115,7 @@ export function DatabaseForm(props: {
           <TextField name="host" defaultValue={now?.host ?? ''} maxLength={300} spellCheck={false} data-first />
         </Field>
         <Field label="Port" error={fault('port')}>
-          <TextField name="port" defaultValue={String(now?.port ?? PORT)} inputMode="numeric" maxLength={5} />
+          <TextField name="port" defaultValue={String(now?.port ?? PORTS[kind])} inputMode="numeric" maxLength={5} />
         </Field>
         <Field label="Database" error={fault('database')}>
           <TextField name="database" defaultValue={now?.database ?? ''} spellCheck={false} />
@@ -129,10 +140,10 @@ export function DatabaseForm(props: {
       <details className="more">
         <summary>Make a sign-in that can only read</summary>
         <p className="muted small">
-          Run this in your database, as its owner. ChurnGrid never writes there, and a sign-in like this makes sure of
-          it.
+          Put in a long password of your own{kind === 'mysql' && ' and the name of your database'}, then run this as an
+          administrator of the database. ChurnGrid never writes there, and a sign-in like this makes sure of it.
         </p>
-        <Code language="sql">{READER}</Code>
+        <Code language="sql">{READERS[kind](about?.addresses ?? [])}</Code>
       </details>
       <details className="more" ref={own}>
         <summary>The database has a certificate authority of its own</summary>

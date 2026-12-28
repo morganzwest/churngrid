@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -141,6 +142,15 @@ def test_says_how_a_job_failed_and_never_quotes_a_row(serve, target: str, says: 
     assert says in event["problem"]
     assert event.get("altered", False) == (target == "damaged")
     assert "Harbour" not in json.dumps(event)
+
+
+@pytest.mark.parametrize("target", ["crash", "untidy"])
+def test_the_log_never_quotes_a_row(target: str) -> None:
+    asked = [sys.executable, "-m", "churngrid_service.work", f"sample_work:{target}", str(2**30), "20"]
+    here = {**os.environ, "PYTHONPATH": str(Path(__file__).parent)}
+    done = subprocess.run(asked, input="{}", capture_output=True, text=True, env=here, timeout=30)
+    assert "ValueError at sample_work.py" in done.stderr
+    assert "Harbour" not in done.stderr + done.stdout
 
 
 @pytest.mark.skipif(

@@ -1,5 +1,13 @@
 import { X509Certificate } from 'node:crypto';
-import { type ConnectProblem, type DatabasePass, Fault, FileProfile, newId, type Refusal } from '@churngrid/contract';
+import {
+  type ConnectProblem,
+  type DatabaseKind,
+  type DatabasePass,
+  Fault,
+  FileProfile,
+  newId,
+  type Refusal,
+} from '@churngrid/contract';
 import { and, eq, gt, ne, schema, sql, type Tx } from '@churngrid/db';
 import { isAddress, portOk } from '@churngrid/egress';
 import { enqueue, job } from '@churngrid/queue';
@@ -17,7 +25,7 @@ const TESTS = ['tests'];
 
 /** What somebody filled in. The password is sealed at once, and never comes back (FR-34). */
 export interface SignIn {
-  kind: 'postgres';
+  kind: DatabaseKind;
   host: string;
   port: number;
   database: string;

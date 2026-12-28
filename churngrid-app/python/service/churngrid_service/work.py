@@ -38,9 +38,9 @@ def limit(memory: int, seconds: int) -> None:
     resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
 
 
-def where(error: Exception) -> str:
-    """The kind of error and where, for the log, but not its message, which may quote a row."""
-    at = error.__traceback__
+def where(error: BaseException | None) -> str:
+    """The kind of error and where, for the log, but not its message, which may quote a row or a password."""
+    at = error.__traceback__ if error else None
     while at and at.tb_next:
         at = at.tb_next
     place = f"{os.path.basename(at.tb_frame.f_code.co_filename)}:{at.tb_lineno}" if at else "?"
@@ -48,6 +48,8 @@ def where(error: Exception) -> str:
 
 
 def main() -> None:
+    # What goes wrong while Python tidies up is printed by Python itself, with its message
+    sys.unraisablehook = lambda what: print(where(what.exc_value), file=sys.stderr)
     # Anything that prints goes to the log and cannot break the messages
     events = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
     os.dup2(2, 1)

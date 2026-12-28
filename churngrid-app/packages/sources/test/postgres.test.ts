@@ -1,12 +1,12 @@
 /** Signing in to somebody's own database, and the first copy: real servers over TLS, through a real guard. */
-import { createServer } from 'node:net';
 import { ConnectProblem, newId } from '@churngrid/contract';
 import { schema } from '@churngrid/db';
 import { PASSWORD, THEIR_HOST, type TheirDatabase } from '@churngrid/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type SignIn, tidy } from '../src/index.ts';
 import { CONNECT } from '../src/problems.ts';
-import { everything, fault, settled, somebody, trail, type Workspace } from './start.ts';
+import { connector, type Dialect } from './connector.ts';
+import { everything, fault, settled, somebody, type Workspace } from './start.ts';
 import { startTheirs } from './theirs.ts';
 
 type Their = Awaited<ReturnType<typeof startTheirs>>;
@@ -25,43 +25,27 @@ beforeEach(async () => {
   who = await somebody(s.t.db);
 });
 
+const DIALECT: Dialect = {
+  moment: 'timestamptz',
+  bytes: ['bytea', "'1'", "'0'"],
+  newUser: (user, password) => `create role ${user} login password '${password}'`,
+  nobody: () => '',
+  writer: (user, table) => `grant select, insert on ${table} to ${user}`,
+  forget: (user) => `drop owned by ${user}; drop role ${user}`,
+  rename: (table, from, to) => `alter table ${table} rename ${from} to ${to}`,
+  master: { user: 'postgres', password: PASSWORD },
+  impostors: [
+    // What a real server without TLS answers
+    ['not-encrypted', (socket) => socket.once('data', () => socket.write('N'))],
+    ['broken-off', (socket) => socket.once('data', () => socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'))],
+    ['broken-off', (socket) => socket.once('data', () => socket.destroy())],
+  ],
+};
+for (const version of ['18', '13'])
+  describe(`version ${version}`, () =>
+    connector(DIALECT, { their: () => their, db: () => (version === '18' ? now : old), who: () => who }));
+
 describe('a database', () => {
-  it.each(['18', '13'])('of version %s is looked at, copied, and read one record at a time', async (version) => {
-    const db = version === '18' ? now : old;
-    const state = await their.connect(their.signIn(db));
-    expect(state).toMatchObject({ status: 'ready', name: db.database, found: { can_write: false, left_out: [] } });
-    const [clients, invoices] = state.found?.tables ?? [];
-    expect(clients).toMatchObject({ name: 'clients', rows: 5000, about: true, looked_at: 2000 });
-    expect(clients?.columns.map((c) => [c.name, c.type])).toEqual([
-      ['id', 'id'],
-      ['Company Name', 'text'],
-      ['contact_email', 'long_text'],
-      ['plan', 'category'],
-      ['monthly_fee', 'number'],
-      ['seats', 'number'],
-      ['is_active', 'yes_no'],
-      ['signed_on', 'date'],
-      ['updated_at', 'date'],
-    ]);
-    expect(clients?.columns.filter((c) => c.flag).map((c) => c.name)).toEqual(['contact_email']);
-    expect(invoices?.columns.map((c) => c.type)).toEqual(['id', 'id', 'date', 'number', 'yes_no']);
-
-    const { id } = await s.sources.add(who, { connection: state.id, name: 'Operations', tables: everything(state) });
-    const page = await settled(s, who, id);
-    expect(page).toMatchObject({ kind: 'postgres', status: 'ok', problem: null, rows: 35_000 });
-    expect(page.detail).toBe(
-      `${THEIR_HOST}${their.at.get(db) === 5432 ? '' : `:${their.at.get(db)}`} / ${db.database}`,
-    );
-    // Both by the client, although one table calls it `id`
-    expect(page.tables.map((t) => [t.label, t.key, t.rows])).toEqual([
-      ['clients', 'id', 5000],
-      ['invoices', 'client_id', 30_000],
-    ]);
-    expect(await their.record(id, '17')).toMatchObject([
-      { id: '17', 'Company Name': 'Client 17', monthly_fee: 117, seats: 17, is_active: true, signed_on: '2021-01-18' },
-    ]);
-  });
-
   it('gives its password to nobody, and keeps it only sealed', async () => {
     const source = await their.add(now, ['clients']);
     const everywhere = await s.t.asAdmin(async (admin) => {
@@ -107,18 +91,6 @@ describe('a database', () => {
     // The one that is used still works
     expect(await their.sync(id)).toMatchObject({ status: 'ok' });
     expect(await s.t.db.withTenant(who, (tx) => tx.select().from(schema.sealedValues))).toHaveLength(1);
-  });
-
-  it('is warned about when its sign-in could change something', async () => {
-    const writer = `writer_${now.database}`;
-    await now.run((owner) =>
-      owner.unsafe(`create role ${writer} login password 'made-up'; grant select, insert on invoices to ${writer}`),
-    );
-    expect((await their.connect(their.signIn(now, { user: writer, password: 'made-up' }))).found?.can_write).toBe(true);
-    await now.run((owner) => owner.unsafe(`drop owned by ${writer}; drop role ${writer}`));
-    // Whoever runs the server may do anything, without a word about it on any table
-    const master = await their.connect(their.signIn(now, { user: 'postgres', password: PASSWORD }));
-    expect(master.found?.can_write).toBe(true);
   });
 
   it('may use any names and types', async () => {
@@ -191,56 +163,6 @@ describe('a database', () => {
 });
 
 describe('a connection that fails', () => {
-  it('says how far it got, and never what the server said', async () => {
-    const nobody = `nobody_${now.database}`;
-    await now.run((owner) => owner.unsafe(`create role ${nobody} login password 'made-up'`));
-    Object.assign(s.guard.names, {
-      'inside.example': ['10.0.0.5'],
-      'meta.example': ['169.254.169.254'],
-      'other.example': s.guard.names[THEIR_HOST],
-    });
-    const web = createServer((socket) =>
-      socket.on('error', () => {}).once('data', () => socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')),
-    );
-    const mute = createServer((socket) => socket.on('error', () => {}).once('data', () => socket.destroy()));
-    // What a real server without TLS answers
-    const bare = createServer((socket) => socket.on('error', () => {}).once('data', () => socket.write('N')));
-    const ports = await Promise.all(
-      [web, mute, bare].map(async (server) => {
-        await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-        return s.guard.open((server.address() as { port: number }).port);
-      }),
-    );
-    const cases: [ConnectProblem, Partial<SignIn>][] = [
-      ['name-not-found', { host: 'nowhere.example' }],
-      ['address-refused', { host: 'inside.example' }],
-      ['address-refused', { host: 'meta.example' }],
-      ['address-refused', { host: '127.0.0.1' }],
-      ['address-refused', { host: '::ffff:10.0.0.1' }],
-      ['no-answer', { port: 6000 - 1 - 100 }],
-      ['not-encrypted', { port: ports[2] ?? 0 }],
-      ['broken-off', { port: ports[0] ?? 0 }],
-      ['broken-off', { port: ports[1] ?? 0 }],
-      ['certificate-refused', { authority: '' }],
-      ['certificate-refused', { authority: old.certificate }],
-      ['certificate-refused', { host: 'other.example' }],
-      ['sign-in-refused', { password: 'wrong' }],
-      ['sign-in-refused', { user: 'no_such_user' }],
-      ['no-such-database', { database: 'elsewhere' }],
-      ['nothing-readable', { user: nobody, password: 'made-up' }],
-    ];
-    const got = await Promise.all(
-      cases.map(async ([, more]) => (await their.connect(their.signIn(now, more))).problem),
-    );
-    const wanted = cases.map(([failed]) => {
-      const { field, ...refusal } = CONNECT[failed];
-      return { field, refusal };
-    });
-    expect(got).toEqual(wanted);
-    expect((await trail(s, who)).every((text) => text.startsWith('Connection refused: '))).toBe(true);
-    for (const server of [web, mute, bare]) server.close();
-    await now.run((owner) => owner.unsafe(`drop role ${nobody}`));
-  });
   it('has words for everything that can go wrong', () => {
     expect(Object.keys(CONNECT).sort()).toEqual([...ConnectProblem.options].sort());
   });

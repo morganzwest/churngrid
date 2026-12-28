@@ -1,4 +1,4 @@
-import { type ColumnPlan, type ColumnType, Fault, newId, type Refusal } from '@churngrid/contract';
+import { type ColumnPlan, type ColumnType, Fault, newId, PORTS, type Refusal } from '@churngrid/contract';
 import { and, asc, desc, eq, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { cancel, hurry, job } from '@churngrid/queue';
@@ -547,7 +547,8 @@ function nameOf(given: string): string {
   if (name.length > 120) throw wrong('name', 'Use at most 120 characters.');
   return name;
 }
-const where = (c: Connection) => `${c.host}${c.port === 5432 ? '' : `:${c.port}`} / ${c.database}`.slice(0, 300);
+const where = (c: Connection) =>
+  `${c.host}${c.port === PORTS[c.kind] ? '' : `:${c.port}`} / ${c.database}`.slice(0, 300);
 const stem = (file: string) => file.replace(/\.[A-Za-z0-9]{1,8}$/, '') || file;
 /** For whoever is about to change it. Two people at once then take turns. */
 async function held(tx: Tx, id: string): Promise<Source> {

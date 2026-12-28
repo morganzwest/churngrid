@@ -3,20 +3,25 @@
 Every failure has a name and never the words of the other side, which can hold a password (FR-33).
 """
 
+import io
 import socket
 import ssl
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
 
 from churngrid_contract.models import DatabasePass
 
 # The guard looks a name up and may try four addresses, for ten seconds each
 GUARD_WAITS = 60
 SILENCE = 120
+# Until everything is encrypted. A server that waits for the other side to begin is not of the kind that was chosen
+GREETING = 30
 # Far more than one row can be. Whatever sends more is not a database
 LARGEST_MESSAGE = 64 * 1024 * 1024
 # The same for the whole answer to a question about tables and columns
 LARGEST_ANSWER = 64 * 1024 * 1024
-ASK_FOR_TLS = b"\x00\x00\x00\x08\x04\xd2\x16\x2f"
 REFUSED = {
     "name-not-found": "name-not-found",
     "address-refused": "address-refused",
@@ -76,17 +81,12 @@ def _trust(authority: str | None) -> ssl.SSLContext:
     return trust
 
 
-def over_tls(line: socket.socket, given: DatabasePass) -> ssl.SSLSocket:
-    """PostgreSQL first asks in the clear whether there is TLS. Nothing else is ever sent without it."""
-    trust = _trust(given.authority and given.model_dump()["authority"])
+@contextmanager
+def handshake(line: socket.socket) -> Iterator[None]:
+    """For what happens before a kind of database has its own way to say what went wrong."""
+    line.settimeout(GREETING)
     try:
-        line.settimeout(30)
-        line.sendall(ASK_FOR_TLS)
-        answer = line.recv(1)
-        if answer != b"S":
-            # Anything but S and N is no PostgreSQL
-            raise NoConnectionError("not-encrypted" if answer == b"N" else "broken-off")
-        return trust.wrap_socket(line, server_hostname=given.host)
+        yield
     except ssl.SSLError:
         raise NoConnectionError("certificate-refused") from None
     except TimeoutError:
@@ -95,38 +95,72 @@ def over_tls(line: socket.socket, given: DatabasePass) -> ssl.SSLSocket:
         raise NoConnectionError("broken-off") from None
 
 
+def over_tls(line: socket.socket, given: DatabasePass) -> ssl.SSLSocket:
+    trust = _trust(given.authority and given.model_dump()["authority"])
+    with handshake(line):
+        return trust.wrap_socket(line, server_hostname=given.host)
+
+
+class _Incoming(io.RawIOBase):
+    """What comes over the line until the time is up, however little of it comes at once."""
+
+    def __init__(self, line: socket.socket, seconds: float) -> None:
+        self._line = line
+        self._until = time.monotonic() + seconds
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, into: Any) -> int:
+        left = self._until - time.monotonic()
+        if left <= 0:
+            raise NoConnectionError("broken-off")
+        self._line.settimeout(min(SILENCE, left))
+        try:
+            return self._line.recv_into(into)
+        except TimeoutError:
+            raise NoConnectionError("no-answer" if left > SILENCE else "broken-off") from None
+
+
 class Careful:
     """The connection as the driver sees it. It never takes a message that is too large, and never waits for ever."""
 
-    def __init__(self, line: ssl.SSLSocket, seconds: float) -> None:
+    def __init__(self, line: socket.socket, seconds: float) -> None:
         self._line = line
-        self._stream = line.makefile("rwb")
-        self._until = time.monotonic() + seconds
+        self._in = io.BufferedReader(_Incoming(line, seconds), 64 * 1024)
+        self._out = line.makefile("wb")
         # How much more may come. Set again for each question
         self.left: int = LARGEST_ANSWER
-        line.settimeout(SILENCE)
+        # How much has come in all
+        self.came = 0
+
+    # ---- What a driver asks of a socket
 
     def makefile(self, mode: str) -> "Careful":
-        assert mode == "rwb"  # noqa: S101
         return self
+
+    def settimeout(self, _: float | None) -> None:
+        """How long to wait is not for a driver to say."""
+
+    def sendall(self, data: bytes) -> None:
+        self.write(data)
+        self.flush()
 
     def read(self, size: int) -> bytes:
         self.left -= size
-        if not 0 <= size <= LARGEST_MESSAGE or self.left < 0 or time.monotonic() > self._until:
+        self.came += size
+        if not 0 <= size <= LARGEST_MESSAGE or self.left < 0:
             raise NoConnectionError("broken-off")
-        try:
-            return self._stream.read(size) if size else b""
-        except TimeoutError:
-            raise NoConnectionError("no-answer") from None
+        return self._in.read(size)
 
     def write(self, data: bytes) -> None:
-        self._stream.write(data)
+        self._out.write(data)
 
     def flush(self) -> None:
-        self._stream.flush()
+        self._out.flush()
 
     def close(self) -> None:
-        for part in (self._stream, self._line):
+        for part in (self._out, self._line):
             try:
                 part.close()
             except OSError:

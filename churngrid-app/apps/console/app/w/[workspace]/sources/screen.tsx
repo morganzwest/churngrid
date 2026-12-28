@@ -66,7 +66,8 @@ export function Screen() {
                 </Button>
               }
             >
-              Upload a spreadsheet or an export. Any table works, and ChurnGrid only ever reads it.
+              Connect a database, or upload a spreadsheet or an export. Any table works, and ChurnGrid only ever reads
+              it.
             </Empty>
           ) : (
             <Table<SourceRow>

@@ -2,10 +2,15 @@ import { z } from 'zod';
 import { FilePass } from './engine.ts';
 import { COMPARING, CompareResult, CopyResult, FileProfile, TablePlan } from './reading.ts';
 
+export const DATABASES = ['postgres', 'mysql'] as const;
+export type DatabaseKind = (typeof DATABASES)[number];
+/** Where a server of each kind usually listens. */
+export const PORTS: Record<DatabaseKind, number> = { postgres: 5432, mysql: 3306 };
+
 /** What one job needs to sign in to somebody's own database, for a few minutes. It is never written down. */
 export const DatabasePass = z
   .strictObject({
-    kind: z.enum(['postgres']),
+    kind: z.enum(DATABASES),
     host: z.string().min(1).max(253),
     port: z.int().min(1).max(65_535),
     database: z.string().min(1).max(128),
@@ -31,6 +36,7 @@ export const ConnectProblem = z
     'sign-in-refused',
     'no-such-database',
     'too-many-connections',
+    'not-let-in',
     'nothing-readable',
     'broken-off',
   ])

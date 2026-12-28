@@ -3,6 +3,7 @@ import {
   AUDIT_GROUPS,
   type AuditGroup,
   ColumnType,
+  DATABASES,
   Fault,
   FIRST_ROLES,
   FileChoices,
@@ -227,7 +228,7 @@ const sources: Record<string, Route<unknown>> = {
   'POST /connections': route(
     'build',
     z.strictObject({
-      kind: z.enum(['postgres']),
+      kind: z.enum(DATABASES),
       host: text,
       port: z.number(),
       database: text,

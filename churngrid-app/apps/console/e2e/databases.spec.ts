@@ -96,6 +96,24 @@ test('a database becomes a source, and each thing that can go wrong is said', as
   await expect(page.getByText('Working', { exact: true })).toBeVisible(slow);
 });
 
+test('MySQL and MariaDB have a form of their own', async ({ page }) => {
+  await started(page);
+  const who = await customer(page);
+  await page.getByRole('button', { name: 'Add a source' }).click();
+  await looksRight(page);
+  await dialog(page)
+    .getByRole('button', { name: /^MySQL or MariaDB/ })
+    .click();
+  await expect(dialog(page).getByLabel('Port')).toHaveValue('3306');
+  await dialog(page).getByText('Make a sign-in that can only read').click();
+  await expect(dialog(page).getByText('grant select on `your_database`.*')).toBeVisible();
+  await looksRight(page);
+  await fillSignIn(page, { ...who, host: '127.0.0.1' });
+  await testIt(page);
+  await said(page, 'This address is not allowed.');
+  await looksRight(page);
+});
+
 test('a database with many tables can be searched, and warns about a sign-in that can write', async ({ page }) => {
   await started(page);
   const { at, who } = await ownTables(

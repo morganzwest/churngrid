@@ -37,6 +37,15 @@ def crash(_: dict[str, Any], __: Report) -> None:
     raise ValueError("row 7 of Harbour IT Support is broken")
 
 
+class Loud:
+    def __del__(self) -> None:
+        raise ValueError("row 7 of Harbour IT Support is broken")
+
+
+def untidy(_: dict[str, Any], __: Report) -> None:
+    Loud()
+
+
 def die(_: dict[str, Any], __: Report) -> None:
     os._exit(3)
 

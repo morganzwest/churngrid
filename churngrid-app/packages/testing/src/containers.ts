@@ -14,6 +14,8 @@ export const THEIR_HOST = 'db.harbour.example';
 export const PASSWORD = 'made-up';
 const POSTGRES = 'postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5';
 const OLD_POSTGRES = 'postgres:13-alpine';
+const MYSQL = 'mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea';
+const MARIADB = 'mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0';
 const OBJECTS = 'chrislusf/seaweedfs@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef';
 const VAULT = 'hashicorp/vault:1.21';
 
@@ -24,7 +26,8 @@ const own = lstatSync(join(root, '.git'), { throwIfNoEntry: false })?.isFile()
   : '';
 const named = (what: string) => `churngrid-test-${what}${own}`;
 
-const docker = (...args: string[]) =>
+const docker = (...args: string[]) => dockerWith('', ...args);
+const dockerWith = (input: string, ...args: string[]) =>
   new Promise<{ ok: boolean; said: string }>((done, fail) => {
     const child = spawn('docker', args, { windowsHide: true });
     let said = '';
@@ -34,6 +37,7 @@ const docker = (...args: string[]) =>
       });
     child.on('error', fail);
     child.on('close', (status) => done({ ok: status === 0, said: said.trim() }));
+    child.stdin.end(input);
   });
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -89,11 +93,16 @@ const DATABASE = named('postgres');
 const LEAN =
   '-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=32MB -c max_connections=200 -c max_wal_size=256MB -c autovacuum_max_workers=1';
 
-async function postgresAt(name: string, image: string, memory: string, ports: number[]): Promise<number> {
-  const pair = await generate([{ name: 'commonName', value: THEIR_HOST }], {
+/** A certificate that somebody made for their own database, and signed themselves. */
+const ownCertificate = () =>
+  generate([{ name: 'commonName', value: THEIR_HOST }], {
     keyType: 'ec',
     extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: THEIR_HOST }] }],
   });
+export const strangersCertificate = async () => (await ownCertificate()).cert;
+
+async function postgresAt(name: string, image: string, memory: string, ports: number[]): Promise<number> {
+  const pair = await ownCertificate();
   return shared({
     name,
     image,
@@ -110,6 +119,59 @@ docker-entrypoint.sh postgres ${LEAN} -c ssl=on -c ssl_cert_file=/tmp/own.crt -c
     ready: async (_, name) => (await docker('exec', name, 'pg_isready', '-q', '-h', '127.0.0.1')).ok,
   });
 }
+
+/** MySQL and MariaDB, as small as they go. Neither is worth keeping, so nothing waits for a disk. */
+const SMALL =
+  '--performance-schema=OFF --skip-log-bin --skip-name-resolve --max-connections=60 --innodb-buffer-pool-size=48M --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 --connect-timeout=7200';
+const FAMILY = {
+  mysql: {
+    name: named('mysql'),
+    image: MYSQL,
+    server: 'mysqld --mysqlx=OFF',
+    client: 'mysql',
+    admin: 'mysqladmin',
+    env: 'MYSQL',
+  },
+  mariadb: {
+    name: named('mariadb'),
+    image: MARIADB,
+    server: 'mariadbd',
+    client: 'mariadb',
+    admin: 'mariadb-admin',
+    env: 'MARIADB',
+  },
+};
+export type Family = keyof typeof FAMILY;
+export async function mysqlServer(family: Family): Promise<number> {
+  const { name, image, server, admin, env } = FAMILY[family];
+  const pair = await ownCertificate();
+  return shared({
+    name,
+    image,
+    memory: '512m',
+    options: [
+      ...['--publish', '127.0.0.1::3306', '--env', `${env}_ROOT_PASSWORD=${PASSWORD}`],
+      ...['--env', `${env}_INITDB_SKIP_TZINFO=1`, '--env', `CERT=${pair.cert}`, '--env', `KEY=${pair.private}`],
+    ],
+    command: `echo "$CERT" > /tmp/own.crt; echo "$KEY" > /tmp/own.key; chown mysql /tmp/own.*; chmod 600 /tmp/own.key
+docker-entrypoint.sh ${server} ${SMALL} --ssl-cert=/tmp/own.crt --ssl-key=/tmp/own.key`,
+    watch: 3306,
+    port: 3306,
+    // Over the network, because while it sets itself up it only listens inside
+    ready: async (_, at) => (await docker('exec', at, admin, 'ping', '-h127.0.0.1', '-uroot', `-p${PASSWORD}`)).ok,
+  });
+}
+/** Runs statements as whoever owns the server. */
+export async function askMysql(family: Family, database: string, text: string): Promise<string> {
+  const { name, client } = FAMILY[family];
+  const signIn = ['--user=root', '--default-character-set=utf8mb4', '--skip-column-names', database];
+  const { ok, said } = await dockerWith(text, 'exec', '-i', '-e', `MYSQL_PWD=${PASSWORD}`, name, client, ...signIn);
+  if (!ok) throw new Error(said);
+  return said;
+}
+/** The certificate that a server of ours is using. */
+export const certificateOf = async (family: Family) =>
+  (await docker('exec', FAMILY[family].name, 'cat', '/tmp/own.crt')).said;
 
 const OBJECT_PORT = 8333;
 export const postgresServer = () => postgresAt(DATABASE, POSTGRES, '320m', [5432, OBJECT_PORT]);

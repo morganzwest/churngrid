@@ -1,22 +1,22 @@
 /** Everything a source needs, and a customer's databases to make one from. */
 import { newId } from '@churngrid/contract';
 import { desc, eq, schema } from '@churngrid/db';
-import { fillTheirs, startPostgres, THEIR_HOST, type TheirDatabase } from '@churngrid/testing';
+import { type AnyDatabase, fillTheirs, startPostgres, THEIR_HOST } from '@churngrid/testing';
 import { expect } from 'vitest';
 import type { SignIn } from '../src/index.ts';
 import { everything, settled, start, type Workspace } from './start.ts';
 
-type Which = NonNullable<Parameters<typeof startPostgres>[0]>;
+type Which = NonNullable<Parameters<typeof startPostgres>[0]> | AnyDatabase;
 /** One set-up for a file of tests. `who` gives whoever asks at the moment. */
 export async function startTheirs(who: () => Workspace, which: Which[]) {
-  const [s, ...theirs] = await Promise.all([start(), ...which.map((w) => startPostgres(w))]);
+  const [s, ...theirs] = await Promise.all([start(), ...which.map((w) => ('sql' in w ? w : startPostgres(w)))]);
   await Promise.all(theirs.map((db) => fillTheirs(db)));
   /** The port each has on the outside. */
-  const at = new Map(theirs.map((db) => [db, s.guard.open(db.port)]));
+  const at = new Map<AnyDatabase, number>(theirs.map((db) => [db, s.guard.open(db.port)]));
   const worker = s.work();
 
-  const signIn = (db: TheirDatabase, more: Partial<SignIn> = {}): SignIn => ({
-    kind: 'postgres',
+  const signIn = (db: AnyDatabase, more: Partial<SignIn> = {}): SignIn => ({
+    kind: db.kind,
     host: THEIR_HOST,
     port: at.get(db) ?? 0,
     database: db.database,
@@ -31,7 +31,7 @@ export async function startTheirs(who: () => Workspace, which: Which[]) {
     await expect.poll(status, { timeout: 60_000 }).not.toBe('testing');
     return s.connections.state(who(), id);
   };
-  const add = async (db: TheirDatabase, only: string[], name = 'Operations') => {
+  const add = async (db: AnyDatabase, only: string[], name = 'Operations') => {
     const state = await connect(signIn(db));
     const tables = everything(state).filter((t) => only.includes(t.name ?? ''));
     const { id } = await s.sources.add(who(), { connection: state.id, name, tables });
@@ -63,7 +63,7 @@ export async function startTheirs(who: () => Workspace, which: Which[]) {
   /** What is in the first table of the last copy, whichever source it belongs to. */
   const contents = async (id: string) => (await last(id)).fingerprint;
   /** The same for a source made at this moment, with nothing to go on from. */
-  const afresh = async (db: TheirDatabase, table: string) => contents((await add(db, [table], newId('source'))).id);
+  const afresh = async (db: AnyDatabase, table: string) => contents((await add(db, [table], newId('source'))).id);
   const record = async (id: string, value: string) => {
     const { table, at: copy } = await last(id);
     const text = await s.store.readAll(who(), { kind: 'manifest', snapshot: copy, table });

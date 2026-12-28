@@ -47,7 +47,7 @@ export function Screen() {
           }
         : {
             title: 'No data yet',
-            text: 'Start with a spreadsheet or an export that has one row for each client.',
+            text: 'Start with a database, a spreadsheet or an export that has one row for each client.',
             to: 'sources',
             go: 'Add a source',
           };

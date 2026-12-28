@@ -25,22 +25,27 @@ export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
   'certificate-refused': {
     field: 'authority',
     title: 'The certificate of the database is not trusted',
-    text: 'It is for another name, it has expired, or nobody ChurnGrid knows has signed it. If the database has a certificate authority of its own, add its certificate.',
+    text: 'It is for another name, it has expired, or nobody ChurnGrid knows has signed it. If the database has a certificate authority of its own, add its certificate. A certificate that MySQL made for itself does not name its server, so it needs one that does.',
   },
   'sign-in-refused': {
     field: 'password',
     title: 'The database refused the sign-in',
-    text: 'Check the user name and the password. After five failures ChurnGrid waits 15 minutes, so that it cannot lock the account.',
+    text: 'Check the user name and the password. The account may also be locked, expired, only for other addresses, or use a way of signing in that ChurnGrid does not support. After five failures ChurnGrid waits 15 minutes, so that it cannot lock the account.',
   },
   'no-such-database': {
     field: 'database',
-    title: 'There is no database with this name',
-    text: 'The server answered and the sign-in may be right. Check the name of the database.',
+    title: 'This sign-in cannot open that database',
+    text: 'The server answered, but there is no database with this name, or this sign-in may not use it.',
   },
   'too-many-connections': {
     field: 'host',
     title: 'The database has no room for another connection',
     text: 'Every connection it allows is in use. Try again in a few minutes.',
+  },
+  'not-let-in': {
+    field: 'host',
+    title: 'The database refuses connections from ChurnGrid',
+    text: 'Its server answered, but it does not accept connections from this address, or has blocked it after too many failures. Its administrator can allow it again.',
   },
   'nothing-readable': {
     field: 'user',
@@ -50,6 +55,6 @@ export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
   'broken-off': {
     field: 'host',
     title: 'The connection broke off',
-    text: 'The server stopped half way, or it is not a PostgreSQL database.',
+    text: 'The server stopped half way, or it holds another kind of database than the one you chose.',
   },
 };

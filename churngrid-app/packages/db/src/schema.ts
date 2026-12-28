@@ -1,5 +1,6 @@
 import {
   type ColumnPlan,
+  DATABASES,
   FIRST_ROLES,
   type FileChoices,
   type KeyDays,
@@ -221,7 +222,7 @@ export const connections = churngrid.table('connections', {
   id: text('id').primaryKey(),
   ...inWorkspace,
   person: text('person').notNull(),
-  kind: text('kind', { enum: ['postgres'] }).notNull(),
+  kind: text('kind', { enum: DATABASES }).notNull(),
   host: text('host').notNull(),
   port: integer('port').notNull(),
   database: text('database').notNull(),
@@ -246,7 +247,7 @@ export const connectionTries = churngrid.table('connection_tries', {
 export const sources = churngrid.table('sources', {
   id: text('id').primaryKey(),
   ...inWorkspace,
-  kind: text('kind', { enum: ['file', 'postgres'] }).notNull(),
+  kind: text('kind', { enum: ['file', ...DATABASES] }).notNull(),
   name: text('name').notNull(),
   detail: text('detail').notNull().default(''),
   settings: jsonb('settings').notNull().default({}),
