@@ -450,6 +450,22 @@ def test_what_the_rows_of_those_who_left_held_was_taken_out() -> None:
     assert (line["code"], line["level"], line["label"]) == ("leak_alone", "stop", "Average amount (90 days)")
 
 
+def test_an_average_that_tells_too_well_with_a_yes_or_no_that_has_a_day() -> None:
+    """Everybody has one row, on a day of their own."""
+    chance = np.random.default_rng(1)
+    rows = [
+        {**row, "amount": chance.normal(28 if i < 120 else 50, 20)} for i in range(300) for row in bills(i)
+    ]
+
+    def said(i: int, gone: bool) -> Row:
+        return {"renews": gone, "left": date(2025, 6, 1) + timedelta(days=i)}
+
+    outcome = {"kind": "yes_no", "column": "renews", "at": "left"}
+    given = firm(300, 120, each=said, tables={BILLS: rows}, map=used(renews="role", outcome=outcome))
+    line = leaked(given)
+    assert (line["code"], line["level"], line["label"]) == ("leak_alone", "warn", "Average amount (90 days)")
+
+
 def test_going_quiet_before_leaving_is_no_leak() -> None:
     def lost(i: int, row: Row) -> bool:
         gone = client(i, i < 120)["left"]

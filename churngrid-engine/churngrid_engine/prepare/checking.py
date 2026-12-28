@@ -206,14 +206,16 @@ def _leak(ends: _Ends, fact: Fact, step: Step | None) -> Line | None:
         return None
     # The rows of those who left may still be there, with what they held taken out. Of each record the row in
     # the middle, because the last one is where an honest sign of leaving would be
-    truth = pl.Series(ends.of(rows))
-    middle = rows.filter(truth).filter(
-        pl.int_range(pl.len()).over(RECORD) == pl.len().over(RECORD) // 2,
-    )
-    others = rows.filter(~truth).group_by(RECORD, maintain_order=True).agg(pl.col(AS_OF).min())
-    day = _same_time(_days(middle), _days(others))
-    others = others.with_columns(pl.Series(AS_OF, day, dtype=pl.Int32).cast(pl.Date))
-    rows = pl.concat([middle, rows.join(others, on=[RECORD, AS_OF], how="semi")])
+    # With a yes or no that was recorded on some day there is only one row for each
+    if ends.ready.asked.map.outcome.kind == "date":
+        truth = pl.Series(ends.of(rows))
+        middle = rows.filter(truth).filter(
+            pl.int_range(pl.len()).over(RECORD) == pl.len().over(RECORD) // 2,
+        )
+        others = rows.filter(~truth).group_by(RECORD, maintain_order=True).agg(pl.col(AS_OF).min())
+        day = _same_time(_days(middle), _days(others))
+        others = others.with_columns(pl.Series(AS_OF, day, dtype=pl.Int32).cast(pl.Date))
+        rows = pl.concat([middle, rows.join(others, on=[RECORD, AS_OF], how="semi")])
     yes = ends.of(rows)
     fewest = min(yes.sum(), (~yes).sum())
     if fewest < ENOUGH:
