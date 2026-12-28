@@ -1,6 +1,6 @@
 /* State, tenancy, versions, permissions, the audit chain, and the simulated history of each workspace. */
 'use strict';
-const DAY = 864e5, VERSION = 8;
+const DAY = 864e5, VERSION = 9;
 const ROLES = ['Owner', 'Admin', 'Analyst', 'Account manager', 'Viewer'];
 /* The same matrix as BUILD_PLAN section 5.2 */
 const PERMS = {
@@ -195,7 +195,7 @@ const SEEDS = {
 /* Made-up history of who was contacted. It has an effect built in, so “Did it work?” has something real to find: some of the clients
    who would have left are not on the contacted list, as if the contact had kept them. Calls were given almost none. */
 function pastActions(w, now, days) {
-  const L = new Map(clientList(w).map(c => [c.id, c])), done = {}, out = [], kept = { 'Book a service review': 0.6, 'Offer an early renewal': 0.5, 'Call the client': 0.1 }, K = Object.keys(kept);
+  const L = new Map(clientList(w).map(c => [c.id, c])), done = {}, out = [], kept = { 'Book a service review': 0.9, 'Offer an early renewal': 0.8, 'Call the client': 0.1 }, K = Object.keys(kept);
   for (const d of days) { const run = now - d; for (const id in w.history) { const h = w.history[id].find(h => h.asOf === run), c = L.get(id); if (!h || h.p < 0.03 || !c || (done[id] !== undefined && run - done[id] < 104)) continue; const k = E.hash32(id + '/' + run), play = K[[0, 0, 0, 1, 1, 1, 2, 2][k % 8]], at = run + (d === 92 ? 1 : 1 + (k >>> 4) % 5); if ((k >>> 8) % 100 >= 45 || at > now - 25 || (c.gone !== null && c.gone <= at)) continue; if (c.gone !== null && c.gone <= at + 104 && (k >>> 16) % 100 < kept[play] * 100) continue; done[id] = at; out.push({ client: id, play, owner: c.owner || 'Priya Nand', due: at + 7, status: 'done', note: '', at: at * DAY + 10 * 36e5, doneAt: at * DAY + 15 * 36e5, by: c.owner || 'Priya Nand', p: h.p, v: h.v, outcome: c.gone !== null && c.gone <= at + 90 ? 'left' : at + 90 > now ? 'early' : 'stayed' }); } }
   return out;
 }

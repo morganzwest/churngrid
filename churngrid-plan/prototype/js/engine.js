@@ -308,7 +308,7 @@
   function encoder(feats, rows) {
     const cols = [];
     for (const f of feats) {
-      if (f.kind === 'cat') { const m = {}; rows.forEach(r => { const v = r.x[f.key]; if (v !== null) m[v] = (m[v] || 0) + 1; }); Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 8).filter(e => e[1] >= 10).forEach(([v]) => cols.push({ f: f.key, v })); }
+      if (f.kind === 'cat') { const m = {}; rows.forEach(r => { const v = r.x[f.key]; if (v !== null) (m[v] = m[v] || new Set()).add(r.id); }); Object.entries(m).map(([v, who]) => [v, who.size]).sort((a, b) => b[1] - a[1]).slice(0, 8).filter(e => e[1] >= 10).forEach(([v]) => cols.push({ f: f.key, v })); }
       else cols.push({ f: f.key });
     }
     for (const c of cols) {
@@ -393,7 +393,7 @@
     };
     go(0, 0, 0, 0, 1, 1, -1);
   }
-  function explain(m, x) { // points of probability, adding up exactly from the average to this score
+  function explain(m, x) { // points of probability, adding up exactly from the starting point to this score
     const phi = new Float64Array(m.cols.length);
     if (m.algo === 'logit') m.cols.forEach((c, j) => { const v = val(c, x); phi[j] = Number.isNaN(v) ? 0 : m.w[j] * Math.max(-4, Math.min(4, (v - c.mean) / c.sd)); });
     else { const b = binRow(m.cols, x); for (const t of m.trees) if (t.f[0] >= 0) treeShap(t, b, phi); }
@@ -404,12 +404,13 @@
 
   /* ---------- honest evaluation ---------- */
   function auc(p, y) { const o = p.map((v, i) => [v, y[i]]).sort((a, b) => a[0] - b[0]); let r = 0, i = 0, pos = 0; while (i < o.length) { let j = i; while (j < o.length && o[j][0] === o[i][0]) j++; const rk = (i + j + 1) / 2; for (let k = i; k < j; k++) if (o[k][1]) { r += rk; pos++; } i = j; } const neg = o.length - pos; return pos && neg ? (r - pos * (pos + 1) / 2) / (pos * neg) : NaN; }
-  function evaluate(p, y, asOf) {
+  /* One client appears on many dates, so `ids` says how many different ones there are. Only those are real evidence. */
+  function evaluate(p, y, asOf, ids) {
     const n = p.length, pos = y.reduce((a, b) => a + b, 0), o = p.map((v, i) => i).sort((a, b) => p[b] - p[a]), gains = [{ x: 0, y: 0 }]; let hit = 0, ap = 0;
     o.forEach((i, k) => { if (y[i]) { hit++; ap += hit / (k + 1); } if ((k + 1) % Math.max(1, Math.floor(n / 40)) === 0 || k === n - 1) gains.push({ x: (k + 1) / n, y: hit / Math.max(1, pos) }); });
     const bins = []; const asc = [...o].reverse(), size = n / 8; for (let b = 0; b < 8; b++) { const s = asc.slice(Math.round(b * size), Math.round((b + 1) * size)); if (s.length) bins.push({ p: mean(s.map(i => p[i])), a: mean(s.map(i => y[i])), n: s.length }); }
-    const rate = pos / n, brier = mean(p.map((v, i) => (v - y[i]) ** 2)), top = Math.max(1, Math.round(n * 0.1)), topHit = o.slice(0, top).filter(i => y[i]).length;
-    return { n, pos, rate, auc: auc(p, y), ap: ap / Math.max(1, pos), brier, brierBase: rate * (1 - rate), gains, bins, top, topHit, lift: topHit / top / rate, p: p.map(v => Math.round(v * 1e4) / 1e4), y, asOf };
+    const rate = pos / n, brier = mean(p.map((v, i) => (v - y[i]) ** 2)), top = Math.max(1, Math.round(n * 0.1)), topHit = o.slice(0, top).filter(i => y[i]).length, many = l => new Set(l.map(i => ids[i])).size, who = many(o.filter(i => y[i])), topWho = many(o.slice(0, top)), all = many(o);
+    return { n, pos, who, others: Math.max(1, all - who), topWho, rate, auc: auc(p, y), ap: ap / Math.max(1, pos), brier, brierBase: rate * (1 - rate), gains, bins, top, topHit, lift: topHit / top / rate, p: p.map(v => Math.round(v * 1e4) / 1e4), y, asOf };
   }
   const atThreshold = (e, t) => { let tp = 0, fp = 0, fn = 0, tn = 0; e.p.forEach((v, i) => v >= t ? (e.y[i] ? tp++ : fp++) : (e.y[i] ? fn++ : tn++)); return { tp, fp, fn, tn }; };
 
@@ -456,7 +457,7 @@
       const z = [], y = [];
       for (let k = 0; k < 3; k++) { const inn = split.train.filter(r => hash32(r.id) % 3 !== k), out = split.train.filter(r => hash32(r.id) % 3 === k); const m = await fit(a, feats, inn, opts.seed + k, s => say((done + s) / total, `${ALGOS[a]}: calibration pass ${k + 1} of 3`)); for (const r of out) { z.push(raw(m, r.x)); y.push(r.y); } done++; if (opts.cancelled && opts.cancelled()) return null; }
       const m = await fit(a, feats, split.train, opts.seed, s => say((done + s) / total, `${ALGOS[a]}: learning from earlier months`)); done++; m.cal = platt(z, y);
-      results[a] = { model: m, eval: evaluate(split.test.map(r => score(m, r.x)), split.test.map(r => r.y), split.test.map(r => r.asOf)) };
+      results[a] = { model: m, eval: evaluate(split.test.map(r => score(m, r.x)), split.test.map(r => r.y), split.test.map(r => r.asOf), split.test.map(r => r.id)) };
       if (opts.cancelled && opts.cancelled()) return null;
     }
     const best = algos.slice().sort((a, b) => results[b].eval.ap - results[a].eval.ap)[0], w = results[best];
@@ -476,7 +477,7 @@
     for (const h of todo) {
       say(k / todo.length, `Learning when: within ${h} days`);
       const rows = set.rows.filter(r => r.asOf + h <= set.now).map(r => ({ ...r, y: r.left !== null && r.left <= r.asOf + h ? 1 : 0 })), sp = splitRows({ rows, cutoffs: [...new Set(rows.map(r => r.asOf))].sort((a, b) => a - b), dated: true }, h), who = new Set(sp.train.filter(r => r.y).map(r => r.id)).size; k++;
-      if (sp.kind !== 'time' || who < LIMITS.minOutcomes || sp.test.filter(r => r.y).length < LIMITS.minTestOutcomes) continue;
+      if (sp.kind !== 'time' || who < LIMITS.minOutcomes || new Set(sp.test.filter(r => r.y).map(r => r.id)).size < LIMITS.minTestOutcomes) continue;
       const inn = sp.train.filter(r => hash32(r.id) % 3), held = sp.train.filter(r => hash32(r.id) % 3 === 0), c = await fit(algo, set.feats, inn, opts.seed + h), m = await fit(algo, set.feats, sp.train, opts.seed + h); m.cal = platt(held.map(r => raw(c, r.x)), held.map(r => r.y));
       const p = sp.test.map(r => score(m, r.x)), y = sp.test.map(r => r.y), cuts = byDate(p, y, sp.test.map(r => r.asOf)), final = await fit(algo, set.feats, rows, opts.seed + h); final.cal = shift(m.cal, rows.map(r => raw(final, r.x)), mean(rows.map(r => r.y)));
       out[h] = { model: final, n: p.length, pos: y.reduce((a, b) => a + b, 0), exp: p.reduce((a, b) => a + b, 0), auc: auc(p, y), cuts }; if (opts.cancelled && opts.cancelled()) return null;
@@ -517,24 +518,31 @@
       // scored in the same run by the same version, still a client on the check day, and not contacted by then
       const sim = pool.filter(x => x.id !== a.id && x.v === me.v && !gone(x.id, from) && Math.abs(lg(x.p) - lg(me.p)) <= IMPACT.near && !(by.get(x.id) || []).some(d => d > a.at - horizon && d <= from)).sort((x, y) => Math.abs(lg(x.p) - lg(me.p)) - Math.abs(lg(y.p) - lg(me.p))).slice(0, IMPACT.each);
       if (!sim.length) { skip.alone++; continue; }
-      out.push({ ...a, p: me.p, y: +gone(a.id, from + horizon), cp: mean(sim.map(x => x.p)), cy: mean(sim.map(x => +gone(x.id, from + horizon))), sim: sim.map(x => x.id) });
+      out.push({ ...a, p: me.p, y: +gone(a.id, from + horizon), cp: mean(sim.map(x => x.p)), cy: mean(sim.map(x => +gone(x.id, from + horizon))), sim: sim.map(x => ({ id: x.id, p: x.p, y: +gone(x.id, from + horizon) })) });
     }
     return { rows: out, skip };
   }
   function effect(rows) {
-    const n = rows.length; if (!n) return { n: 0, verdict: 'few' }; const t = mean(rows.map(r => r.y)), c = mean(rows.map(r => r.cy)), r = rng(17 + n), b = []; for (let i = 0; i < 600; i++) { let s = 0; for (let k = 0; k < n; k++) { const q = rows[Math.floor(r() * n)]; s += q.cy - q.y; } b.push(s / n); } b.sort((x, y) => x - y);
-    const lo = b[15], hi = b[584], few = n < IMPACT.minContacted || (t + c) * n < IMPACT.minLeft; return { n, left: rows.reduce((s, r) => s + r.y, 0), t, c, before: mean(rows.map(r => r.p)), cBefore: mean(rows.map(r => r.cp)), diff: c - t, lo, hi, verdict: few ? 'few' : lo > 0 ? 'helped' : hi < 0 ? 'worse' : 'unclear' };
+    const n = rows.length; if (!n) return { n: 0, verdict: 'few' };
+    // A similar one with a slightly smaller chance counts for a little more, or calling the riskiest first would look as if it made them leave
+    const S = rows.flatMap(r => r.sim.map(x => ({ id: x.id, y: x.y, w: r.p / x.p / r.sim.length / n }))), sum = (l, f) => l.reduce((s, x) => s + f(x), 0), t = mean(rows.map(r => r.y)), c = sum(S, x => x.w * x.y), all = sum(S, x => x.w);
+    // One client can stand beside many contacts, so what it adds is taken together. One more on each side, or nobody leaving would seem certain
+    const part = {}, add = (id, v) => { part[id] = (part[id] || 0) + v; }; rows.forEach(r => add(r.id, (t - r.y) / n)); S.forEach(x => add(x.id, (x.y - c / all) * x.w));
+    const wide = 1.96 * Math.sqrt(sum(Object.values(part), v => v * v) + 1 / n ** 2 + sum(S, x => x.w ** 2) / n), lo = Math.max(-1, c - t - wide), hi = Math.min(1, c - t + wide), few = n < IMPACT.minContacted || (t + c) * n < IMPACT.minLeft; return { n, left: rows.reduce((s, r) => s + r.y, 0), t, c, before: mean(rows.map(r => r.p)), cBefore: mean(rows.map(r => r.cp)), diff: c - t, lo, hi, verdict: few ? 'few' : lo > 0 ? 'helped' : hi < 0 ? 'worse' : 'unclear' };
   }
 
   const shift = (c, z, rate) => { let lo = -8, hi = 8; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; mean(z.map(v => sig(c.a * v + c.b + m))) > rate ? hi = m : lo = m; } return { a: c.a, b: c.b + Math.max(-1.5, Math.min(1.5, lo)) }; };
   function bestRule(feats, split) { // the best "sort by one column" rule, chosen on training rows, judged on test rows
     let b = null; for (const f of feats) { if (f.kind === 'cat') continue; const g = r => Number.isNaN(r.x[f.key]) ? -1e6 : r.x[f.key]; let a = auc(split.train.map(g), split.train.map(r => r.y)), s = 1; if (a < 0.5) { a = 1 - a; s = -1; } if (!b || a > b.a) b = { a, f, s, g }; }
-    if (!b) return null; const e = evaluate(split.test.map(r => b.s * b.g(r)), split.test.map(r => r.y)); return { key: b.f.key, label: b.f.label, dir: b.s > 0 ? 'highest' : 'lowest', topHit: e.topHit, auc: e.auc, gains: e.gains };
+    if (!b) return null; const e = evaluate(split.test.map(r => b.s * b.g(r)), split.test.map(r => r.y), null, split.test.map(r => r.id)); return { key: b.f.key, label: b.f.label, dir: b.s > 0 ? 'highest' : 'lowest', topHit: e.topHit, auc: e.auc, gains: e.gains };
   }
   /* ---------- drift: population stability index ---------- */
   const hist = (c, vals) => { const h = new Array(8).fill(0), cuts = c ? c.cuts : [], pick = [1, 2, 3, 4, 5, 6].map(i => cuts[Math.floor(i / 7 * cuts.length)]).filter((v, i, a) => v !== undefined && a.indexOf(v) === i); vals.forEach(v => { if (v === null || v === undefined || Number.isNaN(v)) h[7]++; else { let i = 0; while (i < pick.length && v > pick[i]) i++; h[i]++; } }); return h.map(v => v / Math.max(1, vals.length)); };
+  const quantile = p => { const t = Math.sqrt(-2 * Math.log(1 - p)); return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t ** 3); }; // of the normal distribution, for p over a half
   function drift(tr, rows) {
-    return tr.feats.map(f => { const r = tr.ref[f.key]; if (!r) return null; let a, b; if (r.cat) { const g = {}; rows.forEach(q => g[q.x[f.key]] = (g[q.x[f.key]] || 0) + 1 / rows.length); const ks = [...new Set([...Object.keys(r.cat), ...Object.keys(g)])]; a = ks.map(k => r.cat[k] || 0); b = ks.map(k => g[k] || 0); } else { const c = tr.model.cols.find(c => c.f === f.key); a = r.h; b = hist(c, rows.map(q => q.x[f.key])); } return { key: f.key, label: f.label, psi: a.reduce((s, p, i) => { const e = Math.max(p, 0.005), q = Math.max(b[i], 0.005); return s + (q - e) * Math.log(q / e); }, 0) }; }).filter(Boolean).sort((x, y) => y.psi - x.psi);
+    return tr.feats.map(f => { const r = tr.ref[f.key]; if (!r) return null; let a, b; if (r.cat) { const g = {}; rows.forEach(q => g[q.x[f.key]] = (g[q.x[f.key]] || 0) + 1 / rows.length); const ks = [...new Set([...Object.keys(r.cat), ...Object.keys(g)])]; a = ks.map(k => r.cat[k] || 0); b = ks.map(k => g[k] || 0); } else { const c = tr.model.cols.find(c => c.f === f.key); a = r.h; b = hist(c, rows.map(q => q.x[f.key])); } // Few clients never have quite the same shares, even when nothing changed. One false alarm in 100 months, over all the facts
+      const g = a.length - 1, z = quantile(1 - 0.01 / tr.feats.length), luck = g * (1 - 2 / (9 * g) + z * Math.sqrt(2 / (9 * g))) ** 3, apart = rows.length * a.reduce((s, p, i) => { const e = Math.max(p, 0.005); return s + (Math.max(b[i], 0.005) - e) ** 2 / e; }, 0);
+      return { key: f.key, label: f.label, luck: apart < luck, psi: a.reduce((s, p, i) => { const e = Math.max(p, 0.005), q = Math.max(b[i], 0.005); return s + (q - e) * Math.log(q / e); }, 0) }; }).filter(Boolean).sort((x, y) => y.psi - x.psi);
   }
 
   /* ---------- SHA-256, used for content hashes and the audit chain ---------- */

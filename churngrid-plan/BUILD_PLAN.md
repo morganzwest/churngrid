@@ -105,7 +105,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D10 | Data tools | Polars for preparation, DuckDB for reading large files | Fast on one machine, and one engine process can be given a hard memory limit |
 | D11 | Methods | Gradient boosted trees, random forest, logistic regression | All three explain themselves exactly. No neural networks in version 1 |
 | D12 | Model files | XGBoost's own JSON for trees, a small JSON document for logistic regression | No pickle, joblib or cloudpickle anywhere. A lint rule and a CI check enforce it |
-| D13 | Explanations | Exact Shapley values (SHAP) wherever a rating appears | Every score adds up from the average to the answer. Stored with the score |
+| D13 | Explanations | Exact Shapley values (SHAP) wherever a rating appears | Every score adds up from a starting point to the answer. Stored with the score |
 | D14 | Going live | One person with a written reason. A workspace can ask for a second person to approve | Both names are in the audit trail. Nobody approves their own request |
 | D15 | Retraining | ChurnGrid may train and suggest. Only a person puts a version live | No silent changes to scores |
 | D16 | Jev | Offered as a step that turns text into facts. The organisation's own key, off by default | It never predicts leaving. ChurnGrid works fully without it |
@@ -542,16 +542,16 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 ### 8.2 Testing honestly
 
-- **FR-69** With dated outcomes, the test is on the latest quarter of the reference dates (at least three, and more if needed to reach 25 "yes" outcomes, never over half). Training stops a full prediction window earlier. Rows in the gap are used for neither, because their outcomes overlap the test period. Without dates, a quarter of records is held back at random, by record. At least 10 "yes" outcomes must be in the test, otherwise the quality reads "Too few to judge".
+- **FR-69** With dated outcomes, the test is on the latest quarter of the reference dates (at least three, and more if needed to reach 25 "yes" outcomes, never over half). Training stops a full prediction window earlier. Rows in the gap are used for neither, because their outcomes overlap the test period. Without dates, a quarter of records is held back at random, by record. At least 10 different records with a "yes" must be in the test, otherwise the quality reads "Too few to judge". The same record on several dates counts once. With dates but fewer than six of them, the test is at random too, and the page says which of the two it was.
 - **FR-70** Chosen methods are compared on the same split: gradient boosted trees, random forest and logistic regression. The winner is the one that ranks true "yes" cases highest (average precision). The others stay visible with their results.
 - **FR-71** Rare outcomes are weighted by the square root of the ratio of "no" to "yes", up to 12. No rows are copied, removed or invented.
 - **FR-72** Chances are calibrated, so that of the records given 30%, about 30 in 100 do leave. This uses three passes over the training months. In each pass a record's rows are all on the same side.
 - **FR-73** The winner is then refitted on all months. The published results always come from the test before the refit, and the page says so.
-- **FR-74** Every version is compared with two plain alternatives: picking at random, and sorting by the single best column. If it does not beat the simple rule, the page says so and suggests using the rule until there is more data.
+- **FR-74** Every version is compared with two plain alternatives: picking at random, and sorting by the single best column, where being one value of a category counts as a column too. If it does not clearly beat the simple rule, the page says so and suggests using the rule until there is more data.
 
 #### When, as well as whether
 
-- **FR-141** With dated outcomes, the winning method also learns the outcome within 30, 60, 90 and 180 days. Each window is trained and tested on its own months by FR-69, and is left out if it has fewer than 30 past "yes" records to learn from or 10 to be tested on. The version page shows how each window did: how many were expected, and how many left.
+- **FR-141** With dated outcomes, the winning method also learns the outcome within 30, 60, 90 and 180 days. Each window is trained and tested on its own months by FR-69, and is left out if it has fewer than 30 past "yes" records to learn from or 10 to be tested on, or as few that stayed. The version page shows how each window did: how many were expected, and how many left.
 - **FR-142** The question's own window is always the main score, and its number is the same everywhere. A longer window can never show a lower chance than a shorter one. ChurnGrid says "within 60 days", never a date, and never fills in a window the version did not learn.
 
 ### 8.3 What people are shown
@@ -564,7 +564,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 | What drives it: average push of each fact, in points | Settings, seeds, library versions |
 | At a chosen risk line: how many flagged, how many right, how many missed | Counts for the split and the gap |
 
-- **FR-75** Quality words: **Good** from 80 in 100, **Useful** from 68, **Weak** from 58, otherwise **No better than guessing**. The number is the share of pairs ranked correctly. A version that is "No better than guessing" can be kept but not put live.
+- **FR-75** Quality words: **Good** from 80 in 100, **Useful** from 68, **Weak** from 58, otherwise **No better than guessing**. The number is the share of pairs ranked correctly. It also reads "No better than guessing" when luck alone would rank as well one time in 100, counting each record once. The numbers on this page count a record once for each test month, and the page says how many different records those are. A version that is "No better than guessing" can be kept but not put live.
 - **FR-76** Training runs in the background, shows which method and pass it is on, can be cancelled, and tells the person when it finishes. A cancelled run leaves nothing behind but an audit entry.
 - **FR-77** The same dataset, settings and seed give the same model fingerprint on the same engine version. CI checks it.
 
@@ -591,7 +591,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 | No related rows sent | Facts about them count as none, with a warning |
 | The record has already left | Scored, with a warning |
 
-- **FR-82** The answer says which version and recipe answered, the date the data goes up to, the chance, the band, the average it started from, the value at risk, the reasons, any warnings and the time taken.
+- **FR-82** The answer says which version and recipe answered, the date the data goes up to, the chance, the band, the starting point, the value at risk, the reasons, any warnings and the time taken.
 - **FR-83** The answer is kept with its ID for as long as the retention rule says, so that "why did we say that in March?" can be answered.
 - **FR-84** "What if" lets someone move the facts that matter most and see the chance change. It is never saved, and says plainly that it shows how the model reacts, not that changing the fact would keep the client.
 
@@ -599,7 +599,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 - **FR-85** Reasons appear wherever a rating does: Overview, Clients, one client, Score one, scoring runs, a scored file, comparisons, the API, webhooks and HubSpot.
 - **FR-86** Reasons are exact Shapley values. For trees, the path-dependent method built into XGBoost; for logistic regression, the weight times the distance from the average. Parts of one fact, such as each value of a category, are added together.
-- **FR-87** They are shown in points out of 100. The method works on the model's internal scale, so the parts are scaled in proportion to add up exactly from the average to the score. The original values are kept too. Technical detail explains this in one sentence.
+- **FR-87** They are shown in points out of 100. The method works on the model's internal scale, so the parts are scaled in proportion to add up exactly from the starting point to the score. The starting point is the chance of a record with nothing unusual about it. It is not the share who leave, which is usually higher, so no page calls it the average. When two strong reasons pull against each other, one alone can be over 100 points. The original values are kept too. Technical detail explains this in one sentence.
 - **FR-88** A reason shows the fact, its value for this record and its push: "Months to renewal: 1.7 months, +14 points". Wording is about the model, never about cause.
 
 ### 9.3 Everyone
@@ -622,7 +622,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 #### Did it work?
 
-- **FR-145** Each finished contact is compared with up to three similar clients: scored in the same run by the same version, with a close chance, and not contacted by then. Both sides are checked on the same day, 14 days after the contact, and followed for the question's window from there. Everyone compared was still a client on that day. Someone contacted later still counts as not contacted, because leaving them out would remove clients who had stayed and flatter the result.
+- **FR-145** Each finished contact is compared with up to three similar clients: scored in the same run by the same version, with a close chance, and not contacted by then. Both sides are checked on the same day, 14 days after the contact, and followed for the question's window from there. Everyone compared was still a client on that day. Someone contacted later still counts as not contacted, because leaving them out would remove clients who had stayed and flatter the result. A similar client with a slightly smaller chance counts for a little more, or calling the riskiest first would look as if it made them leave. One client who stands beside many contacts still counts as one client when the likely range is worked out.
 - **FR-146** The page gives four answers and no others: contact is **linked to more staying**, **linked to more leaving**, **no clear difference**, or **too early to say**. The last is used under 30 contacts, or when under 10 are known to have left on the two sides together. The difference always has a likely range, and an answer is only given when the range does not cross zero. Contacts that could not be used are counted by reason. The words are "linked to", with one sentence on why this is not proof.
 
 #### One client over time
@@ -632,7 +632,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 ### 9.5 Monitoring and renewal
 
 - **FR-96** **Did past scores come true?** Once a run is old enough for its window to have passed, its scores are compared with what happened: how many were expected, how many left, and how many marked high risk did.
-- **FR-97** **Has the data changed?** Today's facts are compared with the training data by population stability index. Under 0.1 is **Steady**, 0.1 to 0.25 is **Shifting**, 0.25 and over is **Changed**. Blanks count as a group of their own.
+- **FR-97** **Has the data changed?** Today's facts are compared with the training data by population stability index. Under 0.1 is **Steady**, 0.1 to 0.25 is **Shifting**, 0.25 and over is **Changed**. Blanks count as a group of their own. With few records, a change that luck alone could make is **Steady** too.
 - **FR-98** Retraining rules: suggest a new version when a change score reaches 0.25, or when the live version is 90 days old. Both can be changed. ChurnGrid may train the suggestion itself, and tells someone it is ready.
 - **FR-99** Comparing two versions shows what would change for today's records, what each relies on, and how each did in its test. If they were tested on different months, the page warns that small differences mean little, and offers to test the older one again on the newer months.
 
@@ -937,7 +937,7 @@ The answer has the same shape either way:
   "probability": 0.0377,
   "band": "low",
   "chances": { "30": 0.0055, "60": 0.0169, "90": 0.0377, "180": 0.0493 },
-  "average": 0.0567,
+  "starting_point": 0.0567,
   "value_at_risk": { "amount": 1425, "currency": "GBP" },
   "reasons": [
     { "fact": "to_renewal", "label": "Months to renewal", "value": 26.68, "points": -1.85 },
@@ -948,7 +948,7 @@ The answer has the same shape either way:
 }
 ```
 
-- **FR-120** The five strongest reasons are sent. `?reasons=all` sends every one, and together with `average` they add up to `probability`. `chances` holds the chance within each window the version learned, and is left out if it learned none.
+- **FR-120** The five strongest reasons are sent. `?reasons=all` sends every one, and together with `starting_point` they add up to `probability`. `chances` holds the chance within each window the version learned, and is left out if it learned none.
 - **FR-121** An `Idempotency-Key` makes a retry safe for 24 hours: the same key and body give the same answer, and the same key with a different body gives 409.
 - **FR-122** Lists use a cursor and return at most 200 at a time.
 - **FR-123** Everything within `/v1` only gains fields. A breaking change gets a new version, and the old one runs for 12 months.
@@ -1462,17 +1462,17 @@ def open_bundle(files: dict[str, bytes], expected: str) -> Model:
 
 ```python
 def explain(model: TreeModel, row: xgb.DMatrix) -> Explanation:
-    # Exact Shapley values on the model's own scale. The last column is the average
+    # Exact Shapley values on the model's own scale. The last column is the starting point
     parts = model.booster.predict(row, pred_contribs=True, strict_shape=True)[0, 0]
     raw = model.sum_by_fact(parts[:-1])
-    average = model.calibrate(parts[-1])
+    start = model.calibrate(parts[-1])
     chance = model.calibrate(parts.sum())
 
     total = sum(raw.values())
-    scale = (chance - average) / total if abs(total) > 1e-9 else 0.0
+    scale = (chance - start) / total if abs(total) > 1e-9 else 0.0
     points = {fact: value * scale for fact, value in raw.items()}
-    assert abs(average + sum(points.values()) - chance) < 1e-6 or scale == 0.0
-    return Explanation(chance=chance, average=average, points=points, raw=raw)
+    assert abs(start + sum(points.values()) - chance) < 1e-6 or scale == 0.0
+    return Explanation(chance=chance, start=start, points=points, raw=raw)
 ```
 
 ### 17.8 Checking a HubSpot request
