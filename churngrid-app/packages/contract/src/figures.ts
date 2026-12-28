@@ -7,15 +7,15 @@ export const percent = (share: number, digits = 0) =>
   `${(share * 100).toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 export const pounds = (amount: number) =>
   `£${amount.toLocaleString('en-GB', { maximumFractionDigits: amount < 10 ? 2 : 0 })}`;
+/** Never "0%" or "100%", because nobody can be that sure. */
+export const sure = (chance: number) => (chance < 0.01 ? 'Under 1%' : chance > 0.99 ? 'Over 99%' : percent(chance));
 /**
- * Never "0%" or "100%", because nobody can be that sure. Where a band begins at 10%, 9.96% is "9.9%", because "10%, low
+ * The same beside the bands. Where a band begins at 10%, 9.96% is "9.9%", because "10%, low
  * risk" would look like a mistake.
  */
 export function chanceOf(chance: number, { high, medium }: Bands): string {
-  if (chance < 0.01) return 'Under 1%';
-  if (chance > 0.99) return 'Over 99%';
   const near = [high, medium].some((edge) => chance < edge && percent(chance) === percent(edge));
-  return near ? percent(Math.floor(chance * 1000) / 1000, 1) : percent(chance);
+  return near ? percent(Math.floor(chance * 1000) / 1000, 1) : sure(chance);
 }
 
 const UNITS = { days: 'day', months: 'month', years: 'year', hours: 'hour' };

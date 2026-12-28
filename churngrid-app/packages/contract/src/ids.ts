@@ -14,6 +14,7 @@ export const ID_PREFIX = {
   modelVersion: 'mv',
   promotion: 'pro',
   run: 'run',
+  action: 'act',
   score: 'scr',
   batch: 'bat',
   report: 'rep',

@@ -42,7 +42,10 @@ export const WEBHOOK_EVENTS = {
     when: 'A source changes shape',
     example: { goal: null, data: { source_id: 'src_01JG0V7Q5M8X2B4D6F8H0K2M4P', source: 'Clients' } },
   },
-  'model.suggested': { when: 'Monitoring suggests a new version', example: { goal: GOAL, data: { model_version: 3 } } },
+  'model.suggested': {
+    when: 'A version that ChurnGrid suggests is trained',
+    example: { goal: GOAL, data: { model_version: 3 } },
+  },
 } as const;
 /** What may be wrong at an address that is called, in words. Anything else that goes wrong is our own fault. */
 export const CALL_PROBLEMS: Readonly<Record<string, string>> = {

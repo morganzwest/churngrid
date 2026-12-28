@@ -430,8 +430,20 @@ export const ForecastResult = z
     // How far past forecasts of the longest window missed by more than luck, as a share
     miss: z.number().min(0),
     records: count,
-    // Active, but nothing says what they pay
+    // Active, but nothing above zero says what they pay
     no_money: count,
+    // One record that brings in 30% of the money or more, and what to expect from all the others by the last month. It
+    // either stays or leaves, so the range above is too narrow. Whoever shows this adds its money for the case that it stays
+    large: z
+      .strictObject({
+        record_id: z.string(),
+        money,
+        chance: Chance,
+        others: z.strictObject({ expected: money, low: money, high: money }),
+        // The one that brings in as much of what the others pay, so that these figures too are averages over staying and leaving
+        second: z.string().nullable(),
+      })
+      .nullable(),
     // The ones that move it most, over all the months
     movers: z.array(z.strictObject({ record_id: z.string(), money, chance: Chance, loss: money })).max(100),
     // By who looks after them. Empty when nobody is named

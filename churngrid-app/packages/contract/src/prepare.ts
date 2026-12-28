@@ -163,7 +163,13 @@ export type Checked = z.infer<typeof Checked>;
 
 /** The rows to learn from, frozen (FR-62, FR-63). Nothing is written when one of the checks stops training. */
 export const DatasetRequest = z
-  .strictObject({ do: z.literal('dataset'), data: Prepared, into: FilePass })
+  .strictObject({
+    do: z.literal('dataset'),
+    data: Prepared,
+    into: FilePass,
+    // Finished actions, which may have changed what happened next (FR-95)
+    contacts: z.array(z.strictObject({ record_id: z.string().min(1).max(200), at: Day })).max(20_000),
+  })
   .meta({ id: 'DatasetRequest' });
 export type DatasetRequest = z.infer<typeof DatasetRequest>;
 export const Dataset = z
@@ -180,6 +186,9 @@ export const Dataset = z
     // How the facts were worked out. A model is only ever asked with the version it learned from
     prepare: z.int().min(1),
     facts: z.array(Fact).max(700),
+    // Rows with a contact between their reference date and the end of the window. Datasets from before this was counted
+    // do not say
+    contacted: count.optional(),
   })
   .meta({ id: 'Dataset' });
 export type Dataset = z.infer<typeof Dataset>;

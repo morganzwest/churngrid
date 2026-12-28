@@ -232,6 +232,14 @@ class Column(Message):
     use: Literal["use", "show", "after", "overwritten", "role"]
 
 
+class Contact(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    record_id: Annotated[str, Field(max_length=200, min_length=1)]
+    at: date_aliased
+
+
 class Effect(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -377,6 +385,26 @@ class Month(Message):
     leaving: Annotated[float, Field(ge=0.0)]
 
 
+class Others(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    expected: Annotated[float, Field(ge=0.0)]
+    low: Annotated[float, Field(ge=0.0)]
+    high: Annotated[float, Field(ge=0.0)]
+
+
+class Large(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    record_id: str
+    money: Annotated[float, Field(ge=0.0)]
+    chance: Annotated[float, Field(ge=0.0, le=1.0)]
+    others: Others
+    second: str | None
+
+
 class Mover(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -407,6 +435,7 @@ class ForecastResult(Message):
     miss: Annotated[float, Field(ge=0.0)]
     records: Annotated[int, Field(ge=0, le=9007199254740991)]
     no_money: Annotated[int, Field(ge=0, le=9007199254740991)]
+    large: Large | None
     movers: Annotated[list[Mover], Field(max_length=100)]
     owners: Annotated[list[Owner], Field(max_length=200)]
 
@@ -425,7 +454,7 @@ class IdMatch(Message):
     clash: Annotated[int, Field(ge=0, le=9007199254740991)]
 
 
-class Contact(Message):
+class Contact1(Message):
     model_config = ConfigDict(
         extra="forbid",
     )
@@ -1493,6 +1522,7 @@ class Dataset(Message):
     to: date_aliased
     prepare: Annotated[int, Field(ge=1, le=9007199254740991)]
     facts: Annotated[list[Fact], Field(max_length=700)]
+    contacted: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
 
 
 class DatasetResult(Message):
@@ -2045,6 +2075,7 @@ class DatasetRequest(Message):
     do: Literal["dataset"]
     data: Prepared
     into: FilePass
+    contacts: Annotated[list[Contact], Field(max_length=20000)]
 
 
 class DriftRequest(Message):
@@ -2063,7 +2094,7 @@ class ImpactRequest(Message):
     do: Literal["impact"]
     prepared: Prepared
     runs: Annotated[list[PastRun], Field(max_length=400)]
-    contacts: Annotated[list[Contact], Field(max_length=20000)]
+    contacts: Annotated[list[Contact1], Field(max_length=20000)]
 
 
 class PastRequest(Message):
