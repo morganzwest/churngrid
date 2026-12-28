@@ -1,0 +1,54 @@
+"""Reads and writes the files of a version, and keeps the ones used lately, so that a score is quick (11.2)."""
+
+import threading
+from collections import OrderedDict
+from collections.abc import Callable
+
+from churngrid_contract.models import Bundle, FilePass
+from churngrid_service.files import fetch, send
+
+from .bundles import LARGEST, MANIFEST, MODEL, Version, open_bundle
+
+
+def fetched(given: Bundle, wait: float = 60) -> dict[str, bytes]:
+    files = {}
+    for name, one in ((MANIFEST, given.manifest), (MODEL, given.model)):
+        with fetch(one, LARGEST[name], wait) as file:
+            files[name] = file.read()
+    return files
+
+
+def saved(files: dict[str, bytes], manifest: FilePass, model: FilePass) -> dict[str, int]:
+    """The sizes, which whoever reads them later has to know."""
+    for name, one in ((MANIFEST, manifest), (MODEL, model)):
+        send(one, [files[name]])
+    return {"manifest": len(files[MANIFEST]), "model": len(files[MODEL])}
+
+
+type Get = Callable[[Bundle], dict[str, bytes]]
+
+
+class Kept:
+    """Versions in memory, by organisation and fingerprint (SEC-4). The one unused for longest goes first."""
+
+    def __init__(self, most: int = 256 * 1024**2, get: Get = lambda given: fetched(given, wait=5)) -> None:
+        self._most, self._size, self._get = most, 0, get
+        self._lock = threading.Lock()
+        self._held: OrderedDict[tuple[str, str], tuple[Version, int]] = OrderedDict()
+
+    def version(self, organisation: str, given: Bundle) -> Version:
+        key = (organisation, given.fingerprint)
+        with self._lock:
+            if key in self._held:
+                self._held.move_to_end(key)
+                return self._held[key][0]
+        files = self._get(given)
+        # One record is not worth sharing out
+        version, size = open_bundle(files, given.fingerprint, threads=1), sum(map(len, files.values()))
+        with self._lock:
+            if key not in self._held:
+                self._held[key] = (version, size)
+                self._size += size
+            while self._size > self._most and len(self._held) > 1:
+                self._size -= self._held.popitem(last=False)[1][1]
+        return version

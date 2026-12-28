@@ -6,7 +6,7 @@ const checks = {
   Formatting: uv('ruff', 'format', '--check', '.'),
   'Lint, no pickle and no way out': uv('ruff', 'check', '.'),
   Boundaries: uv('lint-imports'),
-  Tests: uv('pytest'),
+  Tests: uv('pytest', '-n', '4', '--dist', 'loadfile'),
   'No personal details': ['scripts/check-public.mjs'],
 };
 let failed = 0;

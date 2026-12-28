@@ -12,8 +12,18 @@ dependencies = [
     "xgboost-cpu>=3.5.0",
 ]
 
+# `shap` and `scikit-learn` are something to compare with. They bring packages that can open a pickle, so they are
+# never part of an installation
 [dependency-groups]
-dev = ["hypothesis>=6.179", "import-linter>=2.18", "pytest>=9.2", "ruff==0.17.*"]
+dev = [
+    "hypothesis>=6.179",
+    "import-linter>=2.18",
+    "pytest>=9.2",
+    "pytest-xdist>=3.9.0",
+    "ruff==0.17.*",
+    "scikit-learn>=1.10.0",
+    "shap>=0.54.1",
+]
 
 # While both sit side by side on one machine. A fixed, published version replaces this before the first release
 [tool.uv.sources]
