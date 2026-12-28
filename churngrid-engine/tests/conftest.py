@@ -30,10 +30,13 @@ class Storage:
         key = base64.b64encode(KEY).decode()
         return {"url": f"{self.url}/{name}", "key": key, "headers": {}, **start}
 
+    def sealed(self, contents: bytes) -> bytes:
+        return b"".join(encrypt([contents], KEY, START))
+
     def put(self, name: str, rows: pl.DataFrame) -> dict[str, Any]:
         held = io.BytesIO()
         rows.write_parquet(held)
-        self.files[f"/{name}"] = b"".join(encrypt([held.getvalue()], KEY, START))
+        self.files[f"/{name}"] = self.sealed(held.getvalue())
         return self.given(name, len(held.getvalue()))
 
     def copy(self, name: str, rows: pl.DataFrame, by: str, parts: int = 3) -> list[dict[str, Any]]:

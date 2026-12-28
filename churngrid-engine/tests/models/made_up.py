@@ -11,6 +11,11 @@ from churngrid_contract.models import Fact
 from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, RECORD, History
 
 TODAY = date(2026, 6, 15)
+DATASET = "d" * 64
+
+
+def quiet(_: int, __: str | None = None) -> None:
+    pass
 
 
 def fact(key: str, label: str, kind: str = "number", unit: str = "none") -> Fact:
@@ -48,6 +53,11 @@ def push_of(tickets, late, fee, debit, sector) -> np.ndarray:
 def one_window(made: History) -> History:
     """The same without the days they left, so that only the question's own window is learned."""
     return dataclasses.replace(made, rows=made.rows.drop(HAPPENED))
+
+
+def asked(made: History, method: str) -> History:
+    """Only the quickest method learns the other windows too, so that the tests are soon done."""
+    return made if method == "logistic_regression" else one_window(made)
 
 
 def history(

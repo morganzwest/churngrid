@@ -7,10 +7,8 @@ import polars as pl
 import pytest
 from churngrid_contract.models import TrainResult
 from churngrid_service.errors import CannotDoError
-from conftest import DATASET, asked, quiet
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from made_up import TODAY, history, one_window
 
 from churngrid_engine.facts import AS_OF, HAPPENED, OUTCOME, RECORD, History
 from churngrid_engine.models.bundles import fingerprint, written
@@ -18,6 +16,8 @@ from churngrid_engine.models.learning import PASSES, sides
 from churngrid_engine.models.methods import LEAF_ROWS, METHODS
 from churngrid_engine.models.splitting import split
 from churngrid_engine.models.training import Trained, train
+
+from .made_up import DATASET, TODAY, asked, history, one_window, quiet
 
 
 def print_of(made: Trained) -> str:

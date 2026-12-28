@@ -1,4 +1,4 @@
-"""Reads and writes the files of a version, and keeps the ones used lately, so that a score is quick (11.2)."""
+"""Reads and writes the files of a version, and keeps the ones used lately, so a score is quick (11.2)."""
 
 import threading
 from collections import OrderedDict

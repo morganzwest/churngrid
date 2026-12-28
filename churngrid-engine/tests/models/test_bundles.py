@@ -7,8 +7,6 @@ import numpy as np
 import polars as pl
 import pytest
 from churngrid_contract.models import Fact
-from conftest import DATASET, quiet
-from made_up import history, one_window
 
 from churngrid_engine.facts import RECORD, History
 from churngrid_engine.models.bundles import (
@@ -22,6 +20,8 @@ from churngrid_engine.models.bundles import (
 )
 from churngrid_engine.models.methods import DEEPEST, METHODS, MOST_TREES
 from churngrid_engine.models.training import Trained, train
+
+from .made_up import DATASET, history, one_window, quiet
 
 
 def opened(files: dict[str, bytes]) -> Version:

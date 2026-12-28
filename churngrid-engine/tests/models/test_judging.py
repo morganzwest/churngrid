@@ -3,11 +3,12 @@ import polars as pl
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from made_up import FACTS, fact
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from churngrid_engine.facts import OUTCOME, RECORD
 from churngrid_engine.models.judging import detail, judged, listed, quality, ranking, simple_rule
+
+from .made_up import FACTS, fact
 
 lists = st.lists(st.tuples(st.integers(0, 6), st.booleans()), min_size=2, max_size=60).filter(
     lambda rows: len({yes for _, yes in rows}) == 2

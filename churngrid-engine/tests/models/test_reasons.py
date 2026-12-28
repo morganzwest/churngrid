@@ -4,11 +4,12 @@ import pytest
 import shap
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from made_up import FACTS, SECTORS, history
 
 from churngrid_engine.facts import History
 from churngrid_engine.models.methods import METHODS
 from churngrid_engine.models.training import Trained
+
+from .made_up import FACTS, SECTORS, history
 
 type Versions = dict[str, Trained]
 

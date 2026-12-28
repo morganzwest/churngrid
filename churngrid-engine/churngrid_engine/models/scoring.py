@@ -40,7 +40,7 @@ def scored(version: Version, rows: pl.DataFrame) -> tuple[Explained, dict[int, n
 
 
 def in_order(horizon: int, main: np.ndarray, others: dict[int, np.ndarray]) -> dict[int, np.ndarray]:
-    """A longer window never shows a lower chance than a shorter one. The main score stays as it is (FR-142)."""
+    """A longer window never shows a lower chance than a shorter one. The main score never moves (FR-142)."""
     known = {horizon: main}
     for days in sorted((d for d in others if d < horizon), reverse=True):
         known[days] = np.minimum(others[days], known[min(known)])
