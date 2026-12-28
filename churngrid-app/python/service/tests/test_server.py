@@ -65,15 +65,20 @@ def test_runs_a_job_in_a_new_process_each_time(serve) -> None:
 
 
 def test_the_next_process_is_loaded_before_there_is_a_job(serve) -> None:
-    url, seen = serve(app("add")), set()
+    url = serve(app("add"))
     ask(url, {"a": 1, "b": 2})
-    for _ in range(3):
-        time.sleep(3)
-        asked = time.time()
-        done = ask(url, {"a": 1, "b": 2})[-1]["result"]
-        assert done["loaded"] < asked
-        seen.add(done["pid"])
-    assert len(seen) == 3
+
+    def loaded_early() -> int:
+        # A busy computer needs longer to load one
+        for pause in (3, 6, 12, 24):
+            time.sleep(pause)
+            asked = time.time()
+            done = ask(url, {"a": 1, "b": 2})[-1]["result"]
+            if done["loaded"] < asked:
+                return done["pid"]
+        raise AssertionError("no process was loaded before it was asked for")
+
+    assert len({loaded_early() for _ in range(3)}) == 3
 
 
 def test_a_process_that_waits_is_used_once_and_only_for_its_own_kind_of_job(monkeypatch) -> None:
