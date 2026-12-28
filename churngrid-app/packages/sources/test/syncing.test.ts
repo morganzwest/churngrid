@@ -21,14 +21,19 @@ beforeEach(async () => {
   who = await somebody(s.t.db);
 });
 
+const run = (text: string) => now.run((owner) => owner.unsafe(text));
+/** A source of one table with 5,000 rows, each with the time it last changed. */
+const visits = async () => {
+  await run(`drop table if exists visits; create table visits as select * from clients; alter table visits add primary key (id);
+    alter table visits alter updated_at set default now(); update visits set updated_at = now() - id * interval '2 hours';
+    analyze visits; grant select on visits to ${now.user}`);
+  const { id } = await their.add(now, ['visits']);
+  return { id, same: async () => expect(await their.contents(id)).toBe(await their.afresh(now, 'visits')) };
+};
+
 describe('a copy of a table', () => {
   it('asks only for what changed, and holds the same as one made afresh', async () => {
-    const run = (text: string) => now.run((owner) => owner.unsafe(text));
-    await run(`create table visits as select * from clients; alter table visits add primary key (id);
-      alter table visits alter updated_at set default now(); update visits set updated_at = now() - id * interval '2 hours';
-      analyze visits; grant select on visits to ${now.user}`);
-    const { id } = await their.add(now, ['visits']);
-    const same = async () => expect(await their.contents(id)).toBe(await their.afresh(now, 'visits'));
+    const { id, same } = await visits();
 
     // Nothing to do. There is no new copy, and only the last hour's changes were asked for
     expect(await their.sync(id)).toMatchObject({
@@ -47,12 +52,15 @@ describe('a copy of a table', () => {
     expect(await their.record(id, '7')).toMatchObject([{ seats: 99 }]);
     expect(await their.record(id, '9001')).toMatchObject([{ 'Company Name': 'New one', seats: null }]);
     await same();
+  });
 
-    // A deleted row says nothing, but then the numbers do not add up and every row is asked for
+  it('asks for every row when the numbers do not add up', async () => {
+    const { id, same } = await visits();
+    // A deleted row says nothing by itself
     await run('delete from visits where id = 8');
     const fewer = await their.sync(id);
-    expect(fewer.asked).toBe(5000);
-    expect(fewer.rows).toBe(5000);
+    expect(fewer.asked).toBe(4999);
+    expect(fewer.rows).toBe(4999);
     expect(await their.record(id, '8')).toEqual([]);
     await same();
 
@@ -62,8 +70,11 @@ describe('a copy of a table', () => {
     await their.sync(id);
     await same();
     expect(await their.record(id, '9')).toEqual([]);
+  });
 
-    // A row that lost its date could change again without a word, so every row is asked for while there is one
+  it('asks for every row while one has no date, and once a week', async () => {
+    const { id, same } = await visits();
+    // A row that lost its date could change again without a word
     await run('update visits set seats = 5, updated_at = null where id = 12');
     expect((await their.sync(id)).asked).toBe(5000);
     await same();
@@ -80,11 +91,9 @@ describe('a copy of a table', () => {
     );
     expect((await their.sync(id)).asked).toBe(5000);
     expect(await their.record(id, '11')).toMatchObject([{ seats: 1 }]);
-    await run('drop table visits');
   });
 
   it('stops when a table or a column has gone, and keeps the last good one', async () => {
-    const run = (text: string) => now.run((owner) => owner.unsafe(text));
     await run(`create table notes (id int primary key, score int, extra text); insert into notes values (1, 5, 'a'), (2, 4, 'b');
       grant select on notes to ${now.user}`);
     const { id } = await their.add(now, ['notes']);
