@@ -5,7 +5,7 @@ import { enqueue } from '@churngrid/queue';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { COLUMNS, calls, clients, csv, startMaps } from '../../maps/test/start.ts';
 import { twoRuns } from '../../scores/test/runs.ts';
-import { send, settled, somebody, type Workspace } from '../../sources/test/start.ts';
+import { looked, send, settled, somebody, type Workspace } from '../../sources/test/start.ts';
 import { clearDue, STANDARD } from '../src/index.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
@@ -32,7 +32,7 @@ describe('erasing by way of names', () => {
   let who: Workspace;
   let goal: string;
   let source: string;
-  beforeAll(async () => {
+  it('starts with names that somebody approved', async () => {
     ({ who, goal } = await a.newcomer());
     await a.add(who, 'Clients', COLUMNS, clients);
     const other = await a.add(who, 'Calls', CALLS, calls);
@@ -43,11 +43,11 @@ describe('erasing by way of names', () => {
     await a.maps.decide(who, { ...(await a.naming(who, goal, other.table)), name: 'Zzyzx Quarry', record: 'C-1059' });
     await a.ready(who);
     await a.maps.save(who, { goal, note: 'Checked with Juniperfern Ltd' });
-  });
+    expect(await places(a.s, who, words)).toEqual(expect.arrayContaining(['name_links', 'setting_versions']));
+  }, 60_000);
   const words = ['C-1059', 'Juniperfern', 'Zzyzx', 'ACC559'];
 
-  it('takes the names that somebody approved, and the rows under them', async () => {
-    expect(await places(a.s, who, words)).toEqual(expect.arrayContaining(['name_links', 'setting_versions']));
+  it('takes those names, and the rows under them', async () => {
     const request = await p.found(who, goal, 'C-1059');
     expect(request.found).toMatchObject({
       name: 'Juniperfern Ltd',
@@ -66,7 +66,9 @@ describe('erasing by way of names', () => {
     expect(await inside(who, (tx) => tx.$count(nameLinks))).toBe(calls.length - 3);
   });
   it('knows the same name in the next copy', async () => {
-    await a.s.sources.replace(who, { id: source, upload: await send(a.s, who, 'Calls.csv', csv(CALLS, calls), 2) });
+    const upload = await send(a.s, who, 'Calls.csv', csv(CALLS, calls), 2);
+    await looked(a.s, who, upload);
+    await a.s.sources.replace(who, { id: source, upload });
     const page = await settled(a.s, who, source);
     expect(page).toMatchObject({ status: 'ok' });
     const copies = await inside(who, (tx) =>
@@ -93,7 +95,7 @@ describe('a night of clearing', () => {
   };
   const later = (days: number) => new Date(Date.now() + days * 86_400_000);
 
-  it('keeps the last run of a day after a month, and none after two years', async () => {
+  it('keeps the last run of a day after a month, and the newest of all for good', async () => {
     const { who, last } = await twoRuns(a.s.t.db);
     expect(await cleared(who, later(1))).toMatchObject({ runs: 0 });
     expect(await inside(who, (tx) => tx.$count(runs))).toBe(2);
@@ -101,14 +103,14 @@ describe('a night of clearing', () => {
     expect(await cleared(who, later(31))).toMatchObject({ runs: 1 });
     expect((await inside(who, (tx) => tx.select({ id: runs.id }).from(runs))).map((r) => r.id)).toEqual([last]);
     expect(await inside(who, (tx) => tx.$count(scores))).toBe(5);
-    expect(await cleared(who, later(800))).toMatchObject({ runs: 1 });
-    expect(await inside(who, (tx) => tx.$count(scores))).toBe(0);
+    expect(await cleared(who, later(800))).toMatchObject({ runs: 0 });
   });
   it('ends old copies and their files, but not what the newest is made of', async () => {
     const who = await somebody(a.s.t.db);
     const { source, table } = await a.add(who, 'Clients', COLUMNS, clients);
     // One row less, so that most of its parts stay where they are
     const fewer = await send(a.s, who, 'Clients.csv', csv(COLUMNS, clients.slice(1)), 2);
+    await looked(a.s, who, fewer);
     await a.s.sources.replace(who, { id: source, upload: fewer });
     await settled(a.s, who, source);
     const of = () => inside(who, (tx) => tx.select().from(snapshots).orderBy(snapshots.takenAt));

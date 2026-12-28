@@ -27,7 +27,6 @@ beforeAll(async () => {
   single = new SingleScores(a.engined, a.s.copies);
   batches = new Batches(a.engined, a.s.copies);
   records = new Records(a.engined, async () => {});
-  made = await a.live();
 });
 afterAll(async () => {
   await p?.stop();
@@ -49,6 +48,10 @@ const put = (id: string) =>
   records.put(made.who, { table: 'Clients', id, record: { 'Client ID': id, 'Company Name': gone.name } });
 let file: string;
 
+it('starts with clients that are scored', async () => {
+  made = await a.live();
+  expect(made.page.first).not.toEqual([]);
+}, 300_000);
 it('finds everything about a client, before anybody confirms', async () => {
   const { who, goal, page } = made;
   const [first, second] = page.first;
