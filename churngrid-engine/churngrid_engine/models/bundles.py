@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from .encoding import Encoded
 from .learning import Calibration, Learned
-from .methods import DEEPEST, MOST_TREES, THREADS, Fitted, Linear, Method, Trees, Weights
+from .methods import ALL, DEEPEST, MOST_TREES, Fitted, Linear, Method, Trees, Weights
 from .shapes import Known
 
 MANIFEST, MODEL = "manifest.json", "model.json"
@@ -84,7 +84,7 @@ def fingerprint(files: Mapping[str, bytes]) -> str:
     return whole.hexdigest()
 
 
-def open_bundle(files: Mapping[str, bytes], expected: str, threads: int = THREADS) -> Version:
+def open_bundle(files: Mapping[str, bytes], expected: str, threads: int = ALL) -> Version:
     if set(files) != {MANIFEST, MODEL}:
         raise BundleRefusedError("Unexpected files")
     if any(len(files[name]) > most for name, most in LARGEST.items()):

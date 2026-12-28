@@ -19,6 +19,8 @@ METHODS: dict[Method, str] = {
 # The last digit of a sum depends on how it was shared out, so a job that trains always gets this many
 # (FR-77). The service sees to it
 THREADS = 4
+# What the service or the tests allow this process, by OMP_NUM_THREADS
+ALL = 0
 # With fewer rows than this, sharing the work out takes longer than the work
 WORTH_SHARING = 50_000
 # No leaf rests on fewer rows than this (T-19)
@@ -117,8 +119,8 @@ def _trees(x: np.ndarray, y: np.ndarray, rounds: int, settings: dict[str, Any]) 
         "verbosity": 0,
     }
     booster = xgb.train(common | settings, data, num_boost_round=rounds)
-    # Asking is the same whoever shares it, and reasons are always worth it
-    booster.set_param({"nthread": THREADS})
+    # The answers are the same however they are shared out, so as many as this process may use
+    booster.set_param({"nthread": ALL})
     return Trees(booster)
 
 

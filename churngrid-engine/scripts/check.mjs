@@ -9,9 +9,11 @@ const checks = {
   Tests: uv('pytest', '-n', '4', '--dist', 'loadfile'),
   'No personal details': ['scripts/check-public.mjs'],
 };
+// Four files are tested side by side, so each has one thread, or they would fill the computer
+const env = { ...process.env, OMP_NUM_THREADS: '1', OPENBLAS_NUM_THREADS: '1', POLARS_MAX_THREADS: '1' };
 let failed = 0;
 for (const [name, args] of Object.entries(checks)) {
-  const r = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, args, { encoding: 'utf8', env });
   console.log(`${r.status === 0 ? 'ok    ' : 'FAILED'} ${name}`);
   if (r.status !== 0) { failed++; console.log(`${r.stdout}${r.stderr}`.trim()); }
 }
