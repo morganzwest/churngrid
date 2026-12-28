@@ -130,4 +130,5 @@ def test_a_name_matches_only_as_a_person_approved_it() -> None:
     )
     assert to(match) == {"Rowan Ltd": "R1", "ROWAN LTD": None, "Rowan": None, "Gone": None}
     # Everybody else is not known to have none (FR-118)
-    assert match.known.to_list() == ["R1"]
+    # Whose rows there are is known once a row turns up, and not from the name alone
+    assert match.known.is_empty()

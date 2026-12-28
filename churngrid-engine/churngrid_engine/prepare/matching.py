@@ -13,6 +13,8 @@ from churngrid_contract.models import Link
 from churngrid_engine.facts import RECORD
 
 VALUE = "value"
+# As in the contract. What is longer is some text that got into the column
+LONGEST_ID = 200
 _CARRIES_CASE = re.compile(r"(?:[A-Za-z0-9]{15}|[A-Za-z0-9]{18})")
 _BETWEEN = re.compile(r"[\W_]+")
 _ZEROS = re.compile(r"(^|[^0-9])0+(?=[0-9])")
@@ -22,7 +24,7 @@ _NO_ID = ("n/a", "#n/a", "na", "n.a.", "n/k", "none", "nil", "null", "unknown", 
 
 def tidy_id(text: str) -> str:
     """Without capitals, leading zeros, spaces and punctuation. 1-23 and 12-3 stay different."""
-    if (
+    if len(text) > LONGEST_ID or (
         _CARRIES_CASE.fullmatch(text)
         and re.search("[a-z]", text)
         and re.search("[A-Z]", text)
@@ -47,14 +49,15 @@ class Match:
 
     # VALUE, RECORD (null when it leads to none) and `tidied`: whether it was found only once tidied
     values: pl.DataFrame
-    # Records whose rows can be told. For all others it is unknown whether they have any (FR-118)
+    # Records with an ID of their own. For all others it is unknown whether they have rows, until one turns up
+    # (FR-118)
     known: pl.Series
     # IDs of the main table that belong to several records, and that would be the same as another once tidied
     shared: int = 0
     clashing: int = 0
 
 
-def _is_id(text: pl.Expr) -> pl.Expr:
+def is_id(text: pl.Expr) -> pl.Expr:
     return text.str.contains(r"[\p{L}\p{N}]") & ~text.str.to_lowercase().is_in(_NO_ID)
 
 
@@ -63,7 +66,7 @@ def match_ids(main: Sequence[pl.DataFrame], values: pl.Series, tidy: bool) -> Ma
 
     The newest copy says whose an ID is. An ID that only an older copy has still belongs to the record it had
     then, so that it does not pass to another one that looks like it."""
-    copies = [frame.drop_nulls().filter(_is_id(pl.col(VALUE))).unique() for frame in main]
+    copies = [frame.drop_nulls().filter(is_id(pl.col(VALUE))).unique() for frame in main]
     newest = copies[-1]
     older = pl.concat(copies).unique().join(newest, on=VALUE, how="anti")
     pairs = pl.concat([newest, older])
@@ -73,7 +76,7 @@ def match_ids(main: Sequence[pl.DataFrame], values: pl.Series, tidy: bool) -> Ma
     found = different.join(exact, on=VALUE, how="left")
     clashing, loose = _tidied(dict(exact.select(VALUE, RECORD).iter_rows())) if tidy else (0, {})
     # An ID that is there as written is never looked for in any other way, even when it belongs to two
-    left = found.filter(pl.col("owners").is_null(), _is_id(pl.col(VALUE)))[VALUE].to_list() if tidy else []
+    left = found.filter(pl.col("owners").is_null(), is_id(pl.col(VALUE)))[VALUE].to_list() if tidy else []
     more = {value: record for value in left if (record := loose.get(tidy_id(value))) is not None}
     if more:
         tidied = pl.DataFrame({VALUE: list(more), "again": list(more.values())}, schema=_AGAIN)
@@ -116,4 +119,4 @@ def match_names(records: pl.Series, values: pl.Series, links: Iterable[Link]) ->
         records.unique().to_frame(RECORD), on=RECORD, how="semi"
     )
     found = values.drop_nulls().unique().to_frame(VALUE).join(linked, on=VALUE, how="left")
-    return Match(found.with_columns(tidied=pl.lit(False)), linked[RECORD].unique())
+    return Match(found.with_columns(tidied=pl.lit(False)), records.clear())

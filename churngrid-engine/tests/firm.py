@@ -1,7 +1,7 @@
 """A small made-up firm whose recipe has every kind of step, for tests that change what its tables hold."""
 
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
@@ -96,6 +96,13 @@ STEPS: list[dict[str, Any]] = [
 ]
 
 
+def of_others(row: Row, dated: str, until: date, every: int = 300) -> list[Row]:
+    """The same row again and again, so that its table can speak for all of the time. With somebody in it that
+    nobody knows."""
+    days = [until - timedelta(days=n) for n in range(1, 4000, every)]
+    return [{**row, dated: day} for day in days]
+
+
 def recipe(steps: Sequence[Mapping[str, Any]] = STEPS) -> Recipe:
     return Recipe.model_validate(
         {"steps": [{"id": f"s{i}", "on": True, **step} for i, step in enumerate(steps, 1)]}
@@ -136,7 +143,7 @@ def asked(
 def alone(
     record: Row,
     related: Mapping[str, Sequence[Row]],
-    until: Mapping[str, date] = MappingProxyType({}),
+    says: Mapping[str, tuple[date, date]] = MappingProxyType({}),
     **more: Any,
 ) -> OneRecord:
     """As somebody sends it: days are text, and blanks may be left out."""
@@ -152,7 +159,7 @@ def alone(
                 {
                     "table": t,
                     "rows": [sent(row) for row in rows],
-                    **({"until": until[t]} if t in until else {}),
+                    **(dict(zip(("first", "until"), says[t], strict=True)) if t in says else {}),
                 }
                 for t, rows in related.items()
             ],

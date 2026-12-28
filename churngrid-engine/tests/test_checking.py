@@ -171,8 +171,8 @@ def test_a_column_that_follows_from_the_outcome() -> None:
         return {"fee": 0 if gone else 100 + i}
 
     line = leaked(firm(each=fee))
-    assert (line["code"], line["label"]) == ("leak_alone", "Fee")
-    assert line["ranked"] > 0.95
+    assert (line["code"], line["level"], line["label"]) == ("leak_value", "stop", "Fee")
+    assert (line["yes"], line["rest"]) == (1, 0)
     assert line["leave_out"] == {"kind": "column", "id": "fee"}
     # What is worked out from it goes with it
     assert "no_leak" in lines(firm(each=fee, map=used(fee="overwritten")))
@@ -180,7 +180,7 @@ def test_a_column_that_follows_from_the_outcome() -> None:
 
 def test_a_category_that_follows_from_the_outcome() -> None:
     line = leaked(firm(each=lambda i, gone: {"sector": "Past" if gone else "Law"}))
-    assert (line["code"], line["leave_out"]["id"]) == ("leak_alone", "sector")
+    assert (line["code"], line["leave_out"]["id"]) == ("leak_value", "sector")
 
 
 def test_names_do_not_look_like_a_leak() -> None:
@@ -196,6 +196,10 @@ def detail(i: int, **more: Any) -> Row:
         "debit": True,
         **more,
     }
+
+
+def calls(i: int) -> list[Row]:
+    return [{"firm": f"Firm {i}", "on": TODAY - timedelta(days=30 * n), "minutes": 5} for n in range(30)]
 
 
 def without(table: str) -> Any:
@@ -218,7 +222,7 @@ def test_a_table_with_only_the_current_clients() -> None:
 
 def test_names_that_were_approved_only_for_current_clients() -> None:
     links = {f"Firm {i}": f"R{i:04}" for i in range(120, 200)}
-    line = leaked(firm(links=links))
+    line = leaked(firm(links=links, tables={CALLS: [row for i in range(200) for row in calls(i)]}))
     assert (line["code"], line["leave_out"]) == ("leak_covers", {"kind": "table", "id": CALLS})
 
 
@@ -299,7 +303,7 @@ def test_a_start_that_is_emptied_when_a_client_leaves() -> None:
 def test_a_number_that_means_closed() -> None:
     """In between the others it is neither the highest nor the lowest."""
     line = leaked(firm(each=lambda i, gone: {"staff": 3 if gone else [1, 2, 4, 5][i % 4]}))
-    assert (line["code"], line["leave_out"]["id"]) == ("leak_alone", "staff")
+    assert (line["code"], line["leave_out"]["id"]) == ("leak_value", "staff")
 
 
 def test_a_long_list_of_rare_values_is_no_leak() -> None:
@@ -327,9 +331,9 @@ def test_copies_from_before_the_outcome_put_it_right() -> None:
         given = firm()
         made = asked(TODAY, {CLIENTS: copies}).tables[CLIENTS]
         found = lines(replace(given, tables={**given.tables, CLIENTS: made}))
-        return next((line["level"] for code, line in found.items() if code == "leak_alone"), "ok")
+        return next((line["level"] for code, line in found.items() if code.startswith("leak")), "ok")
 
-    assert [level(day) for day in (TODAY, date(2026, 7, 10), date(2024, 8, 1))] == ["stop", "warn", "ok"]
+    assert [level(day) for day in (TODAY, date(2026, 3, 5), date(2024, 8, 1))] == ["stop", "warn", "ok"]
 
 
 def test_a_table_that_began_late_lost_nobody() -> None:
@@ -350,6 +354,66 @@ def test_a_young_table_is_no_leak() -> None:
     ]
     given = firm(tables={BILLS: rows}, each=lambda i, gone: {**starts(i, gone), "reason": None})
     assert "no_leak" in lines(given)
+
+
+def test_a_price_that_went_up_is_no_leak() -> None:
+    """Those who left before the rise never had the new price. Both groups are judged by the same time."""
+    copies = [
+        (day, [client(i, i < 120, fee=100 + i % 50 + rise) for i in range(200) if not rise or i >= 120])
+        for day, rise in ((date(2024, 1, 1), 0), (date(2026, 11, 1), 500))
+    ]
+    copies.append((TODAY, [client(i, i < 120, fee=100 + i % 50 + 500 * (i >= 120)) for i in range(200)]))
+    given = firm()
+    made = asked(TODAY, {CLIENTS: copies}).tables[CLIENTS]
+    assert "no_leak" in lines(replace(given, tables={**given.tables, CLIENTS: made}))
+
+
+def test_leaving_after_the_first_year_is_no_leak() -> None:
+    """Contracts of a year, and everybody who leaves does so when it ends."""
+
+    def year(i: int, gone: bool) -> Row:
+        if gone:
+            since = date(2024, 3, 1) + timedelta(days=5 * i)
+            return {"since": since, "left": since + timedelta(days=365)}
+        return {"since": date(2024, 2, 1) + timedelta(days=(i * 37) % 900)}
+
+    found = lines(firm(600, 100, each=year), 30)
+    assert not [line for line in found.values() if line["level"] == "stop"]
+
+
+def test_what_the_rows_of_those_who_left_held_was_taken_out() -> None:
+    """The rows are there, and say nothing any more."""
+    rows = [{**row, "amount": None if i < 120 else 5 + i % 3} for i in range(200) for row in bills(i)]
+    line = leaked(firm(tables={BILLS: rows}))
+    assert (line["code"], line["level"], line["label"]) == ("leak_alone", "stop", "Average amount (90 days)")
+
+
+def test_going_quiet_before_leaving_is_no_leak() -> None:
+    def lost(i: int, row: Row) -> bool:
+        gone = client(i, i < 120)["left"]
+        return bool(gone and row["sent"] > gone - timedelta(days=80))
+
+    rows = [{**row, "amount": 5 + i % 7} for i in range(200) for row in bills(i) if not lost(i, row)]
+    assert not [x for x in lines(firm(tables={BILLS: rows})).values() if x["level"] == "stop"]
+
+
+def test_a_value_that_only_those_who_left_have() -> None:
+    line = leaked(firm(each=lambda i, gone: {"sector": "Closed"} if gone and i % 3 == 0 else {}))
+    assert (line["code"], line["level"]) == ("leak_value", "warn")
+    assert (line["yes"], line["rest"]) == (pytest.approx(1 / 3), 0)
+
+
+def test_records_that_seem_to_have_been_there_always() -> None:
+    line = lines(firm(each=lambda i, gone: {"since": None} if i % 10 == 0 else {}))["no_start"]
+    assert line == {"code": "no_start", "level": "warn", "found": 20}
+    assert "no_start" not in lines(firm())
+
+
+def test_nobody_is_left_to_score() -> None:
+    outcome = {"kind": "yes_no", "column": "renews", "at": None}
+    for each, there in ((lambda i, _: {"renews": i % 3 > 0 if i else None}, False), (lambda i, _: {}, True)):
+        found = lines(firm(each=each, map=used(renews="role", outcome=outcome)))
+        assert ("nobody" in found) == there
 
 
 def test_ranking() -> None:

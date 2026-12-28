@@ -180,6 +180,18 @@ def test_a_dataset_of_another_version_is_refused(storage: Storage, monkeypatch: 
         load(FilePass.model_validate(storage.given("set", made.size)), made.fingerprint)
 
 
+def test_a_dataset_that_is_described_in_another_way_is_damaged(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    past = history(gather(asked(LATE)), 30)
+    for about in (b"[]", b"{", b"null", b"{}"):
+        with monkeypatch.context() as other:
+            other.setattr("churngrid_engine.dataset._described", lambda _, about=about: about)
+            found, size = save(past, FilePass.model_validate(storage.given("odd")))
+            with pytest.raises(DamagedFileError):
+                load(FilePass.model_validate(storage.given("odd", size)), found)
+
+
 def test_a_long_text_is_cut_and_nothing_fails(storage: Storage) -> None:
     long = copy.deepcopy(SMALL)
     used = {c["name"] for c in long["map"]["columns"] if c["use"] == "use"}

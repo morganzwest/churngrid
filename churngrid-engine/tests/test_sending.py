@@ -47,8 +47,26 @@ def test_a_whole_record() -> None:
     assert (facts[f"{BILLS}:count:90"], facts[f"{BILLS}:trend:90"]) == (1, 0)
     assert facts[f"{DETAILS}:lookup:tier"] == "Gold"
     assert facts[f"{DETAILS}:lookup:debit"] == 0
-    assert facts[f"{CALLS}:count:30"] == 0
-    assert warnings == ["No calls were sent, so facts about them count as none."]
+    assert facts[f"{CALLS}:count:30"] is None
+    assert warnings == [
+        "No calls were sent. Which are theirs is told by name, so facts about them are unknown."
+    ]
+    assert send({}, {CALLS: [{"on": TODAY - timedelta(days=40), "minutes": 1}]})[0][f"{CALLS}:count:30"] == 0
+
+
+@pytest.mark.parametrize("ref", ["", "N/A", "none", "-"])
+def test_what_stands_where_there_is_no_id_is_no_id(ref: str) -> None:
+    facts, warnings = send({"ref": ref})
+    assert facts[f"{BILLS}:count:90"] is None
+    assert "Ref is missing, so facts about bills are unknown." in warnings
+
+
+def test_a_number_that_lost_its_last_digits_is_no_id() -> None:
+    one = OneRecord.model_validate(
+        {"record_id": "R1", "record": {"ref": 2**70, "sector": 1e17}, "related": []}
+    )
+    said = "Send this as text. A number this long loses its last digits."
+    assert sorted(refused(one)) == [("ref", said), ("sector", said)]
 
 
 def test_what_is_missing_is_unknown_and_said() -> None:

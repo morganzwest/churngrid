@@ -13,16 +13,15 @@ from churngrid_service.errors import CannotDoError
 from churngrid_engine.facts import RECORD
 
 from . import windows
-from .matching import VALUE, Match, match_ids, match_names
+from .matching import LONGEST_ID, VALUE, Match, is_id, match_ids, match_names
 from .steps import STEPS, Step, is_on
 from .steps.dedupe import one_for_each
 from .steps.spellings import spelt
 from .tables import Kind, Table, Want, called, stored
+from .windows import Days
 from .wording import label
 
 ROW = "row"
-# As in the contract
-LONGEST_ID = 200
 
 
 @dataclass(frozen=True)
@@ -127,39 +126,74 @@ class Main:
     newest: pl.DataFrame
 
 
+# Later than any day, and the most that `windows` has room for
+ALWAYS = (1 << 19) - 1
+# A silence is a stop when it is longer than this many days, and more than twice the longest one before
+QUIET = 30
+# With fewer days there is no usual silence to compare with
+_FEW = 10
+# After a year without a row nobody can say what a table held in between. It begins again with the next one,
+# so that one wrong date long ago does not make it look much older than it is
+_BREAK = 365
+
+
 @dataclass(frozen=True)
 class Span:
     """Which days a table can speak for. Before its first row nobody can say "none" (FR-118). After its last
-    copy, or after its rows stopped, everybody would seem to have gone quiet."""
+    copy, or once its rows stopped, everybody would seem to have gone quiet, so it is read as of that day.
 
-    first: int
+    What it says about a day comes from the rows before that day alone, like everything else."""
+
     # The day of the newest copy
     taken: int
-    until: int
+    # The days with rows, each once. For each of them, the first of its stretch and the longest silence that
+    # is still nothing unusual
+    days: np.ndarray
+    starts: np.ndarray
+    patience: np.ndarray
+
+    @staticmethod
+    def of(days: np.ndarray, taken: int) -> "Span":
+        days = np.unique(days).astype(np.int64)
+        gaps = np.diff(days, prepend=days[:1])
+        begins = gaps > _BREAK
+        begins[:1] = True
+        stretch = np.cumsum(begins)
+        first = np.flatnonzero(begins)[stretch - 1]
+        # The longest gap so far. A higher number for each stretch starts it again
+        shift = stretch * (_BREAK + 1)
+        usual = np.maximum.accumulate(np.where(begins, 0, gaps) + shift) - shift
+        enough = np.arange(len(days)) - first + 1 >= _FEW
+        return Span(taken, days, days[first], np.where(enough, np.maximum(QUIET, 2 * usual), ALWAYS))
+
+    @staticmethod
+    def told(first: int, until: int) -> "Span":
+        """For rows that were sent, which cannot show it themselves."""
+        return Span(until, np.array([until - 1]), np.array([first]), np.array([ALWAYS]))
+
+    def at(self, day: Days) -> tuple[Days, Days]:
+        """The first day it can speak for and the day it is read as of. They are the same when it cannot say
+        anything."""
+        until = np.minimum(day, self.taken)
+        if not len(self.days):
+            return until, until
+        last = np.searchsorted(self.days, until) - 1
+        silence = until - self.days[last]
+        stopped = (last >= 0) & (silence > self.patience[last])
+        until = np.where(stopped, self.days[last] + 1, until)
+        says = (last >= 0) & (stopped | (silence <= _BREAK))
+        return np.where(says, self.starts[last], until), until
 
     @property
-    def stopped(self) -> bool:
-        return self.until < self.taken
+    def now(self) -> tuple[int, int]:
+        first, until = self.at(np.array([self.taken]))
+        return int(first[0]), int(until[0])
 
     @property
-    def last(self) -> date:
+    def last(self) -> date | None:
         """The day of the last row, for a table that stopped."""
-        return day_of_number(self.until - 1)
-
-
-# A silence is a stop when it is longer than this many days, and more than twice the longest one before
-QUIET = 30
-
-
-def _span(days: np.ndarray, taken: int) -> Span:
-    # Up to the first day of 1970 is what programs write when they have no day
-    there = np.unique(days[(days > 0) & (days <= taken)]).astype(np.int64)
-    if not len(there):
-        return Span(taken, taken, taken)
-    silence = taken - there[-1]
-    # With only a few days there is no usual silence to compare with
-    stopped = len(there) >= 10 and silence > max(QUIET, 2 * np.diff(there).max())
-    return Span(int(there[0]), taken, int(there[-1]) + 1 if stopped else taken)
+        until = self.now[1]
+        return day_of_number(until - 1) if until < self.taken else None
 
 
 @dataclass(frozen=True)
@@ -168,17 +202,12 @@ class Joined:
 
     keys: np.ndarray
     rows: pl.DataFrame
-    # By number of the record: whether its rows can be told at all
+    # By number of the record: whether its rows can be told even when there are none
     known: np.ndarray
     # The days of the copies. Only without dates
     taken: np.ndarray | None = None
     # Only with dates
     span: Span | None = None
-
-    @property
-    def records(self) -> np.ndarray:
-        """The numbers of those that have a row. Only with dates."""
-        return np.unique(windows.record_of(self.keys))
 
     def numbers(self, kind: Kind, column: str) -> np.ndarray:
         """Unknown is NaN. Days are counted from 1970."""
@@ -192,12 +221,17 @@ class Ready:
     main: Main
     joined: Mapping[str, Joined]
 
-    def first_rows(self) -> pl.DataFrame:
-        """RECORD and the `first` day it has a row on, in any table with dates."""
+    def starts(self) -> pl.Series:
+        """The day each record of the newest copy began. Without a start date that is the day of its first row
+        in any table with dates."""
         keys = np.concatenate([np.empty(0, np.int64), *(j.keys for j in self.joined.values() if j.span)])
-        rows = {"number": windows.record_of(keys), "first": pl.Series(windows.day_of(keys), dtype=pl.Int32)}
-        first = pl.DataFrame(rows).group_by("number").agg(pl.col("first").min().cast(pl.Date))
-        return first.select(self.main.records.gather(first["number"]).alias(RECORD), "first")
+        first = np.full(len(self.main.records), ALWAYS)
+        np.minimum.at(first, windows.record_of(keys), windows.day_of(keys))
+        newest = self.main.newest
+        first = first[number_of(self.main.records, newest[RECORD])]
+        first = pl.Series(first, dtype=pl.Int32).set(pl.Series(first == ALWAYS), None).cast(pl.Date)
+        start = self.asked.map.start
+        return newest[called("day", start)].fill_null(first) if start else first
 
 
 def as_numbers(series: pl.Series) -> np.ndarray:
@@ -243,7 +277,7 @@ def gather(asked: Asked, sent: Sent | None = None) -> Ready:
         if any(getattr(step, "table", None) == table for step, _ in works)
     }
     if sent is None:
-        facts = tuple(_known(asked, fact, joined) for fact in facts)
+        facts = tuple(_known(asked, fact, main, joined) for fact in facts)
     return Ready(asked, facts, main, joined)
 
 
@@ -252,30 +286,50 @@ def reach(step: Step) -> int | None:
     return {"count": 1, "trend": 2}[step.kind] * step.days if step.kind in ("count", "trend") else None
 
 
-# Two years of reference dates, the longest window ahead and the longest one back all lie within this
+# Days. Two years of reference dates, the longest window ahead and the longest one back all lie within this
 _LONG_AGO = 1300
 # Of the values of the last 30 days, this much more is blank than of the older ones
 _FILLED_LATER, _ENOUGH = 0.2, 20
 
 
-def _known(asked: Asked, fact: Fact, joined: Mapping[str, Joined]) -> Fact:
-    """Since when a fact from a dated table is certain, if that is not all along."""
+def _known(asked: Asked, fact: Fact, main: Main, joined: Mapping[str, Joined]) -> Fact:
+    """Since when a fact is certain. For one from a dated table that may be all along."""
     step = next((s for s, made in asked.works if made.key == fact.key), None)
     table = joined.get(getattr(step, "table", None) or "")
-    if step is None or table is None or table.span is None:
-        return fact
+    if table is None or table.span is None:
+        return fact.model_copy(update={"known_from": _first_filled(asked, fact, step, main, table)})
+    assert step is not None  # noqa: S101
     known = None
+    first, until = table.span.now
     if back := reach(step):
-        known = table.span.first + back
+        known = first + back
     elif step.kind == "mean":
         blank = np.isnan(table.numbers("number", step.column))
-        recent = windows.day_of(table.keys) >= table.span.until - QUIET
+        recent = windows.day_of(table.keys) >= until - QUIET
         if min(recent.sum(), (~recent).sum()) >= _ENOUGH:
             # Such as the hours of a ticket, which are there once it is closed. The past has them too early
             known = table.span.taken if blank[recent].mean() - blank[~recent].mean() > _FILLED_LATER else None
-    if known is None or known < day_number(asked.today) - _LONG_AGO:
+    if known is None or known <= min(until, day_number(asked.main.taken[-1]) - _LONG_AGO):
         return fact
     return fact.model_copy(update={"known_from": day_of_number(known)})
+
+
+def _first_filled(asked: Asked, fact: Fact, step: Step | None, main: Main, table: Joined | None) -> date:
+    """The day of the first copy that has what the fact is worked out from. A column can come later than its
+    table."""
+    if table is not None and table.taken is not None:
+        rows, day = table.rows, table.taken[table.keys // max(1, len(main.records))]
+    else:
+        rows, day = main.rows, windows.day_of(main.keys)
+    used = (
+        STEPS[step.kind].wants(step, asked)
+        if step
+        else [(asked.kind(asked.map.main, fact.column), fact.column)]
+    )
+    first = [day[rows[called(*want)].is_not_null().to_numpy()] for want in used]
+    # Nothing in it at all, as far back as it goes
+    start = day.min(initial=ALWAYS)
+    return day_of_number(max(int(some.min()) if len(some) else int(start) for some in first))
 
 
 def facts_of(asked: Asked) -> tuple[Fact, ...]:
@@ -393,13 +447,13 @@ def _joined(
         record, known = _whose(asked, join, main, copies, rows, sent)
         taken = day_number(table.taken[-1])
         if sent:
-            span = Span(sent.first.get(table.id, -(10**5)), taken, sent.until.get(table.id, taken))
-        else:
-            span = _span(as_numbers(rows[called(*dated)].drop_nulls()), taken)
-        # A row without a date cannot be placed, so it is never counted
-        rows = rows.with_columns(pl.Series(ROW, record)).filter(
-            pl.col(ROW) >= 0, pl.col(called(*dated)).is_not_null()
-        )
+            span = Span.told(sent.first.get(table.id, -ALWAYS), sent.until.get(table.id, taken))
+        # A row without a date cannot be placed, so it is never counted. Up to the first day of 1970 is what
+        # programs write when they have no day
+        rows = rows.with_columns(pl.Series(ROW, record)).filter(pl.col(called(*dated)) > date(1970, 1, 1))
+        if not sent:
+            span = Span.of(as_numbers(rows[called(*dated)]), taken)
+        rows = rows.filter(pl.col(ROW) >= 0)
         # By everything else too, so that the order in which rows arrived changes nothing, not even the last
         # digit
         rows = rows.sort([ROW, called(*dated), *(called(*want) for want in dict.fromkeys(wants))])
@@ -432,13 +486,11 @@ def _whose(
     rows: pl.DataFrame,
     sent: Sent | None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The number of the record of each row, or -1, and which records have rows that can be told."""
+    """The number of the record of each row, or -1, and which records have an ID that tells them."""
     if sent is not None:
-        known = join.table not in sent.unmatched
-        whose = np.full(rows.height, 0 if known else -1)
-        if join.by == "id" and not rows.height:
-            known = known and copies[-1][called("text", join.main)][0] is not None
-        return whose, np.array([known])
+        told = join.table not in sent.unmatched
+        own = copies[-1].select(is_id(pl.col(called("text", join.main))))[0, 0]
+        return np.full(rows.height, 0 if told else -1), np.array([told and join.by == "id" and own is True])
     values = rows[called("text", join.column)]
     match = asked.match(join, copies, values, asked.has("tidy_ids"))
     to = values.to_frame(VALUE).join(match.values, on=VALUE, how="left", maintain_order="left")[RECORD]

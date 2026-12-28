@@ -63,18 +63,15 @@ def load(given: FilePass, wanted: str) -> History:
     with fetch_sealed(given, LARGEST) as file:
         table = pq.read_table(Sealed(file, base64.b64decode(given.key), given.size or 0))
     rows = pl.from_arrow(table)
-    about = json.loads((table.schema.metadata or {}).get(_ABOUT, b"null"))
-    if about is None or not isinstance(rows, pl.DataFrame):
-        raise DamagedFileError
-    if about["prepare"] != PREPARE_VERSION:
-        raise CannotDoError("This dataset was made by another version of the engine. Make it again.")
-    history = History(
-        tuple(Fact.model_validate_json(json.dumps(fact)) for fact in about["facts"]),
-        rows,
-        about["horizon"],
-        date.fromisoformat(about["today"]),
-        about["dated"],
-    )
+    try:
+        about = json.loads((table.schema.metadata or {})[_ABOUT])
+        if about["prepare"] != PREPARE_VERSION:
+            raise CannotDoError("This dataset was made by another version of the engine. Make it again.")
+        assert isinstance(rows, pl.DataFrame)  # noqa: S101
+        facts = tuple(Fact.model_validate_json(json.dumps(fact)) for fact in about["facts"])
+        history = History(facts, rows, about["horizon"], date.fromisoformat(about["today"]), about["dated"])
+    except (KeyError, TypeError, ValueError):
+        raise DamagedFileError from None
     if fingerprint(history) != wanted:
         raise DamagedFileError
     return history

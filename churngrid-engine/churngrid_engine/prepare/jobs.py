@@ -99,7 +99,7 @@ def _preview(given: PreviewRequest, report: Report) -> dict[str, Any]:
     ready = gather(Asked.of(given.data))
     report(60)
     today = everyone(ready)
-    made = prepare(ready, today)
+    made = prepare(ready, today, now=True)
     if given.records:
         wanted = pl.DataFrame({RECORD: [record.root for record in given.records]}).with_columns(
             pl.lit(ready.asked.today).alias(AS_OF)

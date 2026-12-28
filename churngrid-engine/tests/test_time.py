@@ -6,12 +6,12 @@ from typing import Any
 
 import polars as pl
 import pytest
-from firm import BILLS, CALLS, CLIENTS, DETAILS, STEPS, Row, alone, asked, data_map, recipe, shapes
+from firm import BILLS, CALLS, CLIENTS, DETAILS, STEPS, Row, alone, asked, data_map, of_others, recipe, shapes
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from churngrid_engine.facts import AS_OF, RECORD
-from churngrid_engine.prepare import everyone, facts_of_one, gather, last_days, prepare
+from churngrid_engine.prepare import days_of, everyone, facts_of_one, gather, prepare
 from churngrid_engine.prepare.steps import STEPS as KINDS
 
 DAY = date(2026, 6, 10)
@@ -77,6 +77,14 @@ def detail(i: int) -> st.SearchStrategy[Row]:
     )
 
 
+# Rows of others, so that a table began long ago, or began late, or went silent, or has hardly any rows
+NO_BILL: Row = {"ref": "GONE 0", "due": None, "paid": None, "amount": None}
+NO_CALL: Row = {"firm": "Gone", "minutes": None}
+SILENCE = st.integers(0, 120).map(lambda n: timedelta(days=n))
+EVERY = st.sampled_from([1, 7, 30, 300, 400])
+HOW_MANY = st.sampled_from([0, 3, 12, 60])
+
+
 @st.composite
 def firms(draw: Any) -> tuple[int, dict[str, Any]]:
     """What there is to know before the day, for up to four clients."""
@@ -92,8 +100,10 @@ def firms(draw: Any) -> tuple[int, dict[str, Any]]:
         ],
         DETAILS: [(on, [draw(detail(i)) for i in range(1, size + 1)]) for on in made[::-1]],
         # Paid before the day, or still open on it
-        BILLS: draw(st.lists(bill(who, BEFORE, st.none() | BEFORE), max_size=12)),
-        CALLS: draw(st.lists(call(who, BEFORE), max_size=8)),
+        BILLS: draw(st.lists(bill(who, BEFORE, st.none() | BEFORE), max_size=12))
+        + of_others(NO_BILL, "sent", DAY - draw(SILENCE), draw(EVERY))[: draw(HOW_MANY)],
+        CALLS: draw(st.lists(call(who, BEFORE), max_size=8))
+        + of_others(NO_CALL, "on", DAY - draw(SILENCE), draw(EVERY))[: draw(HOW_MANY)],
     }
 
 
@@ -110,6 +120,9 @@ def later(draw: Any, size: int, before: dict[str, Any]) -> dict[str, Any]:
     ]
     bills += draw(st.lists(bill(who, FROM_THEN_ON, st.none() | WHENEVER), max_size=6))
     calls = before[CALLS] + draw(st.lists(call(who, FROM_THEN_ON), max_size=6))
+    if draw(st.booleans()):
+        bills += of_others(NO_BILL, "sent", TODAY, 7)[:20]
+        calls += of_others(NO_CALL, "on", TODAY, 7)[:20]
     clients = [draw(client(i, st.none() | FROM_THEN_ON)) for i in range(1, size + 1 + new)]
     return {
         CLIENTS: before[CLIENTS] + [(on, clients) for on in made],
@@ -124,7 +137,14 @@ def later(draw: Any, size: int, before: dict[str, Any]) -> dict[str, Any]:
 def test_nothing_from_the_day_on_changes_a_fact(data: st.DataObject) -> None:
     size, before = data.draw(firms())
     refs = pl.DataFrame({RECORD: [f"R{i}" for i in range(1, size + 1)], AS_OF: DAY})
-    one, other = (prepare(gather(asked(TODAY, later(data.draw, size, before))), refs) for _ in range(2))
+    # Whose name was linked by then also depends on which names had turned up
+    seen = {row["firm"] for row in before[CALLS]}
+    links = {f"Firm {i}": f"R{i}" for i in range(1, size + 1)}
+    known = {name: record for name, record in links.items() if name in seen}
+    one, other = (
+        prepare(gather(asked(TODAY, later(data.draw, size, before), linked)), refs)
+        for linked in (links, known)
+    )
     assert {step["kind"] for step in STEPS} == set(KINDS) - {"companies", "jev"}
     assert one.rows.height == size
     for fact in one.facts:
@@ -137,7 +157,7 @@ def test_one_record_alone_is_the_same_as_among_others(data: st.DataObject) -> No
     size, before = data.draw(firms())
     tables = later(data.draw, size, before)
     ready = gather(asked(TODAY, tables))
-    together = prepare(ready, everyone(ready)).rows
+    together = prepare(ready, everyone(ready), now=True).rows
 
     # Whichever record it is, it gives the same as with the others
     one = data.draw(st.sampled_from(tables[CLIENTS][-1][1]))
@@ -148,9 +168,10 @@ def test_one_record_alone_is_the_same_as_among_others(data: st.DataObject) -> No
             DETAILS: [r for r in tables[DETAILS][-1][1] if r["ref"] == one["ref"]],
             CALLS: [r for r in tables[CALLS][-1][1] if r["firm"] == one["name"]],
         }
-        until = {table: day for table, day in last_days(ready).items()}
-        given = alone(one, own, stored=True, until=until)
-        made, _ = facts_of_one(data_map(), recipe(), shapes(ready), given, TODAY, ready.facts)
+        given = alone(one, own, stored=True, says=days_of(ready))
+        # What the model learned came from other copies
+        learned = gather(asked(TODAY, later(data.draw, size, before))).facts
+        made, _ = facts_of_one(data_map(), recipe(), shapes(ready), given, TODAY, learned)
         wanted = together.filter(pl.col(RECORD) == one["id"])
         assert not wanted.height or made.rows.row(0) == wanted.row(0)
 
@@ -207,8 +228,7 @@ A_CALL = {"firm": "Firm 1", "on": OLD, "minutes": 4.0}
 def test_what_came_before_does_change_each_fact(key: str, table: str, changed: Row) -> None:
     """Without this, a step that always said the same would keep the promise above."""
     before = {CLIENTS: FIRST, BILLS: A_BILL, DETAILS: DETAIL, CALLS: A_CALL}
-    long_ago = {BILLS: {**A_BILL, "ref": "GONE", "sent": date(2015, 1, 1)}}
-    long_ago[CALLS] = {**A_CALL, "firm": "Gone", "on": date(2015, 1, 1)}
+    others = {BILLS: of_others(NO_BILL, "sent", DAY), CALLS: of_others(NO_CALL, "on", DAY)}
     refs = pl.DataFrame({RECORD: ["R1"], AS_OF: [DAY]})
 
     def fact(rows: dict[str, Row]) -> object:
@@ -216,7 +236,7 @@ def test_what_came_before_does_change_each_fact(key: str, table: str, changed: R
             gather(
                 asked(
                     TODAY,
-                    {t: [(DAY, [row, *([long_ago[t]] if t in long_ago else [])])] for t, row in rows.items()},
+                    {t: [(DAY, [row, *others.get(t, [])])] for t, row in rows.items()},
                 )
             ),
             refs,

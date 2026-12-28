@@ -5,9 +5,11 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import date
 from typing import Any
 
+import polars as pl
 from churngrid_contract.models import DataMap, Join, OneRecord, Warning
 from churngrid_service.errors import CannotDoError
 
+from .matching import is_id
 from .tables import FIRST_DAY, LAST_DAY, Table, frame_of, held
 from .wording import label
 
@@ -60,7 +62,7 @@ def sent(
     warnings = _missing(data_map, shapes[data_map.main][1], one)
     unmatched = {table.root for table in one.unmatched or ()}
     warnings += [
-        _warning(None, _none(join, shapes[join.table][0].lower(), one, unmatched))
+        _warning(None, _none(join, shapes[join.table][0].lower(), given[data_map.main][0], unmatched))
         for join in data_map.joins
         if join.table in joins and (join.table in unmatched or not given.get(join.table, ["gone"]))
     ]
@@ -94,11 +96,13 @@ def _missing(data_map: DataMap, types: Mapping[str, str], one: OneRecord) -> lis
     ]
 
 
-def _none(join: Join, table: str, one: OneRecord, unmatched: Collection[str]) -> str:
+def _none(join: Join, table: str, own: Mapping[str, Any], unmatched: Collection[str]) -> str:
     """What it means that a table came without rows (FR-118)."""
     if join.table in unmatched:
         return f"Nobody has said which {table} belong to this record, so facts about them are unknown."
-    if join.by == "id" and _blank(one.record.get(join.main)):
+    if join.by == "name":
+        return f"No {table} were sent. Which are theirs is told by name, so facts about them are unknown."
+    if join.by == "id" and not _is_id(own.get(join.main)):
         return f"{label(join.main)} is missing, so facts about {table} are unknown."
     if not join.date:
         return f"Nothing was sent for {table}, so those facts are unknown."
@@ -111,6 +115,10 @@ def _looked_at(data_map: DataMap) -> set[str | None]:
 
 def _blank(value: object) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _is_id(value: object) -> bool:
+    return not _blank(value) and pl.select(is_id(pl.lit(str(value).strip()))).item()
 
 
 def _impossible(data_map: DataMap, one: OneRecord, today: date) -> Iterator[tuple[str, str]]:
@@ -158,5 +166,7 @@ def _problems(row: Mapping[str, Any], types: Mapping[str, str], where: str) -> I
             said = "Enter yes or no."
         elif kind not in ("number", "date", "yes_no") and isinstance(value, bool):
             said = "Enter text."
+        elif kind not in ("number", "date", "yes_no") and not isinstance(value, str) and abs(value) >= 2**53:
+            said = "Send this as text. A number this long loses its last digits."
         if said:
             yield field, where + said

@@ -4,31 +4,37 @@ from functools import cached_property
 
 import numpy as np
 import polars as pl
+from churngrid_contract.models import Fact
 
 from . import windows
-from .records import Joined, Ready, as_numbers, day_number
+from .records import ALWAYS, Joined, Ready, as_numbers
+from .steps import STEPS, Step
 from .tables import called
 from .windows import Days, Places
 
-_ALWAYS = (1 << 19) - 1
-
 
 class At:
-    def __init__(self, ready: Ready, record: np.ndarray, day: Days) -> None:
+    """`now` is for days that a copy was made on, such as today: the copy made that morning is known then. As
+    of any other day only what was copied before it is."""
+
+    def __init__(self, ready: Ready, record: np.ndarray, day: Days, now: bool = False) -> None:
         self._ready = ready
         self.asked = ready.asked
         self.record = record
         self.day = day
-        self._now = day >= day_number(ready.asked.today)
+        self._copied = day + 1 if now else day
 
     @cached_property
     def _row(self) -> np.ndarray:
-        """The newest copy made before each day that holds the record, or else the first one that does. As of
-        today it is the copy in use, even when it was made this morning."""
+        """The newest copy made before each day that holds the record, or else the first one that does."""
         main = self._ready.main
-        until = np.where(self._now, _ALWAYS, self.day)
-        last = np.searchsorted(main.keys, windows.key(self.record, until)) - 1
+        last = np.searchsorted(main.keys, windows.key(self.record, self._copied)) - 1
         return np.maximum(last, main.first[self.record])
+
+    def fact(self, fact: Fact, step: Step | None) -> np.ndarray | pl.Series:
+        if step is None:
+            return self.own(called(self.asked.kind(self.asked.map.main, fact.column), fact.column))
+        return STEPS[step.kind].work(step, self)
 
     def number(self, column: str) -> np.ndarray:
         """A column of the main table. Unknown is NaN."""
@@ -46,12 +52,15 @@ class At:
     def joined(self, table: str) -> Joined:
         return self._ready.joined[table]
 
-    def until(self, table: str) -> Days:
-        """Each reference date, or the last day that the table can speak for. "None since then" would be a
-        guess, and a wrong one for everybody at once."""
+    def says(self, table: str) -> tuple[Days, Days]:
+        """The first day that the table can speak for, and the day it is read as of: the reference date, or
+        the last day it has. "None since then" would be a guess, and a wrong one for everybody at once."""
         span = self.joined(table).span
         assert span is not None  # noqa: S101
-        return np.minimum(self.day, np.where(self._now, span.until, span.taken))
+        return span.at(self.day)
+
+    def until(self, table: str) -> Days:
+        return self.says(table)[1]
 
     def before(self, table: str, days: int, skip: int = 0) -> Places:
         """Rows dated in the `days` before each reference date, or before the day `skip` days earlier. Never
@@ -63,8 +72,12 @@ class At:
         """Not matched is not the same as none (FR-118), and neither is a time before the table began."""
         first, end = self.before(table, days, skip)
         joined = self.joined(table)
-        assert joined.span is not None  # noqa: S101
-        there = joined.known[self.record] & (self.until(table) - skip - days >= joined.span.first)
+        begins, until = self.says(table)
+        # Without an ID a record is matched once a row turns up, such as under its name. That one does later
+        # must not show, because it says that the record is still there by then
+        rows = windows.between(joined.keys, self.record, np.full(len(until), -ALWAYS), until)
+        there = joined.known[self.record] | (rows[1] > rows[0])
+        there &= until - skip - days >= begins
         return np.where(there, (end - first).astype(np.float64), np.nan)
 
     def looked_up(self, table: str, name: str) -> pl.Series:
@@ -80,8 +93,7 @@ class At:
     def _detail(self, table: str) -> tuple[np.ndarray, np.ndarray]:
         joined = self.joined(table)
         assert joined.taken is not None  # noqa: S101
-        copy = np.searchsorted(joined.taken, self.day) - 1
-        copy = np.where(self._now, len(joined.taken) - 1, np.maximum(copy, 0))
+        copy = np.maximum(np.searchsorted(joined.taken, self._copied) - 1, 0)
         wanted = copy * len(self._ready.main.records) + self.record
         place = np.searchsorted(joined.keys, wanted)
         return place, np.append(joined.keys, -1)[place] == wanted

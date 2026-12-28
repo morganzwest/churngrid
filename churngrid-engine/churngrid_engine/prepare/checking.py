@@ -1,5 +1,6 @@
 """Is the data good enough to learn from? (section 8.1, FR-64 to FR-68)"""
 
+import math
 from collections.abc import Iterator
 from typing import Any
 
@@ -9,8 +10,9 @@ from churngrid_contract.models import Fact
 
 from churngrid_engine.facts import AS_OF, OUTCOME, RECORD, History
 
+from . import everyone, windows
 from .at import At
-from .records import Ready, day_number, number_of, reach
+from .records import Ready, number_of, reach
 from .steps import Step
 from .tables import called
 
@@ -25,6 +27,9 @@ MOSTLY, HARDLY, GAP, SMALL_GAP = 0.6, 0.05, 0.5, 0.25
 ENOUGH = 5
 # A value that fewer records have is not looked at by itself
 COMMON = 10
+# A value says something by itself when a "no" is this many times rarer among those who have it, and when that
+# is as unlikely by chance as one in a million
+RARER, CHANCE = 10, 14
 # Half a year. A record that had less time to get rows in a table says nothing about who lost theirs
 A_WHILE = 180
 
@@ -53,9 +58,13 @@ def check(ready: Ready, past: History) -> list[Line]:
         lines.append(_line("no_day", "warn", found=undated))
     if gone := len(ready.main.records) - ready.main.newest.height:
         lines.append(_line("gone", "warn", found=gone))
+    if ready.asked.map.outcome.kind == "date" and (never := ready.starts().null_count()):
+        lines.append(_line("no_start", "warn", found=never))
+    if not everyone(ready).height:
+        lines.append(_line("nobody", "warn"))
     for table, joined in ready.joined.items():
-        if joined.span and joined.span.stopped:
-            name, last = ready.asked.table(table).name, joined.span.last
+        if joined.span and (last := joined.span.last):
+            name = ready.asked.table(table).name
             lines.append(_line("stopped", "warn", label=name, last=str(last), leave_out=_out("table", table)))
     return [*lines, *(list(_leaks(ends)) or [_line("no_leak", "ok")])]
 
@@ -99,27 +108,31 @@ class _Ends:
             ended = (pl.col(called("day", outcome.column)) <= past.today).fill_null(False)
         else:
             ended = pl.col(called("yes", outcome.column)) == 1
-        ended = self.rows.select(RECORD).join(
-            newest.select(RECORD, yes=ended), on=RECORD, how="left", maintain_order="left"
-        )
-        self.yes = ended["yes"].fill_null(False).to_numpy()
+        self.ended = newest.select(RECORD, yes=ended.fill_null(False))
+        self.yes = self.of(self.rows)
+        self.record = number_of(ready.main.records, self.rows[RECORD])
         self.day = self.rows[AS_OF].to_physical().cast(pl.Int64).to_numpy()
-        self.at = At(ready, number_of(ready.main.records, self.rows[RECORD]), self.day)
 
-    def stood_in(self, fact: Fact, step: Step | None) -> np.ndarray | None:
-        """Those with a "yes" for whom a later value may stand in for this fact, together with everybody
-        else. None when there are too few of either."""
-        # Before a table began, how many rows it had is unknown, and nothing stands in for that
-        if fact.known_from is None or (step and reach(step)):
-            return None
-        return self.compared(~self.yes | self.before(day_number(fact.known_from)))
+    def of(self, rows: pl.DataFrame) -> np.ndarray:
+        """Whether the record of each row ended in "yes"."""
+        return rows.join(self.ended, on=RECORD, how="left", maintain_order="left")["yes"].to_numpy()
 
-    def before(self, day: int) -> np.ndarray:
-        # Without a day for the outcome, every value is from after it
-        return (self.day <= day) if self.past.dated else np.ones(len(self.day), bool)
+    def first_kept(self, table: str | None) -> tuple[At, np.ndarray]:
+        """Everybody as the first copy that holds them has them, and who to compare: those with a "yes" for
+        whom that copy stands in for the days before it, and all the others. Both from the same time, or a
+        price that went up since would look like a sign."""
+        main = self.ready.main
+        if self.past.dated:
+            day = windows.day_of(main.keys[main.first[self.record]])
+        else:
+            # Without a day for the outcome, only the newest copy is learned from
+            day = self.day
+        if table and (taken := self.ready.joined[table].taken) is not None:
+            day = np.maximum(day, taken[0])
+        return At(self.ready, self.record, day, now=True), ~self.yes | (self.day <= day)
 
-    def compared(self, some: np.ndarray) -> np.ndarray | None:
-        return some if min((self.yes & some).sum(), (~self.yes & some).sum()) >= ENOUGH else None
+    def compared(self, some: np.ndarray) -> bool:
+        return min((self.yes & some).sum(), (~self.yes & some).sum()) >= ENOUGH
 
     def plenty(self, some: np.ndarray) -> bool:
         """Whether a small difference between the two groups means anything."""
@@ -164,60 +177,115 @@ def _leaks(ends: _Ends) -> Iterator[Line]:
 
 
 def _leak(ends: _Ends, fact: Fact, step: Step | None) -> Line | None:
-    some = ends.stood_in(fact, step)
-    if some is not None and fact.column:
-        yes, rest = ends.shares(ends.rows[fact.key].is_not_null().to_numpy(), some)
-        few, many = sorted((yes, rest))
-        if many - few > GAP if step else many > MOSTLY and few < HARDLY:
-            return _line("leak_filled", "stop" if ends.most(some) else "warn", yes=yes, rest=rest)
-    kind = step.kind if step else None
-    # Many leave when a contract ends, and that is what there is to learn. Only the dates themselves can tell
-    # too much
+    table = ends.ready.joined.get(getattr(step, "table", None) or "")
+    if table is None or table.span is None:
+        return _leak_kept(ends, fact, step)
+    # Before a table began everything is unknown, which says what year it is and nothing about the record
     rows = ends.past.rows
-    if fact.known_from and step and reach(step):
-        # That it is unknown says which year it is, and nothing about the record
-        rows = rows.filter(pl.col(AS_OF) >= fact.known_from)
-    found = 0.5 if kind == "renewal" else _alone(rows[fact.key], fact.kind, rows[RECORD], rows[OUTCOME])
+    begins = table.span.now[0] + (reach(step) or getattr(step, "days", 0))
+    rows = rows.filter(pl.col(AS_OF).to_physical() >= begins)
+    found = _ranked(rows, fact)
     if found > ALONE:
         return _line("leak_alone", "stop", ranked=found)
-    if some is None:
+    if step.kind not in ("mean", "late"):
         return None
-    records, yes = ends.rows[RECORD].filter(some), pl.Series(ends.yes).filter(some)
-    kept = {
-        "tenure": lambda: [ends.at.start],
-        "renewal": lambda: [ends.at.start, ends.at.number(ends.ready.asked.map.term)],
-    }
-    values = [pl.Series(v).fill_nan(None) for v in kept[kind]()] if kind in kept else [ends.rows[fact.key]]
-    found = max(_alone(v.filter(some), fact.kind, records, yes) for v in values)
-    if found <= (NEARLY_ALONE if ends.plenty(some) else ALONE):
+    # The rows of those who left may still be there, with what they held taken out. Of each record the row in
+    # the middle, because the last one is where an honest sign of leaving would be
+    place = pl.int_range(pl.len()).over(RECORD) == pl.len().over(RECORD) // 2
+    rows = rows.filter(place)
+    yes = ends.of(rows)
+    fewest = min(yes.sum(), (~yes).sum())
+    if fewest < ENOUGH:
         return None
-    return _line("leak_alone", "stop" if found > ALONE and ends.most(some) else "warn", ranked=found)
+    found = _alone(rows[fact.key], fact.kind, rows[RECORD], pl.Series(yes))
+    return _too_well(found, plenty=fewest >= FEWEST_OUTCOMES, most=True)
+
+
+def _leak_kept(ends: _Ends, fact: Fact, step: Step | None) -> Line | None:
+    """For what comes from a copy, and stands in for the days before it."""
+    at, some = ends.first_kept(getattr(step, "table", None))
+    kind = step.kind if step else None
+    enough = ends.compared(some)
+    many = "stop" if ends.most(some) else "warn"
+    dates = kind in ("tenure", "renewal")
+    if dates:
+        values = [at.start, at.number(ends.ready.asked.map.term)][: 1 if kind == "tenure" else 2]
+    else:
+        values = [at.fact(fact, step)]
+    values = [pl.Series(value).fill_nan(None) if fact.kind != "category" else value for value in values]
+    if enough and fact.column:
+        yes, rest = ends.shares(values[0].is_not_null().to_numpy(), some)
+        few, much = sorted((yes, rest))
+        if much - few > GAP if step else much > MOSTLY and few < HARDLY:
+            return _line("leak_filled", many, yes=yes, rest=rest)
+    # Many leave when a contract ends, so after so many months, and that is what there is to learn. Only the
+    # dates themselves can tell too much
+    if not dates and (found := _ranked(ends.past.rows, fact)) > ALONE:
+        return _line("leak_alone", "stop", ranked=found)
+    if not enough:
+        return None
+    # A table that lacks a record speaks for itself, and a blank in a column says as much as a value
+    held = values[0] if step else values[0].cast(pl.String).fill_null("")
+    if fact.column and (shares := _only_yes(ends, held, some)):
+        yes, rest = shares
+        return _line("leak_value", many if yes > MOSTLY and rest < HARDLY else "warn", yes=yes, rest=rest)
+    records, truth = ends.rows[RECORD].filter(some), pl.Series(ends.yes).filter(some)
+    found = max(_alone(value.filter(some), fact.kind, records, truth) for value in values)
+    return _too_well(found, ends.plenty(some), ends.most(some))
+
+
+def _too_well(found: float, plenty: bool, most: bool) -> Line | None:
+    if found <= (NEARLY_ALONE if plenty else ALONE):
+        return None
+    return _line("leak_alone", "stop" if found > ALONE and most else "warn", ranked=found)
+
+
+def _only_yes(ends: _Ends, values: pl.Series, some: np.ndarray) -> Shares | None:
+    """How many of each group have a value that hardly anybody has but those with a "yes", such as a fee that
+    was set to 0 when they left."""
+    values = values.cast(pl.String)
+    rows = pl.DataFrame({"value": values, "yes": ends.yes}).filter(some)
+    share = float(rows["yes"].mean() or 0)
+    held = (
+        rows.drop_nulls()
+        .group_by("value")
+        .agg(pl.col("yes").sum(), all=pl.len())
+        .filter(
+            pl.col("all") - pl.col("yes") <= pl.col("all") * (1 - share) / RARER,
+            pl.col("all") * -math.log(share) >= CHANCE,
+        )
+    )
+    if not held.height:
+        return None
+    value = held.sort("yes", "value")["value"][-1]
+    return ends.shares((values == value).fill_null(False).to_numpy(), some)
 
 
 def _covers(ends: _Ends, table: str) -> tuple[str, Shares] | None:
     """Whether a table says something about one group far more often than about the other."""
-    ready, joined = ends.ready, ends.ready.joined[table]
-    everyone = np.ones(len(ends.yes), bool)
-    if ready.asked.joins[table].by == "name":
-        there, some = joined.known[ends.at.record], ends.compared(everyone)
-    elif joined.span is None:
-        there = ends.at.covered(table)
-        first = day_number(ready.asked.table(table).taken[0])
-        some = ends.compared(~ends.yes | ends.before(first))
+    joined = ends.ready.joined[table]
+    if joined.span is None:
+        at, some = ends.first_kept(table)
+        there = at.covered(table)
     else:
-        some = ends.compared(ends.day >= joined.span.first + A_WHILE)
+        at = At(ends.ready, ends.record, ends.day)
+        some = ends.day >= at.says(table)[0] + A_WHILE
         # Any row at all for those who left, and a recent one for the others, who had more time to get one.
         # More rows for those who left may be the very reason they did. Hardly any can only mean that their
         # rows were removed
-        start, end = ends.at.before(table, A_WHILE)
-        there = np.where(ends.yes, np.isin(ends.at.record, joined.records), end > start)
-    if some is None:
+        start, end = at.before(table, A_WHILE)
+        there = np.where(ends.yes, np.isin(ends.record, windows.record_of(joined.keys)), end > start)
+    if not ends.compared(some):
         return None
     yes, rest = ends.shares(there, some)
-    gap = rest - yes if joined.span and ready.asked.joins[table].by == "id" else abs(yes - rest)
+    gap = rest - yes if joined.span else abs(yes - rest)
     if gap <= (SMALL_GAP if ends.plenty(some) else GAP):
         return None
     return "stop" if gap > GAP and ends.most(some) else "warn", (yes, rest)
+
+
+def _ranked(rows: pl.DataFrame, fact: Fact) -> float:
+    return _alone(rows[fact.key], fact.kind, rows[RECORD], rows[OUTCOME])
 
 
 def _alone(values: pl.Series, kind: str, records: pl.Series, truth: pl.Series) -> float:

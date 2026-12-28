@@ -19,4 +19,5 @@ class Dates(StepKind):
         )
 
     def show(self, step, seen):
-        return {"columns": seen.columns("date")}
+        # As many as the contract has room for
+        return {"columns": seen.columns("date")[:1000]}

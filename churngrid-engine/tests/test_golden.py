@@ -39,7 +39,7 @@ def test_rows_to_learn_from(case: dict[str, Any]) -> None:
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["name"])
 def test_everyone_today(case: dict[str, Any]) -> None:
     ready = gather(asked(case))
-    made = prepare(ready, everyone(ready))
+    made = prepare(ready, everyone(ready), now=True)
     wanted = sorted(case["now"], key=lambda row: row[0])
     assert made.rows[RECORD].to_list() == [row[0] for row in wanted]
     same(made, wanted, case, 1)
