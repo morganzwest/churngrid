@@ -1,11 +1,13 @@
 import { Actions } from '@churngrid/actions';
 import { newId } from '@churngrid/contract';
-import { schema } from '@churngrid/db';
+import { eq, schema } from '@churngrid/db';
 import { check } from '@churngrid/ledger';
 import { Records } from '@churngrid/maps';
+import { CannotDo } from '@churngrid/queue';
 import { Reports, reportWork } from '@churngrid/reports';
+import type { Item } from '@churngrid/storage';
 import { allWork, Watching } from '@churngrid/watching';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { csv } from '../../maps/test/start.ts';
 import { clients, HEAD } from '../../models/test/clients.ts';
 import { Batches, SingleScores } from '../../scores/src/index.ts';
@@ -15,7 +17,7 @@ import { fault, looked, send, settled } from '../../sources/test/start.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
 
-const { actions, ledgerEntries, runs, snapshots, sources } = schema;
+const { actions, ledgerEntries, recordChanges, runs, snapshots, sources } = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let p: ReturnType<typeof startPrivacy>;
 let made: Awaited<ReturnType<typeof a.live>>;
@@ -54,6 +56,23 @@ async function together(...ids: string[]) {
 }
 const put = (id: string) =>
   records.put(made.who, { table: 'Clients', id, record: { 'Client ID': id, 'Company Name': gone.name } });
+const anotherWay = (id: string) => id.toLowerCase().replace('-', ' ');
+/** Something that happens once, just before a file is read that this is true of. */
+function before(which: (item: Item) => boolean, act: () => Promise<unknown>) {
+  const pass = a.s.store.pass.bind(a.s.store);
+  const spy = vi.spyOn(a.s.store, 'pass').mockImplementation(async (to, item, ...more) => {
+    if (which(item)) {
+      spy.mockRestore();
+      await act();
+    }
+    return pass(to, item, ...more);
+  });
+}
+/** Scores somebody of whom another system sends everything. */
+const scoreSent = (id: string, name: string) => {
+  const facts = { 'Support Plan': 'None', Seats: 12, 'Client Since': '2025-03-14', 'Monthly Fee': 480 };
+  return single.score(made.who, { sent: { record: { 'Client ID': id, 'Company Name': name, ...facts }, related: {} } });
+};
 /** A report about last month, as if everybody had been scored at its end. */
 async function reported() {
   const { who, goal, page } = made;
@@ -91,6 +110,7 @@ it('finds everything about a client, before anybody confirms', async () => {
   await single.score(who, { id: gone.id });
   await a.scores.rows(who, { record: gone.id });
   await put(gone.id);
+  await expect(put(anotherWay(gone.id))).rejects.toThrow('Fix the ID and send it again');
   file = await together(gone.id, left);
   await together(left);
   const act = (record: string, note: string) =>
@@ -237,6 +257,8 @@ it('has forgotten it wherever something is remembered for a while', async () => 
 it('takes nothing more about it from another system', async () => {
   const { who } = made;
   await expect(put(gone.id)).rejects.toThrow('This was erased here');
+  // As it was refused while the client was still known
+  await expect(put(anotherWay(gone.id))).rejects.toThrow('This was erased here');
   await expect(batches.one(who, file)).rejects.toThrow('This is not here');
   const { result } = await batches.one(who, await together(gone.id, left));
   expect(result).toMatchObject({ scored: 1, wrong: [{ row: 1, id: null }] });
@@ -264,17 +286,67 @@ it('erases one that only another system has sent, however the source will write 
   const { who, goal } = made;
   const sent = { 'Company Name': 'Quillfern Ltd', Seats: 4 };
   await records.put(who, { table: 'Clients', id: 'new 77', record: sent });
+  // Others who score it write the ID in ways of their own
+  await scoreSent('NEW-77', 'Quillfern Ltd');
+  await together('NEW.77', left);
   const { id, record, found } = await p.found(who, goal, 'Quillfern Ltd');
-  expect({ record, found }).toMatchObject({ record: 'new 77', found: { name: 'Quillfern Ltd', tables: [], later: 1 } });
+  expect({ record, found }).toMatchObject({
+    record: 'new 77',
+    found: {
+      ...{ name: 'Quillfern Ltd', tables: [], later: 1, single: 1, batches: 1 },
+      ways: { ids: ['new 77', 'NEW-77'], every: true },
+    },
+  });
+  const copy = await p.found(who, goal, 'new 77', 'export');
+  let text = '';
+  for await (const part of (await p.privacy.download(who, copy.id)).body) text += part;
+  expect(JSON.parse(text).questions).toMatchObject([{ ids: ['new 77', 'NEW-77'], single_scores: [{}] }]);
+  await p.privacy.close(who, copy.id);
   await p.privacy.confirm(who, { id, typed: 'new 77' });
   expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 0 } });
   await a.scored(who);
-  expect(await places(a.s, who, ['new 77', 'Quillfern'])).toEqual(['ledger_entries']);
+  expect(await places(a.s, who, ['new 77', 'NEW-77', 'NEW.77', 'Quillfern'])).toEqual(['ledger_entries']);
   await expect(records.put(who, { table: 'Clients', id: 'NEW-077', record: sent })).rejects.toThrow('erased here');
   await expect(
     single.score(who, { sent: { record: { 'Client ID': 'NEW-77', ...sent }, related: {} } }),
   ).rejects.toMatchObject({ errors: [{ message: expect.stringContaining('was erased here') }] });
 });
+it('takes what comes while it is looked for, and nothing once it is blocked, also after it has stopped there', async () => {
+  const { who, goal } = made;
+  const sent = { 'Company Name': 'Thornwick Ltd', Seats: 4 };
+  await records.put(who, { table: 'Clients', id: 'new 99', record: sent });
+  const { id } = await p.found(who, goal, 'new 99');
+  const [clients] = await inside((tx) => tx.select().from(recordChanges).where(eq(recordChanges.recordId, 'new 99')));
+  // The main table was searched already when the next one is read
+  before(
+    (item) => item.kind === 'snapshot' && item.table !== clients?.tableId,
+    async () => {
+      await scoreSent('NEW-99', 'Thornwick Ltd');
+      await records.put(who, { table: 'Clients', id: 'new 99', record: { Seats: 5 } });
+      // Its datasets are looked through first of all once it is blocked
+      before(
+        ({ kind }) => kind === 'dataset',
+        async () => {
+          for (const other of ['new 99', 'NEW-099'])
+            await expect(records.put(who, { table: 'Clients', id: other, record: sent })).rejects.toThrow(
+              'erased here',
+            );
+          await expect(scoreSent('NEW.99', 'Thornwick Ltd')).rejects.toMatchObject({
+            errors: [{ message: expect.stringContaining('was erased here') }],
+          });
+          throw new CannotDo('Storage did not answer.');
+        },
+      );
+    },
+  );
+  await p.privacy.confirm(who, { id, typed: 'new 99' });
+  expect(await p.ended(who, id)).toMatchObject({ state: 'failed', problem: 'Storage did not answer.' });
+  expect((await places(a.s, who, ['NEW-99'])).join()).toContain('single_scores');
+  await p.privacy.again(who, id);
+  expect(await p.ended(who, id)).toMatchObject({ state: 'done' });
+  await a.scored(who);
+  expect(await places(a.s, who, ['new 99', 'NEW-99', 'Thornwick'])).toEqual(['ledger_entries']);
+}, 120_000);
 it('also erases one that a copy brings between the search and the erasure, by an ID that it writes another way', async () => {
   const { who, goal } = made;
   await records.put(who, { table: 'Clients', id: 'new 88', record: { 'Company Name': 'Rushmere Ltd', Seats: 4 } });

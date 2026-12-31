@@ -200,7 +200,7 @@ export const TABLES: Record<string, Place> = {
     held: { record_id: 'delete', found: 'delete' },
   },
   // Its hashes say nothing without the key
-  suppressed_ids: { plain: `${OURS} request_id table_id column_name own tidied hash` },
+  suppressed_ids: { plain: `${OURS} request_id table_id column_name own tidied near hash` },
   old_copies: { plain: `id ${OURS} tables` },
 };
 

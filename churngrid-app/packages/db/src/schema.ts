@@ -889,6 +889,7 @@ export const suppressedIds = churngrid.table('suppressed_ids', {
   columnName: text('column_name').notNull(),
   own: boolean('own').notNull(),
   tidied: boolean('tidied').notNull(),
+  near: boolean('near').notNull().default(false),
   hash: bytes('hash').notNull(),
 });
 /** Copies that are over, while a later one still uses some of their parts. */

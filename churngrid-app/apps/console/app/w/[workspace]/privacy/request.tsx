@@ -31,6 +31,8 @@ export interface RequestPage {
 }
 interface Found {
   name: string | null;
+  /** The IDs that mean it. `every` is for one that no copy has, so that any way to write its ID does. */
+  ways: { ids: string[]; every: boolean };
   tables: { table: string; name: string; rows: number; all: number; by: string[] }[];
   scores: number;
   single: number;
@@ -132,7 +134,9 @@ export function Request(props: {
             <p className="hint">This can take a few minutes when there are many copies.</p>
           </div>
         )}
-        {page && found && (erasing ? <WhatGoes {...{ found, noun, goal: page.goal }} /> : <WhatIsHeld found={found} />)}
+        {page &&
+          found &&
+          (erasing ? <WhatGoes {...{ found, noun, goal: page.goal }} /> : <WhatIsHeld {...{ found, noun }} />)}
         {found && erasing && (
           <form
             id="erase-one"
@@ -157,7 +161,15 @@ export function Request(props: {
 const rowsIn = ({ tables }: Found) =>
   all.format(tables.map((t) => `${many(t.all, 'row')} in ${t.name} (by ${all.format(t.by)})`));
 
-function WhatIsHeld({ found }: { found: Found }) {
+/** Another system can write an ID in another way than the source does. */
+const WrittenAs = ({ ways: { ids }, noun }: { ways: Found['ways']; noun: string }) =>
+  ids.length > 1 && (
+    <li>
+      Everything under each of these IDs, which are the same {noun}: {all.format(ids)}.
+    </li>
+  );
+
+function WhatIsHeld({ found, noun }: { found: Found; noun: string }) {
   const scores = some([
     [found.scores, 'score'],
     [found.single, 'single score'],
@@ -165,6 +177,7 @@ function WhatIsHeld({ found }: { found: Found }) {
   return (
     <>
       <ul>
+        <WrittenAs ways={found.ways} noun={noun} />
         {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies.</li>}
         {scores && <li>{scores}, with the reasons.</li>}
         {found.actions > 0 && <li>{many(found.actions, 'action')}.</li>}
@@ -205,6 +218,13 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
       <div>
         <strong>Will be erased</strong>
         <ul>
+          <WrittenAs ways={found.ways} noun={noun} />
+          {found.ways.every && (
+            <li>
+              Whatever comes under this ID until then, however it is written, such as 00123 for 123. No copy has this{' '}
+              {noun}, so nobody can say how your data will write it. Later copies leave out every one of them.
+            </li>
+          )}
           {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies. A later copy leaves them out.</li>}
           {rest && <li>{rest}.</li>}
           {found.later > 0 && <li>What another system sent about it.</li>}
@@ -235,10 +255,12 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
               ? 'Every version. None learned from it.'
               : `What was learned from it, by ${learned}. A version keeps patterns and not rows, but it still has to be replaced within 30 days. After that it cannot be put live.`}
           </li>
-          <li>
-            Rows with the ID written in another way, such as 00123 for 123. They count as somebody else. Look for those
-            as well if you had any.
-          </li>
+          {!found.ways.every && (
+            <li>
+              Rows with the ID written in a way that is not named here, such as 00123 for 123. They count as somebody
+              else. Look for those as well if you had any.
+            </li>
+          )}
           <li>
             The ID in the audit trail, and nothing else about this {noun}. If your IDs are names or email addresses,
             they stay readable there.

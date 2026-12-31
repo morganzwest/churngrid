@@ -259,7 +259,8 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **Erasing runs alone in its workspace,** so that nothing reads or writes a copy while it is being rewritten. Training and scoring wait, usually a few minutes.
 - **Files and batches of the last week go whole** when an erased record was in them. They would have gone after a week anyway. A record that was sent in one without its ID cannot be found there.
 - **The row of an answer to HubSpot for an ID that nobody has is not found by erasing.** It goes after four days, like every other.
-- **An ID that is written in another way counts as somebody else when a record is erased,** such as 00123 for 123, because two records can really be told apart by that. The page says so before anybody confirms.
+- **An ID that is written in another way counts as somebody else when a record is erased,** such as 00123 for 123, because two records can really be told apart by that. Only what another system sent for the same table counts as the same, when the source has the ID in one way only. The page lists those IDs before anybody confirms, and the erasure takes no other. Afterwards another system cannot send the record again under any way to write the ID.
+- **What another system sends between the confirmation and the erasure, by an ID that was not on the page, stays** if the source has the record. It waits until somebody looks that ID up too, or until it is as old as single scores may be.
 - **Erasing a client ends what colleagues have half added,** such as a file that is being sent or a connection that is not saved. ChurnGrid cannot look into those. The page says so too.
 - **Ranks in old runs keep a gap** where an erased record was. The counts and the value at risk are made right.
 - **A monthly report still counts an erased record that none of its lists named.** The figures that are printed beside a list are made right.

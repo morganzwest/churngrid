@@ -3,7 +3,7 @@ import { type ColumnType, Fault, type PublicAnswer, type Row, type Value } from 
 import { and, type Db, desc, eq, inArray, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { mapsOf } from '@churngrid/settings';
-import { blockedIn, hashOf, howMuchLater, meansOne, sendLater, tidyId } from '@churngrid/sources';
+import { blockedIn, erasedIn, hashOf, howMuchLater, meansOne, sendLater, tidyId } from '@churngrid/sources';
 import type { Vault } from '@churngrid/vault';
 import type { Workspace } from './parts.ts';
 import { apart, newest } from './tables.ts';
@@ -44,10 +44,18 @@ export class Records {
       const last = await lastRuns(tx, goals);
       const before = await scoredAs(tx, last, id);
       // The trail comes first, where one waits for the other, so that no two find the last place, or are one record written in two ways
-      await append(tx, tenant, { type: 'record.sent', text: `One ${noun} sent by another system`, ref: id });
+      await append(tx, tenant, {
+        type: 'record.sent',
+        text: `One ${noun} sent by another system`,
+        ref: id,
+        detail: { table: table.id },
+      });
       const now = await lastRuns(tx, goals);
       const { known, alike } = isDeepStrictEqual(now, last) ? before : await scoredAs(tx, now, id);
-      if (!known) await oneWriting(tx, table.id, id, alike);
+      if (!known) {
+        const erased = await erasedIn(tx, this.#vault, tenant, { table: table.id, column: key });
+        await oneWriting(tx, table.id, id, alike, erased?.(id, 'near') ? noun : undefined);
+      }
       const fresh = !known && !(await everScored(tx, goals, id));
       const sent = await sendLater(tx, tenant, { table: table.id, key, record: id, given, fresh });
       if (sent.size > LARGEST)
@@ -77,12 +85,13 @@ export class Records {
     if (!blocked) return;
     const key = Buffer.from(blocked.key, 'base64');
     const hit = blocked.columns.find((c) => meansOne(given, [c], (value) => hashOf(key, value).toString('hex')));
-    if (hit)
-      throw new Fault('the-record-has-problems', 'This was erased here, so nothing about it is taken.', {
-        errors: [{ field: hit.column, message: `The ${noun} that this ID belongs to was erased here.` }],
-      });
+    if (hit) throw wasErased(hit.column, noun);
   }
 }
+const wasErased = (field: string, noun: string) =>
+  new Fault('the-record-has-problems', 'This was erased here, so nothing about it is taken.', {
+    errors: [{ field, message: `The ${noun} that this ID belongs to was erased here.` }],
+  });
 
 const isFull = ({ records, size }: { records: number; size: number }, share = 1) =>
   records > MOST_RECORDS * share || size > MOST_SIZE * share;
@@ -117,7 +126,7 @@ async function tableCalled(tx: Tx, name: string) {
 }
 
 /** As much alike as this are all that could be the same, and few others. One place works it out for both. */
-const like = (column: unknown, id: string) => {
+export const like = (column: unknown, id: string) => {
   const loose = (of: unknown) => sql`regexp_replace(lower(normalize(${of}, NFKC)), '[^a-z1-9]', '', 'g')`;
   return sql`${loose(column)} = ${loose(sql`${id}::text`)}`;
 };
@@ -149,13 +158,13 @@ const everScored = async (tx: Tx, goals: string[], id: string) =>
       .where(and(inArray(scores.goalId, goals), eq(scores.recordId, id)))
       .limit(1)
   ).length > 0;
-/** Every way in which other systems have written this ID, by the audit trail and by what still waits. */
+/** Every way in which other systems have written this ID of this table, by the audit trail and by what still waits. */
 export async function sentAs(tx: Tx, table: string, id: string): Promise<string[]> {
-  const { ref, type } = ledgerEntries;
+  const { ref, type, detail } = ledgerEntries;
   const before = await tx
     .selectDistinct({ id: ref })
     .from(ledgerEntries)
-    .where(and(eq(type, 'record.sent'), like(ref, id)));
+    .where(and(eq(type, 'record.sent'), sql`${detail} ->> 'table' = ${table}`, like(ref, id)));
   const waiting = await alikeWaiting(tx, table, id);
   return [...new Set([...before.flatMap((r) => r.id ?? []), ...waiting])].filter((one) => tidyId(one) === tidyId(id));
 }
@@ -167,10 +176,15 @@ const alikeWaiting = async (tx: Tx, table: string, id: string) =>
       .where(and(eq(recordChanges.tableId, table), like(recordChanges.recordId, id)))
       .limit(1000)
   ).map((r) => r.id);
-/** An ID that is only written another way than a known one would become a second record. */
-async function oneWriting(tx: Tx, table: string, id: string, alike: string[]): Promise<void> {
+/**
+ * An ID that is only written another way than a known one would become a second record. `erased` is what somebody is
+ * called who was erased by such an ID.
+ */
+async function oneWriting(tx: Tx, table: string, id: string, alike: string[], erased?: string): Promise<void> {
   const others = [...alike, ...(await alikeWaiting(tx, table, id))];
-  if (!others.includes(id) && others.some((other) => tidyId(other) === tidyId(id)))
+  if (others.includes(id)) return;
+  if (erased) throw wasErased('id', erased);
+  if (others.some((other) => tidyId(other) === tidyId(id)))
     throw new Fault('the-record-has-problems', 'Fix the ID and send it again.', {
       errors: [{ field: 'id', message: 'This ID is known, but written another way. Write it as it is in your data.' }],
     });

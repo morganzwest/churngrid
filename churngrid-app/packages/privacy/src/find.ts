@@ -1,12 +1,12 @@
 import type { DataMap, Meant, Recipe, Value } from '@churngrid/contract';
 import { and, desc, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
 import { noteKey } from '@churngrid/enrich';
-import { aboutOf, sentAs, tableNames } from '@churngrid/maps';
+import { aboutOf, like, sentAs, tableNames } from '@churngrid/maps';
 import { CannotDo, type Work } from '@churngrid/queue';
 import type { WithEngine } from '@churngrid/recipes';
 import { namedInReports, namesInReports, reportsWith } from '@churngrid/reports';
 import { goals, version } from '@churngrid/settings';
-import { erasedIn, meansOne, tidyId, type Workspace } from '@churngrid/sources';
+import { erasedIn, type Gone, meansOne, tidyId, type Workspace } from '@churngrid/sources';
 import { copiesOf, heldOf, partsOf, rowsIn, trace } from './files.ts';
 import {
   type Approved,
@@ -19,12 +19,14 @@ import {
   type Reach,
   reachOf,
 } from './reach.ts';
+import { type Ways, waysOf } from './ways.ts';
 import { placeOf } from './words.ts';
 
 const {
   actions,
   batches,
   datasets,
+  hubspotCalls,
   modelVersions,
   nameGuesses,
   nameLinks,
@@ -40,6 +42,9 @@ export interface Traced {
   main: string;
   id: string;
   record: string;
+  ways: Ways;
+  /** By question, its ID once it is tidied, if every way to write it means it there. */
+  loose: Map<string, string[]>;
   /** Which IDs mean it in each question, or something that is part of it. */
   ids: Map<string, string[]>;
   /** The same for each table that has such records. */
@@ -50,7 +55,7 @@ export interface Traced {
    */
   tables: Map<string, Meant[]>;
   /** What no later copy may bring back. */
-  gone: { table: string; column: string; own: boolean; exact: string[]; tidy: string[] }[];
+  gone: Gone[];
   /** Its ID, names and approved spellings, for what people have written. */
   words: string[];
   /** The columns that say who it is, as `placeOf` writes them. Only a spelling in one of them is about it. */
@@ -105,7 +110,12 @@ export async function findRecord(
   o: WithEngine,
   work: Work,
   asked: { goal: string; record: string },
-  { show = 0, far = () => {}, until }: { show?: number; far?: (share: number) => void; until?: Date } = {},
+  {
+    show = 0,
+    far = () => {},
+    until,
+    confirmed,
+  }: { show?: number; far?: (share: number) => void; until?: Date; confirmed?: Ways } = {},
 ): Promise<Traced> {
   const { tenant } = work;
   const { record } = asked;
@@ -130,16 +140,18 @@ export async function findRecord(
     known.set(key, one);
     for (const r of records) one.records.add(r);
   };
-  const written = await writtenAs(o, work, partsOf(await held(main)), { main, id, record });
-  meet(main, id, written.ids);
-  const tables = new Map<string, Meant[]>([[main, [{ column: id, exact: written.ids, tidy: [] }]]]);
+  const { goals: its } = reachOf(main, id, maps);
+  const ways = await waysIn(o, work, partsOf(await held(main)), { main, id, record, goals: its, confirmed });
+  const tidy = ways.every ? [tidyId(record)] : [];
+  meet(main, id, ways.ids);
+  const tables = new Map<string, Meant[]>([[main, [{ column: id, exact: ways.ids, tidy }]]]);
   /** Which tables were found by way of each. */
-  const ways = new Map<string, Set<string>>();
+  const after = new Map<string, Set<string>>();
   const found = new Map<string, Awaited<ReturnType<typeof rowsIn>> & { all: number; now: number }>();
   const looked = new Map<string, string>();
   const gone: Traced['gone'] = [];
   const owners = new Map<string, Map<string, string[]>>();
-  const words = new Set(written.ids);
+  const words = new Set(ways.ids);
 
   /** Finds the rows about it in one table, and whose records they are in other questions. */
   const look = async (table: string) => {
@@ -188,7 +200,7 @@ export async function findRecord(
     });
     const others = onlyIts(traced.own, traced.shared);
     const own = ownIds(others, one.id, records);
-    if (one.main === main && one.id === id) own.tidy = [...own.tidy, ...written.tidy];
+    if (one.main === main && one.id === id) own.tidy = [...own.tidy, ...tidy];
     const its = [...others.filter((m) => m.column !== one.id), own];
     const approved = await o.db.withTenant(tenant, (tx) => approvedFor(tx, one, reach, records));
     for (const { name } of approved) words.add(name);
@@ -197,7 +209,7 @@ export async function findRecord(
       // Rows of the main table are only ever this one's, whatever else they have in common
       if (table === main) continue;
       tables.set(table, meantTogether(tables.get(table) ?? [], meant));
-      ways.set(one.main, (ways.get(one.main) ?? new Set()).add(table));
+      after.set(one.main, (after.get(one.main) ?? new Set()).add(table));
     }
   };
   await look(main);
@@ -213,11 +225,11 @@ export async function findRecord(
   const walk = (table: string) => {
     if (walked.has(table)) return;
     walked.add(table);
-    for (const next of ways.get(table) ?? []) walk(next);
+    for (const next of after.get(table) ?? []) walk(next);
     order.push([table, tables.get(table) ?? []]);
   };
   walk(main);
-  gone.push({ table: main, column: id, own: true, exact: [], tidy: written.tidy });
+  gone.push({ table: main, column: id, own: true, exact: [], tidy });
   // Also the columns that they are joined by now, whatever becomes of the data map
   for (const [table, meant] of order) for (const m of meant) if (table !== main) gone.push({ table, own: true, ...m });
   const told = (columns: string[]) => columns.flatMap((c) => found.get(main)?.told.get(c) ?? []);
@@ -229,7 +241,8 @@ export async function findRecord(
   // Reports still have its name when no copy does
   for (const name of await namesInReports(o, tenant, ids)) words.add(name);
   return {
-    ...{ main, id, record, tables: new Map(order), gone: once(gone), later },
+    ...{ main, id, record, ways, loose: new Map(ways.every ? its.map((goal) => [goal, tidy]) : []) },
+    ...{ tables: new Map(order), gone: once(gone), later },
     owners,
     ids,
     words: [...words],
@@ -251,33 +264,63 @@ export async function findRecord(
     ),
   };
 }
-/**
- * Another system can write an ID in another way than the source does. If the copies have it in one way only, all of them
- * mean one record. `tidy` is there when no copy has it in any way, so that it can still come in every one. Once it is
- * blocked nothing is decided again, because by then some of its rows can be gone: it is what was blocked with it.
- */
-async function writtenAs(
+/** Which ways to write the ID mean this record (`waysOf`), from everything that is kept here. */
+async function waysIn(
   o: WithEngine,
   work: Work,
   files: Parameters<typeof rowsIn>[2],
-  { main, id, record }: { main: string; id: string; record: string },
-): Promise<{ ids: string[]; tidy: string[] }> {
+  asked: { main: string; id: string; record: string; goals: string[]; confirmed: Ways | undefined },
+): Promise<Ways> {
+  const { main, id, record, goals, confirmed } = asked;
   const [sent, erased] = await o.db.withTenant(work.tenant, async (tx) => [
     await sentAs(tx, main, record),
     await erasedIn(tx, o.vault, work.tenant, { table: main, column: id }),
   ]);
-  const alone = { ids: [record], tidy: [] };
-  if (sent.length === 0) return alone;
-  const tidy = [tidyId(record)];
-  const { told } = await rowsIn(o, work, files, { key: null, meant: [{ column: id, exact: [], tidy }], tell: [id] });
-  const there = told.get(id) ?? [];
-  if (erased?.(record))
-    return {
-      ids: [...new Set([record, ...[...there, ...sent].filter((other) => erased(other, 'exact'))])],
-      tidy: erased(record, 'tidy') ? tidy : [],
-    };
-  if (there.length > 1) return alone;
-  return { ids: [...new Set([record, ...there, ...sent])], tidy: there.length === 0 ? tidy : [] };
+  // Only another system writes it in another way
+  if (sent.length === 0) return { ids: [record], every: false };
+  const meant = [{ column: id, exact: [], tidy: [tidyId(record)] }];
+  const { told } = await rowsIn(o, work, files, { key: null, meant, tell: [id] });
+  const [runs, kept] = await o.db.withTenant(work.tenant, async (tx) => [
+    await writtenIn(tx, scores, goals, record),
+    await keptAs(tx, goals, record),
+  ]);
+  return waysOf(
+    record,
+    { copies: told.get(id) ?? [], runs, sent, kept },
+    {
+      ...(erased?.(record) && {
+        blocked: { has: (one: string) => erased(one, 'exact'), every: erased(record, 'tidy') },
+      }),
+      ...(confirmed && { confirmed }),
+    },
+  );
+}
+/** Every way in which an ID is written in one table of these questions. Each different one is tidied once, not each row. */
+async function writtenIn(
+  tx: Tx,
+  table: typeof scores | typeof singleScores | typeof actions | typeof hubspotCalls,
+  goals: string[],
+  id: string,
+): Promise<string[]> {
+  const found = await tx.execute<{ id: string }>(sql`
+    with written as materialized (
+      select distinct ${table.recordId} as id from ${table} where ${inArray(table.goalId, goals)}
+    ) select id from written where ${like(sql`id`, id)}`);
+  return found.map((r) => r.id).filter((one) => tidyId(one) === tidyId(id));
+}
+async function keptAs(tx: Tx, goals: string[], id: string): Promise<string[]> {
+  const all = [];
+  for (const table of [singleScores, actions, hubspotCalls]) all.push(...(await writtenIn(tx, table, goals, id)));
+  return all;
+}
+/** With what was scored since it was looked for. Once it is blocked, nothing more is kept. */
+export async function withLate(o: WithEngine, tenant: Workspace, record: Traced): Promise<Traced> {
+  const goals = [...record.loose.keys()];
+  if (goals.length === 0) return record;
+  const late = await o.db.withTenant(tenant, (tx) => keptAs(tx, goals, record.record));
+  const ids = new Map(record.ids);
+  for (const goal of goals) ids.set(goal, [...new Set([...(ids.get(goal) ?? []), ...late])]);
+  return { ...record, ids };
 }
 const idsOf = (owners: Traced['owners']) => {
   const ids = new Map<string, string[]>();
@@ -321,7 +364,7 @@ const ownIds = (its: Meant[], id: string, records: string[]): Meant => ({
 function goneOf({ main, id }: Known, records: string[], reach: Reach, its: Meant[]): Traced['gone'] {
   const by = new Set(reach.joins.map((j) => j.main));
   return [
-    { table: main, column: id, own: true, exact: records, tidy: [] },
+    { table: main, column: id, own: true, exact: records, tidy: [], near: records.map(tidyId) },
     // By its ID also when no table is joined by it yet
     ...its.filter((m) => m.column === id || by.has(m.column)).map((m) => ({ table: main, own: false, ...m })),
   ].filter((g) => g.exact.length + g.tidy.length > 0);
@@ -353,6 +396,8 @@ async function approvedFor(tx: Tx, { main, id }: Known, reach: Reach, ids: strin
 /** What a person sees before anybody confirms: what will go, and what will stay unless they do something about it. */
 export interface Found {
   name: string | null;
+  /** The IDs that mean it. The erasure takes no other. */
+  ways: Ways;
   /** `by` are the columns that say so. */
   tables: { table: string; name: string; rows: number; all: number; by: string[] }[];
   scores: number;
@@ -399,7 +444,7 @@ export async function foundFor(o: WithEngine, work: Work, record: Traced): Promi
       .limit(50);
     const questions = new Map((await goals(tx)).map((g) => [g.id, g.question.name]));
     return {
-      name: record.name,
+      ...{ name: record.name, ways: record.ways },
       tables: [...record.rows].reverse().flatMap(([table, { now, all }]) =>
         all > 0
           ? [
@@ -426,7 +471,11 @@ export async function foundFor(o: WithEngine, work: Work, record: Traced): Promi
 }
 
 /** Files and batches that were scored together with it in them. One that still waits leaves it out by itself. */
-export async function batchesWith(o: WithEngine, work: Work, { ids }: Pick<Traced, 'ids'>): Promise<string[]> {
+export async function batchesWith(
+  o: WithEngine,
+  work: Work,
+  { ids, loose }: Pick<Traced, 'ids' | 'loose'>,
+): Promise<string[]> {
   const found: string[] = [];
   for (const [goal, its] of ids) {
     const all = await o.db.withTenant(work.tenant, (tx) =>
@@ -439,7 +488,7 @@ export async function batchesWith(o: WithEngine, work: Work, { ids }: Pick<Trace
       item: { kind: 'batch', batch: id, file: 'scores.parquet' } as const,
       rows: null,
     }));
-    const meant = [{ column: RECORD, exact: its, tidy: [] }];
+    const meant = [{ column: RECORD, exact: its, tidy: loose.get(goal) ?? [] }];
     const { files: looked } = await rowsIn(o, work, files, { key: null, meant });
     found.push(...all.flatMap(({ id }, i) => ((looked[i]?.erased ?? 0) > 0 ? [id] : [])));
   }

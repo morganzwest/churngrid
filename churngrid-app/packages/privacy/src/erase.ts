@@ -11,7 +11,18 @@ import type { Item } from '@churngrid/storage';
 import { z } from 'zod';
 import { exported } from './export.ts';
 import { eraseDataset, eraseTable, type Kept, rowsIn, type WithKeeper } from './files.ts';
-import { batchesWith, findRecord, foundFor, idsNamed, learnedFrom, RECORD, type Traced, versionsOf } from './find.ts';
+import {
+  batchesWith,
+  type Found,
+  findRecord,
+  foundFor,
+  idsNamed,
+  learnedFrom,
+  RECORD,
+  type Traced,
+  versionsOf,
+  withLate,
+} from './find.ts';
 import { sweep } from './old.ts';
 import { eraseActions, eraseKept, eraseLinks, eraseRest, type Went } from './rows.ts';
 
@@ -176,8 +187,9 @@ export const erase = (o: WithKeeper): Handler => ({
     work.progress(2, 'Looking for every row');
     await sweep(o, tenant);
     await forgetLooks(o, tenant);
-    const seen = asked.confirmedAt ? { until: asked.confirmedAt } : {};
-    const record = await findRecord(o, work, { goal: asked.goalId, record: asked.recordId }, seen);
+    const { ways } = (asked.found ?? {}) as Partial<Found>;
+    const seen = { ...(asked.confirmedAt && { until: asked.confirmedAt }), ...(ways && { confirmed: ways }) };
+    const traced = await findRecord(o, work, { goal: asked.goalId, record: asked.recordId }, seen);
     const stages: Record<string, unknown> = {};
     const part: Work['stage'] = async (name, run, save) => {
       const value = await work.stage(name, run, save);
@@ -186,9 +198,10 @@ export const erase = (o: WithKeeper): Handler => ({
     };
     // Before anything goes, so that nothing that arrives in the meantime is kept
     await part('block', async () => {
-      await o.db.withTenant(tenant, (tx) => block(tx, o.vault, tenant, asked.id, record.gone));
+      await o.db.withTenant(tenant, (tx) => block(tx, o.vault, tenant, asked.id, traced.gone));
       return {};
     });
+    const record = await withLate(o, tenant, traced);
     await part('versions', () => markVersions(o, work, record));
     await part(
       'records',

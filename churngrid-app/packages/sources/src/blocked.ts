@@ -15,6 +15,8 @@ export interface Gone {
   own: boolean;
   exact: string[];
   tidy: string[];
+  /** IDs once they are tidied, which another system cannot send but a copy can have: a source may have two like that. */
+  near?: string[];
 }
 /** As `blocking.py` works it out. */
 export const hashOf = (key: Uint8Array, value: string) => createHmac('sha256', key).update(value, 'utf8').digest();
@@ -37,15 +39,16 @@ export async function block(
     await tx.update(privacyRules).set({ blocked: await vault.seal(tx, tenant, PURPOSE, key.toString('base64')) });
   }
   const rows = gone.flatMap(({ table, column, own, ...values }) =>
-    (['exact', 'tidy'] as const).flatMap((how) =>
-      values[how].map((value) => ({
+    (['exact', 'tidy', 'near'] as const).flatMap((how) =>
+      (values[how] ?? []).map((value) => ({
         orgId,
         workspaceId,
         requestId: request,
         tableId: table,
         columnName: column,
         own,
-        tidied: how === 'tidy',
+        tidied: how !== 'exact',
+        near: how === 'near',
         hash: hashOf(key, value),
       })),
     ),
@@ -68,7 +71,7 @@ async function keyNow(tx: Tx, vault: Vault, tenant: Required<Tenant>) {
   return keyOf(tx, vault, tenant, rules?.blocked);
 }
 
-type Row = Pick<typeof suppressedIds.$inferSelect, 'tableId' | 'columnName' | 'own' | 'tidied' | 'hash'>;
+type Row = Pick<typeof suppressedIds.$inferSelect, 'tableId' | 'columnName' | 'own' | 'tidied' | 'near' | 'hash'>;
 /**
  * Which columns of a table are looked at. A source that was removed and added again has other IDs for its tables, so a
  * table of the same name counts as the same one. In a joined table that nobody had mapped before, it is the column that
@@ -86,7 +89,7 @@ export function columnsToBlock(
     joins.filter((j) => j.by === 'id' && j.table === table.id).map((j) => ({ main, by: j.main, column: j.column })),
   );
   const found = new Map<string, { exact: Set<string>; tidy: Set<string> }>();
-  for (const row of rows) {
+  for (const row of rows.filter((r) => !r.near)) {
     const columns = row.own
       ? same(row.tableId, table.id)
         ? [row.columnName]
@@ -135,17 +138,32 @@ export async function blockedIn(
   return columns.length > 0 ? { key: key.toString('base64'), columns } : undefined;
 }
 
+/**
+ * Whether a record is one of those that were erased. `near` is for an ID that another system sends: one that is only
+ * written in another way is the same record to it, unless the ID is known.
+ */
+export type Erased = (record: string, how?: 'exact' | 'tidy' | 'near') => boolean;
+export function erasedBy(key: Uint8Array, rows: Pick<Row, 'tidied' | 'near' | 'hash'>[]): Erased {
+  const nameOf = (how: string, hash: Uint8Array) => `${how} ${Buffer.from(hash).toString('hex')}`;
+  const all = new Set(rows.map((r) => nameOf(r.near ? 'near' : r.tidied ? 'tidy' : 'exact', r.hash)));
+  return (record, only) =>
+    (only ? [only] : (['exact', 'tidy'] as const)).some((how) => {
+      const id = record.trim();
+      return all.has(nameOf(how, hashOf(key, how === 'exact' ? id : tidyId(id))));
+    });
+}
+
 /** Which records of this table were erased, if any. Nothing about them is kept again, whoever sends it. */
 export async function erasedIn(
   tx: Tx,
   vault: Vault,
   tenant: Required<Tenant>,
   { table, column }: { table: string; column: string },
-): Promise<((record: string, how?: 'exact' | 'tidy') => boolean) | undefined> {
+): Promise<Erased | undefined> {
   const key = await keyNow(tx, vault, tenant);
   if (!key) return;
   const rows = await tx
-    .select({ hash: suppressedIds.hash, tidied: suppressedIds.tidied })
+    .select({ hash: suppressedIds.hash, tidied: suppressedIds.tidied, near: suppressedIds.near })
     .from(suppressedIds)
     .innerJoin(sourceTables, eq(sourceTables.id, suppressedIds.tableId))
     .where(
@@ -155,12 +173,5 @@ export async function erasedIn(
         eq(suppressedIds.own, true),
       ),
     );
-  if (rows.length === 0) return;
-  const as = { exact: (record: string) => record, tidy: tidyId };
-  const nameOf = (how: keyof typeof as, hash: Uint8Array) => `${how} ${Buffer.from(hash).toString('hex')}`;
-  const all = new Set(rows.map((r) => nameOf(r.tidied ? 'tidy' : 'exact', r.hash)));
-  return (record, only) =>
-    (only ? [only] : (['exact', 'tidy'] as const)).some((how) =>
-      all.has(nameOf(how, hashOf(key, as[how](record.trim())))),
-    );
+  return rows.length > 0 ? erasedBy(key, rows) : undefined;
 }

@@ -189,6 +189,7 @@ describe('erasing by way of several questions', () => {
     contracts: [
       ...twelve.map((i) => [n('K', i), n('C', Math.max(1, i - 1)), `Line ${i}`]),
       ['K-20', 'NEW-055', 'Line 20'],
+      ['K-21', 'NEW-066', 'Line 21'],
     ],
     tickets: [
       // Only its contract says that this one is about C-01
@@ -277,8 +278,60 @@ describe('erasing by way of several questions', () => {
     for (const other of ['C-02', 'G-02', 'C-03'])
       expect((await places(a.s, who, [other])).join()).toContain('snapshots/');
   }, 60_000);
+  /** As another system leaves it. Nobody is scored here, so none of these is known by a score. */
+  async function sentBefore(id: string, { to = table.clients, waits = false } = {}) {
+    const { orgId, workspaceId } = who;
+    const given = { 'Client ID': id, 'Company Name': `Sent as ${id}` };
+    const row = { orgId, workspaceId, tableId: to, key: 'Client ID', times: {}, fresh: false, recordId: id, given };
+    await inside(who, async (tx) => {
+      await append(tx, who, { type: 'record.sent', text: 'One client was sent', ref: id, detail: { table: to } });
+      if (waits) await tx.insert(recordChanges).values(row);
+    });
+  }
+  const waiting = async () =>
+    (await inside(who, (tx) => tx.select({ id: recordChanges.recordId }).from(recordChanges))).map((r) => r.id);
+  /** Stops at the list of parts of one table, and then goes on. */
+  async function erasedInTwo(id: string, typed: string, at: string) {
+    failAt((of) => of === at);
+    await p.privacy.confirm(who, { id, typed });
+    expect(await p.ended(who, id)).toMatchObject({ state: 'failed' });
+    await p.privacy.again(who, id);
+    expect(await p.ended(who, id)).toMatchObject({ state: 'done' });
+  }
+  it('finds nobody by an ID that nobody uses, although one like it was sent', async () => {
+    await sentBefore('C-08');
+    expect((await p.found(who, goals.clients, 'C-008')).problem).toContain('here has this as its ID');
+    // Nor when it was sent as something else
+    await sentBefore('C-008', { to: table.contracts });
+    expect((await p.found(who, goals.clients, 'C-008')).problem).toContain('here has this as its ID');
+    expect((await p.found(who, goals.clients, 'C-08')).found?.ways).toEqual({ ids: ['C-08'], every: false });
+  }, 60_000);
+  it('takes both ways to write an ID, also when it begins again', async () => {
+    await sentBefore('c 10', { waits: true });
+    const { id, found } = await p.found(who, goals.clients, 'c 10');
+    expect(found).toMatchObject({ ways: { ids: ['c 10', 'C-10'], every: false }, later: 1 });
+    await erasedInTwo(id, 'c 10', table.clients);
+    expect(await waiting()).toEqual([]);
+    expect(await places(a.s, who, ['c 10', 'C-10'])).toEqual(['ledger_entries']);
+  }, 60_000);
+  it('takes no ID that was not on the page', async () => {
+    const { id, found } = await p.found(who, goals.clients, 'C-11');
+    expect(found?.ways).toEqual({ ids: ['C-11'], every: false });
+    await sentBefore('c 11', { waits: true });
+    await p.privacy.confirm(who, { id, typed: 'C-11' });
+    expect(await p.ended(who, id)).toMatchObject({ state: 'done' });
+    expect(await waiting()).toEqual(['c 11']);
+    await inside(who, (tx) => tx.delete(recordChanges));
+  }, 60_000);
   it('never takes another client whose ID differs only in how it is written, also when it begins again', async () => {
-    await inside(who, (tx) => append(tx, who, { type: 'record.sent', text: 'One client was sent', ref: 'C-07' }));
+    await inside(who, (tx) =>
+      append(tx, who, {
+        type: 'record.sent',
+        text: 'One client was sent',
+        ref: 'C-07',
+        detail: { table: table.clients },
+      }),
+    );
     const { id, found } = await p.found(who, goals.clients, 'C-07');
     expect(found?.tables.find((t) => t.name === 'clients')).toMatchObject({ rows: 1 });
     failAt((of) => of === table.clients);
@@ -303,6 +356,14 @@ describe('erasing by way of several questions', () => {
     expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 1 } });
     expect(await places(a.s, who, ['new 55', 'NEW-055', 'Quillfern'])).toEqual(['ledger_entries']);
   }, 60_000);
+  it('still knows every way to write an ID when it begins again', async () => {
+    await sentBefore('new 66', { waits: true });
+    const { id, found } = await p.found(who, goals.clients, 'new 66');
+    expect(found).toMatchObject({ ways: { ids: ['new 66'], every: true }, tables: [{ name: 'contracts', rows: 1 }] });
+    // By then nothing waits any more, and only the audit trail knows that it was sent
+    await erasedInTwo(id, 'new 66', table.contracts);
+    expect(await places(a.s, who, ['new 66', 'NEW-066', 'Line 21'])).toEqual(['ledger_entries']);
+  }, 60_000);
 });
 
 describe('what others have answered', () => {
@@ -323,7 +384,17 @@ describe('what others have answered', () => {
       ]);
     });
     const ids = new Map([[goal, ['301']]]);
-    const none = { gone: [], notes: [], later: [], name: null, owners: new Map(), rows: new Map() };
+    const ways = { ids: ['301'], every: false };
+    const none = {
+      ways,
+      loose: new Map(),
+      gone: [],
+      notes: [],
+      later: [],
+      name: null,
+      owners: new Map(),
+      rows: new Map(),
+    };
     const record = { ...none, ids, main: '', id: '', record: '301', words: ['301'], identifying: new Set<string>() };
     await p.keeper.withTenant(who, (tx) => eraseKept(tx, record));
     await inside(who, (tx) => eraseRest(tx, 'none', { ...record, companies: ['1234567'], tables: new Map() }));
