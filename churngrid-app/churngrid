@@ -6,6 +6,8 @@
 set -u
 # Programs in containers have to read the files that git writes here
 umask 022
+# Either would send Docker Compose to another installation, or to more programs than are named here
+unset COMPOSE_PROJECT_NAME COMPOSE_PROFILES
 cd "$(dirname "$0")" || exit 1
 
 beside=../churngrid-engine
@@ -127,7 +129,7 @@ check_files() {
     ok 'The engine is beside this folder'
   fi
   if [ -z "$(find infra/compose.yml -perm -004 2>/dev/null)" ]; then
-    fix "The programs could not read these files. Give: chmod -R a+rX '$PWD' '$beside'"
+    fix "The programs could not read these files. Give: find '$PWD' '$beside' ! -name '.env*' ! -name 'churngrid.log*' -exec chmod a+rX {} +"
   fi
 }
 check_docker() {
@@ -498,8 +500,13 @@ not_half_way() { if half=$(half_way); then stop "$half"; fi; }
 same_release() {
   running=$(cg exec -T api printenv CHURNGRID_RELEASE 2>/dev/null </dev/null)
   case $running in '' | "$(release_here)") return ;; esac
+  # It may have been built before its commit became a release
+  [ "$(git rev-parse -q --verify "$running^{commit}")" != "$(git rev-parse HEAD)" ] || return
+  there=$running
+  [ -n "$(printf '%s\n' "$running" | releases)" ] || there='what belonged to it'
   stop "ChurnGrid runs $running, and the files here are of $(release_here). Nothing was changed.
-Give git checkout $running, here and in $beside, and then ./churngrid update. That makes sure of a backup and can go back."
+Give git checkout $running here, and in $beside git checkout with $there. Then give ./churngrid update. That makes sure
+of a backup and can go back."
 }
 own_images() { cg --profile by-hand config --images | grep "^$(project)-"; }
 drop_images() {
@@ -603,13 +610,17 @@ update() {
   [ -z "$after" ] || say "
 After it: $after. Give this command again for each, because going back only works over one release."
 
-  found=$(parts) || stop "Not every part works, so nothing was changed. Put this right first:
+  found=$(parts) || stop "Not every part works, so nothing was changed. Put this right first. If only the new release can do that, see “A new release” in
+docs/RUNNING.md, which says how to move to it by hand:
 $found"
   found=$(cg exec -T backup node main.mjs health 2>&1 </dev/null) || stop "The backups are not well, so nothing was changed. Put this right first:
 $found"
   disk=$(free_gb)
   [ "${disk:-10}" -ge 10 ] || stop "Only $disk GB are free on the disk, and an update needs 10. Nothing was changed."
   yes 'People can go on working while it is built. After that ChurnGrid is away for a minute or two. Go on?' || stop 'Nothing was changed.'
+  # Somebody else may have said yes meanwhile
+  not_half_way
+  [ "$(release_here)" = "$from" ] || stop 'Somebody has moved it to another release meanwhile. Nothing was changed.'
 
   app=$(git rev-parse HEAD)
   engine=$(git -C "$beside" rev-parse HEAD)
@@ -676,6 +687,7 @@ back() {
   yes "Go back from $to to $from? Everything that people did since stays. ChurnGrid is away for a minute or two." || stop 'Nothing was changed.'
   # Somebody else may have said yes meanwhile
   alone
+  [ "$(was stage)" = "$stage" ] || stop 'Somebody has gone back meanwhile. Nothing was changed.'
   # From here on it is half way, and can be given again
   if [ "$stage" = 'done' ]; then stage=starting; fi
   note "$stage"

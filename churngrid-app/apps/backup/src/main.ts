@@ -132,6 +132,10 @@ async function putBack(until: Date | undefined) {
   const { stop } = await restore(folder, beside, point.at);
   // Whoever was signed in then may have been shut out since
   await here('delete from churngrid.sessions; delete from churngrid.trusted_devices');
+  // What the programs said about themselves then. A backup from before they did has no such table
+  await here(
+    "do $$ begin if to_regclass('churngrid.programs') is not null then delete from churngrid.programs; end if; end $$",
+  );
   await stop();
   await rename(beside, DATABASE);
   process.stdout.write('The database is back. Now start ChurnGrid\n');

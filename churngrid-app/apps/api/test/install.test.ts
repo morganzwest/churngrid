@@ -238,6 +238,12 @@ describe.concurrent('a check of the machine', () => {
     expect(status).toBe(1);
     expect(said).toContain('git -C ../churngrid-engine checkout v1.4.0');
   });
+  it('never says how to let everybody read the keys', async () => {
+    const { run, standIn } = machine();
+    standIn('find', '');
+    const { said } = await run('check');
+    expect(said).toMatch(/could not read these files.*! -name '\.env\*'.*chmod/);
+  });
   it('looks at the ports in the settings, also when they name an address', async () => {
     const { run, app, standIn } = machine();
     writeFileSync(join(app, 'infra', '.env'), 'CHURNGRID_HTTP_PORT=127.0.0.1:8080\n');
@@ -363,6 +369,12 @@ describe.concurrent('an installation', () => {
     const { status, said } = await run('install', ANSWERS);
     expect(status).toBe(0);
     expect(said).toContain('cannot be opened from this machine yet');
+  });
+  it('goes on when the commit that runs has become a release since', async () => {
+    const { run, put, app } = machine();
+    await run('install', ANSWERS);
+    put('release', git(app, 'rev-parse', '--short=12', 'HEAD'));
+    expect(await run('install')).toMatchObject({ status: 0 });
   });
   it('is not the way to another release', async () => {
     const { run, put, app, engine } = machine();
@@ -513,6 +525,20 @@ describe('once it is installed', () => {
       );
       expect((await run('update', 'yes\n')).status).toBe(0);
       expect(took('others').match(/under way in another terminal/g)).toHaveLength(4);
+    });
+    it('does not begin when somebody else was quicker to say yes', async () => {
+      const { run, standIn, releases, took } = machine(like);
+      // The last thing before the question, and only for the first of the two
+      standIn(
+        'df',
+        `[ -e "$FAKE/quick" ] || { : >"$FAKE/quick"; echo yes | ./churngrid update >"$FAKE/others" 2>&1; }\necho Filesystem; echo "/dev/a 0 0 ${gb(200)} 0% /"`,
+      );
+      const { status, said } = await run('update', 'yes\n');
+      expect(took('others')).toContain('ChurnGrid v1.10.0 runs');
+      expect(status).toBe(1);
+      expect(said).toContain('Somebody has moved it to another release meanwhile');
+      expect(releases()).toEqual(['v1.10.0', 'v1.10.0']);
+      expect((await run('back', 'yes\n')).said).toContain('ChurnGrid v1.4.0 runs');
     });
     it.each<[string, (m: ReturnType<typeof machine>) => void, string]>([
       ['a part that does not work', (m) => m.put('fails', '1 9 *main.mjs check\n'), 'Not every part works'],

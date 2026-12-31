@@ -63,7 +63,7 @@ Then [let it send email](#let-it-send-email) and [check that a backup can be use
 | What you see                                         | What to do                                                                                                                                      |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | "required variable … is missing a value"             | `infra/.env` is not there, or that line is missing. See [the secrets](#2-make-the-secrets), or [a lost key](#a-lost-key) if it was there before |
-| "prepare didn't complete successfully"               | `cg logs prepare` says why. Most often a setting is missing                                                                                     |
+| "prepare didn't complete successfully"               | `cg logs prepare` says why, or `infra/churngrid.log` after `./churngrid`. Most often a setting is missing                                       |
 | "bind source path does not exist"                    | The folder for the backups is not there, or its disk is not connected                                                                           |
 | `backup` writes `EACCES`                             | It may not write to that folder. See [the folder](#1-make-the-folder-for-the-backups)                                                           |
 | The page does not open, or warns about a certificate | `cg logs front` says whether the certificate came. The name has to lead to this machine, and port 80 has to be reachable                        |
@@ -356,7 +356,7 @@ You need the folder of the backups and your copy of `infra/.env`. If you replace
    cg run --build --rm restore restore 2026-12-28T14:30:00Z
    ```
 
-4. On a new machine, let the name lead to it. Then start ChurnGrid:
+4. On a new machine, let the name lead to it. Then start ChurnGrid. On Linux `./churngrid install` does that too, and notes which release it is:
 
    ```bash
    cg up -d --build
@@ -394,15 +394,18 @@ The file in `drills/`, or `faults` in the logs, says why. After each repair, giv
 **If `infra/.env` is gone but the programs still run**, change nothing: no `cg up`, no `cg down`, no restart. The values are still in the containers. `cg` does not work without the file, so use `docker`:
 
 ```bash
-docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' churngrid-prepare-1 churngrid-backup-1 churngrid-engine-1 churngrid-reader-1 churngrid-guard-1 churngrid-front-1
+docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' churngrid-api-1 churngrid-worker-1 churngrid-postgres-1 churngrid-backup-1 churngrid-engine-1 churngrid-reader-1 churngrid-guard-1 churngrid-front-1
 docker inspect --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}' churngrid-backup-1
 docker port churngrid-front-1
 ```
 
 **Save everything that these print in your password manager first.** Then write these into a new `infra/.env`, each value between single quotes:
 
-- each line that begins with `CHURNGRID_`, except `CHURNGRID_DATABASE_URL` and `CHURNGRID_AT_ONCE`
+- each line that begins with `CHURNGRID_`, except `CHURNGRID_DATABASE_URL`, `CHURNGRID_PRIVACY_URL`, `CHURNGRID_AT_ONCE`, `CHURNGRID_RELEASE`, `CHURNGRID_MIGRATIONS` and `CHURNGRID_FONTS`
 - `CHURNGRID_APP_PASSWORD`, which is the part of `CHURNGRID_DATABASE_URL` between `churngrid_app:` and `@`
+- `CHURNGRID_PRIVACY_PASSWORD`, which is the part of `CHURNGRID_PRIVACY_URL` between `churngrid_privacy:` and `@`
+- `CHURNGRID_ADMIN_PASSWORD`, which the database calls `POSTGRES_PASSWORD`
+- `CHURNGRID_OWNER_PASSWORD`, which no program keeps. Any new one works, because each start sets it again: `openssl rand -hex 24` makes one
 - `CHURNGRID_BACKUP_PASSWORD`, which the backups call `PGPASSWORD`
 - `CHURNGRID_BACKUP_FOLDER`, which the second command shows beside `/backup`
 - `CHURNGRID_READS_AT_ONCE`, which the reader calls `CHURNGRID_AT_ONCE`, if it is not 2
@@ -511,6 +514,7 @@ Signs are copies, training or scores that stay "Waiting". If the page says that 
 
 ## Not there yet
 
+- **A trial of `./churngrid` with Docker.** So far each of its steps has run with a stand-in for Docker only, so nobody knows how long an installation takes. `pnpm check:install` is the trial.
 - **A key service of a cloud provider, or Vault, for the master key.** The code for it is there, but an installation cannot use it: `CHURNGRID_KEYS` in `infra/.env` does nothing. The master key is `CHURNGRID_KEY` in that file, and whoever can read the file can read everything.
 - **A database or storage of a cloud provider** in place of the ones here.
 - **Traces and measures** for a monitoring system (OpenTelemetry). There are only the logs above.
