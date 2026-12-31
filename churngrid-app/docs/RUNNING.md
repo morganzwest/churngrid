@@ -29,7 +29,7 @@ function cg { docker compose -f infra/compose.yml @args }
 
 - **A machine with Docker** and Docker Compose 2.24 or later. Linux is best for a real installation. Docker Desktop on Windows or a Mac is fine for trying it. On Linux, your user has to be in the group `docker`: `sudo usermod -aG docker $USER`, then sign in again. That gives it full power over the machine.
 - **16 GB of memory** for a few thousand clients. Training may use up to 10 GB for a moment, and reading a large file up to 6 GB, so 24 GB is better for more.
-- **50 GB of free disk**, and more if you copy large tables. ChurnGrid keeps every copy of your data for now: [Not there yet](#not-there-yet). The monthly restore drill also needs room for the whole database once more.
+- **50 GB of free disk**, and more if you copy large tables. ChurnGrid keeps each copy of your data for 24 months, or as long as the page Privacy says. The monthly restore drill also needs room for the whole database once more.
 - **A name**, such as `churngrid.example`, that leads to the machine. Ports 80 and 443 have to be reachable from the internet, because that is how ChurnGrid gets and renews its certificate. If yours may not be, put it [behind your own proxy](#behind-your-own-proxy) with a certificate of your own. To try it on your own computer, use `https://localhost`. The browser then warns about the certificate, which is expected.
 - **A folder for backups on another disk or another computer**, such as a network share that this machine has connected.
 - **A password manager**, or another safe place away from the machine.
@@ -414,7 +414,7 @@ Signs are copies, training or scores that stay "Waiting". If the page says that 
 
 ### A wrong version is live
 
-1. Whoever may put versions live opens Versions, then the one from before, and presses "Go back to this". It asks for a reason and counts from the next score on. If your organisation asks for a second person, the first one asks and the second approves.
+1. Whoever may put versions live opens Versions, then the one from before, and presses "Go back to this version". It asks for a reason and counts from the next score on. If your organisation asks for a second person, the first one asks and the second approves.
 2. Press "Score everyone now" on the Overview, so that the lists no longer show scores of the wrong version. Each score says which version gave it, so nothing gets mixed up.
 3. Scores that went out in the meantime stay in the history with their version. Tell whoever acted on them.
 4. Look at how it came to be live: the audit trail has who, when, the reason and who approved it.

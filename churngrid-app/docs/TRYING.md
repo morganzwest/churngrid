@@ -120,7 +120,7 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 ## 8. Put it live, and go back
 
 1. Press "Put live" on version 1. It says what it replaces and asks why. A few words are enough, and they are kept with the version for everyone to read.
-2. Switch a step of the recipe off, save it, and train version 2. Put it live: before you agree, it shows how both did in their tests. Then open version 1 and press "Go back to this".
+2. Switch a step of the recipe off, save it, and train version 2. Put it live: before you agree, it shows how both did in their tests. Then open version 1 and press "Go back to this version".
 3. In **Versions**, everything that was live is under "Going live", with who, when and why. Switch on "A second person has to approve each version", and ask to put version 2 live. It waits, and you cannot approve it yourself. Step 12 invites somebody who can.
 4. Press "Compare" at the top of **Versions**. It shows both tests next to each other, what each version relies on, and which step you switched off. Press "Score with both" to see who would move to another risk band. Nobody's score changes.
 5. Open **History**. "Behind the newest scores" leads from the scores back to the copies of the files. The model, the recipe, the data map and the copies open exactly as they were used.
@@ -130,14 +130,14 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 
 1. Open **Overview**. Everyone was scored when you put a version live, and are scored again after each sync, once a day, and with "Score everyone now". Check that:
    - The heading says how many clients are at high risk. "Contact first" ranks them by what could be lost, so a large client with a smaller chance can come before a small one.
-   - There is one square for each client. Point at one, or press Tab and then the arrow keys, and sort them by manager.
+   - There is one square for each client. Point at one, or press Tab and then the arrow keys, and sort them by account manager.
 2. Open the first client. "Why" lists what moved the score. The points add up from the starting point to the chance. Under "Source data" and "Related rows" you see what the files say, so compare them with the reasons.
 3. Replace a file, as in step 4. The page says that everyone is being scored, and you see the scores of before until it is done. "Stop" leaves those scores as they are.
 4. In **Clients**, search, filter and sort. **Scoring runs** has every run, and the scores of each as a file for a spreadsheet.
 5. Open **Data health**. It says what is missing, late or not matched, and starts with the fix that would help the scores most. Press "See which" beside a gap: you get the clients it is about, the riskiest first, and a file for whoever fills them in.
 6. Open **Reports**. Choose yourself for one of the account managers, look at the email on the right, and press "Send me a test". It arrives where your other emails do. Then stop the weekly digest in **Your account**, and see that the page says so.
 7. Open **Score one client**. Look for a client by name, and the answer should be the one of the Overview. Then:
-   - Under "New record", press "Fill in an example" and "Score". Write `many` where a number belongs, or empty a field: the first is refused beside its field, the second is scored with a warning.
+   - Under "New client", press "Fill in an example" and "Score". Write `many` where a number belongs, or empty a field: the first is refused beside its field, the second is scored with a warning.
    - Under "What if", start with a client at high risk and move what pushes the score up most. Nothing of it is kept, and "Asked for one at a time" at the bottom does not have it.
 8. In **Scoring runs**, press "Score a file". Make a file with a few made-up rows and the same column names as your clients, with an ID in each. Write `many` where a number belongs in one of them: it is listed as not scored, and the others are scored. Download the scores and open them in a spreadsheet.
 9. Open a client and press "Create an action". Or tick a few in **Clients** and create one for each. In **Actions**, start one and finish it: it asks for the day of the contact and how it turned out. The client's **Timeline** then has it beside their tickets, invoices and scores, under a chart of the last 12 months.
