@@ -1,6 +1,6 @@
 # ChurnGrid engine
 
-ChurnGrid tells a business with recurring revenue which clients are likely to leave, and why. This is the part that learns and scores. It is a Python program that gets a file and a question, and gives back an answer.
+ChurnGrid tells a business with recurring revenue which clients are likely to leave, and what points that way. This is the part that learns and scores. It is a Python program that gets a file and a question, and gives back an answer.
 
 It is not finished, and has been tried on made-up companies only. There is no licence yet, so all rights are reserved.
 
