@@ -12,6 +12,8 @@ import {
   newId,
   PERMISSIONS,
   Problem,
+  pastAlone,
+  pastOfOne,
   pounds,
   problem,
   ROLES,
@@ -188,6 +190,12 @@ describe('ids, problems and words', () => {
   });
   it('put a minus before the pound sign', () => {
     expect([-670, -2.5, 0, 1200].map(pounds)).toEqual(['-£670', '-£2.5', '£0', '£1,200']);
+  });
+  it('say what happened to one, to several and by itself', () => {
+    expect(['left', 'were lost'].map((past) => [pastOfOne(past), pastAlone(past)])).toEqual([
+      ['left', 'Left'],
+      ['was lost', 'Lost'],
+    ]);
   });
   it('do not use words the plan avoids', () => {
     const shown = [...Object.values(WORDS), ...Object.values(PERMISSIONS).map((p) => p.allows)];

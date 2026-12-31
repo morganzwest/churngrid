@@ -1,5 +1,5 @@
 'use client';
-import { can, percent, whoCan } from '@churngrid/contract';
+import { can, capital, percent, whoCan } from '@churngrid/contract';
 import { Badge, Button, Card, Dropdown, Empty, Field, Head, LineChart, Message, Progress, Table } from '@churngrid/ui';
 import { Branch } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -14,7 +14,7 @@ import { useHere } from '../../../../../lib/inside.tsx';
 import { useLive } from '../../../../../lib/live.ts';
 import type { VersionPage as Setting } from '../../../../../lib/map.ts';
 import { METHODS, QUALITY, STAGES, type VersionPage, type VersionsPage } from '../../../../../lib/models.tsx';
-import { ClientLink, capital } from '../../../../../lib/scores.tsx';
+import { ClientLink } from '../../../../../lib/scores.tsx';
 import { many, number } from '../../../../../lib/sources.ts';
 import { ago } from '../../../../../lib/time.ts';
 import { Differences } from '../../../../../lib/versions.tsx';

@@ -1,5 +1,5 @@
 'use client';
-import { aOf, can, percent, type Tested, whoCan } from '@churngrid/contract';
+import { aOf, can, capital, percent, type Tested, whoCan } from '@churngrid/contract';
 import {
   Badge,
   Bars,
@@ -26,7 +26,6 @@ import { useHere } from '../../../../../lib/inside.tsx';
 import { LineageOf } from '../../../../../lib/lineage.tsx';
 import { useLive } from '../../../../../lib/live.ts';
 import { METHODS, QUALITY, StageBadge, type VersionPage } from '../../../../../lib/models.tsx';
-import { capital } from '../../../../../lib/scores.tsx';
 import { many, number } from '../../../../../lib/sources.ts';
 import { ago, day, month } from '../../../../../lib/time.ts';
 import { Groups } from './groups.tsx';

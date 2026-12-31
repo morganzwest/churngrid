@@ -1,10 +1,10 @@
 'use client';
+import { capital } from '@churngrid/contract';
 import { Button, Dialog, Dropdown, Field, Message, Table, TextArea, TextField } from '@churngrid/ui';
 import { useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { ask, useForm } from './ask.ts';
 import type { NewQuestion, RecipePage } from './recipe.ts';
-import { capital } from './scores.tsx';
 import { many, number } from './sources.ts';
 
 type Kind = NewQuestion['ask'];

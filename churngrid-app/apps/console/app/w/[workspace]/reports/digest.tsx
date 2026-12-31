@@ -1,6 +1,7 @@
 'use client';
 import {
   can,
+  capital,
   DAYS,
   DIGEST_BANDS,
   type DigestSettings,
@@ -33,7 +34,6 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
-import { capital } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 import { ago, momentHere } from '../../../../lib/time.ts';
 

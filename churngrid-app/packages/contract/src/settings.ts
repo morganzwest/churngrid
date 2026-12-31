@@ -93,6 +93,11 @@ export function aOf(noun: string): string {
     : /^(?!(eu|one|once|uni(?!n)|us[aeiu]|ut[ei]))[aeiou]|^(hour|honest|heir)/i.test(noun);
   return `${an ? 'an' : 'a'} ${noun}`;
 }
+export const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+/** What happened to one record: "left", or "was lost" where the words of the question say "were lost". */
+export const pastOfOne = (past: string): string => past.replace(/^were /, 'was ');
+/** The same as a heading or a choice: "Left", "Lost". */
+export const pastAlone = (past: string): string => capital(past.replace(/^(were|was) /, ''));
 /** What it asks, in one sentence. */
 export const asks = ({ nouns, will, horizon }: Question): string =>
   `Which ${nouns} are likely to ${will} in the next ${horizon} days?`;

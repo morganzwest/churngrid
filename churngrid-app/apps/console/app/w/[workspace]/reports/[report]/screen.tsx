@@ -1,5 +1,5 @@
 'use client';
-import { chanceOf, pounds, type ReportData, reportName, reportWords, short } from '@churngrid/contract';
+import { capital, chanceOf, pounds, type ReportData, reportName, reportWords, short } from '@churngrid/contract';
 import { addDays, Button, Card, Empty, Figures, Head, KeyValues, LineChart, Message, Table } from '@churngrid/ui';
 import { CircleCheck, Download, Search } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -9,7 +9,7 @@ import { useAt } from '../../../../../lib/add-file.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
 import { useLive } from '../../../../../lib/live.ts';
-import { ClientLink, capital } from '../../../../../lib/scores.tsx';
+import { ClientLink } from '../../../../../lib/scores.tsx';
 import { ago, day, shortDay } from '../../../../../lib/time.ts';
 import { type ReportRow, useDownload } from '../monthly.tsx';
 

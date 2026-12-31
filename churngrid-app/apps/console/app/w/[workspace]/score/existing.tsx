@@ -1,11 +1,11 @@
-import { can, whoCan } from '@churngrid/contract';
+import { can, capital, whoCan } from '@churngrid/contract';
 import { Button, Card, Field, Message, Suggest } from '@churngrid/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, Refused, useForm } from '../../../../lib/ask.ts';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
-import { capital, type OneScore, type ScoreOnePage } from '../../../../lib/scores.tsx';
+import type { OneScore, ScoreOnePage } from '../../../../lib/scores.tsx';
 
 interface Found {
   found: { id: string; name: string }[];

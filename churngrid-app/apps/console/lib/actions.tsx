@@ -8,6 +8,7 @@ import {
   aOf,
   type Bands,
   can,
+  capital,
   chanceOf,
   type Question,
   whoCan,
@@ -36,7 +37,7 @@ import { useOf } from './goals.tsx';
 import { useHere } from './here.tsx';
 import { useLive } from './live.ts';
 import { useQuestion } from './question.tsx';
-import { ClientLink, type ClientsPage, capital } from './scores.tsx';
+import { ClientLink, type ClientsPage } from './scores.tsx';
 import { many } from './sources.ts';
 import { day, todayHere } from './time.ts';
 

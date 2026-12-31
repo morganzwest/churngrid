@@ -3,6 +3,7 @@ import {
   type Bands,
   type ColumnType,
   can,
+  capital,
   chanceOf,
   type Fact,
   factValue,
@@ -172,8 +173,6 @@ export interface ScoreOnePage {
 export interface Move extends Pick<Fact, 'label' | 'kind' | 'unit'>, Pick<SentColumn, 'low' | 'high' | 'values'> {
   fact: string;
 }
-
-export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 export function BandBadge({ band }: { band: Band }) {
   const [tone, icon] = LOOKS[band];

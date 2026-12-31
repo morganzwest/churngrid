@@ -1,4 +1,5 @@
 'use client';
+import { capital } from '@churngrid/contract';
 import { Card, Empty, Head, Message, Table, Tabs } from '@churngrid/ui';
 import { History, Meter } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -8,7 +9,7 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
-import { capital, type OneScore, Risk, type ScoreOnePage } from '../../../../lib/scores.tsx';
+import { type OneScore, Risk, type ScoreOnePage } from '../../../../lib/scores.tsx';
 import { moment } from '../../../../lib/time.ts';
 import { Answer } from './answer.tsx';
 import { Existing } from './existing.tsx';

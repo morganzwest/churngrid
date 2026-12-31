@@ -1,5 +1,5 @@
 'use client';
-import { percent, pounds, type Question, short, sure } from '@churngrid/contract';
+import { capital, percent, pounds, type Question, short, sure } from '@churngrid/contract';
 import { addDays, Bars, Card, Empty, Figures, Head, LineChart, Message, Table } from '@churngrid/ui';
 import { Growth } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -8,7 +8,7 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
-import { ClientLink, capital } from '../../../../lib/scores.tsx';
+import { ClientLink } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 import { day, shortDay } from '../../../../lib/time.ts';
 import { type Forecast, type ForecastPage, LookState, NoVersion } from '../../../../lib/watching.tsx';

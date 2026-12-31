@@ -4,6 +4,7 @@ import {
   type ActionOutcome,
   actionName,
   type Bands,
+  capital,
   chanceOf,
   percent,
   type Question,
@@ -16,7 +17,7 @@ import { cameOf } from '../../../../../lib/actions.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useOf } from '../../../../../lib/goals.tsx';
 import { useLive } from '../../../../../lib/live.ts';
-import { breaksIn, capital } from '../../../../../lib/scores.tsx';
+import { breaksIn } from '../../../../../lib/scores.tsx';
 import { many } from '../../../../../lib/sources.ts';
 import { day, month, shortDay } from '../../../../../lib/time.ts';
 

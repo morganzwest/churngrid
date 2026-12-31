@@ -1,5 +1,5 @@
 'use client';
-import { can, type DriftResult, percent, RESTS, whoCan } from '@churngrid/contract';
+import { can, capital, type DriftResult, percent, RESTS, whoCan } from '@churngrid/contract';
 import {
   Badge,
   Button,
@@ -23,7 +23,6 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
-import { capital } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 import { day } from '../../../../lib/time.ts';
 import { LookState, type MonitorPage, NoVersion } from '../../../../lib/watching.tsx';

@@ -1,5 +1,5 @@
 'use client';
-import { type Bands, can, type Question } from '@churngrid/contract';
+import { type Bands, can, capital, type Question } from '@churngrid/contract';
 import { Badge, Button, Card, Dialog, Empty, Head, Message, Pager, Strip, Table, useToast } from '@churngrid/ui';
 import { CircleCheck, Clock, Download, Inspect } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -11,7 +11,7 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
-import { type Band, ClientLink, capital, Risk } from '../../../../lib/scores.tsx';
+import { type Band, ClientLink, Risk } from '../../../../lib/scores.tsx';
 import { EVERY, number, STATUS, share } from '../../../../lib/sources.ts';
 import { ago } from '../../../../lib/time.ts';
 

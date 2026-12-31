@@ -1,5 +1,5 @@
 'use client';
-import { can, chanceOf, percent, pounds, SETUP, short, whoCan } from '@churngrid/contract';
+import { can, capital, chanceOf, percent, pounds, SETUP, short, whoCan } from '@churngrid/contract';
 import { Badge, Card, Empty, Figures, Head, LineChart, Message, Segmented, Squares, Table } from '@churngrid/ui';
 import { Branch, Calendar, CircleCheck, Database, Tasks, TriangleAlert } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -17,7 +17,6 @@ import type { MapPage } from '../../../../lib/map.ts';
 import {
   breaksIn,
   ClientLink,
-  capital,
   daysOf,
   HeatKey,
   heatOf,

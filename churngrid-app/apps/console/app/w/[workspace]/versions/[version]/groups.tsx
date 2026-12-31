@@ -1,7 +1,6 @@
-import { type GroupTested, percent, pounds, type Question } from '@churngrid/contract';
+import { capital, type GroupTested, percent, pounds, type Question } from '@churngrid/contract';
 import { Badge, Card, Table } from '@churngrid/ui';
 import type { VersionPage } from '../../../../../lib/models.tsx';
-import { capital } from '../../../../../lib/scores.tsx';
 import { many, number } from '../../../../../lib/sources.ts';
 
 type Finding = GroupTested['findings'][number];

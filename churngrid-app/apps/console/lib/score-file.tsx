@@ -1,5 +1,5 @@
 'use client';
-import { aOf, can, whoCan } from '@churngrid/contract';
+import { aOf, can, capital, whoCan } from '@churngrid/contract';
 import { Badge, Button, Card, Dialog, LinkButton, Message, Progress, Table, useToast } from '@churngrid/ui';
 import { Download, FileUp, Trash } from '@churngrid/ui/icons';
 import { useEffect, useRef, useState } from 'react';
@@ -10,7 +10,7 @@ import { useOf } from './goals.tsx';
 import { useHere } from './here.tsx';
 import { useLive } from './live.ts';
 import { useQuestion } from './question.tsx';
-import { type Band, capital, mainReasons, type Reason, Risk, type RunsPage } from './scores.tsx';
+import { type Band, mainReasons, type Reason, Risk, type RunsPage } from './scores.tsx';
 import { many, number } from './sources.ts';
 import { day, moment } from './time.ts';
 

@@ -1,5 +1,5 @@
 'use client';
-import { can, chanceOf, factValue, percent, pounds, short } from '@churngrid/contract';
+import { can, capital, chanceOf, factValue, percent, pounds, short } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -29,7 +29,6 @@ import {
   breaksIn,
   type ClientPage,
   type ClientRows,
-  capital,
   daysOf,
   listed,
   Pushes,

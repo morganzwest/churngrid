@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Day } from './engine.ts';
 import { percent, pounds, short, sure } from './figures.ts';
 import { ImpactResult, MonthResult } from './model.ts';
-import { HORIZONS, Question } from './settings.ts';
+import { capital, HORIZONS, Question } from './settings.ts';
 
 const count = z.int().min(0);
 const amount = z.number().min(0);
@@ -133,7 +133,6 @@ export const shortDay = (day: string) =>
   new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 const number = (n: number) => n.toLocaleString('en-GB');
-const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 const inHundred = (share: number | null) => Math.round((share ?? 0) * 100);
 /** As on the page of the forecast, where amounts are often within a few per cent of each other. */
 const near = (amount: number) => short(amount, 4);

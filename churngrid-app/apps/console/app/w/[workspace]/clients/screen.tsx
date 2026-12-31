@@ -1,5 +1,5 @@
 'use client';
-import { pounds, short } from '@churngrid/contract';
+import { capital, pounds, short } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -28,7 +28,6 @@ import {
   Change,
   ClientLink,
   type ClientsPage,
-  capital,
   listed,
   mainReasons,
   NobodyActive,

@@ -1,5 +1,5 @@
 'use client';
-import { can } from '@churngrid/contract';
+import { can, capital } from '@churngrid/contract';
 import { Card, Empty, Head, Menu, Message, Shell, Switcher, useToast } from '@churngrid/ui';
 import {
   Activity,
@@ -43,7 +43,6 @@ import { useLeaving } from './leaving.tsx';
 import { useLive } from './live.ts';
 import { comeBack, useMe } from './me.ts';
 import { NewWorkspace, type Organisation, useOrganisations } from './organisations.tsx';
-import { capital } from './scores.tsx';
 import { useTold } from './told.ts';
 
 export { useHere } from './here.tsx';
