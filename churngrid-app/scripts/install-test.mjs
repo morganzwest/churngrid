@@ -1,10 +1,10 @@
 // The test of an installation (FR-175, FR-176, NFR-11): an empty Linux machine with Docker and git, which is a throwaway
 // container, gets ChurnGrid with `./churngrid install`, and somebody signs in. Then it moves to a new release and back,
-// and has to go back by itself from one with a broken migration and from one that does not start.
+// and has to go back by itself from one with a broken migration, from one that does not start and from one without pages.
 // The releases are made up here, from what is committed. Everything it makes has its own name, and is removed at the end.
-// It takes about half an hour, because the machine has nothing to begin with and builds four releases.
+// It takes more than half an hour, because the machine has nothing to begin with and builds five releases.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -62,6 +62,7 @@ function makeReleases() {
     git(place, 'clone', '-q', '--no-local', '-c', 'core.autocrlf=false', resolve('..', name), name);
     git(join(place, name), 'tag', '-am', 'Made up for a test', 'v900.1.0');
   }
+  const consoleFile = readFileSync(join(app, 'infra', 'images', 'console.Dockerfile'), 'utf8');
   const note = (text) => `comment on schema churngrid is '${text}';\n`;
   release('v900.2.0', 'v900.1.0', { [MIGRATION]: note('two') });
   release('v900.3.0', 'v900.2.0', { [MIGRATION.replace('9999', '99991')]: `${note('three')}select 1 / 0;\n` });
@@ -69,7 +70,9 @@ function makeReleases() {
     [MIGRATION.replace('9999', '99992')]: note('four'),
     'apps/api/src/api.ts': "throw new Error('Made up: this release does not start');\n",
   });
-  for (const name of ['v900.2.0', 'v900.3.0', 'v900.4.0'])
+  // It starts, and stops at once
+  release('v900.5.0', 'v900.2.0', { 'infra/images/console.Dockerfile': `${consoleFile}\nCMD ["node", "-e", ""]\n` });
+  for (const name of ['v900.2.0', 'v900.3.0', 'v900.4.0', 'v900.5.0'])
     git(join(place, 'churngrid-engine'), 'tag', '-am', 'Made up for a test', name);
   for (const name of ['churngrid-app', 'churngrid-engine'])
     git(join(place, name), 'bundle', 'create', '-q', join(place, `${name}.bundle`), '--all');
@@ -180,24 +183,24 @@ try {
   const once = await type('./churngrid update', 'yes\n');
   check('and forward again', once.status === 0 && (await runsNow('v900.2.0')), once.output);
 
-  const broken = await type('./churngrid update', 'yes\n');
-  check('a broken migration ends the update', broken.status === 1, broken.output);
-  check(
-    'the release from before runs, and nothing of the migration is left',
-    broken.output.includes('v900.2.0 runs as before') && (await runsNow('v900.2.0')) && (await comment()) === 'two',
-    broken.output,
-  );
-  // That release is withdrawn, and the next one does not start
-  for (const name of ['churngrid-app', 'churngrid-engine'])
-    for (const at of [name, `origin/${name}.git`])
-      await must('docker', ['exec', machine, 'git', '-C', `/srv/${at}`, 'tag', '-d', 'v900.3.0']);
-  const dead = await type('./churngrid update', 'yes\n');
-  check('a release that does not start ends the update', dead.status === 1, dead.output);
-  check(
-    'the release from before runs, and works with the change to the database',
-    dead.output.includes('v900.2.0 runs as before') && (await runsNow('v900.2.0')) && (await comment()) === 'four',
-    dead.output,
-  );
+  // What the database says after each shows whether its change stayed
+  for (const [name, what, left] of [
+    ['v900.3.0', 'a broken migration', 'two'],
+    ['v900.4.0', 'a release that does not start', 'four'],
+    ['v900.5.0', 'a release without pages', 'four'],
+  ]) {
+    const { status, output } = await type('./churngrid update', 'yes\n');
+    check(`${what} ends the update`, status === 1 && output.includes(`to ${name}`), output);
+    check(
+      'the release from before runs again by itself',
+      output.includes('v900.2.0 runs as before') && (await runsNow('v900.2.0')) && (await comment()) === left,
+      output,
+    );
+    // It is withdrawn, so that the next one is offered
+    for (const repository of ['churngrid-app', 'churngrid-engine'])
+      for (const at of [repository, `origin/${repository}.git`])
+        await must('docker', ['exec', machine, 'git', '-C', `/srv/${at}`, 'tag', '-d', name]);
+  }
 } catch (error) {
   failed = true;
   console.error(error);

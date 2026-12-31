@@ -163,6 +163,43 @@ describe('the application role', () => {
   });
 });
 
+describe('the role of the backups', () => {
+  const asBackups = <T>(work: (client: postgres.Sql) => Promise<T>) =>
+    t.asAdmin(async (admin) => {
+      // Tests give it no password. This makes PostgreSQL treat the whole session as its own
+      await admin`set session authorization churngrid_backup`;
+      return work(admin);
+    });
+  it('says how the backups are doing, and cannot speak for the worker', async () => {
+    await asBackups((c) => c`select churngrid.program_told('v1.4.0', '{"last": null}')`);
+    await t.db.withoutTenant((tx) => tx.execute(sql`select churngrid.program_told('v1.4.0', '{}')`));
+    const rows = await t.db.withoutTenant((tx) => tx.select().from(schema.programs));
+    expect(rows.map(({ name, told }) => [name, told]).sort()).toEqual([
+      ['backup', { last: null }],
+      ['worker', {}],
+    ]);
+  });
+  it('opens no table, and nothing else that works with the rights of another role', async () => {
+    const found = await t.asAdmin(
+      (admin) => admin<{ what: string }[]>`
+        select p.proname as what from pg_proc p
+         where p.pronamespace = 'churngrid'::regnamespace and p.prosecdef
+           and has_function_privilege('churngrid_backup', p.oid, 'execute')
+        union all
+        select c.relname from pg_class c
+         where c.relnamespace = 'churngrid'::regnamespace and c.relkind in ('r', 'p', 'v')
+           and has_table_privilege('churngrid_backup', c.oid, 'select, insert, update, delete')`,
+    );
+    expect(found.map((f) => f.what)).toEqual(['program_told']);
+  });
+  it('has its row to itself: the application cannot write one', async () => {
+    const written = t.db.withoutTenant((tx) =>
+      tx.execute(sql`insert into churngrid.programs (name, release) values ('backup', 'x')`),
+    );
+    expect(await code(written)).toBe('42501');
+  });
+});
+
 describe('migrations', () => {
   const folder = (files: Record<string, string>) => {
     const dir = mkdtempSync(join(tmpdir(), 'churngrid-migrations-'));

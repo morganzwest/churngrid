@@ -46,72 +46,29 @@ On a Linux machine:
 1. It looks at the machine, and names everything that is missing at once. `./churngrid check` does only that.
 2. It asks where people will open ChurnGrid and which folder the backups go to, and makes that folder.
 3. It makes every key and password, writes them to `infra/.env` and waits. **Copy that file into your password manager now, with the name of the release beside it.** Without it nobody can open the data or the backups, and nobody can make it again. Never keep a copy with the backups: whoever has both can read everything.
-4. It builds and starts ChurnGrid, and checks each part.
-5. It asks for the name of your organisation, your name and your email, and prints a link. Open it, choose a password, sign in, and set up the second step with an authenticator app. The page speaks of a new password, and that is right for the first one too.
+4. It builds and starts ChurnGrid. The first time this takes several minutes.
+5. It asks for the name of your organisation, your name and your email, and prints a link.
+6. It lets people in, and checks each part. Now open the link: choose a password, sign in, and set up the second step with an authenticator app. The page speaks of a new password, and that is right for the first one too.
 
 If something fails, it says what to do. Then give the same command again: it goes on where it stopped, and never replaces a key. `infra/churngrid.log` has what the last command wrote.
 
-Then [let it send email](#5-let-it-send-email) and [check that a backup can be used](#6-check-that-a-backup-can-be-used). Everybody else is invited in ChurnGrid, under Team.
+Then [let it send email](#let-it-send-email) and [check that a backup can be used](#check-that-a-backup-can-be-used). Everybody else is invited in ChurnGrid, under Team.
 
 **Owners see how the installation is doing** on the page Installation: whether each part works, when the last backup was made, how much room is left, and which release runs. Only the organisation that was made first has that page. Others that you let use the same installation do not.
 
-What follows does the same by hand. It is the way on Windows and on a Mac, where `./churngrid` does not work.
+### If it does not work
 
-### 1. Make the folder for the backups
+`./churngrid check` names the part that does not work, and `./churngrid logs` with its name shows what it wrote.
 
-Check first that the disk or share is connected, and make the folder inside it: `/mnt/backups/churngrid` and not `/mnt/backups` itself. Then ChurnGrid stops with an error when the share is missing, and does not write to this machine by mistake.
+| What you see                                         | What to do                                                                                                                                      |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| "required variable … is missing a value"             | `infra/.env` is not there, or that line is missing. See [the secrets](#2-make-the-secrets), or [a lost key](#a-lost-key) if it was there before |
+| "prepare didn't complete successfully"               | `cg logs prepare` says why. Most often a setting is missing                                                                                     |
+| "bind source path does not exist"                    | The folder for the backups is not there, or its disk is not connected                                                                           |
+| `backup` writes `EACCES`                             | It may not write to that folder. See [the folder](#1-make-the-folder-for-the-backups)                                                           |
+| The page does not open, or warns about a certificate | `cg logs front` says whether the certificate came. The name has to lead to this machine, and port 80 has to be reachable                        |
 
-On Linux, the program that writes the backups is user number 70, and only it needs to get in:
-
-```bash
-sudo install -d -m 700 -o 70 -g 70 /mnt/backups/churngrid
-```
-
-A share from a Windows server takes its owner from how it is connected, so give it the mount options `uid=70,gid=70,dir_mode=0700,file_mode=0600`.
-
-On Windows or a Mac, use a folder on a disk of this computer, such as a second or external one. Write it with forward slashes, such as `D:/backups/churngrid`. Docker Desktop does not reach a network drive with a letter such as `Z:`.
-
-### 2. Make the secrets
-
-```bash
-docker run --rm -it -v "$PWD/infra:/infra" node:24-alpine node /infra/first-run.mjs
-```
-
-It asks where people will open ChurnGrid and where the backups go. Then it makes every key and password and writes them to `infra/.env`. It never replaces a file that is there.
-
-**Copy that file into your password manager now.** Without it nobody can open the data or the backups, and nobody can make it again. Write down with it which release you installed, because a restore needs the same: `git describe --tags`, or `git rev-parse HEAD` in both repositories if you are between two. Never keep a copy with the backups: whoever has both can read everything.
-
-ChurnGrid refuses to start with a password or key that is missing, short or a known default.
-
-### 3. Start it
-
-```bash
-cg up -d --build
-```
-
-The first time takes ten minutes or so. After that `cg ps` should show every program as running, and `api`, `postgres`, `storage` and `backup` as healthy. The backups count as healthy after the first full one, which takes a few minutes. `prepare` runs once and stops, so only `cg ps -a` shows it.
-
-If it does not work:
-
-| What you see                                         | What to do                                                                                                               |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| "required variable … is missing a value"             | `infra/.env` is not there, or that line is missing. See step 2, or [a lost key](#a-lost-key) if it was there before      |
-| "prepare didn't complete successfully"               | `cg logs prepare` says why. Most often a setting is missing                                                              |
-| "bind source path does not exist"                    | The folder for the backups is not there, or its disk is not connected                                                    |
-| `backup` writes `EACCES`                             | It may not write to that folder. See step 1                                                                              |
-| The page does not open, or warns about a certificate | `cg logs front` says whether the certificate came. The name has to lead to this machine, and port 80 has to be reachable |
-
-### 4. Make the first Owner
-
-```bash
-cg run --rm first-owner
-```
-
-It builds a small program first. Then it asks for the name of your organisation, your name and your email, and prints a link, which works once and for 24 hours. Open it, choose a password, sign in, and set up the second step with an authenticator app. The page speaks of a new password, and that is right for the first one too. No email is needed for any of this.
-
-The command works until the first person has come in. Everybody else is invited in ChurnGrid, under Team.
-
-### 5. Let it send email
+### Let it send email
 
 Without a mail server ChurnGrid works, but it cannot send invitations, new passwords, notifications or the weekly digest. On Linux:
 
@@ -119,7 +76,7 @@ Without a mail server ChurnGrid works, but it cannot send invitations, new passw
 ./churngrid email
 ```
 
-It asks about your mail server, writes the settings and says whether the server takes the sign-in. Afterwards put the new `infra/.env` in place of the copy in your password manager. By hand, add these lines to `infra/.env`, then give `cg up -d` again:
+This works once the first Owner has chosen a password, because with email anybody can sign up. It asks about your mail server, writes the settings and says whether the server takes the sign-in. Afterwards put the new `infra/.env` in place of the copy in your password manager. By hand, add these lines to `infra/.env`, then give `cg up -d` again:
 
 ```bash
 CHURNGRID_MAIL='smtps://name:password@mail.example:465'
@@ -135,7 +92,7 @@ To check it, choose "Forgotten password" with your own address. If no email come
 
 When a mail server refuses the address of somebody who has joined, ChurnGrid shows it beside their name on the page Team. It does not show it for an invitation. Some servers take an email and send it back later. That answer goes to the sender's mailbox, and ChurnGrid does not see it.
 
-### 6. Check that a backup can be used
+### Check that a backup can be used
 
 Wait until `cg ps` shows `backup` as healthy. Then:
 
@@ -144,6 +101,54 @@ cg exec backup node main.mjs drill
 ```
 
 It builds the whole database from the backups on the side, looks at it and removes it. `"ok": true` is what you want. ChurnGrid does the same by itself once a month, the first time right after the first backup. If it says that a drill is running already, that is the one: try again in a few minutes.
+
+### By hand, on Windows or a Mac
+
+`./churngrid` works on Linux only. These steps do the same, also there.
+
+#### 1. Make the folder for the backups
+
+Check first that the disk or share is connected, and make the folder inside it: `/mnt/backups/churngrid` and not `/mnt/backups` itself. Then ChurnGrid stops with an error when the share is missing, and does not write to this machine by mistake.
+
+On Linux, the program that writes the backups is user number 70, and only it needs to get in:
+
+```bash
+sudo install -d -m 700 -o 70 -g 70 /mnt/backups/churngrid
+```
+
+A share from a Windows server takes its owner from how it is connected, so give it the mount options `uid=70,gid=70,dir_mode=0700,file_mode=0600`.
+
+On Windows or a Mac, use a folder on a disk of this computer, such as a second or external one. Write it with forward slashes, such as `D:/backups/churngrid`. Docker Desktop does not reach a network drive with a letter such as `Z:`.
+
+#### 2. Make the secrets
+
+```bash
+docker run --rm -it -v "$PWD/infra:/infra" node:24-alpine node /infra/first-run.mjs
+```
+
+It asks where people will open ChurnGrid and where the backups go. Then it makes every key and password and writes them to `infra/.env`. It never replaces a file that is there.
+
+**Copy that file into your password manager now.** Without it nobody can open the data or the backups, and nobody can make it again. Write down with it which release you installed, because a restore needs the same: `git describe --tags`, or `git rev-parse HEAD` in both repositories if you are between two. Never keep a copy with the backups: whoever has both can read everything.
+
+ChurnGrid refuses to start with a password or key that is missing, short or a known default.
+
+#### 3. Start it
+
+```bash
+cg up -d --build
+```
+
+The first time takes ten minutes or so. After that `cg ps` should show every program as running, and `api`, `postgres`, `storage` and `backup` as healthy. The backups count as healthy after the first full one, which takes a few minutes. `prepare` runs once and stops, so only `cg ps -a` shows it.
+
+#### 4. Make the first Owner
+
+```bash
+cg run --rm first-owner
+```
+
+It builds a small program first. Then it asks for the name of your organisation, your name and your email, and prints a link, which works once and for 24 hours. Open it, choose a password, sign in, and set up the second step with an authenticator app. The page speaks of a new password, and that is right for the first one too. No email is needed for any of this.
+
+The command works until the first person has come in. Everybody else is invited in ChurnGrid, under Team.
 
 ## Settings
 
@@ -183,6 +188,18 @@ Without this setting ChurnGrid believes nobody, and anything a visitor says abou
 To check it, sign in and look at the audit trail: the entry shows your own address. If it shows the proxy's, that is the address to name.
 
 With Docker Desktop, every visitor seems to come from Docker itself. Never name that address as a proxy: anybody could then claim to be anybody. On Linux, the same happens to visitors over IPv6 unless Docker's own network has IPv6.
+
+### On the same machine as your proxy
+
+If a web server on this machine has ports 80 and 443 already, let ChurnGrid listen elsewhere, where only this machine can reach it. Give `./churngrid install`, which stops because the ports are taken. Then make the secrets with [the command for that](#2-make-the-secrets), add these to `infra/.env`, and give `./churngrid install` again:
+
+```bash
+CHURNGRID_HTTP_PORT=127.0.0.1:8080
+CHURNGRID_HTTPS_PORT=127.0.0.1:8443
+CHURNGRID_FRONT=http://churngrid.example
+```
+
+Let your web server pass visitors on to `http://127.0.0.1:8080`. Then sign in, and look at the audit trail for the address that your entry shows. That is the one your web server seems to come from: name it in `CHURNGRID_TRUSTED_PROXIES`, and give `cg up -d`. On Linux nobody else can come from it, as long as both ports begin with `127.0.0.1:`.
 
 ## Backups
 
@@ -259,7 +276,7 @@ A release has a name such as `v1.4.0`, which is a tag in both repositories. On L
 
 If you find a fault later, `./churngrid back` goes back to the release before. That works once after each update, and not after a second one. If the machine was switched off during an update, give the same command.
 
-If `./churngrid back` fails twice, do it by hand. `infra/.update` holds the two commits from before: give `git checkout` with the one after `app=` here, and with the one after `engine=` in `../churngrid-engine`. Then give `cg up -d --build`, and delete `infra/.update` when everything works.
+If `./churngrid back` fails, give it again. If it says that `index.lock` exists, git was cut off: make sure that no other git runs in either folder, and delete the file that it names. If it fails twice, do it by hand. `infra/.update` holds the two commits from before: give `git checkout` with the one after `app=` here, and with the one after `engine=` in `../churngrid-engine`. Then give `cg up -d --build`, and delete `infra/.update` when everything works.
 
 Write the name of the release beside the copy of `.env` in your password manager: a restore needs the same one.
 
@@ -400,7 +417,7 @@ docker cp old-database:/tmp/churngrid.sql .
 docker rm -f old-database
 ```
 
-If `docker ps` shows `churngrid-postgres-1`, leave out the first and the last line and use that name in the others. Look into the file. Then make [new secrets](#2-make-the-secrets) and a [new empty folder](#1-make-the-folder-for-the-backups) for the backups, give `cg down --volumes`, which deletes the old database and files for good, and go on with step 3.
+If `docker ps` shows `churngrid-postgres-1`, leave out the first and the last line and use that name in the others. Look into the file. Then make [new secrets](#2-make-the-secrets) and a [new empty folder](#1-make-the-folder-for-the-backups) for the backups, give `cg down --volumes`, which deletes the old database and files for good, and go on with [starting it](#3-start-it).
 
 Tell the Owners that everybody needs a new account and that every source has to be added again.
 

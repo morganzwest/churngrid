@@ -39,6 +39,7 @@ while read -r first last pattern; do
   esac
 done <"$FAKE/fails"
 case $line in
+info) ;;
 'info --format {{.ServerVersion}}') echo 29.1.0 ;;
 'info --format {{.MemTotal}}') cat "$FAKE/memory" ;;
 'info --format {{.DockerRootDir}}') echo /var/lib/docker ;;
@@ -46,7 +47,10 @@ case $line in
 'compose version --short') cat "$FAKE/compose" ;;
 'volume inspect'*) [ -e "$FAKE/volume" ] ;;
 'ps -q --status running'*) [ ! -e "$FAKE/runs" ] || echo made-up-id ;;
+'up -d'*' postgres storage') : >"$FAKE/volume" ;;
 'up -d'*' front') : >"$FAKE/runs" ;;
+# Whether somebody has come in, and the questions if not
+'run --rm -T'*' first-owner') [ -e "$FAKE/owner" ] && exit 3; exit 1 ;;
 'config --services') printf '%s\\n' postgres storage prepare backup front console api worker engine reader guard ;;
 *'config --images') printf '%s\\n' postgres:18 churngrid-api churngrid-worker churngrid-backup ;;
 *'printenv CHURNGRID_RELEASE') cat "$FAKE/release" 2>/dev/null ;;
@@ -55,7 +59,7 @@ case $line in
 *'/infra/first-run.mjs'*)
   shift $(($# - 4)); exec node infra/first-run.mjs "$@" ;;
 *'/infra/email.mjs') exec node infra/email.mjs ;;
-*'sh -c'*'mkdir -p'*) [ ! -e "$FAKE/full" ] || { rm "$FAKE/full"; exit 3; } ;;
+*'sh -c'*'mkdir'*) [ ! -e "$FAKE/full" ] || { rm "$FAKE/full"; exit 3; } ;;
 esac
 `;
 const STANDINS = {
@@ -94,7 +98,7 @@ for (const name of ['churngrid-app', 'churngrid-engine']) {
     for (const file of ['churngrid', '.gitignore']) cpSync(join(ROOT, file), join(at, file));
     cpSync(join(ROOT, 'infra'), join(at, 'infra'), {
       recursive: true,
-      filter: (from) => !/[\\/](\.env|\.update.*|churngrid\.log)$/.test(from),
+      filter: (from) => !/[\\/](\.env|\.update.*|churngrid\.log.*)$/.test(from),
     });
   }
   const versions =
@@ -103,7 +107,7 @@ for (const name of ['churngrid-app', 'churngrid-engine']) {
     writeFileSync(join(at, 'RELEASE'), version);
     git(at, 'add', '-A');
     git(at, 'commit', '-qm', version);
-    git(at, 'tag', '-am', `What is new in ${version}`, version);
+    git(at, 'tag', '-am', `What is new in ${version}\u001b[2J`, version);
   }
   git(at, 'tag', 'acc-before');
 }
@@ -189,7 +193,7 @@ describe.concurrent('./churngrid', () => {
 describe.concurrent('a check of the machine', () => {
   it('finds nothing to say where all is well', async () => {
     const { status, said } = await machine().run('check');
-    expect(said).not.toMatch(/look|MISSING/);
+    expect(said).not.toMatch(/look|TO FIX/);
     expect(said).toContain('ChurnGrid v1.4.0');
     expect(status).toBe(0);
   });
@@ -202,19 +206,40 @@ describe.concurrent('a check of the machine', () => {
     rmSync(engine, { recursive: true, force: true });
     const { status, said } = await run('install', ANSWERS);
     expect(status).toBe(1);
-    const lines = said.split('\n').filter((line) => line.includes('MISSING'));
+    const lines = said.split('\n').filter((line) => line.startsWith('  TO FIX'));
     expect(lines).toHaveLength(6);
-    expect(lines.join()).toMatch(/engine.*2\.24.*16 GB.*4 GB.*50 GB.*5 GB.*Port 80.*Port 443/);
+    expect(lines.join()).toMatch(/engine.*2\.24.*4 GB.*16.*5 GB.*50.*Port 80.*Port 443/);
     expect(said).toContain('Nothing was changed');
     expect(asked()).toEqual([]);
   });
   it.each([
     ['permission denied while trying to connect', 'usermod -aG docker'],
     ['Cannot connect to the Docker daemon', 'systemctl enable --now docker'],
-  ])('knows what "%s" means', async (why, what) => {
-    const { run, standIn } = machine();
-    standIn('docker', `echo '${why}' >&2; exit 1`);
-    expect(await run('check')).toMatchObject({ status: 1, said: expect.stringContaining(what) });
+  ])('knows what "%s" means, and looks at the rest all the same', async (why, what) => {
+    const { run, put, standIn } = machine();
+    // Older ones end well with --format, and leave the answer empty
+    standIn('docker', `case "$*" in *--format*) echo ;; *) echo '${why}' >&2; exit 1 ;; esac`);
+    put('taken', 'LISTEN');
+    const { status, said } = await run('check');
+    expect(status).toBe(1);
+    expect(said).toContain(what);
+    expect(said).toContain('Port 443 is taken');
+    expect(said).not.toContain('GB');
+  });
+  it('does not take an engine of another release', async () => {
+    const { run, engine } = machine();
+    git(engine, 'checkout', '-q', 'v1.10.0');
+    const { status, said } = await run('install', ANSWERS);
+    expect(status).toBe(1);
+    expect(said).toContain('git -C ../churngrid-engine checkout v1.4.0');
+  });
+  it('looks at the ports in the settings, also when they name an address', async () => {
+    const { run, app, standIn } = machine();
+    writeFileSync(join(app, 'infra', '.env'), 'CHURNGRID_HTTP_PORT=127.0.0.1:8080\n');
+    standIn('ss', 'case "$*" in *:8080) echo LISTEN ;; esac');
+    const { said } = await run('check');
+    expect(said).toContain('Port 8080 is taken');
+    expect(said).toContain('Port 443 is free');
   });
   it('lets a machine that is only small go on', async () => {
     const { run, put } = machine();
@@ -222,35 +247,33 @@ describe.concurrent('a check of the machine', () => {
     put('free', gb(30));
     const { status, said } = await run('check');
     expect(status).toBe(0);
-    expect(said.match(/look {5}/g)).toHaveLength(2);
+    expect(said.match(/ look {5}/g)).toHaveLength(2);
   });
 });
 
 describe.concurrent('an installation', () => {
   it('asks two questions, and then does everything in order', async () => {
-    const { run, asked, secrets, standIn, took } = machine();
+    const { run, asked, secrets, put } = machine();
     const { status, said } = await run('install', ANSWERS);
     expect(said).toContain('ChurnGrid v1.4.0 runs at https://churngrid.example');
     expect(status).toBe(0);
     expect(secrets()).toContain(`CHURNGRID_BACKUP_FOLDER='${FOLDER}'`);
     expect(asked().filter((line) => !/^run --rm --(mount|user)/.test(line))).toEqual([
       '--profile by-hand build v1.4.0',
-      'up -d --wait --no-build postgres storage v1.4.0',
+      'up -d --wait --wait-timeout 300 --no-build postgres storage v1.4.0',
       'run --rm -T --no-deps prepare v1.4.0',
-      'up -d --wait --no-build --no-deps console api engine reader guard v1.4.0',
+      'up -d --wait --wait-timeout 300 --no-build --no-deps console api engine reader guard v1.4.0',
       'up -d --no-build --no-deps --remove-orphans worker backup v1.4.0',
-      'up -d --no-build --no-deps --force-recreate front v1.4.0',
-      'exec -T api node main.mjs check v1.4.0',
+      // Nobody can reach it before it has an Owner
       'run --rm -T --no-deps first-owner v1.4.0',
       'run --rm --no-deps first-owner v1.4.0',
+      'up -d --no-build --no-deps --force-recreate front v1.4.0',
+      'exec -T api node main.mjs check v1.4.0',
+      'exec -T api node main.mjs check v1.4.0',
     ]);
-    // Somebody has an account now
-    standIn(
-      'docker',
-      `case "$*" in *first-owner) echo "$*" >>"$FAKE/owners"; exit 3 ;; *) exec "${bin.replaceAll('\\', '/')}/docker" "$@" ;; esac`,
-    );
-    expect(await run('install')).toMatchObject({ status: 0, said: expect.not.stringContaining('Now the first Owner') });
-    expect(took('owners').split('\n').filter(Boolean)).toHaveLength(1);
+    put('owner', '');
+    expect(await run('install')).toMatchObject({ status: 0, said: expect.not.stringContaining('the first Owner') });
+    expect(asked().filter((line) => line.startsWith('run --rm --no-deps first-owner'))).toHaveLength(1);
   });
   it('says no secret aloud, and writes none into its log', async () => {
     const { run, secrets, log, took } = machine();
@@ -266,8 +289,8 @@ describe.concurrent('an installation', () => {
   it('asks again until an answer can be used', async () => {
     const { run, put } = machine();
     put('full', '');
-    const wrong = `churngrid.example\n${ADDRESS}:8443\n${ADDRESS}/app\n${ADDRESS}/\nbackups\n/usr/o'brien\n/not/there\n${FOLDER}\n`;
-    const { status, said } = await run('install', `${wrong}${FOLDER}\nno\nsaved\n`);
+    const wrong = `churngrid.example\n${ADDRESS}:8443\n${ADDRESS}/app\n${ADDRESS}/\nbackups\n/backups\n/usr/o'brien\n/usr/a\\b\n/not/there\n${FOLDER}\n`;
+    const { status, said } = await run('install', `${wrong}${FOLDER}\nno\nSaved\n`);
     expect(status).toBe(0);
     expect(said.match(/Enter an address/g)).toHaveLength(3);
     for (const words of ['full path', 'without an apostrophe', '/not is not there', 'something in that folder already'])
@@ -281,6 +304,16 @@ describe.concurrent('an installation', () => {
     expect(said.match(/disk of this machine/g)).toHaveLength(2);
     expect(status).toBe(0);
   });
+  it('wants a folder inside a disk or share, and not the disk itself', async () => {
+    const { run, standIn } = machine();
+    standIn(
+      'df',
+      `echo Filesystem; case $2 in /usr/bin) d=c ;; /usr*) d=b ;; *) d=a ;; esac; echo "/dev/$d 0 0 ${gb(200)} 0% /"`,
+    );
+    const { status, said } = await run('install', `${ADDRESS}\n/usr/bin\n${FOLDER}\nsaved\n`);
+    expect(said).toContain('such as /usr/bin/churngrid');
+    expect(status).toBe(0);
+  });
   it('makes no new keys beside a database that is there', async () => {
     const { run, put, app } = machine();
     put('volume', '');
@@ -289,12 +322,23 @@ describe.concurrent('an installation', () => {
     expect(said).toContain('A lost key');
     expect(existsSync(join(app, 'infra', '.env'))).toBe(false);
   });
+  it('does not start with settings that have no keys', async () => {
+    const { run, app, asked } = machine();
+    writeFileSync(join(app, 'infra', '.env'), 'CHURNGRID_HTTP_PORT=8080\n');
+    const { status, said } = await run('install', ANSWERS);
+    expect(status).toBe(1);
+    expect(said).toContain('has no keys in it');
+    expect(asked()).toEqual([]);
+  });
   it.each([
     ['*build', 'the internet or the disk'],
     ['run*prepare', 'That did not start'],
     ['up*api*', 'That did not start'],
+    ['*first-owner', 'There is no Owner yet'],
+    ['up*front', 'The front door did not start'],
     ['*main.mjs check', 'Not every part works'],
-    ['*first-owner', 'nobody can sign in yet'],
+    ['*nc -z*', 'nobody can open ChurnGrid'],
+    ['*console:3000*', 'Pages: They do not answer'],
   ])('says what to do when "%s" fails, and goes on from there the next time', async (step, words) => {
     const { run, put, secrets } = machine();
     put('fails', `1 30 ${step}\n`);
@@ -304,21 +348,22 @@ describe.concurrent('an installation', () => {
     expect(first.said).toContain('./churngrid install again');
     const made = secrets();
     put('fails', '');
-    expect((await run('install')).status).toBe(0);
+    // As long as nothing depends on the keys, it asks once more whether they are safe
+    expect((await run('install', 'saved\n')).status).toBe(0);
     expect(secrets()).toBe(made);
   });
   it('is done also when the name does not lead here yet', async () => {
     const { run, put } = machine();
-    put('fails', '1 99 *wget*\n');
+    put('fails', '1 99 *api/health*\n');
     const { status, said } = await run('install', ANSWERS);
     expect(status).toBe(0);
-    expect(said).toContain('does not answer from this machine yet');
+    expect(said).toContain('cannot be opened from this machine yet');
   });
   it('is not the way to another release', async () => {
-    const { run, put, app } = machine();
+    const { run, put, app, engine } = machine();
     await run('install', ANSWERS);
     put('release', 'v1.4.0');
-    git(app, 'checkout', '-q', 'v1.10.0');
+    for (const at of [app, engine]) git(at, 'checkout', '-q', 'v1.10.0');
     const { status, said } = await run('install');
     expect(status).toBe(1);
     expect(said).toContain('git checkout v1.4.0');
@@ -331,15 +376,26 @@ describe('once it is installed', () => {
     const { run, put, place } = machine();
     await run('install', ANSWERS);
     put('release', 'v1.4.0');
+    put('owner', '');
     put('asked', '');
     like = place;
+  });
+
+  it.concurrent('checks what it can while Docker does not answer', async () => {
+    const { run, put } = machine(like);
+    put('fails', '1 99 info\n');
+    const { status, said } = await run('check');
+    expect(status).toBe(1);
+    expect(said).toContain('cannot be seen until Docker answers');
+    // ChurnGrid itself may have them
+    expect(said).not.toContain('Port 80');
   });
 
   describe.concurrent('email', () => {
     it('writes the settings, and tries them', async () => {
       const { run, asked, secrets, took } = machine(like);
       const { status, said } = await run('email', "mail.example\n\nharbour\np@ss:/#%'$x\nchurngrid@example.com\n");
-      expect(said).toContain('Email works');
+      expect(said).toContain('Forgotten password');
       expect(status).toBe(0);
       expect(secrets()).toContain("\nCHURNGRID_MAIL='smtps://harbour:p%40ss%3A%2F%23%25%27%24x@mail.example:465'\n");
       expect(secrets()).toContain("\nCHURNGRID_MAIL_FROM='ChurnGrid <churngrid@example.com>'\n");
@@ -349,17 +405,24 @@ describe('once it is installed', () => {
       expect(secrets().match(/^CHURNGRID_MAIL=.*$/gm)).toEqual(["CHURNGRID_MAIL='smtp://smtp.example:587'"]);
       expect(asked().at(-1)).toMatch(/^exec -T api node main.mjs mail/);
     });
-    it.each([
-      ['a sender that is none', 'mail.example\n\n\nchurngrid\n'],
-      ['a port without encryption', 'mail.example\n25\n\nchurngrid@example.com\n'],
-      ['an address as the server', 'smtps://mail.example\n\n\nchurngrid@example.com\n'],
-    ])('changes nothing for %s', async (_, answers) => {
+    it('asks again until an answer can be used', async () => {
       const { run, secrets } = machine(like);
+      const { status, said } = await run(
+        'email',
+        'smtps://mail.example\nmail.example\n25\n587\n\nchurngrid\nchurngrid@example.com\n',
+      );
+      for (const words of ['Enter only the name', 'only 465 and 587', 'Enter one email address'])
+        expect(said).toContain(words);
+      expect(status).toBe(0);
+      expect(secrets()).toContain("CHURNGRID_MAIL='smtp://mail.example:587'");
+    });
+    it('waits until the first Owner has come in, because then anybody could sign up', async () => {
+      const { run, place, secrets } = machine(like);
+      rmSync(join(place, 'fake', 'owner'));
       const before = secrets();
-      expect(await run('email', answers)).toMatchObject({
-        status: 1,
-        said: expect.stringContaining('Nothing was changed'),
-      });
+      const { status, said } = await run('email', 'mail.example\n\n\nchurngrid@example.com\n');
+      expect(status).toBe(1);
+      expect(said).toContain('Nobody has signed in here yet');
       expect(secrets()).toBe(before);
     });
     it('says so when the server refuses', async () => {
@@ -381,7 +444,8 @@ describe('once it is installed', () => {
       expect(said).toContain('From v1.4.0 to v1.10.0');
       expect(said).toContain('What is new in v1.10.0');
       // Not v2.0.0, which the engine does not have
-      expect(said).toContain('v1.11.0 comes after it');
+      expect(said).toContain('After it: v1.11.0. ');
+      expect(said).not.toContain('\u001b');
       expect(said).toContain('ChurnGrid v1.10.0 runs');
       expect(status).toBe(0);
       expect(releases()).toEqual(['v1.10.0', 'v1.10.0']);
@@ -410,12 +474,25 @@ describe('once it is installed', () => {
       put('asked', '');
       expect(await run('update')).toMatchObject({
         status: 0,
-        said: expect.stringContaining('v1.11.0 is the newest release'),
+        said: expect.stringContaining('ChurnGrid is at v1.11.0. There is no newer release'),
       });
       expect(asked()).toEqual([]);
+      git(engine, 'remote', 'remove', 'origin');
+      expect((await run('update')).said).toContain('does not know where it came from');
+    });
+    it('lets nobody else begin meanwhile', async () => {
+      const { run, standIn, took } = machine(like);
+      const docker = `exec "${bin.replaceAll('\\', '/')}/docker" "$@"`;
+      standIn(
+        'docker',
+        `case "$*" in *by-hand\\ build) for task in install update back email; do ./churngrid $task; done >"$FAKE/others" 2>&1 ;; esac\n${docker}`,
+      );
+      expect((await run('update', 'yes\n')).status).toBe(0);
+      expect(took('others').match(/under way in another terminal/g)).toHaveLength(4);
     });
     it.each<[string, (m: ReturnType<typeof machine>) => void, string]>([
       ['a part that does not work', (m) => m.put('fails', '1 9 *main.mjs check\n'), 'Not every part works'],
+      ['pages that do not answer', (m) => m.put('fails', '1 9 *console:3000*\n'), 'Pages: They do not answer'],
       ['backups that are not well', (m) => m.put('fails', '1 9 *main.mjs health\n'), 'backups are not well'],
       ['a disk that is nearly full', (m) => m.put('free', gb(3)), 'Only 3 GB'],
       ['files that were changed', (m) => writeFileSync(join(m.app, 'infra', 'Caddyfile'), 'x'), 'changed files'],
@@ -460,8 +537,10 @@ describe('once it is installed', () => {
       ['a program that does not start', '1 1 up*api*'],
       // The first check comes before the update
       ['a part that does not work afterwards', '2 31 *main.mjs check'],
+      ['pages that do not answer afterwards', '2 31 *console:3000*'],
+      ['a front door that does not open afterwards', '1 1 up*front'],
     ])('starts the release from before again after %s', async (_, fails) => {
-      const { run, put, asked, releases, unfinished, log } = machine(like);
+      const { run, put, asked, took, releases, unfinished, log } = machine(like);
       put('fails', `${fails}\n`);
       const { status, said } = await run('update', 'yes\n');
       expect(status).toBe(1);
@@ -472,6 +551,8 @@ describe('once it is installed', () => {
       expect(starts(back).map((line) => line.split(' ')[0])).toEqual(['up', 'up', 'up', 'up']);
       expect(unfinished()).toBe(false);
       expect(log()).toContain('What the programs of v1.10.0 wrote');
+      // The database writes down what is in it
+      expect(took('asked')).toMatch(/^logs (?!.*postgres).* api /m);
     });
     it('goes back when somebody stops it half way', async () => {
       const { run, standIn, releases, unfinished } = machine(like);
@@ -508,6 +589,22 @@ describe('once it is installed', () => {
       });
       expect(releases()).toEqual(OLD);
       expect((await run('back', 'yes\n')).status).toBe(1);
+    });
+    it('can be told again to go back when that failed', async () => {
+      const { run, put, app, log, releases, unfinished } = machine(like);
+      await run('update', 'yes\n');
+      put('fails', '1 1 up*api*\n');
+      const { status, said } = await run('back', 'yes\n');
+      expect(status).toBe(1);
+      expect(said).toContain('Give ./churngrid back again');
+      expect((await run('email')).said).toContain('cut off half way');
+      const before = log();
+      expect(before).toContain('made-up failure');
+      expect((await run('back', 'yes\n')).status).toBe(0);
+      // For whoever helps, also after another try
+      expect(readFileSync(join(app, 'infra', 'churngrid.log.1'), 'utf8')).toBe(before);
+      expect(releases()).toEqual(OLD);
+      expect(unfinished()).toBe(false);
     });
     it('builds the release from before again if somebody cleared it away', async () => {
       const { run, put, asked } = machine(like);

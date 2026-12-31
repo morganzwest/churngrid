@@ -1,6 +1,5 @@
 import { BackupsTold, Fault, type InstallationPage, PARTS, type Part, type PartName } from '@churngrid/contract';
 import { type Db, schema, sql, type Tenant } from '@churngrid/db';
-import { nothing, type Route, route } from './route.ts';
 
 const MINUTE = 60_000;
 /** The worker says that it is alive every quarter of a minute. */
@@ -26,13 +25,20 @@ export interface Found {
   programs: Heard[] | undefined;
   answers: Record<'storage' | 'engine' | 'reader' | 'guard', boolean>;
 }
-const minutes = (from: Date, now: number) => {
-  const n = Math.max(1, Math.round((now - from.getTime()) / MINUTE));
+const stretch = (ms: number) => {
+  const n = Math.max(1, Math.round(ms / MINUTE));
   if (n >= 48 * 60) return `${Math.round(n / 60 / 24)} days`;
   if (n >= 120) return `${Math.round(n / 60)} hours`;
   return `${n} minute${n === 1 ? '' : 's'}`;
 };
-const stretch = (ms: number) => minutes(new Date(0), ms);
+
+const WHY = {
+  full: 'The folder of the backups is full. Make some room there.',
+  away: 'The folder of the backups cannot be reached. Its disk or share may not be connected.',
+  refused: 'The backups may not write to their folder. It has to belong to user 70.',
+  other: 'The folder of the backups may be full or not connected.',
+};
+const gigabytes = (bytes: number) => `${Math.floor(bytes / 1e9)} GB`;
 
 /** What to say about each part. Only decisions, so that each can be tested by itself. */
 export function judge(found: Found, now = Date.now()): InstallationPage {
@@ -40,35 +46,47 @@ export function judge(found: Found, now = Date.now()): InstallationPage {
   const heard = (name: string) => programs?.find((p) => p.name === name);
   const told = BackupsTold.safeParse(heard('backup')?.told).data ?? null;
   const works = { state: 'works', problem: null } as const;
-  const fails = (problem: string) => ({ state: 'fails', problem }) as const;
-  const look = (problem: string) => ({ state: 'look', problem }) as const;
+  const says = (state: 'starts' | 'look' | 'fails') => (problem: string) => ({ state, problem }) as const;
+  const [starts, look, fails] = [says('starts'), says('look'), says('fails')];
+  const since = (at: Date) => stretch(now - at.getTime());
   const older = (p: Heard) =>
-    p.release === release ? undefined : fails(`It still runs ${p.release || 'another release'}. Start it again.`);
+    p.release === release
+      ? undefined
+      : fails(`It still runs ${p.release || 'another release'}. ./churngrid install starts the right one.`);
 
   const worker = () => {
     const it = heard('worker');
     if (!it) return fails('It has not started yet.');
-    if (now - it.at.getTime() > QUIET) return fails(`It has not said anything for ${minutes(it.at, now)}.`);
+    if (now - it.at.getTime() > QUIET) return fails(`It has not said anything for ${since(it.at)}.`);
     return older(it) ?? works;
   };
+  const first = 'The first backup is being made. It takes a few minutes, and longer with a large database.';
   const backup = () => {
     const it = heard('backup');
-    if (!it || !told) return look('They have not begun yet.');
-    if (!told.last)
-      return told.problem || now - it.since.getTime() > FIRST
-        ? fails(`There is no backup yet. ${told.problem ?? 'The first one takes too long.'}`)
-        : look('The first one is being made. That takes a few minutes, and longer with a large database.');
+    // It speaks after its first round, so the worker says for how long there has been nothing
+    const from = (it ?? heard('worker'))?.since.getTime() ?? now;
+    const waits = now - from > FIRST;
+    if (!it || !told) return waits ? fails('They have not begun.') : starts(first);
+    const quiet =
+      now - it.at.getTime() > LATE && `The program that makes them has not said anything for ${since(it.at)}.`;
+    const why = quiet || WHY[told.problem ?? 'other'];
+    if (!told.last) {
+      if (quiet || told.problem) return fails(`There is no backup yet. ${why}`);
+      return waits ? fails('There is no backup yet. The first one takes too long.') : starts(first);
+    }
     const age = now - Date.parse(told.last);
-    if (age > LATE)
-      return fails(
-        `The last one is from ${stretch(age)} ago. ${told.problem ?? 'The folder of the backups may be full or not connected.'}`,
-      );
+    if (age < -MINUTE)
+      return fails('The last one is from a time that is still to come. The clock of the machine is wrong.');
+    if (age > LATE) return fails(`The last one is from ${stretch(age)} ago. ${why}`);
     if (told.drill && !told.drill.ok)
       return fails(`The last test showed that they cannot be used. ${told.drill.faults.join(' ')}`.trim());
-    const short = told.free && Math.min(told.free.backups, told.free.machine);
+    const short = (free: number | null, where: string) =>
+      free !== null && free < LITTLE ? look(`Only ${gigabytes(free)} are free ${where}. Make some room.`) : undefined;
     return (
       older(it) ??
-      (short !== null && short < LITTLE ? look('There is little room left. See below where, and make some.') : works)
+      short(told.free.backups, 'in the folder of the backups') ??
+      short(told.free.machine, 'on the machine') ??
+      works
     );
   };
   const answer = (name: keyof Found['answers']) => (answers[name] ? works : fails('It does not answer.'));
@@ -82,11 +100,13 @@ export function judge(found: Found, now = Date.now()): InstallationPage {
     guard: answer('guard'),
     backup: programs ? backup() : unknown,
   };
+  const running = heard('worker');
   return {
+    at: new Date(now).toISOString(),
     parts: (Object.keys(PARTS) as PartName[]).map((name) => ({ name, ...states[name] })),
     mail: found.mail,
     release: release || null,
-    since: heard('worker')?.release === release ? (heard('worker')?.since.toISOString() ?? null) : null,
+    since: running?.release === release ? running.since.toISOString() : null,
     backups: told,
   };
 }
@@ -129,14 +149,12 @@ export class Installation {
   /** For `./churngrid`: a line for each part, and whether all of them work. */
   async check(): Promise<{ lines: string[]; well: boolean }> {
     const { parts } = await this.look();
-    const mark = { works: 'ok     ', look: 'look   ', fails: 'FAILED ' };
-    return {
-      lines: parts.map((p) => `  ${mark[p.state]} ${PARTS[p.name].name}${p.problem ? `: ${p.problem}` : ''}`),
-      well: parts.every((p) => p.state !== 'fails'),
-    };
+    const mark = { works: 'ok      ', starts: 'starts  ', look: 'look    ', fails: 'FAILED  ' };
+    const lines = parts.map(({ name, state, problem }) => {
+      const more = state === 'fails' ? ` ./churngrid logs ${name} says more.` : '';
+      // A program that somebody has taken over must not send codes to a terminal
+      return `  ${mark[state]} ${PARTS[name].name}${problem ? `: ${problem}${more}` : ''}`.replace(/\p{Cc}/gu, ' ');
+    });
+    return { lines, well: parts.every((p) => p.state !== 'fails') };
   }
 }
-
-export const installation: Record<string, Route<unknown>> = {
-  'GET /installation': route('installation', nothing, ({ installation }, { tenant }) => installation.page(tenant)),
-};

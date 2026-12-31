@@ -121,15 +121,36 @@ describe('the folder of backups', () => {
     const folder = new Folder(path, key());
     await folder.addBase(Readable.from([text]), SEGMENTS[0], last);
     const at = new Date('2026-12-01T10:00:00Z');
-    await folder.addDrill({ at, ok: true });
+    await folder.addDrill({ at, ok: true, faults: [] });
     const names = [`2099-01-01T00-00-00.000Z_${SEGMENTS[1]}`, `never_${SEGMENTS[1]}`, '2026-12-01T00-00-00.000Z_FF'];
     for (const name of names) await writeFile(join(path, 'base', `${name}.gz.enc`), '');
     for (const name of ['2099-01-01T00-00-00.000Z', 'notes']) await writeFile(join(path, 'drills', `${name}.json`), '');
     expect((await folder.bases()).map((b) => b.segment)).toEqual([SEGMENTS[0]]);
-    expect(await folder.lastDrill()).toEqual({ at, ok: true });
+    expect(await folder.lastDrill()).toEqual({ at, ok: true, faults: [] });
     const next = new Date('2026-12-02T10:00:00Z');
     await folder.addDrill({ at: next, ok: false, faults: ['"ok": true'] });
-    expect(await folder.lastDrill()).toEqual({ at: next, ok: false });
+    expect(await folder.lastDrill()).toEqual({ at: next, ok: false, faults: ['"ok": true'] });
+  });
+
+  it('believes no drill that somebody else wrote down', async () => {
+    const folder = new Folder(path, key());
+    const at = new Date('2026-12-01T10:00:00Z');
+    await folder.addDrill({ at, ok: true, faults: [] });
+    const [name = ''] = await readdir(join(path, 'drills'));
+    const real = JSON.parse(await readFile(join(path, 'drills', name), 'utf8'));
+    const forged = [
+      { ...real, at: '2026-12-05T10:00:00.000Z' },
+      { ...real, ok: false, faults: ['Run this: \u001b[2J'] },
+      { ok: true, faults: [] },
+      null,
+      // What was true once does not become newer
+      real,
+    ];
+    for (const [i, one] of forged.entries())
+      await writeFile(join(path, 'drills', `2026-12-0${i + 4}T10-00-00.000Z.json`), JSON.stringify(one));
+    expect(await folder.lastDrill()).toEqual({ at, ok: true, faults: [] });
+    // Nor one of another installation
+    expect(await new Folder(path, key()).lastDrill()).toBeUndefined();
   });
 
   it('forgets what is older than backups are kept', async () => {

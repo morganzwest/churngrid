@@ -4,6 +4,21 @@ import type { Folder } from './folder.ts';
 import { ask } from './tools.ts';
 
 const free = (path: string) => statfs(path).then(({ bavail, bsize }) => bavail * bsize);
+const KINDS: Record<string, BackupsTold['problem']> = {
+  ENOSPC: 'full',
+  EDQUOT: 'full',
+  EACCES: 'refused',
+  EPERM: 'refused',
+  EROFS: 'refused',
+  ENOENT: 'away',
+  EIO: 'away',
+  ESTALE: 'away',
+  ENOTCONN: 'away',
+  EHOSTDOWN: 'away',
+};
+/** Only what kind of fault it was. The log has the words, which can hold paths with the ID of an organisation. */
+export const kindOf = (error: unknown): BackupsTold['problem'] =>
+  KINDS[(error as NodeJS.ErrnoException).code ?? ''] ?? 'other';
 
 /** What there is to say about the backups after a round, whether or not it worked. */
 export async function telling(o: {
@@ -11,7 +26,7 @@ export async function telling(o: {
   scratch: string;
   /** Holds the last moment that something led to, also after a restart. */
   health: string;
-  problem: string | null;
+  problem: BackupsTold['problem'];
 }): Promise<BackupsTold> {
   // The folder may be what is wrong
   const unless = <T>(work: Promise<T>) => work.catch(() => null);
@@ -27,10 +42,14 @@ export async function telling(o: {
     last,
     from: last && Number.isFinite(first) ? new Date(first).toISOString() : null,
     drill: drill
-      ? { at: drill.at.toISOString(), ok: drill.ok, faults: drill.faults.slice(0, 3).map((f) => f.slice(0, 300)) }
+      ? {
+          at: drill.at.toISOString(),
+          ok: drill.ok,
+          faults: drill.faults.slice(0, 3).map((f) => f.replace(/\p{Cc}+/gu, ' ').slice(0, 300)),
+        }
       : null,
-    free: backups !== null && machine !== null ? { backups, machine } : null,
-    problem: o.problem?.slice(0, 400) ?? null,
+    free: { backups, machine },
+    problem: o.problem,
   });
 }
 const quoted = (text: string) => `'${text.replaceAll("'", "''")}'`;

@@ -47,6 +47,7 @@ export const TABLES: Record<string, Place> = {
   api_keys: {
     plain: `id ${OURS} person name start hash can addresses days created_at expires_at replaced_at revoked_at used_at refused`,
   },
+  programs: { plain: 'name release since at told' },
   schedules: { plain: 'name due_at lease lease_until last_ok_at' },
   // An entry has no name of a client in it, and only the ID in `ref` or `detail` (FR-112)
   ledger_entries: {

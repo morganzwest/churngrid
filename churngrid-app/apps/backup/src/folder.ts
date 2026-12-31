@@ -24,7 +24,7 @@ class Unopened extends Error {}
  *   base/     the whole database, once a day
  *   wal/      the database's log, which leads from a copy to any point after it
  *   points/   the moments to go back to, a file for each day
- *   drills/   what each restore drill showed
+ *   drills/   what each restore drill showed, with a proof that it was one
  *   database  whose backups these are
  *
  * Somebody else may be able to write here, on a share for instance. So whatever is read of the database is either proved
@@ -194,28 +194,30 @@ export class Folder {
     return ours.filter((point) => isPast(point.at));
   }
 
-  async addDrill(result: { at: Date } & Record<string, unknown>): Promise<void> {
+  async addDrill(result: { at: Date; ok: boolean; faults: string[] } & Record<string, unknown>): Promise<void> {
     await mkdir(join(this.path, 'drills'), { recursive: true });
+    const proof = this.#proof(`drill ${JSON.stringify(result)}`);
     await writeFile(
       join(this.path, 'drills', `${stamp(result.at)}.json`),
-      `${JSON.stringify(result, undefined, 2)}\n`,
+      `${JSON.stringify({ ...result, proof }, undefined, 2)}\n`,
       { flush: true },
     );
   }
+  /** What anybody else wrote there counts for nothing, and neither does one that was only half written. */
   async lastDrill(): Promise<{ at: Date; ok: boolean; faults: string[] } | undefined> {
-    const all = await readdir(join(this.path, 'drills')).catch(none);
-    const name = all
-      .filter((name) => isPast(stamped(name.replace(/\.json$/, ''))))
-      .sort()
-      .at(-1);
-    if (!name) return undefined;
-    const at = stamped(name.replace(/\.json$/, ''));
-    try {
-      const { ok, faults } = JSON.parse(await readFile(join(this.path, 'drills', name), 'utf8'));
-      return { at, ok: ok === true, faults: Array.isArray(faults) ? faults.map(String) : [] };
-    } catch {
-      return { at, ok: false, faults: ['What it showed could not be read.'] };
+    const names = await readdir(join(this.path, 'drills')).catch(none);
+    for (const name of names.sort().reverse()) {
+      const text = await readFile(join(this.path, 'drills', name), 'utf8');
+      try {
+        const { proof, ...result } = JSON.parse(text);
+        const at = new Date(result.at);
+        if (proof === this.#proof(`drill ${JSON.stringify(result)}`) && isPast(at))
+          return { at, ok: result.ok, faults: result.faults };
+      } catch {
+        // No JSON
+      }
     }
+    return undefined;
   }
 
   /** What was only half written when the program stopped. */

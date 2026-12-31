@@ -80,6 +80,7 @@ describe('the first run', () => {
     ['--address', 'https://user@churngrid.example'],
     ['--backups', 'backups'],
     ['--backups', "/mnt/o'brien"],
+    ['--backups', 'D:\\Backups\\'],
   ])('stops at %s %s', (name, value) => {
     const other = name === '--address' ? ANSWERS.slice(2) : ANSWERS.slice(0, 2);
     expect(run([...other, name, value]).status).toBe(1);

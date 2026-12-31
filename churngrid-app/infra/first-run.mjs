@@ -25,8 +25,9 @@ const checks = {
   backups: (text) => {
     if (!/^(\/|[A-Za-z]:[\\/]).+/.test(text))
       return 'Enter the full path of a folder, such as /mnt/backups/churngrid or D:\\Backups\\churngrid';
-    // It stands between quotes in the file
+    // It stands between quotes in the file, and Compose reads \' as a quote inside it
     if (/['\r\n]/.test(text)) return "Use a folder without an apostrophe (') in its name.";
+    if (text.endsWith('\\')) return 'Leave out the \\ at the end.';
   },
 };
 const questions = {

@@ -30,7 +30,7 @@ export function mailFault(error: unknown): string {
       ? 'The mail server cannot check the sign-in at this moment. Try again in a few minutes.'
       : 'The mail server refused the name or the password.';
   if (problem === 'address-refused')
-    return 'The mail server is on your own network. Name its address in CHURNGRID_ALLOW_PRIVATE first.';
+    return "The mail server is on your own network. Add a line with its address to infra/.env, such as CHURNGRID_ALLOW_PRIVATE='10.1.2.3'.";
   if (problem === 'name-not-found') return 'There is no server with this name.';
   if (problem === 'port-refused') return 'ChurnGrid uses only the ports 465 and 587 for email.';
   if (problem === 'guard-unreachable') return 'The outbound guard does not answer. Give this again in a minute.';

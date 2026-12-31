@@ -18,7 +18,7 @@ import { Folder } from './folder.ts';
 import { Keeper } from './keep.ts';
 import { choose, from } from './plan.ts';
 import { here, restore } from './restore.ts';
-import { tell } from './tell.ts';
+import { kindOf, tell } from './tell.ts';
 
 const EVERY = 120_000;
 /** NFR-8: at most five minutes are lost. */
@@ -82,7 +82,7 @@ async function keep() {
   let drilling = false;
   for (;;) {
     const started = Date.now();
-    let problem: string | null = null;
+    let problem: ReturnType<typeof kindOf> = null;
     try {
       const { at, leads } = await keeper.round();
       // Not healthy before something leads there: a mark alone is no backup
@@ -100,8 +100,8 @@ async function keep() {
           });
       }
     } catch (error) {
-      problem = (error as Error).message;
-      say({ event: 'backup-failed', error: problem });
+      problem = kindOf(error);
+      say({ event: 'backup-failed', error: (error as Error).message });
     }
     // For the page Installation. Whatever happens to that must not stop a backup
     await tell({ folder, scratch: SCRATCH, health: HEALTH, problem }).catch((error) =>
@@ -156,7 +156,10 @@ const tasks: Record<string, () => Promise<unknown>> = {
     await putBack(until);
   },
   health: async () => {
-    const last = new Date(await readFile(HEALTH, 'utf8'));
+    const text = await readFile(HEALTH, 'utf8').catch(() => {
+      throw new Error('There is no backup yet. Wait a few minutes.');
+    });
+    const last = new Date(text);
     const age = Date.now() - last.getTime();
     const base = Math.max(0, ...(await folder.bases()).map((b) => b.at.getTime()));
     // Also when it is no time at all

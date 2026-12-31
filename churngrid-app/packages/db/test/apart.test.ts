@@ -47,8 +47,8 @@ const OF_PEOPLE = [
   'trusted_devices',
   'users',
 ];
-/** When the installation itself does what it does by the clock. Nothing of any tenant is in it. */
-const OF_THE_INSTALLATION = ['schedules'];
+/** What the installation itself does by the clock, and how its programs are doing. Nothing of any tenant is in them. */
+const OF_THE_INSTALLATION = ['programs', 'schedules'];
 
 const valueFor = (type: string, n: number) => {
   if (type.startsWith('timestamp') || type === 'date') return new Date().toISOString();

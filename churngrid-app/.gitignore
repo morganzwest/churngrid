@@ -12,7 +12,7 @@ coverage/
 .env.*
 !.env.example
 infra/.update*
-infra/churngrid.log
+infra/churngrid.log*
 .data/
 sample-data/
 

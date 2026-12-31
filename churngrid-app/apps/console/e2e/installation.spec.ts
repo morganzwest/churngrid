@@ -5,6 +5,7 @@ import { expect, looksRight, type Page, phone, test } from './test.ts';
 const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const DAY = 24 * 60;
 const well: InstallationPage = {
+  at: at(0),
   parts: (Object.keys(PARTS) as Part['name'][]).map((name) => ({ name, state: 'works', problem: null })),
   mail: true,
   release: 'v1.4.0',
@@ -43,9 +44,17 @@ test('an Owner sees that everything works, and how old the last backup is', asyn
   await expect(page.getByText('Every part works.')).toBeVisible();
   await expect(page.getByText('v1.4.0')).toBeVisible();
   await expect(page.getByText('12 days ago')).toBeVisible();
+  await expect(page.getByText('Set up', { exact: true })).toBeVisible();
   await looksRight(page);
   if (phone(page)) await page.getByRole('button', { name: 'Open the menu' }).click();
   await expect(page.getByRole('link', { name: 'Installation' })).toBeVisible();
+});
+
+test('a first backup that is still being made worries nobody', async ({ page }) => {
+  const parts = well.parts.map((p) => (p.name === 'backup' ? { ...p, state: 'starts' as const } : p));
+  await open(page, () => ({ ...well, parts, backups: null }));
+  await expect(page.getByText('Every part works or is starting.')).toBeVisible();
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
 });
 
 test('a part that does not work comes with what to do, until it works again', async ({ page }) => {
@@ -56,7 +65,7 @@ test('a part that does not work comes with what to do, until it works again', as
   await expect(page.locator('main').getByRole('alert')).toContainText('Worker: does not work.');
   await expect(page.getByText(problem)).toBeVisible();
   await expect(page.getByText('./churngrid restart worker')).toBeVisible();
-  await expect(page.getByText('There is no mail server.')).toBeVisible();
+  await expect(page.getByText('Not set up')).toBeVisible();
   await looksRight(page);
   now = well;
   await page.getByRole('button', { name: 'Look again' }).click();

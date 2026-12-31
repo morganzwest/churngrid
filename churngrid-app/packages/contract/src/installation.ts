@@ -8,12 +8,12 @@ export const BackupsTold = z.strictObject({
   from: when,
   /** The last time that the database was built from them on the side. */
   drill: z
-    .strictObject({ at: z.iso.datetime(), ok: z.boolean(), faults: z.array(z.string().max(500)).max(3) })
+    .strictObject({ at: z.iso.datetime(), ok: z.boolean(), faults: z.array(z.string().max(300)).max(3) })
     .nullable(),
   /** Bytes that are free in the folder of the backups, and on the disk with everything else. */
-  free: z.strictObject({ backups: z.number(), machine: z.number() }).nullable(),
-  /** Why the last round did not work. */
-  problem: z.string().max(500).nullable(),
+  free: z.strictObject({ backups: z.number().nullable(), machine: z.number().nullable() }),
+  /** Why the last round did not work. Never in the words of a program: those can hold the ID of an organisation. */
+  problem: z.enum(['full', 'away', 'refused', 'other']).nullable(),
 });
 export type BackupsTold = z.infer<typeof BackupsTold>;
 
@@ -30,12 +30,14 @@ export const PARTS = {
 export type PartName = keyof typeof PARTS;
 export interface Part {
   name: PartName;
-  /** `look` is for something that works but wants a person, or that is not ready yet. */
-  state: 'works' | 'look' | 'fails';
+  /** `starts` is for what is not ready yet and needs nobody, and `look` for what works but wants a person. */
+  state: 'works' | 'starts' | 'look' | 'fails';
   /** What is wrong, in words for whoever looks after the machine. */
   problem: string | null;
 }
 export interface InstallationPage {
+  /** When it was looked at. */
+  at: string;
   parts: Part[];
   /** Whether there is a mail server in the settings. */
   mail: boolean;
