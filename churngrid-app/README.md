@@ -54,6 +54,8 @@ You need the history of at least 100 clients, counting those who have left: 30 w
 | **Databases**: PostgreSQL, MySQL, MariaDB and SQL Server     | Real servers on our own computer. None at a hosting provider                            |
 | **Files in a bucket** that works like Amazon S3              | One real server on our own computer. Not Amazon itself                                  |
 | **HubSpot**: companies, contacts, deals, tickets, workflows  | A stand-in of our own, never a real account ([what is left to try](docs/HUBSPOT.md))    |
+| **Google Sheets**: one sheet that you choose at Google       | A stand-in of our own, never a real account ([what is left](docs/GOOGLE-SHEETS.md))     |
+| **A link** that gives a CSV, such as a published sheet       | A stand-in of our own, never a link on the internet                                     |
 | **Invoices** from Xero, QuickBooks Online, Sage Accounting   | Stand-ins of our own, never a real account ([what is left to try](docs/ACCOUNTING.md))  |
 | **Companies House**: company age and overdue accounts        | A stand-in of our own, never the real service ([what is left](docs/COMPANIES-HOUSE.md)) |
 | **Jev** by TypeSafe: answers questions about notes and calls | A stand-in of our own, never the real service ([what is left](docs/JEV.md))             |

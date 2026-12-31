@@ -386,7 +386,7 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
             ? 'Paused until the change is settled.'
             : kind === 'hubspot'
               ? 'Paused until it can be read again. Press “Sync now” once HubSpot is connected.'
-              : `Paused until it can be read again. ${again(source.kind)}, or press “Sync now” once it works.`;
+              : `Paused until it can be read again. Choose “${again(source.kind)}” under “More”, or press “Sync now” once it works.`;
   return (
     <Card title="Schedule">
       <div className="fields even">

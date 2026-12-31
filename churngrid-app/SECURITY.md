@@ -68,6 +68,7 @@ The first line happens in every installation, and the second in each that gets i
 | A certificate authority                       | The name of your installation, to get the certificate for `https://`                                                     |
 | Your mail server                              | Emails to people in your team. The weekly digest names clients                                                           |
 | Your databases, buckets and accounting system | Questions for the data. Nothing about your clients is written there                                                      |
+| Google, and the servers of the links you add  | Which sheet or file to fetch, with the approval or the link that opens it                                                |
 | Your webhooks and HubSpot                     | IDs, chances, the main reason, and names of questions and sources                                                        |
 | Companies House                               | Company numbers                                                                                                          |
 | Jev, by TypeSafe                              | The text of the notes that you choose, with names, email addresses and telephone numbers masked as far as they are found |

@@ -84,7 +84,7 @@ It works best when your data is copied at least once a week.
 This needs an Analyst, an Admin or an Owner. A new question opens a setup guide with seven steps. You can leave it and come back.
 
 1. **Purpose.** Say what you want to know, and how many days ahead.
-2. **Connect.** Press **Add a source**. Begin with the table that has one row for each client, **with those who have left still in it**. ChurnGrid learns from them. Then add what says something about them: contracts, invoices, tickets.
+2. **Connect.** Press **Add a source**. Begin with the table that has one row for each client, **with those who have left still in it**. ChurnGrid learns from them. Then add what says something about them: contracts, invoices, tickets. If you keep them in a shared sheet, [connect the sheet](#connect-a-shared-sheet).
 3. **Map.** Press **Suggest a data map**. Check three things: which column is the ID, which one says that a client left and when, and how each other table finds its client. Names typed by hand wait under **Review matches** until a person has looked at them.
 4. **Prepare.** The recipe is worked out for you. Press **See the facts** and compare one client with your files.
 5. **Check.** It stops you if there is too little history, or if [a column gives the answer away](HOW-IT-WORKS.md#what-a-leak-is). Press **Leave it out** for such a column.
@@ -95,10 +95,19 @@ Then decide. Compare what it found with what you would find by chance and by a s
 
 A version that is no better than guessing cannot go live. Most often this means that what makes your clients leave is not in the data yet.
 
+## Connect a shared sheet
+
+There are two ways. Both are copied by themselves, as often as you choose, and neither changes the sheet.
+
+- **Google Sheets** is the better one, because the sheet stays as private as it is now. Under **Add a source**, choose **Google Sheets** and press **Connect with Google Sheets**. Sign in at Google and choose one sheet. ChurnGrid sees that one and nothing else in your Drive. Google's page says that ChurnGrid may also change the files you choose, because Google has no narrower permission. It never does. This was [never tried with a real Google account](GOOGLE-SHEETS.md), and whoever runs ChurnGrid for you has to set it up first.
+- **CSV from a link** takes any address that starts with `https://` and gives a CSV without a sign-in. Paste it and press **Read the file**. **Whoever has such a link can read the file**, so do not use one for a sheet with personal data if you can connect the sheet instead.
+
+Put the headings in one row, and keep the names of the tabs and columns. If one is renamed or goes missing, ChurnGrid stops copying and says what to do.
+
 ## Keep it right
 
 - **Data health** says what is late, missing or not matched, and starts with the fix that would help the most.
-- **Sources** has a schedule for each database or service: every hour, day or week, or by hand. A file has to be replaced by a person.
+- **Sources** has a schedule for each database, service or link: every hour, day or week, or by hand. A file has to be replaced by a person.
 - **Monitoring** says whether your data has moved away from what the live version learned from, and whether past chances came true. It can suggest a new version, and train it if you allow that. It never puts one live.
 - **History** leads from any score back to the version, the recipe and the copies of the data behind it.
 
