@@ -530,7 +530,7 @@ export function openApi(address: string, calls: Readonly<Record<string, PublicCa
 }
 
 /**
- * Code that makes one call, for the Guide. A test runs all of these as they are. The key is in `CHURNGRID_KEY`. A
+ * Code that makes one call, for the Guide. A test runs all of these as they are. The key is in `CHURNGRID_API_KEY`. A
  * refusal ends each of them as a failure and shows its reason, or a nightly job would seem to have worked.
  */
 export const samplesOf = (address: string, name: PublicCallName, goal?: string) => {
@@ -545,7 +545,7 @@ export const samplesOf = (address: string, name: PublicCallName, goal?: string) 
   return {
     // With something to send, curl takes POST by itself
     curl: `curl ${method === 'PUT' ? '-X PUT ' : ''}--fail-with-body --max-time 10 "${url}" \\
-  -H "Authorization: Bearer $CHURNGRID_KEY"${
+  -H "Authorization: Bearer $CHURNGRID_API_KEY"${
     send
       ? ` \\
   -H "Content-Type: ${many ? LINES : 'application/json'}" \\
@@ -559,7 +559,7 @@ from urllib.request import Request, urlopen
 
 request = Request(
     "${url}",
-    headers={"Authorization": "Bearer " + os.environ["CHURNGRID_KEY"]},${
+    headers={"Authorization": "Bearer " + os.environ["CHURNGRID_API_KEY"]},${
       send
         ? `
     method="${method}",
@@ -574,7 +574,7 @@ except HTTPError as refused:
     sys.exit(refused.read().decode())
 `,
     js: `const answer = await fetch("${url}", {
-  headers: { Authorization: \`Bearer \${process.env.CHURNGRID_KEY}\` },${
+  headers: { Authorization: \`Bearer \${process.env.CHURNGRID_API_KEY}\` },${
     send
       ? `
   method: "${method}",

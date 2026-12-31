@@ -105,7 +105,7 @@ const SQUARES: Square[] = Array.from({ length: 180 }, (_, i) => ({
 }));
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
 const REQUEST = `curl https://api.churngrid.example/v1/goals/leaving/scores \\
-  -H "Authorization: Bearer $CHURNGRID_KEY" \\
+  -H "Authorization: Bearer $CHURNGRID_API_KEY" \\
   -d '{"record_id": "C-1001"}'  # one client`;
 
 function Row(props: { name: string; children: ReactNode }) {

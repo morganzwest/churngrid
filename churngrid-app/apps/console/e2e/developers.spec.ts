@@ -15,8 +15,8 @@ const copied = async (page: Page) => {
   await expect(dialog).toBeVisible();
   const [key = '', sample = ''] = await dialog.locator('pre').allTextContents();
   expect(key).toMatch(/^cg_[\w-]{43}$/);
-  const [, url = ''] = /"(\S+)" \\\n {2}-H "Authorization: Bearer \$CHURNGRID_KEY"$/.exec(sample) ?? [];
-  expect(sample).toContain(`export CHURNGRID_KEY="${key}"`);
+  const [, url = ''] = /"(\S+)" \\\n {2}-H "Authorization: Bearer \$CHURNGRID_API_KEY"$/.exec(sample) ?? [];
+  expect(sample).toContain(`export CHURNGRID_API_KEY="${key}"`);
   // By itself, as another system would, without the cookies of the page
   // biome-ignore lint/style/noRestrictedGlobals: a test, to our own server
   const ask = async () => fetch(url, { headers: { authorization: `Bearer ${key}` } });

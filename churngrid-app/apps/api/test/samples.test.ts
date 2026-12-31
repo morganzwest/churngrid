@@ -81,9 +81,9 @@ describe('the Guide', () => {
     const file = join(folder, fileName);
     writeFileSync(file, samplesOf(address, name)[language]);
     const [program, args] = how(file);
-    const start = (CHURNGRID_KEY: string) =>
+    const start = (CHURNGRID_API_KEY: string) =>
       run(program, args, {
-        env: { ...process.env, CHURNGRID_KEY, PYTHONIOENCODING: 'utf-8' },
+        env: { ...process.env, CHURNGRID_API_KEY, PYTHONIOENCODING: 'utf-8' },
         cwd: join(import.meta.dirname, '../../..'),
       });
     const { stdout } = await start(key);

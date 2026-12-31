@@ -53,7 +53,7 @@ const OWN = {
 };
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
-const KEY = 'CHURNGRID_KEY="cg_…"';
+const KEY = 'CHURNGRID_API_KEY="cg_…"';
 const SET = (
   <>
     First run <code>export {KEY}</code>, or in PowerShell <code>$env:{KEY}</code>.

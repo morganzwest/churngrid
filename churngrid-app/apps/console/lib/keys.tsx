@@ -242,7 +242,7 @@ export function ApiKeys() {
               can do and when it ends.
             </p>
             <Code language="bash" name="the command">
-              {`export CHURNGRID_KEY="${made.key}"\n${samplesOf(location.origin, 'GET /key').curl.trimEnd()}`}
+              {`export CHURNGRID_API_KEY="${made.key}"\n${samplesOf(location.origin, 'GET /key').curl.trimEnd()}`}
             </Code>
           </>
         )}
