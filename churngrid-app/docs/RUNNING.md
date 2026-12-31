@@ -28,7 +28,7 @@ function cg { docker compose -f infra/compose.yml @args }
 ### What you need
 
 - **A machine with Docker** and Docker Compose 2.24 or later. Linux is best for a real installation. Docker Desktop on Windows or a Mac is fine for trying it. On Linux, your user has to be in the group `docker`: `sudo usermod -aG docker $USER`, then sign in again. That gives it full power over the machine.
-- **16 GB of memory** for a few thousand clients. Training may use up to 10 GB for a moment, and reading a large file up to 6 GB, so 24 GB is better for more.
+- **About 16 GB of memory** for a few thousand clients. That is an estimate: nobody has measured it yet. `infra/compose.yml` gives each program a limit, and those add up to about 24 GB. A limit is not what a program uses. It is where it is stopped: training at 10 GB, and reading a file at 6 GB. With 24 GB they can all reach theirs at once. Docker Desktop on Windows takes only half of the computer's memory unless you give it more, so look at what it has: `docker info`.
 - **50 GB of free disk**, and more if you copy large tables. ChurnGrid keeps each copy of your data for 24 months, or as long as the page Privacy says. The monthly restore drill also needs room for the whole database once more.
 - **A name**, such as `churngrid.example`, that leads to the machine. Ports 80 and 443 have to be reachable from the internet, because that is how ChurnGrid gets and renews its certificate. If yours may not be, put it [behind your own proxy](#behind-your-own-proxy) with a certificate of your own. To try it on your own computer, use `https://localhost`. The browser then warns about the certificate, which is expected.
 - **A folder for backups on another disk or another computer**, such as a network share that this machine has connected.
@@ -153,6 +153,8 @@ The command works until the first person has come in. Everybody else is invited 
 ## Settings
 
 They are lines in `infra/.env`. After each change, give `cg up -d` **and replace the copy in your password manager**. All but the first two are optional.
+
+**Never set one of them in the terminal**, with `export` for example. Docker Compose takes that value before the one in the file. `./churngrid` stops then and names it. `cg` does not.
 
 | Setting                                            | What it is                                                                                                                                  |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -509,6 +511,7 @@ Signs are copies, training or scores that stay "Waiting". If the page says that 
 
 ## Not there yet
 
+- **A key service of a cloud provider, or Vault, for the master key.** The code for it is there, but an installation cannot use it: `CHURNGRID_KEYS` in `infra/.env` does nothing. The master key is `CHURNGRID_KEY` in that file, and whoever can read the file can read everything.
 - **A database or storage of a cloud provider** in place of the ones here.
 - **Traces and measures** for a monitoring system (OpenTelemetry). There are only the logs above.
 - **Images that are ready to download.** For now each machine builds its own.

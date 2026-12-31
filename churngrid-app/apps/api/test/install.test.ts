@@ -161,7 +161,7 @@ function machine(like?: string) {
     log: () => readFileSync(join(app, 'infra', 'churngrid.log'), 'utf8'),
     releases: () => [release(app), release(engine)],
     unfinished: () => existsSync(join(app, 'infra', '.update')),
-    run: (task: string, input = '') =>
+    run: (task: string, input = '', set: Record<string, string> = {}) =>
       new Promise<{ status: number | null; said: string }>((done) => {
         const path = [fake, bin, process.env.PATH].join(delimiter);
         const script = join(app, 'churngrid');
@@ -170,7 +170,7 @@ function machine(like?: string) {
           ? ['-c', `sh "$0" ${task}`, script]
           : [script, ...task.split(' ').filter(Boolean)];
         const child = spawn(SH, line, {
-          env: { ...process.env, FAKE: fake, PATH: path, MSYS_NO_PATHCONV: '1' },
+          env: { ...process.env, ...set, FAKE: fake, PATH: path, MSYS_NO_PATHCONV: '1' },
         });
         let said = '';
         for (const stream of [child.stdout, child.stderr])
@@ -394,6 +394,25 @@ describe('once it is installed', () => {
     expect(said).toContain('cannot be seen until Docker answers');
     // ChurnGrid itself may have them
     expect(said).not.toContain('Port 80');
+  });
+
+  it.concurrent('stops when the terminal has another value than the file, and does not say either', async () => {
+    const { run, took, secrets } = machine(like);
+    const other = {
+      CHURNGRID_KEY: 'made-up-other',
+      CHURNGRID_MAIL: '',
+      CHURNGRID_ADDRESS: ADDRESS,
+      CHURNGRID_TURN: 'x',
+    };
+    for (const task of ['install', 'update', 'restart api']) {
+      const { status, said } = await run(task, 'yes\n', other);
+      expect(status).toBe(1);
+      // The address is the same, and the last one is none of Compose's. An empty one is as good as none
+      expect(said).toContain('unset CHURNGRID_KEY\n');
+      expect(said).not.toContain('made-up-other');
+    }
+    expect(took('asked')).toBe('');
+    expect(secrets()).not.toContain('made-up-other');
   });
 
   describe.concurrent('email', () => {

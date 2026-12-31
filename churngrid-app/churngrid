@@ -51,7 +51,17 @@ setting() {
   value=$(sed -n "s/^$1=//p" infra/.env 2>/dev/null | tail -n 1 | sed "s/^'\(.*\)'\$/\1/")
   printf '%s' "${value:-$2}"
 }
-project() { printf '%s' "${CHURNGRID_NAME:-$(setting CHURNGRID_NAME churngrid)}"; }
+project() { setting CHURNGRID_NAME churngrid; }
+# Compose takes what is set in the terminal before the line in the file. With another key nothing could be opened any more
+same_as_file() {
+  others=
+  for name in $(grep -o '{CHURNGRID_[A-Z0-9_]*' infra/compose.yml | tr -d '{' | sort -u | grep -vx CHURNGRID_RELEASE); do
+    eval "[ -n \"\${$name+set}\" ] && given=\$$name" || continue
+    [ "$given" = "$(setting "$name" '')" ] || others="$others $name"
+  done
+  [ -z "$others" ] || stop "This terminal has a value of its own for$others, and Docker Compose would take it in place of infra/.env.
+Nothing was changed. Give: unset$others"
+}
 # The same Node as in the programs, for the two small helpers in infra/
 node_image() { sed -n 's/^FROM \(node:[^ ]*\) AS build$/\1/p' infra/images/node.Dockerfile; }
 docker_answers() { docker info >/dev/null 2>&1; }
@@ -151,9 +161,9 @@ check_docker() {
   # A machine that is sold with 16 GB shows a little less
   memory=$(docker info --format '{{.MemTotal}}' | awk '{ print int($1 / 1073741824 + 0.5) }')
   if [ "$memory" -lt 7 ]; then
-    fix "There are $memory GB of memory, and ChurnGrid needs 16."
+    fix "There are $memory GB of memory. ChurnGrid needs about 16, which is an estimate."
   elif [ "$memory" -lt 15 ]; then
-    look "$memory GB of memory. That is enough to try it. Training a few thousand clients needs 16 GB."
+    look "$memory GB of memory. That may be enough to try it. Plan for 16 GB with a few thousand clients. Both are estimates."
   else
     ok "$memory GB of memory"
   fi
@@ -695,8 +705,14 @@ main() {
     ;;
   esac
   case ${1:-} in
-  install | check | email | update | back) "$1" ;;
-  ps | logs | restart) cg "$@" ;;
+  install | check | email | update | back)
+    same_as_file
+    "$1"
+    ;;
+  ps | logs | restart)
+    same_as_file
+    cg "$@"
+    ;;
   '' | help | -h | --help) usage ;;
   *)
     usage >&2

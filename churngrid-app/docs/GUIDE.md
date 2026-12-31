@@ -109,6 +109,7 @@ Put the headings in one row, and keep the names of the tabs and columns. If one 
 - **Data health** says what is late, missing or not matched, and starts with the fix that would help the most.
 - **Sources** has a schedule for each database, service or link: every hour, day or week, or by hand. A file has to be replaced by a person.
 - **Monitoring** says whether your data has moved away from what the live version learned from, and whether past chances came true. It can suggest a new version, and train it if you allow that. It never puts one live.
+- **Installation** says whether every part of ChurnGrid works, how old the last backup is and which release runs. Only Owners see it, and only in the organisation that was made first.
 - **History** leads from any score back to the version, the recipe and the copies of the data behind it.
 
 ## Score from another system

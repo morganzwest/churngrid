@@ -89,7 +89,7 @@ pnpm try       # after a minute or two, open http://localhost:53000
 
 ## Run it
 
-[Running ChurnGrid](docs/RUNNING.md) installs it on a machine of your own, with backups and what to do when something goes wrong. You need Docker, 16 GB of memory and 50 GB of disk. There is no hosted service and there are no ready-made images.
+[Running ChurnGrid](docs/RUNNING.md) installs it on a machine of your own, with backups and what to do when something goes wrong. On Linux, `./churngrid install` does it with two questions, and `./churngrid update` moves to a new release. That has been tried with a stand-in for Docker only. You need Docker, about 16 GB of memory and 50 GB of disk. There is no hosted service and there are no ready-made images.
 
 ## Read on
 

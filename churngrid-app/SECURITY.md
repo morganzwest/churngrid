@@ -66,6 +66,7 @@ The first line happens in every installation, and the second in each that gets i
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Have I Been Pwned                             | The first five characters of the fingerprint of a new password, to see whether it was stolen. Never the password         |
 | A certificate authority                       | The name of your installation, to get the certificate for `https://`                                                     |
+| Where you got the two repositories from       | Whether there is a new release. Only when you give `./churngrid update`                                                  |
 | Your mail server                              | Emails to people in your team. The weekly digest names clients                                                           |
 | Your databases, buckets and accounting system | Questions for the data. Nothing about your clients is written there                                                      |
 | Google, and the servers of the links you add  | Which sheet or file to fetch, with the approval or the link that opens it                                                |
@@ -78,5 +79,5 @@ The first line happens in every installation, and the second in each that gets i
 
 - Keep the key of the installation and the backups away from the machine. [Running ChurnGrid](docs/RUNNING.md#2-make-the-secrets) says how.
 - Whoever runs an installation holds its database and its keys, and could read everything in it. Choose them with that in mind.
-- Install new versions. [How](docs/RUNNING.md#a-new-version).
+- Move to new releases. [How](docs/RUNNING.md#a-new-release).
 - Answer people who ask what you hold about them, or want it erased. ChurnGrid helps with [its own part](docs/GUIDE.md#erase-somebody), not with your other systems.
