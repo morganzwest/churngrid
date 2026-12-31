@@ -22,7 +22,7 @@ const ALSO_READS: Record<BooksKind, string> = {
   sage: 'The reference you gave each contact, if you use one',
 };
 
-/** What ChurnGrid does over there, and the way to approve it in an accounting system or at Google (FR-139, FR-175). */
+/** What ChurnGrid does over there, and the way to approve it in an accounting system or at Google (FR-139, FR-178). */
 export function ApprovalForm(props: {
   kind: ApprovedKind;
   database: ReturnType<typeof useDatabase>;

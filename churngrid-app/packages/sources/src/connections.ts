@@ -111,7 +111,7 @@ export class Connections {
     return this.#start(tenant, given);
   }
 
-  /** The same for a link to a file, which is sealed like a password. Only its server is ever named again (FR-176). */
+  /** The same for a link to a file, which is sealed like a password. Only its server is ever named again (FR-179). */
   async link(tenant: Workspace, form: { link: string }): Promise<{ id: string }> {
     const url = checkLink(form.link);
     const { hostname: host, port } = url;
@@ -149,7 +149,7 @@ export class Connections {
   }
 
   /**
-   * Fetches a sheet or a link again, and reads it with what somebody corrected in the preview (FR-177). If that does not
+   * Fetches a sheet or a link again, and reads it with what somebody corrected in the preview (FR-180). If that does not
    * work, the preview is as it was, and `problem` says why.
    */
   async again(tenant: Workspace, id: string, choices: FileChoices): Promise<void> {

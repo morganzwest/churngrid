@@ -56,7 +56,7 @@ const TRIES_AWAY = 4;
 const PATIENCE = 90;
 const USUAL = 60;
 
-/** The two things that are ever said to such a service. Neither of them can write there (FR-139, FR-175). */
+/** The two things that are ever said to such a service. Neither of them can write there (FR-139, FR-178). */
 export class Line {
   readonly #outside: Pick<Outside, 'send'>;
   readonly behalf: Behalf;

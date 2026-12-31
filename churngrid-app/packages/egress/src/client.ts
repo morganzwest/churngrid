@@ -43,7 +43,7 @@ export interface Answer {
   bytes: Buffer;
 }
 
-/** What a link to a file gave (FR-176). */
+/** What a link to a file gave (FR-179). */
 export interface Download {
   status: number;
   headers: Answer['headers'];
@@ -56,7 +56,7 @@ const DOWNLOAD = {
 };
 
 /**
- * Somebody's books and sheets are only ever read, whatever an approval would allow (FR-139, FR-175). The guard cannot
+ * Somebody's books and sheets are only ever read, whatever an approval would allow (FR-139, FR-178). The guard cannot
  * see inside a connection, so this is where a call that would write is stopped, whoever wrote it. Not every address of
  * Google's is here, because keys of an installation may be kept there.
  */

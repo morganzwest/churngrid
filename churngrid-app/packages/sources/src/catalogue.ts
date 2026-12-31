@@ -475,7 +475,7 @@ export class Sources {
       await tx.update(sources).set({ detail: next.detail }).where(eq(sources.id, form.id));
       // It may be another database, where the last copy says nothing about what has changed
       await tx.update(sourceTables).set({ synced: null }).where(eq(sourceTables.sourceId, form.id));
-      // What somebody corrected in the first preview goes on (FR-177). The rows above the headings may have gone, though,
+      // What somebody corrected in the first preview goes on (FR-180). The rows above the headings may have gone, though,
       // and then most columns are found without that. Above the right row there may be one with a few of the same names
       if (old && isFetched(old.kind)) {
         const shape = await shapeOf(tx, form.id);

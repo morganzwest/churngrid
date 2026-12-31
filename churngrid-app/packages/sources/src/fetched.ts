@@ -74,7 +74,7 @@ const saidNo = (status: number): ConnectProblem => {
 /** A page for people, such as one to sign in on. Some servers call a real file a page, so what is in it decides. */
 const PAGE = /^(\xef\xbb\xbf)?\s*<(!|html|head|body|\?xml)/i;
 
-/** The file that a link leads to (FR-176). Nothing says who asks, and nobody hears more than the server itself. */
+/** The file that a link leads to (FR-179). Nothing says who asks, and nobody hears more than the server itself. */
 async function* link(o: Parts, work: Work, row: Connection) {
   const { credential } = row;
   if (!o.outside || !credential) throw new Error('A link that leads nowhere');

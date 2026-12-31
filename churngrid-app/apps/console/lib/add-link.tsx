@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { useDatabase } from './add-database.tsx';
 import { goTo, useForm, valuesOf } from './ask.ts';
 
-/** A link that gives a file to whoever has it. That makes it a password, so it is never shown again (FR-176). */
+/** A link that gives a file to whoever has it. That makes it a password, so it is never shown again (FR-179). */
 export function LinkForm(props: {
   database: ReturnType<typeof useDatabase>;
   /** What came after it was read, if that did not work either. */

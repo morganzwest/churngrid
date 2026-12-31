@@ -15,7 +15,7 @@ const About = z.object({ user: z.object({ permissionId: z.string().regex(/^[\w-]
 const about = (read: Read, id: string) =>
   read(`${DRIVE}/files/${id}?fields=name,mimeType,trashed&supportsAllDrives=true`, File);
 
-/** One sheet, which somebody chooses at Google while they approve ChurnGrid (FR-175). */
+/** One sheet, which somebody chooses at Google while they approve ChurnGrid (FR-178). */
 export interface Sheets extends Service {
   /** All of it at one moment, as a workbook. Dates stay dates in it, whatever they look like in the sheet. */
   workbook(read: Read, id: string): Promise<Uint8Array>;

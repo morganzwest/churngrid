@@ -1,4 +1,4 @@
--- Google Sheets and links to a CSV as sources (FR-175 to FR-177)
+-- Google Sheets and links to a CSV as sources (FR-178 to FR-180)
 alter table churngrid.approval_trips
   drop constraint approval_trips_kind_check,
   add constraint approval_trips_kind_check check (kind in ('xero', 'quickbooks', 'sage', 'sheets'));

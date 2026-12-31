@@ -43,7 +43,7 @@ const kindOf = ({ kind }: Pick<Connection, 'kind'>): ApprovedKind => {
 };
 
 /**
- * The approvals that somebody gave in an accounting system or at Google (FR-139, FR-175). Nobody types a password. What
+ * The approvals that somebody gave in an accounting system or at Google (FR-139, FR-178). Nobody types a password. What
  * opens the books or the sheet is sealed, renewed as often as it takes, and forgotten with the source.
  */
 export class Approvals {
