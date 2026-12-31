@@ -177,7 +177,7 @@ const everScored = async (tx: Tx, goals: string[], id: string) =>
   ).length > 0;
 /**
  * Every way in which other systems have written this ID of this table, by the audit trail and by what still waits. One is
- * `fresh` if no source had it whenever it was sent. What was sent before `since` is not, because nobody can tell any more.
+ * `fresh` if it was new when it was sent, after `since`, or if no copy has replaced it yet.
  */
 export async function sentAs(
   tx: Tx,
@@ -186,12 +186,12 @@ export async function sentAs(
   const { ref, type, detail, at } = ledgerEntries;
   const lately = sql`${at} >= ${since.toISOString()}::timestamptz`;
   const before = await tx
-    .select({ id: ref, fresh: sql<boolean>`bool_and(coalesce(${detail} ->> 'fresh', '') = 'true' and ${lately})` })
+    .select({ id: ref, fresh: sql<boolean>`bool_or(coalesce(${detail} ->> 'fresh', '') = 'true' and ${lately})` })
     .from(ledgerEntries)
     .where(and(eq(type, 'record.sent'), sql`${detail} ->> 'table' = ${table}`, like(ref, id)))
     .groupBy(ref);
   const all = new Map(before.map((r) => [r.id ?? '', r.fresh]));
-  for (const one of await alikeWaiting(tx, table, id)) all.set(one.id, one.fresh);
+  for (const one of await alikeWaiting(tx, table, id)) all.set(one.id, one.fresh || all.get(one.id) === true);
   return [...all].map(([one, fresh]) => ({ id: one, fresh })).filter((one) => tidyId(one.id) === tidyId(id));
 }
 const alikeWaiting = (tx: Tx, table: string, id: string) =>

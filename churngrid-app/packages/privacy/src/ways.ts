@@ -10,9 +10,12 @@ export interface Ways {
 /** Where the same ID was found, written in any way. */
 export interface Seen {
   copies: string[];
-  /** Of each scoring run. They score what a copy has and what another system sent. */
-  runs: string[][];
-  /** Sent by another system as a record of this table. `fresh` when no source had it, as far as anybody can still tell. */
+  /** In scoring runs, which score what a copy has and what another system sent. */
+  runs: string[];
+  /**
+   * Sent by another system as a record of this table. `fresh` when it was new then, and every copy since is still here to
+   * show whether a source has had it.
+   */
   sent: { id: string; fresh: boolean }[];
   /** In whatever else is kept here, such as single scores. */
   kept: string[];
@@ -41,8 +44,7 @@ export function waysOf(
   const source = new Set([
     ...copies,
     ...others.filter((s) => !s.fresh).map((s) => s.id),
-    // Two in one run are two records, because nobody can send one that is known in another way
-    ...runs.flatMap((run) => (new Set(run).size > 1 ? run : run.filter((id) => !fresh.includes(id)))),
+    ...runs.filter((id) => !fresh.includes(id)),
   ]);
   const used = [...source, ...fresh];
   const decided = (): { ids: string[]; every: boolean } => {

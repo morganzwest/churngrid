@@ -280,8 +280,9 @@ async function waysIn(
 ): Promise<Ways> {
   const { main, id, record, goals, confirmed } = asked;
   const { sent, erased } = await o.db.withTenant(work.tenant, async (tx) => {
-    // For as long as the runs say whether a source had two like it
-    const since = monthsAgo(new Date(), (await rulesOf(tx)).runMonths);
+    // Every copy and every run since then is still here
+    const { copyMonths, runMonths } = await rulesOf(tx);
+    const since = monthsAgo(new Date(), Math.min(copyMonths, runMonths));
     return {
       sent: await sentAs(tx, { table: main, id: record, since }),
       erased: await erasedIn(tx, o.vault, work.tenant, { table: main, column: id }),
@@ -290,9 +291,10 @@ async function waysIn(
   const meant = [{ column: id, exact: [], tidy: [tidyId(record)] }];
   const { told } = await rowsIn(o, work, files, { key: null, meant, tell: [id] });
   const copies = told.get(id) ?? [];
-  // Most have one ID, and then the runs have nothing to say
+  // Most have one ID, and some are two records already. The runs have nothing to say about either
   const others = [...copies, ...sent.map((s) => s.id)].some((one) => one !== record);
-  const its = others || (copies.length === 0 && sent.length > 0) ? await inRuns(o, work.tenant, goals, record) : [];
+  const unsure = copies.length === 0 ? sent.length > 0 : copies.length === 1 && others;
+  const its = unsure ? await inRuns(o, work.tenant, goals, record) : [];
   const kept =
     copies.length === 0 || confirmed?.every
       ? await o.db.withTenant(work.tenant, (tx) => keptAs(tx, goals, record))
@@ -304,7 +306,7 @@ async function waysIn(
   );
 }
 /** Every way in which the last run of each day has an ID. A few runs at a time, because each has everybody in it. */
-async function inRuns(o: WithEngine, tenant: Workspace, goals: string[], id: string): Promise<string[][]> {
+async function inRuns(o: WithEngine, tenant: Workspace, goals: string[], id: string): Promise<string[]> {
   const all = await o.db.withTenant(tenant, (tx) =>
     tx
       .selectDistinctOn([runs.goalId, runs.day], { id: runs.id })
@@ -312,19 +314,18 @@ async function inRuns(o: WithEngine, tenant: Workspace, goals: string[], id: str
       .where(inArray(runs.goalId, goals))
       .orderBy(runs.goalId, runs.day, desc(runs.at)),
   );
-  const found = new Map<string, string[]>();
+  const found = new Set<string>();
   for (let from = 0; from < all.length; from += 10) {
     const some = all.slice(from, from + 10).map((r) => r.id);
     const rows = await o.db.withTenant(tenant, (tx) =>
       tx
-        .select({ run: scores.runId, id: scores.recordId })
+        .selectDistinct({ id: scores.recordId })
         .from(scores)
         .where(and(inArray(scores.goalId, goals), inArray(scores.runId, some), like(scores.recordId, id))),
     );
-    for (const row of rows)
-      if (tidyId(row.id) === tidyId(id)) found.set(row.run, [...(found.get(row.run) ?? []), row.id]);
+    for (const row of rows) found.add(row.id);
   }
-  return [...found.values()];
+  return [...found].filter((one) => tidyId(one) === tidyId(id));
 }
 /** Every way in which an ID is written in one table of these questions. Each different one is tidied once, not each row. */
 async function writtenIn(
@@ -427,7 +428,7 @@ async function approvedFor(tx: Tx, { main, id }: Known, reach: Reach, ids: strin
 /** What a person sees before anybody confirms: what will go, and what will stay unless they do something about it. */
 export interface Found {
   name: string | null;
-  /** The IDs that mean it. The erasure takes no other. */
+  /** The IDs that mean it. The erasure takes no other, unless it is `every` one. */
   ways: Ways;
   /** `by` are the columns that say so. */
   tables: { table: string; name: string; rows: number; all: number; by: string[] }[];

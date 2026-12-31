@@ -263,8 +263,8 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
           )}
           {found.ways.stray && (
             <li>
-              Rows under this ID in other tables. Another {noun} has the same ID, written in another way, and they are
-              about that one.
+              Rows under this ID in other tables. Another {noun} has the same ID, written in another way, so they count
+              as rows about that one.
             </li>
           )}
           <li>
