@@ -249,7 +249,7 @@ export function makeParts(s: Settings) {
     actions: new Actions({ db }),
     watching: new Watching({ db }),
     single: new SingleScores({ db, store, engine, tokens, vault }, copies),
-    privacy: new Privacy({ db, store }),
+    privacy: new Privacy({ db, store, vault }),
     reports: new Reports({ db, store, people: (tenant) => auth.everyone(tenant) }),
     anchors,
     engine,

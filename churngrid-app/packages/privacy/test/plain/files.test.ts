@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Manifest } from '../../../sources/src/index.ts';
-import { partsOf, withParts } from '../../src/files.ts';
+import { type Copy, partsOf, partsWithDays, withParts } from '../../src/files.ts';
 
 const part = (snapshot: string, rows: number) => ({ snapshot, fingerprint: 'f'.repeat(64), rows });
 const manifest = {
@@ -22,6 +22,21 @@ it('lists a part that several copies share once', () => {
     { item: { snapshot: 'three', part: 1 }, rows: 5 },
   ];
   expect(parts).toMatchObject(its);
+});
+it('says from when to when copies had a part', () => {
+  const second = { ...manifest, parts: [part('one', 3), part('three', 5)] };
+  const copy = (day: string, at: string) =>
+    ({ takenAt: new Date(`${day}T09:00:00Z`), tables: { t: { at } } }) as unknown as Copy;
+  const copies = [copy('2026-03-01', 'two'), copy('2026-04-01', 'three'), copy('2026-05-01', 'three')];
+  const parts = partsWithDays(copies, 't', [
+    { at: 'three', manifest: second },
+    { at: 'two', manifest },
+  ]);
+  expect(parts).toMatchObject([
+    { item: { snapshot: 'one', table: 't', part: 0 }, from: '2026-03-01', to: '2026-05-01' },
+    { item: { snapshot: 'two', part: 1 }, from: '2026-03-01', to: '2026-03-01' },
+    { item: { snapshot: 'three', part: 1 }, from: '2026-04-01', to: '2026-05-01' },
+  ]);
 });
 it('never says more about a table than it has rows, and how many were left out', () => {
   expect(withParts(manifest, [part('one', 3), part('two', 5)])).toMatchObject({

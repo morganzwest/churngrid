@@ -29,6 +29,19 @@ export async function reportsWith(o: Pick<WithEngine, 'db' | 'store'>, tenant: W
   return found;
 }
 
+/** Everybody whom a report about these questions names, with the day on which it was made. */
+export async function listedInReports(
+  o: Pick<WithEngine, 'db' | 'store'>,
+  tenant: Workspace,
+  goals: string[],
+): Promise<{ id: string; name: string | null; day: string }[]> {
+  const found = [];
+  for await (const { report, data } of kept(o, tenant))
+    if (goals.includes(report.goalId))
+      for (const { id, name } of listed(data)) found.push({ id, name, day: dayOf(report.madeAt) });
+  return found;
+}
+
 /** Who has exactly this name in a report about one question. Reports stay when the copies that they came from have gone. */
 export async function namedInReports(
   o: Pick<WithEngine, 'db' | 'store'>,

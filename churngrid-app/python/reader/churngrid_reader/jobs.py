@@ -5,6 +5,8 @@ from collections.abc import Callable
 from typing import Any
 
 from churngrid_contract.models import (
+    AlikeRequest,
+    AlikeResult,
     CompareRequest,
     CompareResult,
     CopyRequest,
@@ -28,7 +30,7 @@ from churngrid_service.files import fetch_sealed
 from .comparing import Comparing
 from .copying import Copy, source_name
 from .database import compare_table, connect, copy_table
-from .erasing import erase, trace
+from .erasing import alike, erase, trace
 from .matching import match
 from .parse import LARGEST
 from .profile import Profile
@@ -170,6 +172,8 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
             return MatchResult.model_validate(match(MatchRequest.model_validate(body), report)).model_dump()
         case "trace":
             return TraceResult.model_validate(trace(TraceRequest.model_validate(body), report)).model_dump()
+        case "alike":
+            return AlikeResult.model_validate(alike(AlikeRequest.model_validate(body), report)).model_dump()
         case "erase":
             return EraseResult.model_validate(erase(EraseRequest.model_validate(body), report)).model_dump()
         case _:

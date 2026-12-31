@@ -5,7 +5,15 @@ import { PASSWORD, postgresServer } from './containers.ts';
 import { makeDatabase } from './database.ts';
 
 export { type MadeUpCompany, startCompaniesHouse } from './companies-house.ts';
-export { PASSWORD, SQL_PASSWORD, strangersCertificate, THEIR_HOST, vaultServer } from './containers.ts';
+export {
+  PASSWORD,
+  postgresServer,
+  SQL_PASSWORD,
+  strangersCertificate,
+  THEIR_HOST,
+  vaultServer,
+} from './containers.ts';
+export { makeDatabase } from './database.ts';
 export { type StandInHubSpot, startHubSpot } from './hubspot.ts';
 export { type JevAsked, startJev } from './jev.ts';
 export { type OidcFaults, type SamlFaults, type SamlSaid, StandInOidc, StandInSaml } from './providers.ts';

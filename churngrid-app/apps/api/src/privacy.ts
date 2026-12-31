@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { inside, known, nothing, type Route, route, text } from './route.ts';
 
 const id = z.strictObject({ id: text });
+const ids = z.array(z.string().max(4000)).max(10_000);
 const done = { saved: true };
 const whole = z.number().int();
 
@@ -39,6 +40,24 @@ export const privacy: Record<string, Route<unknown>> = {
     const found = await privacy.request(inside(place), form.id);
     return (await known(auth, place, [found.person]))(found);
   }),
+  'POST /privacy/choose': route(
+    'privacy',
+    z.strictObject({ id: text, same: ids, other: ids }),
+    async ({ privacy }, place, form) => {
+      await privacy.choose(inside(place), form);
+      return done;
+    },
+  ),
+  // Whoever is let in is in every copy from then on
+  'POST /privacy/let-in': route(
+    'privacy',
+    z.strictObject({ table: text, id: text }),
+    async ({ privacy, auth }, place, form) => {
+      auth.recentlyProved(place.session);
+      await privacy.letIn(inside(place), form);
+      return done;
+    },
+  ),
   'POST /privacy/erase': route(
     'privacy',
     z.strictObject({ id: text, typed: text }),

@@ -9,7 +9,7 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from churngrid_contract.models import EraseResult, TraceResult
+from churngrid_contract.models import AlikeResult, EraseResult, TraceResult
 from churngrid_service.sealed import decrypt, encrypt
 from files import KEY, START
 from test_copying import Made, plan, text
@@ -183,14 +183,35 @@ def test_the_last_row_can_go_and_a_column_can_be_missing(storage) -> None:  # no
     assert files.erase(["a"], [meant("client_id", "HB-1042")])["files"][0]["rows"] == 0
 
 
-def blocked(column: str, value: str, tidied: str | None = None) -> dict[str, Any]:
-    def kept(given: str) -> str:
-        return hmac.new(KEY, given.encode(), hashlib.sha256).hexdigest()
-
-    return {
-        "key": LOCK,
-        "columns": [{"column": column, "exact": [kept(value)], "tidy": [kept(tidied)] if tidied else []}],
+def test_lists_every_way_to_write_an_id(storage) -> None:  # noqa: F811
+    old = pa.table({"client_id": ["HB-77", "HB-1042"], "company": ["Marlow", "Harbour IT Ltd"]})
+    files = Files(storage, old=old, new=CLIENTS, other=pa.table({"record_id": ["HB-77"]}))
+    asked = {
+        "do": "alike",
+        "files": [files.pass_to(name) for name in files.sizes],
+        "meant": meant("client_id", "HB-77", tidy=("hb77",)),
     }
+    said = run({**asked, "name": "company"}, lambda _: None)
+    assert AlikeResult.model_validate(said)
+    assert said["found"] == [
+        {"id": "HB-77", "name": "Marlow", "first": 0, "last": 1},
+        {"id": "hb 77", "name": "Marlow", "first": 1, "last": 1},
+    ]
+    # A file of scores has no names
+    assert run({**asked, "name": None}, lambda _: None)["found"][0]["name"] is None
+    # Something that is no ID is still found as it is written
+    dash = Files(storage, a=pa.table({"client_id": ["--", "-"]}))
+    asked = {"do": "alike", "files": [dash.pass_to("a")], "meant": meant("client_id", "-", tidy=("-",)), "name": None}
+    assert [one["id"] for one in run(asked, lambda _: None)["found"]] == ["-"]
+
+
+def blocked(column: str, value: str, tidied: str | None = None, **more: list[str]) -> dict[str, Any]:
+    def kept(*given: str) -> list[str]:
+        return [hmac.new(KEY, one.encode(), hashlib.sha256).hexdigest() for one in given]
+
+    lists = {"near": kept(*more.get("near", [])), "allowed": kept(*more.get("allowed", []))}
+    tidy = kept(tidied) if tidied else []
+    return {"key": LOCK, "columns": [{"column": column, "exact": kept(value), "tidy": tidy, **lists}]}
 
 
 def test_whoever_was_erased_does_not_come_back(storage) -> None:  # noqa: F811
@@ -201,9 +222,26 @@ def test_whoever_was_erased_does_not_come_back(storage) -> None:  # noqa: F811
     tidied = Made(storage, text(rows), columns, "client_id", "b", blocked=blocked("client_id", "C-7", "c7"))
     assert {r["ticket_id"] for r in tidied.rows()} == {"T-3", "T-4"}
     copied = tidied.answer["copied"]
-    assert (copied["rows"], copied["blocked"], copied["no_key"]) == (2, 2, 1)
+    assert (copied["rows"], copied["blocked"], copied["alike"], copied["no_key"]) == (2, 2, 0, 1)
     # The numbers that the source page shows are of the rows that are left
     assert next(c["distinct"] for c in copied["columns"] if c["name"] == "hours") == 2
     # With nobody blocked in any of its columns, it is the copy it always was
     other = Made(storage, text(rows), columns, "client_id", "c", blocked=blocked("not here", "C-7"))
     assert other.fingerprints == Made(storage, text(rows), columns, "client_id", "d").fingerprints
+
+
+def test_one_that_is_only_like_an_erased_one_is_counted_and_can_be_let_in(storage) -> None:  # noqa: F811
+    rows = [f"T-{i},{who},01/04/2025,{i},Y" for i, who in enumerate(["C-7", "c 7", "C-07", "c 7", "C-8"])]
+    columns = plan({"ticket_id": "id", "client_id": "category", "opened_on": "date", "hours": "number"})
+
+    def copied(at: str, **more: Any) -> tuple[set[str], int, int]:
+        made = Made(storage, text(rows), columns, "client_id", at, blocked=blocked("client_id", "C-7", **more))
+        answer = made.answer["copied"]
+        return {r["client_id"] for r in made.rows()}, answer["blocked"], answer["alike"]
+
+    assert copied("a", near=["c7"]) == ({"C-8"}, 4, 3)
+    assert copied("b", near=["c7"], allowed=["c 7"]) == ({"c 7", "C-8"}, 2, 1)
+    # Whoever was erased stays away, whatever anybody says later
+    assert copied("c", near=["c7"], allowed=["C-7", "c 7"]) == ({"c 7", "C-8"}, 2, 1)
+    # Rows of a joined table are the erased one's, unless they write the ID as the other one does
+    assert copied("d", tidied="c7", allowed=["c 7"]) == ({"c 7", "C-8"}, 2, 0)

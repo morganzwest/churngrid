@@ -5,11 +5,13 @@
  * - a scoring run of 100,000 records with their reasons in under 5 minutes (NFR-2)
  * - one score by ID through the public API, 95 in 100 within 300 ms and 99 in 100 within 800 ms (NFR-1)
  * - the pages of a workspace with 250 sources (NFR-6)
+ * - every way to write one ID, among all who were scored or sent for months (FR-175)
  *
  * `SPEED=on npx vitest run apps/api`
  */
 import type { AddressInfo } from 'node:net';
 import { newId } from '@churngrid/contract';
+import { schema } from '@churngrid/db';
 import { Health } from '@churngrid/health';
 import { Keys } from '@churngrid/keys';
 import { Records } from '@churngrid/maps';
@@ -19,6 +21,7 @@ import { Hono } from 'hono';
 import { expect, it } from 'vitest';
 import { csv } from '../../../packages/maps/test/start.ts';
 import { clients, HEAD } from '../../../packages/models/test/clients.ts';
+import { inRuns, writtenNow } from '../../../packages/privacy/src/alike.ts';
 import { CALLS, calls } from '../../../packages/scores/test/calls.ts';
 import { startScores } from '../../../packages/scores/test/start.ts';
 import { looked, send, settled } from '../../../packages/sources/test/start.ts';
@@ -159,6 +162,48 @@ it('opens the pages of a workspace with 250 sources in under half a second (NFR-
       if (took > 500) slow.push(what);
     }
     expect(slow).toEqual([]);
+  } finally {
+    await a.stop();
+  }
+});
+
+it('finds every way to write an ID among 3 million scores and 300,000 entries', { timeout: 600_000 }, async () => {
+  const a = await startScores();
+  try {
+    const { who, goal } = await a.live();
+    const { workspaceId } = who;
+    const [table] = await a.s.t.asAdmin(async (sql) => {
+      // As 100,000 clients leave them in a month. The keys to other tables are not what is measured
+      await sql`set session_replication_role = replica`;
+      await sql`
+        insert into churngrid.scores (org_id, workspace_id, goal_id, run_id, at, record_id, name, rank, chance, reasons)
+        select s.org_id, s.workspace_id, s.goal_id, s.run_id, s.at + d * interval '1 microsecond', 'X-' || lpad(n::text, 7, '0'),
+               'Client ' || n, n, 0.1, '[]'
+          from generate_series(1, 100000) n, generate_series(1, 30) d,
+               (select * from churngrid.scores where workspace_id = ${workspaceId} limit 1) s`;
+      await sql`
+        insert into churngrid.ledger_entries (org_id, chain, seq, at, type, actor, text, ref, detail, detail_hash, prev, hash)
+        select org_id, chain, seq + n, at, 'record.sent', actor, 'Sent', 'X-' || lpad(n::text, 7, '0'),
+               jsonb_build_object('table', t.id, 'column', 'Client ID'), detail_hash, prev, hash
+          from generate_series(1, 300000) n,
+               (select * from churngrid.ledger_entries where chain = ${workspaceId} order by seq desc limit 1) l,
+               (select id from churngrid.source_tables where workspace_id = ${workspaceId} and label = 'Clients') t`;
+      await sql`analyze churngrid.scores`;
+      await sql`analyze churngrid.ledger_entries`;
+      return sql<{ id: string }[]>`
+        select id from churngrid.source_tables where workspace_id = ${workspaceId} and label = 'Clients'`;
+    });
+    const asked = { main: table?.id ?? '', id: 'Client ID', record: 'x 777', goals: [goal], name: null };
+    const { took, ids } = await a.s.t.db.withTenant(who, async (tx) => {
+      const versions = await tx.select({ id: schema.modelVersions.id }).from(schema.modelVersions);
+      const at = performance.now();
+      const runs = await inRuns(tx, [goal], versions, asked.record);
+      const sent = await writtenNow(tx, a.s.parts.vault, who, asked);
+      return { took: performance.now() - at, ids: [...runs, ...sent].map((r) => r.id) };
+    });
+    say(`Every way to write an ID, among 3 million scores and 300,000 entries: ${took.toFixed(0)} ms`);
+    expect(ids.filter((id) => id === 'X-0000777')).toHaveLength(2);
+    expect(took).toBeLessThan(1000);
   } finally {
     await a.stop();
   }

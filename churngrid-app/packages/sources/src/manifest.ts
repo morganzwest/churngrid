@@ -14,8 +14,9 @@ export const Manifest = z.strictObject({
   no_key: count,
   skipped: count,
   shortened: count,
-  // Rows of records that were erased, which the source may still have
+  // Rows of records that were erased, which the source may still have, and how many of them are only like one by their ID
   blocked: count.default(0),
+  alike: count.default(0),
   misfits: z.array(z.strictObject({ column: z.string(), count: z.int().min(1) })),
   parts: z.array(z.strictObject({ snapshot: idOf('snapshot'), fingerprint: Fingerprint, rows: count })).min(1),
 });

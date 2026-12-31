@@ -29,11 +29,11 @@ const column = (name: string, blank = 0, last?: string): HealthTable['columns'][
   type: 'text',
 });
 const firms: HealthTable = {
-  ...{ id: 'firms', label: 'Clients', source: 's1', rows: 100, misfits: [] },
+  ...{ id: 'firms', label: 'Clients', source: 's1', rows: 100, misfits: [], alike: 0 },
   columns: [column('ID'), column('Seats'), column('Sector'), column('Joined')],
 };
 const calls: HealthTable = {
-  ...{ id: 'calls', label: 'Calls', source: 's2', rows: 400, misfits: [] },
+  ...{ id: 'calls', label: 'Calls', source: 's2', rows: 400, misfits: [], alike: 0 },
   columns: [column('Client'), column('Day', 0, '2026-06-10'), column('Hours')],
 };
 const join = { table: 'calls', column: 'Client', main: 'ID', by: 'id', date: 'Day', on: true } as Join;
@@ -175,6 +175,17 @@ describe('what is wrong with the data', () => {
       'a leaving date that cannot be read',
       { tables: [{ ...firms, misfits: [{ column: 'Left', count: 30 }] }, calls] },
       { kind: 'unread', title: '“Left” cannot be read on 30 rows of Clients', weight: 1, help: 'most', list: null },
+    ],
+    [
+      'rows that were left out because of their ID',
+      { tables: [{ ...firms, alike: 2 }, calls] },
+      {
+        kind: 'left out',
+        title: '2 rows of Clients were left out',
+        page: 'privacy',
+        button: 'Open Privacy',
+        list: null,
+      },
     ],
     [
       'a column that has gone',

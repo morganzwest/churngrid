@@ -1,26 +1,29 @@
-import { Button, Dialog, Field, Message, Progress, TextField, useToast } from '@churngrid/ui';
+import { Button, Choice, Dialog, Field, Message, Progress, TextField, useToast } from '@churngrid/ui';
 import { Download } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import { useRef } from 'react';
+import { Fragment, useRef } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, save, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import type { Stage } from '../../../../lib/models.tsx';
 import { many } from '../../../../lib/sources.ts';
+import { day } from '../../../../lib/time.ts';
 
 /** Asks for a code first where one is needed. Undefined when the person thinks better of it. */
 export type Guard = <T>(work: () => Promise<T>) => Promise<T | undefined>;
 export interface RequestPage {
   id: string;
   kind: 'export' | 'erasure';
-  state: 'looking' | 'ready' | 'waiting' | 'done' | 'failed';
+  state: 'looking' | 'choosing' | 'ready' | 'waiting' | 'done' | 'failed';
   working: boolean;
   /** Such as ERA-001, once somebody has confirmed it. */
   name: string | null;
   goal: string;
   noun: string;
   record: string | null;
+  /** Every way to write its ID that is still somewhere, and whether somebody said that it is the same one. */
+  alike: Like[];
   found: Found | null;
   counts: { rows: number; scores: number; versions: { goal: string; number: number }[] } | null;
   problem: string | null;
@@ -29,10 +32,28 @@ export interface RequestPage {
   ended: string | null;
   progress: { percent: number; doing: string | null } | null;
 }
+interface Like {
+  id: string;
+  name: string | null;
+  places: { where: keyof typeof WHERE; from: string; to: string }[];
+  same: boolean | null;
+}
+const WHERE = {
+  copies: 'In your data',
+  runs: 'In scoring runs',
+  waiting: 'Sent by another system, and in no copy yet',
+  sent: 'Sent by another system',
+  learned: 'Learned from by a version',
+  reports: 'In a monthly report',
+  single: 'Scored one at a time',
+  batches: 'Scored in a file or a batch',
+  actions: 'With an action',
+  hubspot: 'Asked about by HubSpot',
+};
 interface Found {
   name: string | null;
-  /** The IDs that mean it. `every` and `stray` as `packages/privacy` tells them. */
-  ways: { ids: string[]; every: boolean; stray: boolean };
+  /** False when rows of other tables count as somebody else's, because this ID was only used by hand. */
+  joined?: boolean;
   tables: { table: string; name: string; rows: number; all: number; by: string[] }[];
   scores: number;
   single: number;
@@ -48,6 +69,8 @@ export interface PrivacyPage {
   rules: { singleDays: number; runMonths: number; copyMonths: number; trailMonths: number };
   questions: { id: string; name: string; noun: string }[];
   erasures: RequestPage[];
+  /** Tables that keep out IDs that are nearly that of an erased record, and how many rows of the last copy that was. */
+  out: { table: string; name: string; rows: number }[];
   versions: { goal: string; question: string; number: number; stage: Stage; by: string }[];
 }
 
@@ -69,7 +92,7 @@ export function Request(props: {
   const at = `${useAt()}/privacy`;
   const { me } = useHere();
   const say = useToast();
-  const { page, problem } = useLive<RequestPage>(`${at}/request?id=${encodeURIComponent(id)}`);
+  const { page, problem, doing } = useLive<RequestPage>(`${at}/request?id=${encodeURIComponent(id)}`);
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
   const close = () => {
@@ -90,6 +113,16 @@ export function Request(props: {
       await guard(() => save(`${at}/download`, { id }, me.token, 'everything-held.json'));
     });
 
+  const choosing = page?.state === 'choosing';
+  const open = page?.alike.filter((l) => l.same === null) ?? [];
+  const choose = () =>
+    run(async () => {
+      const said = new FormData(form.current ?? undefined);
+      const those = (what: string) => open.filter((l) => said.get(l.id) === what).map((l) => l.id);
+      await ask(`${at}/choose`, { id, same: those('same'), other: those('other') }, me.token);
+      await doing('choose');
+    });
+
   const found = page?.state === 'ready' ? page.found : null;
   const failed = problem || (page?.state === 'failed' ? page.problem : '');
   // The ID, once it is found, also for somebody who typed a name
@@ -100,13 +133,24 @@ export function Request(props: {
     <Dialog
       open
       onClose={busy ? undefined : close}
-      title={erasing ? `Erase this ${noun}?` : `Everything held about this ${noun}`}
+      title={
+        choosing
+          ? `Which of these is the same ${noun}?`
+          : erasing
+            ? `Erase this ${noun}?`
+            : `Everything held about this ${noun}`
+      }
       about={erasing && found ? `${who}. This cannot be undone.` : who}
       footer={
         <>
           <Button disabled={busy} onClick={close}>
-            {erasing && !failed ? 'Cancel' : 'Close'}
+            {(erasing || choosing) && !failed ? 'Cancel' : 'Close'}
           </Button>
+          {choosing && (
+            <Button kind="primary" type="submit" form="whose" busy={busy}>
+              Continue
+            </Button>
+          )}
           {found &&
             (erasing ? (
               <Button kind="danger" type="submit" form="erase-one" busy={busy}>
@@ -121,14 +165,48 @@ export function Request(props: {
       }
     >
       <div className="stack">
-        <div role="status" className={found || failed ? 'sr' : undefined}>
+        <div role="status" className={found || choosing || failed ? 'sr' : undefined}>
           {found
             ? `The search is finished. Read what ${erasing ? 'would be erased' : 'is held'}.`
-            : !failed && (page?.progress?.doing ?? 'Waits until other work here has finished')}
+            : choosing
+              ? 'Say whose each ID is. Then the search goes on.'
+              : !failed && (page?.progress?.doing ?? 'Waits until other work here has finished')}
         </div>
         {failed && <Message tone="bad">{failed}</Message>}
         {message && <Message tone="bad">{message}</Message>}
-        {!found && !failed && (
+        {choosing && (
+          <form
+            id="whose"
+            ref={form}
+            className="stack"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              choose();
+            }}
+          >
+            <p>
+              {open.length === 1 ? 'Another ID is' : `${open.length} other IDs are`} written nearly like this one.
+              ChurnGrid cannot tell {open.length === 1 ? 'whether it is' : 'which are'} the same {noun}, so please say.
+              Whoever you call somebody else is left alone.
+            </p>
+            {page.alike
+              .filter((l) => l.id === record)
+              .map((like) => (
+                <div key={like.id} className="which">
+                  <div className="lab">
+                    <Called like={like} />
+                  </div>
+                  <div className="hint">The one that you asked for</div>
+                  <div className="hint">{placesOf(like)}</div>
+                </div>
+              ))}
+            {open.map((like) => (
+              <Whose key={like.id} {...{ like, noun }} error={faults[like.id]} />
+            ))}
+          </form>
+        )}
+        {!found && !choosing && !failed && (
           <div>
             <Progress percent={page?.progress?.percent ?? 0} label="How far the search is" />
             <p className="hint">This can take a few minutes when there are many copies.</p>
@@ -136,7 +214,7 @@ export function Request(props: {
         )}
         {page &&
           found &&
-          (erasing ? <WhatGoes {...{ found, noun, goal: page.goal }} /> : <WhatIsHeld {...{ found, noun }} />)}
+          (erasing ? <WhatGoes {...{ page, found, noun }} /> : <WhatIsHeld {...{ page, found, noun }} />)}
         {found && erasing && (
           <form
             id="erase-one"
@@ -157,19 +235,56 @@ export function Request(props: {
   );
 }
 
+/** One ID, and where it is. */
+const Called = ({ like }: { like: Like }) => (
+  <>
+    <span className="mono">{like.id}</span> {like.name}
+  </>
+);
+const placesOf = (like: Like) =>
+  like.places.map(({ where, from, to }) => (
+    <Fragment key={where}>
+      {WHERE[where]}, {from === to ? day(from) : `${day(from)} to ${day(to)}`}
+      <br />
+    </Fragment>
+  ));
+/** One that is nearly the same. Nothing is chosen for anybody, because nothing in the data says who it is. */
+const Whose = ({ like, noun, error }: { like: Like; noun: string; error: string | undefined }) => (
+  <div className="which">
+    <Field label={<Called like={like} />} hint={placesOf(like)} error={error}>
+      <Choice
+        name={like.id}
+        label={`Who ${like.id} is`}
+        options={[
+          { value: 'same', label: `The same ${noun}` },
+          { value: 'other', label: 'Somebody else' },
+        ]}
+      />
+    </Field>
+  </div>
+);
+
 /** With the column that says so, because a join that nobody meant can bring in rows of others. */
 const rowsIn = ({ tables }: Found) =>
   all.format(tables.map((t) => `${many(t.all, 'row')} in ${t.name} (by ${all.format(t.by)})`));
 
-/** Another system can write an ID in another way than the source does. */
-const WrittenAs = ({ ways: { ids }, noun }: { ways: Found['ways']; noun: string }) =>
-  ids.length > 1 && (
-    <li>
-      Everything under each of these IDs, which are the same {noun}: {all.format(ids)}.
-    </li>
+const idsOf = ({ alike }: RequestPage, same: boolean) => alike.filter((l) => l.same === same).map((l) => l.id);
+/** What somebody said about them just now. */
+const Same = ({ page, noun }: { page: RequestPage; noun: string }) => {
+  const ids = idsOf(page, true);
+  return (
+    ids.length > 1 && (
+      <li>
+        Everything under {all.format(ids)}, which are the same {noun}.
+      </li>
+    )
   );
+};
+const NOT_JOINED = 'Rows of other tables with this ID, because they are about the one that you called somebody else.';
 
-function WhatIsHeld({ found, noun }: { found: Found; noun: string }) {
+type Shown = { page: RequestPage; found: Found; noun: string };
+function WhatIsHeld({ page, found, noun }: Shown) {
+  const others = idsOf(page, false);
   const scores = some([
     [found.scores, 'score'],
     [found.single, 'single score'],
@@ -177,13 +292,14 @@ function WhatIsHeld({ found, noun }: { found: Found; noun: string }) {
   return (
     <>
       <ul>
-        <WrittenAs ways={found.ways} noun={noun} />
+        <Same page={page} noun={noun} />
         {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies.</li>}
         {scores && <li>{scores}, with the reasons.</li>}
         {found.actions > 0 && <li>{many(found.actions, 'action')}.</li>}
         {found.later > 0 && <li>What another system sent about it.</li>}
         {found.versions.length > 0 && <li>Which versions learned from it.</li>}
       </ul>
+      {others.length > 0 && <p>Nothing under {all.format(others)} is in it, which you said is somebody else.</p>}
       <p className="hint">
         One file in a format that people and programs can read (JSON). It holds personal data, so think about where you
         keep it. The copy here is deleted once you close this.
@@ -192,8 +308,10 @@ function WhatIsHeld({ found, noun }: { found: Found; noun: string }) {
   );
 }
 
-function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: string }) {
+function WhatGoes({ page, found, noun }: Shown) {
+  const { goal } = page;
   const { workspace } = useHere();
+  const others = idsOf(page, false);
   const learned = all.format(
     found.versions.map(
       (v) => `version ${v.number}${v.goal === goal ? '' : ` of “${v.question}”`}${v.stage === 'live' ? ' (live)' : ''}`,
@@ -218,16 +336,14 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
       <div>
         <h3>Will be erased</h3>
         <ul>
-          <WrittenAs ways={found.ways} noun={noun} />
-          {found.ways.every && (
-            <li>
-              Whatever comes under this ID until then, however it is written, such as 00123 for 123. Your data has never
-              had this {noun}, so nobody can say how it will write the ID. Later copies leave out every one of them.
-            </li>
-          )}
-          {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies. A later copy leaves them out.</li>}
+          <Same page={page} noun={noun} />
+          {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies.</li>}
           {rest && <li>{rest}.</li>}
           {found.later > 0 && <li>What another system sent about it.</li>}
+          <li>
+            Whatever comes later with this ID, or with one that is nearly the same, such as 00123 for 123. Data health
+            says when that happens{others.length > 0 && ', and it is never so for whoever you called somebody else'}.
+          </li>
           {found.batches > 0 && (
             <li>
               {many(found.batches, 'file or batch', 'files or batches')} scored in the last week, with the results of
@@ -255,18 +371,13 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
               ? 'Every version. None learned from it.'
               : `What was learned from it, by ${learned}. A version keeps patterns and not rows, but it still has to be replaced within 30 days. After that it cannot be put live.`}
           </li>
-          {!found.ways.every && (
+          {others.length > 0 && (
             <li>
-              Rows with the ID written in a way that is not named here, such as 00123 for 123. They count as somebody
-              else. Look for those as well if you had any.
+              Everything under {all.format(others)}, which you said is somebody else, and rows of other tables that
+              write the ID in yet another way, because nobody can say whose they are.
             </li>
           )}
-          {found.ways.stray && (
-            <li>
-              Rows under this ID in other tables. Another {noun} has the same ID, written in another way, so they count
-              as rows about that one.
-            </li>
-          )}
+          {found.joined === false && <li>{NOT_JOINED}</li>}
           <li>
             The ID in the audit trail, and nothing else about this {noun}. If your IDs are names or email addresses,
             they stay readable there.

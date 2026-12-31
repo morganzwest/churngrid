@@ -1,12 +1,21 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newId } from '@churngrid/contract';
-import { ACTOR, makeTenant, startDatabase, type TestDatabase } from '@churngrid/testing';
+import {
+  ACTOR,
+  makeDatabase,
+  makeTenant,
+  oneAtATime,
+  PASSWORD,
+  postgresServer,
+  startDatabase,
+  type TestDatabase,
+} from '@churngrid/testing';
 import { getTableColumns, getTableName, is, Table } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq, migrate, schema, sql, type Tenant } from '../src/index.ts';
+import { eq, migrate, prepareRoles, schema, sql, type Tenant } from '../src/index.ts';
 import * as people from '../src/people.ts';
 import { overClient } from '../src/tenant.ts';
 
@@ -186,6 +195,41 @@ describe('migrations', () => {
     await expect(migrate(t.urls.owner, folder({ '0000_roles_and_tenants.sql': 'select 1' }))).rejects.toThrow(
       /changed after it ran/,
     );
+  });
+  it('keep what was there when IDs that are only like an erased one began to count (0047)', async () => {
+    const { admin, drop } = await makeDatabase(await postgresServer());
+    const owner = admin.replace('postgres:', 'churngrid_owner:');
+    const from = join(import.meta.dirname, '..', 'migrations');
+    const earlier = readdirSync(from).filter((name) => name < '0047');
+    try {
+      await oneAtATime(admin, () => prepareRoles(admin, { owner: PASSWORD, app: PASSWORD, privacy: PASSWORD }));
+      await migrate(owner, folder(Object.fromEntries(earlier.map((n) => [n, readFileSync(join(from, n), 'utf8')]))));
+      const server = postgres(admin, { max: 1, onnotice: () => {} });
+      // Without the rows that these ones belong to
+      await server`set session_replication_role = replica`;
+      const { orgId, workspaceId } = harbour;
+      const ours = server`${orgId}, ${workspaceId}`;
+      await server`insert into churngrid.scores
+        (org_id, workspace_id, goal_id, run_id, at, record_id, rank, chance, reasons)
+        select ${ours}, 'goal', 'run', now(), id, 1, 0.5, '[]' from unnest(array['C-07', 'c 7', 'C-8']) id`;
+      await server`insert into churngrid.suppressed_ids
+        (org_id, workspace_id, request_id, table_id, column_name, own, tidied, hash)
+        values (${ours}, 'request', 'table', 'ID', true, false, sha256('C-07'))`;
+      await server`insert into churngrid.record_requests (id, org_id, workspace_id, goal_id, kind, state, record_id, found, person)
+        values (${newId('recordRequest')}, ${ours}, 'goal', 'erasure', 'ready', 'C-07', '{"name": null}', 'somebody')`;
+      expect(await migrate(owner)).toContain('0047_near_ids.sql');
+      const alike = await server`select record_id from churngrid.scores where record_like = churngrid.like_id('C 007')`;
+      expect(alike.map((r) => r.record_id).sort()).toEqual(['C-07', 'c 7']);
+      expect(await server`select near, allowed from churngrid.suppressed_ids`).toMatchObject([
+        { near: false, allowed: false },
+      ]);
+      expect(await server`select state, alike from churngrid.record_requests`).toMatchObject([
+        { state: 'ready', alike: null },
+      ]);
+      await server.end();
+    } finally {
+      await drop();
+    }
   });
   it('make the same tables that the code describes', async () => {
     const admin = postgres(t.urls.admin, { max: 1 });

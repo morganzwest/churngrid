@@ -78,6 +78,7 @@ export const AUDIT_TYPES = [
   'privacy.retention',
   'privacy.exported',
   'privacy.erased',
+  'privacy.let_in',
   'audit.copied',
   'audit.checked',
   'access.denied',

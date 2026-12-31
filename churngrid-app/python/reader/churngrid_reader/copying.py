@@ -17,7 +17,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from churngrid_contract.models import Blocked, ColumnPlan, FilePass
+from churngrid_contract.models import Blocked, ColumnPlan, FilePass, Since
 from churngrid_service.files import fetch_sealed, send
 from churngrid_service.sealed import Sealed
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -140,9 +140,16 @@ class _Scratch:
 class Counts:
     rows: int = 0
     no_key: int = 0
-    # Rows of records that were erased
+    # Rows of records that were erased, and how many of them are only like one
     blocked: int = 0
+    alike: int = 0
     misfits: dict[str, int] = field(default_factory=dict)
+
+
+def left_out(since: Since) -> tuple[int, int]:
+    """What the last copy counted, for a copy that goes on from it."""
+    before = since.model_dump(include={"blocked", "alike"})
+    return before.get("blocked") or 0, before.get("alike") or 0
 
 
 class _Stats:
@@ -205,8 +212,9 @@ class Copy:
         table = pa.Table.from_arrays(columns, schema=self.schema)
         if self._block is None:
             return table
-        gone = self._block.rows(table)
+        gone, alike = self._block.rows(table)
         self.counts.blocked += int(gone.sum())
+        self.counts.alike += alike
         return table.filter(pa.array(~gone))
 
     def put(self, table: pa.Table) -> None:
@@ -253,6 +261,7 @@ class Copy:
             "columns": self.columns(),
             "no_key": counts.no_key,
             "blocked": counts.blocked,
+            "alike": counts.alike,
             "skipped": skipped,
             "shortened": shortened,
             "misfits": [{"column": name, "count": count} for name, count in counts.misfits.items()],

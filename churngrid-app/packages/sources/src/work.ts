@@ -231,6 +231,7 @@ type Done = {
   /** Whether every row was asked for, and how many that were. */
   whole: boolean;
   asked: number;
+  allowed: number;
   /** Columns nobody has decided about. Nothing when no row was read, which says nothing about columns. */
   added: schema.Noted[] | null;
 };
@@ -269,6 +270,7 @@ const fromFile = (o: Parts, tenant: Workspace, upload: typeof uploads.$inferSele
 
 /** After this long every row is read again. A row whose change left no trace is then right once more. */
 const WHOLE_EVERY = 7 * 24 * HOUR * 1000;
+const allowedIn = ({ blocked }: TablePlan) => blocked?.columns.reduce((n, c) => n + c.allowed.length, 0) ?? 0;
 const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean, last: string | undefined): Ask => ({
   async copy(table, plan, before) {
     const { tenant } = work;
@@ -281,6 +283,7 @@ const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean,
       before.key === table.key &&
       before.misfits.length === 0 &&
       before.shortened === 0 &&
+      (synced.allowed ?? 0) === allowedIn(plan) &&
       Date.now() - Date.parse(synced.wholeAt) < WHOLE_EVERY;
     const parts: FilePass[] = [];
     if (useful)
@@ -292,7 +295,7 @@ const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean,
       database: await passFor(o, tenant, row, work.id),
       table: table.name,
       plan,
-      since: useful ? { mark: synced.mark, parts, blocked: before.blocked } : null,
+      since: useful ? { mark: synced.mark, parts, blocked: before.blocked, alike: before.alike } : null,
     };
   },
   compare: async (table, how) => ({
@@ -553,7 +556,7 @@ export const ofCopy = (tables: Record<string, { fingerprint: string }>) =>
 /** Where the next copy of a table can go on from. */
 async function remember(tx: Tx, table: Table, done: Done | undefined): Promise<void> {
   const wholeAt = done?.whole ? new Date().toISOString() : table.synced?.wholeAt;
-  const synced = done?.mark && wholeAt ? { copy: done.at, mark: done.mark, wholeAt } : null;
+  const synced = done?.mark && wholeAt ? { copy: done.at, mark: done.mark, wholeAt, allowed: done.allowed } : null;
   await tx.update(sourceTables).set({ synced }).where(eq(sourceTables.id, table.id));
 }
 
@@ -664,14 +667,16 @@ async function copyTable(
     return { snapshot: from, fingerprint: p.fingerprint, rows: p.rows };
   });
   const added = shape ? noted(shape.added) : null;
+  const allowed = allowedIn(plan);
   const fingerprint = ofTable(columns, parts);
   // The same rows, unless the file of now says more about them, or a value that did not fit has been put right
   const same =
     isDeepStrictEqual(before?.misfits, copied.misfits) &&
     before?.blocked === (copied.blocked ?? 0) &&
+    before.alike === (copied.alike ?? 0) &&
     !before.columns.some((c) => c.last === undefined);
   if (a.before !== undefined && same && copied.parts.every((p) => p.size === null) && parts.length === last.length)
-    return { done: { rows: copied.rows, fingerprint, at: a.before, mark, whole, asked, added } };
+    return { done: { rows: copied.rows, fingerprint, at: a.before, mark, whole, asked, allowed, added } };
   const { rows, no_key, skipped, shortened, misfits } = copied;
   const manifest: Manifest = {
     table: table.id,
@@ -682,11 +687,12 @@ async function copyTable(
     skipped,
     shortened,
     blocked: copied.blocked ?? 0,
+    alike: copied.alike ?? 0,
     misfits,
     parts,
   };
   await write(o, tenant, { kind: 'manifest', snapshot, table: table.id }, manifest);
-  return { done: { rows, fingerprint, at: snapshot, mark, whole, asked, added } };
+  return { done: { rows, fingerprint, at: snapshot, mark, whole, asked, allowed, added } };
 }
 
 /** Lays the rows of now beside some of the last copy, to say what became of each column (FR-47). */

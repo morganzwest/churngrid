@@ -25,7 +25,7 @@ import { append } from '@churngrid/ledger';
 import { apart, newest } from '@churngrid/maps';
 import { asksAbout, asksJev, dayOf, type WithEngine } from '@churngrid/recipes';
 import { type Goal, goal, goalCalled, live, version } from '@churngrid/settings';
-import { type Copies, erasedIn, sentLater, type Workspace } from '@churngrid/sources';
+import { type Copies, erasedIn, type LeftOut, sentLater, type Workspace } from '@churngrid/sources';
 import { NoSuchFile } from '@churngrid/storage';
 import { emit } from '@churngrid/webhooks';
 import { Hourly } from './hourly.ts';
@@ -440,9 +440,10 @@ export class SingleScores {
   async #notErased(tx: Tx, tenant: Workspace, { map, goal: { question } }: State, record: string | null) {
     if (record === null) return;
     const erased = await erasedIn(tx, this.#o.vault, tenant, { table: map.main, column: map.id });
-    if (erased?.(record))
+    const how = erased?.(record);
+    if (how)
       throw new Fault('the-record-has-problems', PUT_RIGHT, {
-        errors: [wasErased(map.id, question.noun)],
+        errors: [wasErased(map.id, question.noun, how)],
       });
   }
 
@@ -486,11 +487,14 @@ export async function isErased(
 ): Promise<boolean> {
   const map = (await version(tx, goal, 'map'))?.body.map;
   const erased = map && (await erasedIn(tx, vault, tenant, { table: map.main, column: map.id }));
-  return erased?.(record) ?? false;
+  return erased?.(record) !== undefined;
 }
-export const wasErased = (field: string, noun: string) => ({
+export const wasErased = (field: string, noun: string, how: NonNullable<LeftOut>) => ({
   field,
-  message: `The ${noun} with this ID was erased here, so it cannot be scored.`,
+  message:
+    how === 'erased'
+      ? `The ${noun} with this ID was erased here, so it cannot be scored.`
+      : `One with nearly the same ID was erased here, so this cannot be scored. If it is another ${noun}, an Owner or an Admin can let its ID in under Privacy.`,
 });
 export const noVersion = () => new Fault('no-live-version', 'Put a version live before asking for scores.');
 export async function liveId(tx: Tx, goalId: string): Promise<string | undefined> {

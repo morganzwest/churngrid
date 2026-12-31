@@ -135,7 +135,7 @@ export const TABLES: Record<string, Place> = {
   },
   scores: {
     plain: `${OURS} goal_id run_id at rank chance soon was money term value newly_high`,
-    held: { record_id: 'delete', name: 'delete', owner: 'delete', reasons: 'delete' },
+    held: { record_id: 'delete', record_like: 'delete', name: 'delete', owner: 'delete', reasons: 'delete' },
   },
   single_scores: {
     plain: `id ${OURS} goal_id version_id at person route sent chance`,
@@ -197,10 +197,10 @@ export const TABLES: Record<string, Place> = {
   privacy_rules: { plain: `${OURS} single_days run_months copy_months trail_months blocked done` },
   record_requests: {
     plain: `id ${OURS} goal_id kind state number counts problem person job_id created_at confirmed_at ended_at`,
-    held: { record_id: 'delete', found: 'delete' },
+    held: { record_id: 'delete', alike: 'delete', found: 'delete' },
   },
   // Its hashes say nothing without the key
-  suppressed_ids: { plain: `${OURS} request_id table_id column_name own tidied near hash` },
+  suppressed_ids: { plain: `${OURS} request_id table_id column_name own tidied near allowed hash` },
   old_copies: { plain: `id ${OURS} tables` },
 };
 

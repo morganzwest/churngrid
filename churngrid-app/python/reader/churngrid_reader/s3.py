@@ -26,7 +26,7 @@ from churngrid_service.sealed import HEADER, MAGIC, encrypt
 
 from .comparing import Comparing
 from .connector import LOOKING, TABLES
-from .copying import LARGEST_TABLE, Copy, read_part, source_name, too_large
+from .copying import LARGEST_TABLE, Copy, left_out, read_part, source_name, too_large
 from .parse import LARGEST
 from .profile import Profile
 from .reading import Whole, read
@@ -363,6 +363,8 @@ def copy(asked: TableCopyRequest, report: Any) -> dict[str, Any]:
             if part.schema.remove_metadata() != made.schema:
                 raise NoConnectionError("broken-off")
             made.put(part)
+        if since and parts:
+            made.counts.blocked, made.counts.alike = left_out(since)
         before = made.counts.rows
         known = {source_name(column) for column in plan.columns}
         added, skipped, shortened = Profile(), 0, 0

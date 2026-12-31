@@ -71,9 +71,11 @@ it('has the figures of the pages that they come from, and counts who came and we
     await admin`insert into churngrid.runs select (jsonb_populate_record(r, ${admin.json({
       ...{ id, day: lastOf(monthsFrom(month, -1)), high_records: 3, at },
     })})).* from churngrid.runs r where id = ${run?.id ?? ''}`;
-    await admin`insert into churngrid.scores select (jsonb_populate_record(s, ${admin.json({
-      ...{ run_id: id, record_id: gone[0]?.id ?? '', chance: 0.97, at },
-    })})).* from churngrid.scores s where run_id = ${run?.id ?? ''} and rank = 1`;
+    const [one] = await admin`select * from churngrid.scores where run_id = ${run?.id ?? ''} and rank = 1`;
+    const { record_like: _, ...like } = one ?? {};
+    await admin`insert into churngrid.scores ${admin({
+      ...{ ...like, reasons: admin.json(like.reasons), run_id: id, record_id: gone[0]?.id ?? '', chance: 0.97, at },
+    })}`;
   });
   expect((await reports.page(who, made.goal)).months[0]).toBe(month);
   const { data, ...report } = await make();

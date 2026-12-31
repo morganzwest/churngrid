@@ -15,7 +15,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from churngrid_contract.models import EraseFile, EraseRequest, FilePass, Meant, TraceRequest
+from churngrid_contract.models import AlikeRequest, EraseFile, EraseRequest, FilePass, Meant, TraceRequest
 from churngrid_service.files import fetch_sealed, send
 from churngrid_service.sealed import Sealed
 
@@ -127,6 +127,25 @@ def erase(asked: EraseRequest, report: Report) -> dict[str, Any]:
         "shown": list(shown.values()),
         "cut": cut,
     }
+
+
+def alike(asked: AlikeRequest, report: Report) -> dict[str, Any]:
+    """Every way in which these files write an ID. Only a person can say which of them are the same record."""
+    called = asked.model_dump(include={"name"})["name"]
+    fits = {name: means(*values) for name, values in _meant([asked.meant]).items()}
+    (column,) = fits
+    found: dict[str, dict[str, Any]] = {}
+    for i, given in enumerate(asked.files):
+        table, _, _ = _open(given, dict.fromkeys([column, called or column]))
+        if column in table.schema.names:
+            mine = table.filter(pa.array(rows_that_fit(table, fits)))
+            ids = as_text(mine[column]).to_pylist()
+            names = as_text(mine[called]).to_pylist() if called in mine.schema.names else [None] * len(ids)
+            for one, name in zip(ids, names, strict=True):
+                seen = found.setdefault(one, {"id": one, "name": None, "first": i})
+                seen.update(last=i, name=name or seen["name"])
+        report(100 * (i + 1) // len(asked.files))
+    return {"found": [found[one] for one in sorted(found)]}
 
 
 def _one(one: EraseFile, key: str | None, fits: Mapping[str, Fits]) -> tuple[dict[str, Any], pa.Table | None]:

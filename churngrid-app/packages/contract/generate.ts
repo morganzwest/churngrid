@@ -15,6 +15,8 @@ import {
 } from './src/database.ts';
 import { EngineAbout, FilePass, JobClaims, JobEvent, PassageClaims } from './src/engine.ts';
 import {
+  AlikeRequest,
+  AlikeResult,
   DatasetEraseRequest,
   DatasetEraseResult,
   EraseRequest,
@@ -74,6 +76,8 @@ import { Fact, OneRecord, Prepared } from './src/recipe.ts';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const check = process.argv.includes('--check');
 const all = {
+  AlikeRequest,
+  AlikeResult,
   Checked,
   CheckRequest,
   CompareRequest,

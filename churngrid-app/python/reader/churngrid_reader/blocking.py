@@ -3,7 +3,7 @@
 import base64
 import hashlib
 import hmac
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 import numpy as np
 import pyarrow as pa
@@ -56,9 +56,18 @@ class Block:
             """`packages/sources` works out the same."""
             return hmac.digest(key, value.encode(), hashlib.sha256).hex()
 
-        self._columns = {
-            c["column"]: means(frozenset(c["exact"]), frozenset(c["tidy"]), hashed) for c in plain["columns"]
-        }
+        def unless(allowed: list[str], tidy: list[str], exact: Iterable[str] = ()) -> Fits:
+            """An erased ID never comes back, and one that is only like it does if somebody has said that it may."""
+            erased, alike = means(frozenset(exact), frozenset(), hashed), means(frozenset(), frozenset(tidy), hashed)
+            other = frozenset(allowed)
+            return lambda value: erased(value) or (alike(value) and hashed(value) not in other)
 
-    def rows(self, table: pa.Table) -> np.ndarray:
-        return rows_that_fit(table, self._columns)
+        columns = plain["columns"]
+        self._erased = {c["column"]: unless(c["allowed"], c["tidy"], c["exact"]) for c in columns}
+        self._near = {c["column"]: unless(c["allowed"], c["near"]) for c in columns if c["near"]}
+
+    def rows(self, table: pa.Table) -> tuple[np.ndarray, int]:
+        """A yes or no for each row, and how many of them are only like an erased one."""
+        erased = rows_that_fit(table, self._erased)
+        near = rows_that_fit(table, self._near) & ~erased
+        return erased | near, int(near.sum())

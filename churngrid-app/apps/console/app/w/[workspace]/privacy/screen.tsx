@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Dialog,
+  Dropdown,
   Empty,
   Field,
   Head,
@@ -63,6 +64,7 @@ function Page() {
       <Replace page={page} />
       <AboutOne {...{ page, guard }} onConfirmed={read} />
       <Erased {...{ page, guard, read }} />
+      {page.out.length > 0 && <KeptOut {...{ page, guard, read }} />}
       {/* Begins again with what was saved, and not at each look at the page */}
       <Kept key={JSON.stringify(page.rules)} {...{ page, guard, read }} />
       {dialog}
@@ -116,11 +118,15 @@ function Erased({ page, guard, read }: Doing) {
             Did not finish
           </Badge>
           <div className="small wrap">
-            {r.problem} A part of it can be gone already. Trying again carries on safely.
+            {r.problem}
+            {r.record && ' A part of it can be gone already. Trying again carries on safely.'}
           </div>
-          <Button small onClick={() => again(r.id)}>
-            Try again<span className="sr"> with {r.name}</span>
-          </Button>
+          {/* Without the ID it was not this that failed, and somebody has to search again */}
+          {r.record && (
+            <Button small onClick={() => again(r.id)}>
+              Try again<span className="sr"> with {r.name}</span>
+            </Button>
+          )}
         </>
       );
     if (r.counts)
@@ -202,6 +208,94 @@ function Erased({ page, guard, read }: Doing) {
             },
           ]}
         />
+      )}
+    </Card>
+  );
+}
+
+/** IDs that are only like an erased one. Which they are nobody can list, because only hashes are kept (FR-176). */
+function KeptOut({ page: { out }, guard, read }: Doing) {
+  const { me } = useHere();
+  const at = useAt();
+  const say = useToast();
+  const [open, setOpen] = useState(false);
+  const [table, setTable] = useState(out[0]?.table ?? '');
+  const form = useRef<HTMLFormElement>(null);
+  const { busy, faults, message, run, clear } = useForm(form);
+  const close = () => {
+    setOpen(false);
+    clear();
+  };
+  const letIn = () =>
+    run(async () => {
+      const id = valuesOf(form.current).id ?? '';
+      if (!(await guard(() => ask(`${at}/privacy/let-in`, { table, id }, me.token)))) return;
+      say('Let in. The next copy has it');
+      close();
+      await read();
+    });
+  return (
+    <Card
+      title="Kept out"
+      about="An ID that is nearly that of an erased record is most likely the same one, so its rows are left out of every copy. Nobody can list them here, because ChurnGrid does not keep the IDs."
+      flush
+      footer={<Button onClick={() => setOpen(true)}>Let one in</Button>}
+    >
+      <Table<PrivacyPage['out'][number]>
+        label="Tables that keep IDs out"
+        rows={out}
+        rowKey={(t) => t.table}
+        columns={[
+          { title: 'Table', cell: (t) => t.name },
+          { title: 'Rows left out of the last copy', cell: (t) => t.rows.toLocaleString('en-GB'), number: true },
+        ]}
+      />
+      {open && (
+        <Dialog
+          open
+          onClose={busy ? undefined : close}
+          title="Let one in"
+          about="For one that is not the erased one, although its ID is nearly the same."
+          footer={
+            <>
+              <Button disabled={busy} onClick={close}>
+                Cancel
+              </Button>
+              <Button kind="primary" type="submit" form="let-in" busy={busy}>
+                Let it in
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="let-in"
+            ref={form}
+            className="stack"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              letIn();
+            }}
+          >
+            {message && <Message tone="bad">{message}</Message>}
+            {out.length > 1 && (
+              <Field label="Table">
+                <Dropdown
+                  value={table}
+                  onChange={setTable}
+                  options={out.map((t) => ({ value: t.table, label: t.name }))}
+                />
+              </Field>
+            )}
+            <Field
+              label="ID"
+              error={faults.id}
+              hint="Exactly as your data writes it. An ID that was erased can never be let in."
+            >
+              <TextField name="id" autoCapitalize="none" autoComplete="off" spellCheck={false} />
+            </Field>
+          </form>
+        </Dialog>
       )}
     </Card>
   );

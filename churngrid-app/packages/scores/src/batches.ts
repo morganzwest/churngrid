@@ -786,16 +786,17 @@ async function withoutErased(o: WithEngine, tenant: Workspace, id: string, { map
   );
   if (!erased) return;
   const item = fileOf(id, 'records.jsonl');
-  const isIts = ({ id: record }: SentLine) => record !== null && erased(record);
+  const isIts = ({ id: record }: SentLine) => (record === null ? undefined : erased(record));
   const all = () => linesOf(o.store.read(tenant, item), true);
   let some = false;
-  for await (const { line } of all()) some ||= isIts(JSON.parse(line));
+  for await (const { line } of all()) some ||= isIts(JSON.parse(line)) !== undefined;
   if (!some) return;
   async function* left() {
     for await (const { line } of all()) {
       const sent: SentLine = JSON.parse(line);
-      const said = { row: sent.row, id: null, problems: [wasErased(map.id, question.noun)] };
-      yield Buffer.from(`${isIts(sent) ? JSON.stringify(said) : line}\n`);
+      const how = isIts(sent);
+      const said = how && { row: sent.row, id: null, problems: [wasErased(map.id, question.noun, how)] };
+      yield Buffer.from(`${said ? JSON.stringify(said) : line}\n`);
     }
   }
   await o.store.write(tenant, item, left(), { replace: true });

@@ -11,7 +11,7 @@ import {
 } from '@churngrid/contract';
 import { asc, type Db, eq, isNull, schema } from '@churngrid/db';
 import type { Work } from '@churngrid/queue';
-import type { WithEngine } from '@churngrid/recipes';
+import { dayOf, type WithEngine } from '@churngrid/recipes';
 import {
   askReader,
   askService,
@@ -81,6 +81,18 @@ export function partsOf(held: Held[]): Kept[] {
         item: { kind: 'snapshot', snapshot: part.snapshot, table: manifest.table, part: i },
         rows,
       });
+    }
+  return [...all.values()];
+}
+
+/** Each part once, the oldest first, with the days of the first and the last copy that has it. */
+export function partsWithDays(copies: Copy[], table: string, held: Held[]): { item: Item; from: string; to: string }[] {
+  const all = new Map<string, { item: Item; from: string; to: string }>();
+  for (const copy of copies)
+    for (const [i, part] of (held.find((h) => h.at === copy.tables[table]?.at)?.manifest.parts ?? []).entries()) {
+      const to = dayOf(copy.takenAt);
+      const item = { kind: 'snapshot', snapshot: part.snapshot, table, part: i } as const;
+      all.set(placeOf(part, i), { item, from: all.get(placeOf(part, i))?.from ?? to, to });
     }
   return [...all.values()];
 }

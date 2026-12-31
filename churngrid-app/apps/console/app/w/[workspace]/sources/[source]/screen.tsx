@@ -403,13 +403,16 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
 }
 
 function Columns({ source, table: t, done }: { source: SourcePage; table: SourceTable; done: () => Promise<void> }) {
+  const erased = t.blocked - t.alike;
   const notes = [
     t.leftOut.length > 0 && `Not copied: ${t.leftOut.join(', ')}.`,
     t.skipped > 0 &&
       `${many(t.skipped, 'row')} had more values than headings and ${t.skipped === 1 ? 'was' : 'were'} left out.`,
     t.shortened > 0 && `${many(t.shortened, 'long value')} cut to 4,000 characters.`,
-    t.blocked > 0 &&
-      `${many(t.blocked, 'row')} left out because ${t.blocked === 1 ? 'it is about a record that was' : 'they are about records that were'} erased here. Delete ${t.blocked === 1 ? 'it' : 'them'} in the source too.`,
+    erased > 0 &&
+      `${many(erased, 'row')} left out because ${erased === 1 ? 'it is about a record that was' : 'they are about records that were'} erased here. Delete ${erased === 1 ? 'it' : 'them'} in the source too.`,
+    t.alike > 0 &&
+      `${many(t.alike, 'row')} left out because the ID is nearly that of a record that was erased here. If it is somebody else, an Owner or an Admin can let it in under Privacy.`,
     t.later > 0 &&
       `Another system has sent something about ${many(t.later, 'record')}. It counts in scores, but is not shown here. The next copy that has a record replaces what was sent about it, so change the source too.`,
   ].filter(Boolean);

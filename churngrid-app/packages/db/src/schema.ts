@@ -344,6 +344,8 @@ export interface Synced {
   mark: Mark;
   /** When every row was last asked for, and not only those that changed. */
   wholeAt: string;
+  /** How many IDs that are only like an erased one were let in by then. Rows of one that came later have to be read again. */
+  allowed?: number;
 }
 export const sourceTables = churngrid.table('source_tables', {
   id: text('id').primaryKey(),
@@ -647,6 +649,8 @@ export const scores = churngrid.table('scores', {
   runId: text('run_id').notNull(),
   at: when('at'),
   recordId: text('record_id').notNull(),
+  /** The same for every way to write one ID. */
+  recordLike: integer('record_like').generatedAlwaysAs(sql`churngrid.like_id(record_id)`).notNull(),
   name: text('name'),
   owner: text('owner'),
   rank: integer('rank').notNull(),
@@ -866,10 +870,12 @@ export const recordRequests = churngrid.table('record_requests', {
   ...inWorkspace,
   goalId: text('goal_id').notNull(),
   kind: text('kind', { enum: ['export', 'erasure'] }).notNull(),
-  state: text('state', { enum: ['looking', 'ready', 'waiting', 'done', 'failed'] })
+  state: text('state', { enum: ['looking', 'choosing', 'ready', 'waiting', 'done', 'failed'] })
     .notNull()
     .default('looking'),
   recordId: text('record_id'),
+  /** Every way to write the ID that is still somewhere, and which of them somebody said are the same record. */
+  alike: jsonb('alike'),
   /** As `packages/privacy` made it. */
   found: jsonb('found'),
   number: integer('number'),
@@ -890,6 +896,8 @@ export const suppressedIds = churngrid.table('suppressed_ids', {
   own: boolean('own').notNull(),
   tidied: boolean('tidied').notNull(),
   near: boolean('near').notNull().default(false),
+  /** An ID that is only like an erased one, and is somebody else. */
+  allowed: boolean('allowed').notNull().default(false),
   hash: bytes('hash').notNull(),
 });
 /** Copies that are over, while a later one still uses some of their parts. */

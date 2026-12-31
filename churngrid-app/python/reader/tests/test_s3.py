@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import hmac
 import io
 import json
 import ssl
@@ -137,7 +138,9 @@ COLUMNS = {"id": "id", "plan": "category", "seats": "number"}
 
 
 class Made:
-    def __init__(self, shop: Shop, place: Any, name: str, table: str, before: "Made | None" = None) -> None:
+    def __init__(
+        self, shop: Shop, place: Any, name: str, table: str, before: "Made | None" = None, blocked: Any = None
+    ) -> None:
         self.files, url = place
         self.name, self.before = name, before
         lock, start = base64.b64encode(KEY).decode(), base64.b64encode(START).decode()
@@ -148,6 +151,7 @@ class Made:
             sizes = [len(b"".join(decrypt([before.at(i)], KEY))) for i in range(len(before.parts))]
             since = {
                 "mark": before.mark,
+                **{what: before.answer["copied"][what] for what in ("blocked", "alike")},
                 "parts": [
                     {"url": f"{url}{before.where(i)}", "key": lock, "size": size, "headers": {}}
                     for i, size in enumerate(sizes)
@@ -159,7 +163,7 @@ class Made:
                 "do": "copy-table",
                 "database": given(shop),
                 "table": table,
-                "plan": {"columns": plan(COLUMNS), "key": "id", "last": last, "parts": parts},
+                "plan": {"columns": plan(COLUMNS), "key": "id", "last": last, "parts": parts, "blocked": blocked},
                 "since": since,
             },
             lambda _: None,
@@ -324,6 +328,21 @@ def test_a_file_that_belongs_to_no_table_stops_it(shop, storage) -> None:  # noq
     shop.put("crm/clients.csv/part-0.csv", "id\n1\n")
     assert "Two folders or files" in Made(shop, storage, "three", "clients.csv").answer["refused"]["title"]
     assert len(Made(shop, storage, "four", "clients").rows()) == 1
+
+
+def test_rows_that_were_left_out_are_still_counted_when_only_new_files_are_read(shop, storage) -> None:  # noqa: F811
+    def hashed(value: str) -> str:
+        return hmac.new(KEY, value.encode(), "sha256").hexdigest()
+
+    column = {"column": "id", "exact": [hashed("C-01")], "tidy": [], "near": [hashed("c1")], "allowed": []}
+    blocked = {"key": base64.b64encode(KEY).decode(), "columns": [column]}
+    shop.put("crm/clients/1.csv", "id,plan,seats\nC-01,Basic,4\nC-1,Basic,9\nC-2,Basic,9\n", 1)
+    first = Made(shop, storage, "one", "clients", blocked=blocked)
+    shop.put("crm/clients/2.csv", "id,plan,seats\nC-3,Basic,1\nc 1,Basic,1\n", 2)
+    second = Made(shop, storage, "two", "clients", first, blocked)
+    assert second.answer["whole"] is False
+    said = [[made.answer["copied"][what] for what in ("rows", "blocked", "alike")] for made in (first, second)]
+    assert said == [[1, 2, 1], [2, 3, 2]]
 
 
 def test_only_the_first_sheet_is_read_even_when_it_has_no_rows(shop, storage) -> None:  # noqa: F811

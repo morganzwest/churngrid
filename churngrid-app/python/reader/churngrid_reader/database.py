@@ -18,7 +18,7 @@ from churngrid_contract.models import (
 from . import s3
 from .comparing import Comparing
 from .connector import Column, Connector, Database, Table, look, settle, worth
-from .copying import Copy, read_part, source_name
+from .copying import Copy, left_out, read_part, source_name
 from .hubspot import HubSpot
 from .mysql import MySql
 from .postgres import Postgres
@@ -217,7 +217,7 @@ def _changes(
     if not (_all_differ(ids) and _all_differ(pa.concat_tables(gone))):
         return False
     # The table still has the rows of whoever was erased. Were there more of them now, or fewer, all would be read again
-    made.counts.blocked = asked.since.model_dump(include={"blocked"}).get("blocked") or 0
+    made.counts.blocked, made.counts.alike = left_out(asked.since)
     return made.counts.rows + made.counts.blocked == rows
 
 

@@ -1,14 +1,16 @@
 import { erasureName, Fault, KEEP_LIMITS, newId } from '@churngrid/contract';
-import { and, type Db, desc, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
+import { and, desc, eq, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
+import { newest, tableNames } from '@churngrid/maps';
 import { cancel, enqueue, job } from '@churngrid/queue';
+import type { WithEngine } from '@churngrid/recipes';
 import { goal, goals, live } from '@churngrid/settings';
-import type { Workspace } from '@churngrid/sources';
-import type { Store } from '@churngrid/storage';
+import { letIn, nearlyErased, readManifest, type Workspace } from '@churngrid/sources';
 import { rulesOf } from './clear.ts';
 import { type Counts, ERASE, LOOK, type Request } from './erase.ts';
 import type { Found } from './find.ts';
 import type { Rules } from './kept.ts';
+import { type Said, undecided } from './said.ts';
 
 const { modelVersions, privacyRules, recordRequests, settingVersions } = schema;
 const DAY = 86_400_000;
@@ -26,6 +28,8 @@ export interface RequestPage {
   question: string;
   noun: string;
   record: string | null;
+  /** Every way to write its ID that is still somewhere, and which of them somebody said are the same (FR-175). */
+  alike: Said[];
   found: Found | null;
   counts: Counts | null;
   problem: string | null;
@@ -40,18 +44,21 @@ export interface PrivacyPage {
   rules: Rules;
   questions: { id: string; name: string; noun: string }[];
   erasures: RequestPage[];
+  /** Tables that keep out IDs that are like an erased one, and how many rows of the newest copy that was (FR-176). */
+  out: { table: string; name: string; rows: number }[];
   /** Versions that learned from an erased record, and by when each has to be replaced (FR-154). */
   versions: { goal: string; question: string; number: number; stage: string; by: Date }[];
 }
 
 /** Retention, a copy of everything about one record, and erasing it (15.1 in the plan). */
 export class Privacy {
-  readonly #o: { db: Db; store: Store };
-  constructor(o: { db: Db; store: Store }) {
+  readonly #o: Pick<WithEngine, 'db' | 'store' | 'vault'>;
+  constructor(o: Pick<WithEngine, 'db' | 'store' | 'vault'>) {
     this.#o = o;
   }
 
   async page(tenant: Workspace): Promise<PrivacyPage> {
+    const out = await this.#out(tenant);
     return this.#o.db.withTenant(tenant, async (tx) => {
       const questions = await goals(tx);
       const rows = await tx
@@ -67,6 +74,7 @@ export class Privacy {
         .orderBy(modelVersions.replaceBy, modelVersions.number);
       return {
         working: rows.some((r) => r.state === 'waiting'),
+        out,
         rules: await rulesOf(tx),
         questions: questions.map(({ id, question }) => ({ id, name: question.name, noun: question.noun })),
         erasures: await Promise.all(rows.map((r) => shown(tx, r))),
@@ -85,6 +93,19 @@ export class Privacy {
         ),
       };
     });
+  }
+
+  async #out(tenant: Workspace): Promise<PrivacyPage['out']> {
+    const { names, copied } = await this.#o.db.withTenant(tenant, async (tx) => {
+      const near = await nearlyErased(tx);
+      return { names: await tableNames(tx), copied: (await newest(tx)).filter((t) => near.has(t.table.id)) };
+    });
+    return Promise.all(
+      copied.map(async ({ table: { id }, kept }) => ({
+        ...{ table: id, name: names.get(id) ?? '' },
+        rows: (await readManifest(this.#o.store, tenant, id, kept.at)).alike,
+      })),
+    );
   }
 
   async keepFor(tenant: Workspace, form: Rules): Promise<void> {
@@ -145,6 +166,51 @@ export class Privacy {
 
   async request(tenant: Workspace, id: string): Promise<RequestPage> {
     return this.#o.db.withTenant(tenant, async (tx) => shown(tx, await here(tx, id)));
+  }
+
+  /** Somebody said whose every ID is that is like the one they asked for. Only then it is looked for everywhere (FR-175). */
+  async choose(tenant: Workspace, form: { id: string; same: string[]; other: string[] }): Promise<void> {
+    await this.#o.db.withTenant(tenant, async (tx) => {
+      const row = await here(tx, form.id, true);
+      if (row.state !== 'choosing')
+        throw new Fault('not-allowed', 'This was decided or closed already. Load the page again.');
+      const said = alikeOf(row).map((s) => {
+        const [same, other] = [form.same.includes(s.id), form.other.includes(s.id)];
+        return { ...s, same: s.id === row.recordId || (same === other ? null : same) };
+      });
+      const open = undecided(said);
+      if (open.length > 0)
+        throw new Fault('the-form-has-problems', 'Say for each ID whose it is.', {
+          errors: open.map((s) => ({ field: s.id, message: `Say whose “${s.id}” is.` })),
+        });
+      const jobId = await enqueue(tx, tenant, { kind: LOOK, refs: { request: row.id } });
+      await tx
+        .update(recordRequests)
+        .set({ state: 'looking', alike: said, jobId })
+        .where(eq(recordRequests.id, row.id));
+      const same = said.filter((s) => s.same).length;
+      await append(tx, tenant, {
+        type: 'record.viewed',
+        text: `Somebody said which IDs mean one record: ${same} ${same === 1 ? 'does' : 'do'}, ${said.length - same} ${said.length - same === 1 ? 'does' : 'do'} not`,
+        goal: row.goalId,
+        ref: row.recordId,
+      });
+    });
+  }
+  /** Somebody said that whoever has this ID is not the erased one that it is like (FR-176). */
+  async letIn(tenant: Workspace, form: { table: string; id: string }): Promise<void> {
+    const id = form.id.trim();
+    const wrong = (message: string) =>
+      new Fault('the-form-has-problems', 'Some of this needs changing.', { errors: [{ field: 'id', message }] });
+    if (id === '' || id.length > 200) throw wrong('Write the ID as your data has it.');
+    await this.#o.db.withTenant(tenant, async (tx) => {
+      const name = (await tableNames(tx)).get(form.table);
+      if (name === undefined) throw new Fault('not-found', 'This table is no longer here. Load the page again.');
+      const not = await letIn(tx, this.#o.vault, tenant, { table: form.table, id });
+      if (not === 'erased') throw wrong('This very ID was erased, so it stays out for good.');
+      if (not) throw wrong(`Nothing keeps this ID out of ${name}.`);
+      await append(tx, tenant, { type: 'privacy.let_in', text: `An ID like an erased one was let in to ${name}` });
+    });
   }
 
   /** Somebody typed the ID, and so said that they mean it (FR-153). From here on nobody can stop it. */
@@ -224,6 +290,9 @@ export class Privacy {
   }
 }
 
+/** One from before a person was asked has none. */
+const alikeOf = (row: Request) => (row.alike ?? []) as Said[];
+
 /**
  * One that stopped half way goes on where it was, and not beside itself. Another question can be about the same records.
  * `field` is where the person is told.
@@ -284,6 +353,7 @@ async function shown(tx: Tx, row: Request): Promise<RequestPage> {
     question: question.name,
     noun: question.noun,
     record: row.recordId,
+    alike: alikeOf(row),
     found: row.found as Found | null,
     // One that did not finish knows some of them, for whoever tries again
     counts: row.state === 'done' ? (row.counts as Counts) : null,

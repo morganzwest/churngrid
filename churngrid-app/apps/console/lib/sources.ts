@@ -36,6 +36,8 @@ export interface SourceTable {
   skipped: number;
   shortened: number;
   blocked: number;
+  /** How many of them are only like one by their ID. */
+  alike: number;
   later: number;
   /** The questions whose saved data map uses this table, and what of it. */
   usedBy: { goal: string; question: string; columns: string[] }[];

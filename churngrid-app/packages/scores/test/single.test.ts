@@ -447,8 +447,8 @@ it('takes what another system sends about a record, until a copy has it', async 
   expect(written.map((e) => [e.text, e.ref])).toEqual(
     [known, known, 'NEW-9', 'NEW-8'].map((id) => ['One client sent by another system', id]),
   );
-  // Whether no source had it, which an erasure asks later
-  expect(written.map((e) => (e.detail as { fresh: boolean }).fresh)).toEqual([false, false, true, true]);
+  // Whose ID it is, which a search asks later
+  for (const { detail } of written) expect(detail).toEqual({ table: expect.any(String), column: 'Client ID' });
 
   await a.scores.scoreEveryone(who, { goal });
   const now = await a.scored(who);

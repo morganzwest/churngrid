@@ -960,6 +960,18 @@ input[type="range"]:disabled {
 .check input.sw {
   margin-top: 0;
 }
+/* One of several that somebody has to say something about */
+.which {
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  padding: 10px 12px;
+}
+.which .lab {
+  overflow-wrap: anywhere;
+}
+.which .row {
+  gap: 6px 18px;
+}
 .kit {
   display: grid;
   grid-template-columns: 130px minmax(0, 1fr);

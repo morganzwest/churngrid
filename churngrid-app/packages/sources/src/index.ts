@@ -1,6 +1,6 @@
 export { type ApprovalParts, Approvals } from './approvals.ts';
 export type { Every } from './begin.ts';
-export { block, blockedIn, erasedIn, type Gone, hashOf } from './blocked.ts';
+export { block, blockedIn, erasedIn, type Gone, type LeftOut, leftOut, letIn, nearlyErased } from './blocked.ts';
 export { type Chosen, type SourcePage, type SourceRow, Sources, type SourceTable } from './catalogue.ts';
 export type { Decision, TableChange } from './changes.ts';
 export { type ConnectionState, Connections, type SignIn } from './connections.ts';

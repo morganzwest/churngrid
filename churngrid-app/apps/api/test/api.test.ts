@@ -481,6 +481,8 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/privacy/keep': 'config',
       'POST /workspaces/:workspace/privacy/look': 'privacy',
       'GET /workspaces/:workspace/privacy/request': 'privacy',
+      'POST /workspaces/:workspace/privacy/choose': 'privacy',
+      'POST /workspaces/:workspace/privacy/let-in': 'privacy',
       'POST /workspaces/:workspace/privacy/erase': 'privacy',
       'POST /workspaces/:workspace/privacy/again': 'privacy',
       'POST /workspaces/:workspace/privacy/close': 'privacy',

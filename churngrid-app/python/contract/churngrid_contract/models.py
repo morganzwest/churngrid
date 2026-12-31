@@ -38,11 +38,36 @@ class FieldSchema0(
     ]
 
 
+class AlikeId(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(max_length=4000, min_length=1)]
+    name: str | None
+    first: Annotated[int, Field(ge=0, le=9007199254740991)]
+    last: Annotated[int, Field(ge=0, le=9007199254740991)]
+
+
+class AlikeResult(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    found: Annotated[list[AlikeId], Field(max_length=20000)]
+
+
 class ExactItem(RootModel[str]):
     root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 
 
 class TidyItem(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+
+
+class NearItem(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+
+
+class AllowedItem(RootModel[str]):
     root: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 
 
@@ -53,6 +78,8 @@ class BlockedColumn(Message):
     column: Annotated[str, Field(max_length=80, min_length=1)]
     exact: Annotated[list[ExactItem], Field(max_length=100000)]
     tidy: Annotated[list[TidyItem], Field(max_length=100000)]
+    near: Annotated[list[NearItem], Field(max_length=100000)]
+    allowed: Annotated[list[AllowedItem], Field(max_length=100000)]
 
 
 class Chances(Message):
@@ -1299,6 +1326,7 @@ class Since(Message):
     mark: Mark
     parts: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
     blocked: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
+    alike: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
 
 
 class LastItem(RootModel[str]):
@@ -1528,6 +1556,16 @@ class WrittenFile(Message):
     size: Annotated[int, Field(ge=0, le=9007199254740991)]
 
 
+class AlikeRequest(Message):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    do: Literal["alike"]
+    files: Annotated[list[FilePass], Field(max_length=256, min_length=1)]
+    meant: Meant
+    name: Annotated[str | None, Field(max_length=80, min_length=1)]
+
+
 class Blocked(Message):
     model_config = ConfigDict(
         extra="forbid",
@@ -1671,6 +1709,7 @@ class Copied(Message):
     shortened: Annotated[int, Field(ge=0, le=9007199254740991)]
     misfits: Annotated[list[Misfit], Field(max_length=200)]
     blocked: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
+    alike: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
     parts: Annotated[list[CopiedPart], Field(max_length=256, min_length=1)]
 
 

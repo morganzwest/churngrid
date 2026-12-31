@@ -118,6 +118,30 @@ export const EraseResult = z
   .meta({ id: 'EraseResult' });
 export type EraseResult = z.infer<typeof EraseResult>;
 
+/**
+ * Every way in which some files write an ID, for a person to say which of them mean the same record (FR-175). Each with the
+ * last name beside it, and the first and the last of the files that have it, which come in the order of time.
+ */
+export const AlikeRequest = z
+  .strictObject({
+    do: z.literal('alike'),
+    files: z.array(FilePass).min(1).max(MOST_FILES),
+    meant: Meant,
+    name: ColumnName.nullable(),
+  })
+  .meta({ id: 'AlikeRequest' });
+export type AlikeRequest = z.infer<typeof AlikeRequest>;
+export const AlikeResult = z
+  .strictObject({
+    found: z
+      .array(
+        z.strictObject({ id: Text, name: z.string().nullable(), first: count, last: count }).meta({ id: 'AlikeId' }),
+      )
+      .max(MOST_VALUES),
+  })
+  .meta({ id: 'AlikeResult' });
+export type AlikeResult = z.infer<typeof AlikeResult>;
+
 /** A dataset without one record. Its fingerprint is worked out by whoever made it. */
 export const DatasetEraseRequest = z
   .strictObject({

@@ -139,7 +139,8 @@ export type ColumnPlan = z.infer<typeof ColumnPlan>;
 /** What to copy out of one table, and where to (FR-44). */
 /**
  * Records that were erased and may not come back (FR-153). Only as keyed hashes, so that the list names nobody. In each
- * column, a row goes when its value has one of these, as it is written or once it is tidied.
+ * column, a row goes when its value has one of these: as it is written in `exact`, or once it is tidied in `tidy` and
+ * `near`, unless it is written as one of `allowed`. Those of `near` are only like an erased one, and are counted (FR-176).
  */
 export const Blocked = z
   .strictObject({
@@ -151,6 +152,8 @@ export const Blocked = z
             column: ColumnName,
             exact: z.array(Fingerprint).max(100_000),
             tidy: z.array(Fingerprint).max(100_000),
+            near: z.array(Fingerprint).max(100_000),
+            allowed: z.array(Fingerprint).max(100_000),
           })
           .meta({ id: 'BlockedColumn' }),
       )
@@ -221,8 +224,9 @@ export const Copied = z
     shortened: count,
     // Values that did not fit the type of their column and are blank in the copy
     misfits: z.array(z.strictObject({ column: ColumnName, count: z.int().min(1) })).max(200),
-    // Rows of records that were erased, which are left out
+    // Rows of records that were erased, which are left out, and how many of them are only like one by their ID
     blocked: count.optional(),
+    alike: count.optional(),
     // One, two, four and so on up to ${MOST_PARTS}
     parts: z.array(CopiedPart).min(1).max(MOST_PARTS),
   })

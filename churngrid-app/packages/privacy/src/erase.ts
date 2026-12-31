@@ -9,23 +9,23 @@ import { goal } from '@churngrid/settings';
 import { block, forgetLooks, type Workspace } from '@churngrid/sources';
 import type { Item } from '@churngrid/storage';
 import { z } from 'zod';
+import { alikeTo, RECORD, writtenNow } from './alike.ts';
 import { many } from './clear.ts';
 import { exported } from './export.ts';
 import { eraseDataset, eraseTable, type Kept, rowsIn, type WithKeeper } from './files.ts';
 import {
+  askedAbout,
   batchesWith,
-  type Found,
   findRecord,
   foundFor,
   idsNamed,
   learnedFrom,
-  RECORD,
   type Traced,
   versionsOf,
-  withLate,
 } from './find.ts';
 import { sweep } from './old.ts';
 import { eraseActions, eraseKept, eraseLinks, eraseRest, type Went } from './rows.ts';
+import { type Said, saidOf, undecided } from './said.ts';
 
 const { datasets, jobs, modelVersions, recordRequests, runs } = schema;
 export const LOOK = 'find-record';
@@ -60,7 +60,10 @@ async function requestOf(o: WithKeeper, work: Work): Promise<Request & { recordI
   return { ...row, recordId };
 }
 
-/** Looks for everything about one record, before anybody confirms anything, or for a copy of all of it (FR-152). */
+/**
+ * Looks for everything about one record, before anybody confirms anything, or for a copy of all of it (FR-152). It stops
+ * for a person as soon as another ID could mean the same record (FR-175).
+ */
 export const look = (o: WithKeeper): Handler => ({
   async run(work) {
     const { tenant } = work;
@@ -70,16 +73,21 @@ export const look = (o: WithKeeper): Handler => ({
       far: (share: number) => work.progress(5 + 75 * share, 'Looking through every copy'),
     };
     const by = async (record: string) => {
-      const traced = await findRecord(o, work, { goal: asked.goalId, record }, wanted);
+      const about = await askedAbout(o, tenant, { goal: asked.goalId, record });
+      const said = saidOf(record, await alikeTo(o, work, about), asked.alike as Said[] | null);
+      if (said.length > 0 && !said.some((s) => s.id === record)) return { instead: said.map((s) => s.id) };
+      if (undecided(said).length > 0) return { record, said };
+      const traced = await findRecord(o, work, { goal: asked.goalId, record }, said, wanted);
       work.progress(80, 'Looking through what versions learned from');
       const found = await foundFor(o, work, traced);
-      const { scores, single, actions, later, batches, reports, tables } = found;
-      return scores + single + actions + later + batches + reports.length + tables.length > 0
-        ? { traced, found }
+      const { scores, single, actions, later, batches, reports, tables, versions } = found;
+      return scores + single + actions + later + batches + reports.length + tables.length + versions.length > 0
+        ? { record, said, traced, found }
         : undefined;
     };
     work.progress(5, 'Looking through every copy');
-    const its = (await by(asked.recordId)) ?? (await byName());
+    const first = await by(asked.recordId);
+    const its = first && !('instead' in first) ? first : await byName(first?.instead ?? []);
     // Not thrown, because a job keeps its problem for good, and this one can have IDs in it
     if (typeof its === 'string')
       return {
@@ -87,39 +95,60 @@ export const look = (o: WithKeeper): Handler => ({
           await ended(tx, work.refs, its);
         },
       };
-    async function byName() {
+    async function byName(instead: string[]) {
       const ids = await idsNamed(o, work, { goal: asked.goalId, name: asked.recordId });
       const { question } = await o.db.withTenant(tenant, (tx) => goal(tx, asked.goalId));
+      const list = (of: string[]) => `${of.slice(0, 5).join(', ')}${of.length > 5 ? ' and others' : ''}`;
       if (ids.length > 1)
-        return `More than one ${question.noun} has this name. Type the ID of the one you mean: ${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ' and others' : ''}.`.slice(
+        return `More than one ${question.noun} has this name. Type the ID of the one you mean: ${list(ids)}.`.slice(
           0,
           500,
         );
-      return (
-        (ids[0] && (await by(ids[0]))) ||
-        `No ${question.noun} here has this as its ID or its name, exactly as written. There can still be rows about them in a table that writes the name in another way. Find the ID in your own system, and try again with that.`
-      );
+      const named = ids[0] ? await by(ids[0]) : undefined;
+      if (named && !('instead' in named)) return named;
+      return instead.length > 0
+        ? `No ${question.noun} here has this ID exactly as written. These are like it: ${list(instead)}. Type the one you mean.`.slice(
+            0,
+            500,
+          )
+        : `No ${question.noun} here has this as its ID or its name, exactly as written. There can still be rows about them in a table that writes the name in another way. Find the ID in your own system, and try again with that.`;
     }
-    const { traced, found } = its;
+    const { record, said, traced, found } = its;
+    const looked = async (tx: Tx, more: Pick<Partial<Request>, 'state' | 'found'>) => {
+      const still = await tx
+        .update(recordRequests)
+        .set({ recordId: record, alike: said, ...more })
+        .where(and(eq(recordRequests.id, asked.id), eq(recordRequests.state, 'looking')))
+        .returning({ id: recordRequests.id });
+      return still.length > 0;
+    };
+    // Only once something is found it is an ID and nothing else that somebody typed, so it can be written down (FR-112)
+    const written = { goal: asked.goalId, ref: record };
+    // It ends here until somebody has said whose each ID is, and then begins again
+    if (!traced || !found)
+      return {
+        save: async (tx) => {
+          if (await looked(tx, { state: 'choosing' }))
+            await append(tx, tenant, {
+              type: 'record.viewed',
+              text: 'IDs that are like one record were looked up',
+              ...written,
+            });
+        },
+      };
     if (asked.kind === 'export')
       await o.store.write(tenant, { kind: 'export', request: asked.id }, await exported(o, tenant, traced, found), {
         replace: true,
       });
     return {
       save: async (tx) => {
-        const [still] = await tx
-          .update(recordRequests)
-          .set({ state: 'ready', recordId: traced.record, found })
-          .where(and(eq(recordRequests.id, asked.id), eq(recordRequests.state, 'looking')))
-          .returning({ id: recordRequests.id });
         // Somebody closed it in the meantime
-        if (!still) return o.store.remove(tenant, { kind: 'export', request: asked.id });
-        // Only now it is an ID and nothing else that somebody typed, so it can be written down (FR-112)
+        if (!(await looked(tx, { state: 'ready', found })))
+          return o.store.remove(tenant, { kind: 'export', request: asked.id });
         await append(tx, tenant, {
           type: asked.kind === 'export' ? 'privacy.exported' : 'record.viewed',
           text: asked.kind === 'export' ? 'A copy of everything about one record was made' : LOOKED,
-          goal: asked.goalId,
-          ref: traced.record,
+          ...written,
         });
       },
     };
@@ -176,6 +205,27 @@ export function tally(before: Counts | null, stages: Record<string, unknown>): C
 const TABLE = 'table ';
 const DATASET = 'dataset ';
 
+/** Nobody has said yet whose an ID is that is like the one of an erasure. */
+class Unsaid extends Error {}
+/** The erasure is over, and somebody has to look again (FR-175). It keeps no ID, so nothing stands in the way of that. */
+const unsaid = (tenant: Workspace, asked: Request) => ({
+  async save(tx: Tx) {
+    const what = asked.counts ? 'What an earlier try left was not erased' : 'Nothing was erased';
+    const problem = `${what}, because another ID like this one has come since somebody searched. Search again, and say whose it is.`;
+    await tx
+      .update(recordRequests)
+      .set({ state: 'failed', recordId: null, found: null, alike: null, problem, endedAt: sql`now()` })
+      .where(eq(recordRequests.id, asked.id));
+    await tell(tx, tenant, { kind: 'erasure.failed', ref: asked.id });
+    await append(tx, tenant, {
+      type: 'privacy.erased',
+      text: `${erasureName(asked.number)} stopped, because another ID like this one had come. ${what}`,
+      goal: asked.goalId,
+      ref: asked.recordId,
+    });
+  },
+});
+
 /**
  * Takes one record out of everything (FR-153). Any part can be done again after it has stopped half way. The tables come
  * last, and the main one last of all, because they say what everything else is searched for.
@@ -188,21 +238,33 @@ export const erase = (o: WithKeeper): Handler => ({
     work.progress(2, 'Looking for every row');
     await sweep(o, tenant);
     await forgetLooks(o, tenant);
-    const { ways } = (asked.found ?? {}) as Partial<Found>;
-    const seen = { ...(asked.confirmedAt && { until: asked.confirmedAt }), ...(ways && { confirmed: ways }) };
-    const traced = await findRecord(o, work, { goal: asked.goalId, record: asked.recordId }, seen);
+    const of = { goal: asked.goalId, record: asked.recordId };
+    const until = asked.confirmedAt ?? undefined;
+    const about = await askedAbout(o, tenant, of, until);
+    // Whatever came since somebody looked is not theirs to erase by surprise, nor to be left behind in silence
+    const said = saidOf(of.record, await alikeTo(o, work, about), asked.alike as Said[] | null);
+    if (undecided(said).length > 0) return unsaid(tenant, asked);
+    const record = await findRecord(o, work, of, said, { ...(until && { until }) });
     const stages: Record<string, unknown> = {};
     const part: Work['stage'] = async (name, run, save) => {
       const value = await work.stage(name, run, save);
       stages[name] = value;
       return value;
     };
-    // Before anything goes, so that nothing that arrives in the meantime is kept
-    await part('block', async () => {
-      await o.db.withTenant(tenant, (tx) => block(tx, o.vault, tenant, asked.id, traced.gone));
-      return {};
-    });
-    const record = await withLate(o, tenant, traced);
+    // Before anything goes, so that nothing that arrives in the meantime is kept. From there on no other ID like it comes
+    try {
+      await part('block', async () => {
+        await o.db.withTenant(tenant, async (tx) => {
+          await block(tx, o.vault, tenant, asked.id, record.gone);
+          if (undecided(saidOf(of.record, await writtenNow(tx, o.vault, tenant, about), said)).length > 0)
+            throw new Unsaid();
+        });
+        return {};
+      });
+    } catch (error) {
+      if (error instanceof Unsaid) return unsaid(tenant, asked);
+      throw error;
+    }
     await part('versions', () => markVersions(o, work, record));
     await part(
       'records',
@@ -238,7 +300,10 @@ export const erase = (o: WithKeeper): Handler => ({
       save: async (tx) => {
         await tx
           .update(recordRequests)
-          .set({ state: 'done', recordId: null, found: null, problem: null, counts, endedAt: sql`now()` })
+          .set({
+            ...{ state: 'done', recordId: null, found: null, alike: null },
+            ...{ problem: null, counts, endedAt: sql`now()` },
+          })
           .where(eq(recordRequests.id, asked.id));
         // Somebody may have saved one from a page that they had opened before its scores went
         await eraseActions(tx, record.ids);

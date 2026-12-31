@@ -108,8 +108,9 @@ export const TableCopyRequest = z
       .strictObject({
         mark: Mark,
         parts: z.array(FilePass).min(1).max(256),
-        // Rows of erased records that the last copy left out. The table still has them
+        // Rows of erased records that the last copy left out, and how many are only like one. The table still has them
         blocked: z.int().min(0).optional(),
+        alike: z.int().min(0).optional(),
       })
       .nullable(),
   })

@@ -11,8 +11,3 @@ it.each([
 ])('knows whose row it is by a value that is %s', (_, value, is) => {
   expect(meansOne({ 'Client ID': value, Other: 'C-0012' }, meant)).toBe(is);
 });
-it('can compare values that are only known by a hash', () => {
-  const hash = (value: string) => `#${value}`;
-  expect(meansOne({ 'Client ID': 'C-0012' }, [{ column: 'Client ID', exact: ['#C-0012'], tidy: [] }], hash)).toBe(true);
-  expect(meansOne({ 'Client ID': 'C 12' }, [{ column: 'Client ID', exact: [], tidy: ['#c12'] }], hash)).toBe(true);
-});

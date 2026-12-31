@@ -26,6 +26,8 @@ export interface HealthTable {
   columns: { name: string; type: ColumnType; blank: number; last?: string | null | undefined }[];
   /** Values that did not fit the type of their column, and are blank here. */
   misfits: { column: string; count: number }[];
+  /** Rows that were left out because their ID is nearly that of an erased record (FR-176). */
+  alike: number;
 }
 export interface Joined {
   rows: number;
@@ -75,7 +77,7 @@ export interface Looked {
 }
 
 export interface Problem {
-  kind: 'gone' | 'stopped' | 'late' | 'unmatched' | 'blank' | 'unread' | 'repeated';
+  kind: 'gone' | 'stopped' | 'late' | 'unmatched' | 'blank' | 'unread' | 'repeated' | 'left out';
   title: string;
   /** What it means, and what to do about it. */
   text: string;
@@ -258,6 +260,14 @@ export function problemsOf(o: Looked): Problem[] {
         });
     }
   }
+
+  for (const { label, alike } of o.tables)
+    if (alike > 0)
+      add({
+        ...{ kind: 'left out', weight: 0, share: 1, page: 'privacy', button: 'Open Privacy' },
+        title: `${some(alike, 'row')} of ${label} ${alike === 1 ? 'was' : 'were'} left out`,
+        text: 'The ID is nearly that of a record that was erased. If it is somebody else, an Owner or an Admin can let it in.',
+      });
 
   if (o.guessed) return out;
   const toSource = { page: `sources/${main.source}`, button: 'Open the source' };

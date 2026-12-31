@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import type { Blocked, DataMap } from '@churngrid/contract';
+import type { Blocked, DataMap, Row as Values } from '@churngrid/contract';
 import { and, desc, eq, inArray, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import type { Vault } from '@churngrid/vault';
 import { tidyId } from './tidied.ts';
@@ -15,8 +15,10 @@ export interface Gone {
   own: boolean;
   exact: string[];
   tidy: string[];
-  /** IDs once they are tidied, which another system cannot send but a copy can have: a source may have two like that. */
+  /** IDs once they are tidied. One that comes later is most likely the same record, but only a person can say (FR-176). */
   near?: string[];
+  /** IDs that are only like it, and that somebody said are somebody else, or that a copy had beside it. As they are written. */
+  others?: string[];
 }
 /** As `blocking.py` works it out. */
 export const hashOf = (key: Uint8Array, value: string) => createHmac('sha256', key).update(value, 'utf8').digest();
@@ -39,7 +41,7 @@ export async function block(
     await tx.update(privacyRules).set({ blocked: await vault.seal(tx, tenant, PURPOSE, key.toString('base64')) });
   }
   const rows = gone.flatMap(({ table, column, own, ...values }) =>
-    (['exact', 'tidy', 'near'] as const).flatMap((how) =>
+    (['exact', 'tidy', 'near', 'others'] as const).flatMap((how) =>
       (values[how] ?? []).map((value) => ({
         orgId,
         workspaceId,
@@ -47,8 +49,9 @@ export async function block(
         tableId: table,
         columnName: column,
         own,
-        tidied: how !== 'exact',
+        tidied: how === 'tidy' || how === 'near',
         near: how === 'near',
+        allowed: how === 'others',
         hash: hashOf(key, value),
       })),
     ),
@@ -71,11 +74,17 @@ async function keyNow(tx: Tx, vault: Vault, tenant: Required<Tenant>) {
   return keyOf(tx, vault, tenant, rules?.blocked);
 }
 
-type Row = Pick<typeof suppressedIds.$inferSelect, 'tableId' | 'columnName' | 'own' | 'tidied' | 'near' | 'hash'>;
+type Blocks = Blocked['columns'][number];
+type Row = Pick<
+  typeof suppressedIds.$inferSelect,
+  'tableId' | 'columnName' | 'own' | 'tidied' | 'near' | 'allowed' | 'hash'
+>;
+const listOf = (row: Pick<Row, 'tidied' | 'near' | 'allowed'>) =>
+  row.allowed ? 'allowed' : row.near ? 'near' : row.tidied ? 'tidy' : 'exact';
 /**
  * Which columns of a table are looked at. A source that was removed and added again has other IDs for its tables, so a
  * table of the same name counts as the same one. In a joined table that nobody had mapped before, it is the column that
- * a map joins it by.
+ * a map joins it by. Whoever is somebody else there is so in the joined tables as well.
  */
 export function columnsToBlock(
   table: { id: string; name: string },
@@ -88,20 +97,48 @@ export function columnsToBlock(
   const joins = maps.flatMap(({ main, joins }) =>
     joins.filter((j) => j.by === 'id' && j.table === table.id).map((j) => ({ main, by: j.main, column: j.column })),
   );
-  const found = new Map<string, { exact: Set<string>; tidy: Set<string> }>();
-  for (const row of rows.filter((r) => !r.near)) {
-    const columns = row.own
-      ? same(row.tableId, table.id)
-        ? [row.columnName]
-        : []
-      : joins.filter((j) => j.by === row.columnName && same(j.main, row.tableId)).map((j) => j.column);
-    for (const column of columns) {
-      const values = found.get(column) ?? { exact: new Set(), tidy: new Set() };
-      found.set(column, values);
-      values[row.tidied ? 'tidy' : 'exact'].add(Buffer.from(row.hash).toString('hex'));
-    }
+  const found = new Map<string, Blocks>();
+  const add = (column: string, row: Row) => {
+    const its = found.get(column) ?? { column, exact: [], tidy: [], near: [], allowed: [] };
+    found.set(column, its);
+    const hash = Buffer.from(row.hash).toString('hex');
+    const list = its[listOf(row)];
+    if (!list.includes(hash)) list.push(hash);
+  };
+  for (const row of rows) {
+    if (row.own && same(row.tableId, table.id)) add(row.columnName, row);
+    if (!row.own || row.allowed)
+      for (const { by, column, main } of joins) if (by === row.columnName && same(main, row.tableId)) add(column, row);
   }
-  return [...found].map(([column, { exact, tidy }]) => ({ column, exact: [...exact], tidy: [...tidy] }));
+  return [...found.values()].flatMap((c) =>
+    c.exact.length + c.tidy.length + c.near.length > 0
+      ? [{ ...c, allowed: c.tidy.length + c.near.length > 0 ? c.allowed : [] }]
+      : [],
+  );
+}
+
+/** Whether something is about a record that was `erased`, or about one that is only `alike` and that nobody has let in. */
+export type LeftOut = 'erased' | 'alike' | undefined;
+/** `blocking.py` decides the same for the rows of a copy. */
+function leftOutBy(key: Uint8Array, { exact, tidy, near, allowed }: Blocks): (value: string) => LeftOut {
+  const sets = { exact: new Set(exact), tidy: new Set(tidy), near: new Set(near), allowed: new Set(allowed) };
+  const hashed = (value: string) => hashOf(key, value).toString('hex');
+  return (value) => {
+    const id = value.trim();
+    if (id === '') return undefined;
+    if (sets.exact.has(hashed(id))) return 'erased';
+    if (sets.allowed.has(hashed(id))) return undefined;
+    const short = hashed(tidyId(id));
+    return sets.tidy.has(short) ? 'erased' : sets.near.has(short) ? 'alike' : undefined;
+  };
+}
+/** What another system sends is left out as a row of a copy would be, and by which of its columns. */
+export function leftOut({ key, columns }: Blocked, row: Values): { column: string; how: LeftOut } | undefined {
+  const all = columns.map((c) => ({
+    column: c.column,
+    how: leftOutBy(Buffer.from(key, 'base64'), c)(String(row[c.column] ?? '')),
+  }));
+  return all.find((c) => c.how === 'erased') ?? all.find((c) => c.how);
 }
 
 /** What a table is called where it comes from. A file with only one is called like the file. */
@@ -138,21 +175,15 @@ export async function blockedIn(
   return columns.length > 0 ? { key: key.toString('base64'), columns } : undefined;
 }
 
-/**
- * Whether a record is one of those that were erased. `near` is for an ID that another system sends: one that is only
- * written in another way is the same record to it, unless the ID is known.
- */
-export type Erased = (record: string, how?: 'exact' | 'tidy' | 'near') => boolean;
-export function erasedBy(key: Uint8Array, rows: Pick<Row, 'tidied' | 'near' | 'hash'>[]): Erased {
-  const nameOf = (how: string, hash: Uint8Array) => `${how} ${Buffer.from(hash).toString('hex')}`;
-  const all = new Set(rows.map((r) => nameOf(r.near ? 'near' : r.tidied ? 'tidy' : 'exact', r.hash)));
-  return (record, only) =>
-    (only ? [only] : (['exact', 'tidy'] as const)).some((how) => {
-      const id = record.trim();
-      return all.has(nameOf(how, hashOf(key, how === 'exact' ? id : tidyId(id))));
-    });
-}
+export type Erased = (record: string) => LeftOut;
+export const erasedBy = (key: Uint8Array, rows: Pick<Row, 'tidied' | 'near' | 'allowed' | 'hash'>[]): Erased => {
+  const blocks: Blocks = { column: '', exact: [], tidy: [], near: [], allowed: [] };
+  for (const row of rows) blocks[listOf(row)].push(Buffer.from(row.hash).toString('hex'));
+  return leftOutBy(key, blocks);
+};
 
+const calledLike = (table: string) =>
+  sql`${called} = (select coalesce(t.name, t.label) from ${sourceTables} t where t.id = ${table})`;
 /** Which records of this table were erased, if any. Nothing about them is kept again, whoever sends it. */
 export async function erasedIn(
   tx: Tx,
@@ -163,15 +194,56 @@ export async function erasedIn(
   const key = await keyNow(tx, vault, tenant);
   if (!key) return;
   const rows = await tx
-    .select({ hash: suppressedIds.hash, tidied: suppressedIds.tidied, near: suppressedIds.near })
+    .select({
+      ...{ hash: suppressedIds.hash, tidied: suppressedIds.tidied },
+      ...{ near: suppressedIds.near, allowed: suppressedIds.allowed },
+    })
     .from(suppressedIds)
     .innerJoin(sourceTables, eq(sourceTables.id, suppressedIds.tableId))
-    .where(
-      and(
-        sql`${called} = (select coalesce(t.name, t.label) from ${sourceTables} t where t.id = ${table})`,
-        eq(suppressedIds.columnName, column),
-        eq(suppressedIds.own, true),
-      ),
-    );
+    .where(and(calledLike(table), eq(suppressedIds.columnName, column), eq(suppressedIds.own, true)));
   return rows.length > 0 ? erasedBy(key, rows) : undefined;
+}
+
+/** The tables of now that keep out IDs that are only like an erased one. */
+export async function nearlyErased(tx: Tx): Promise<Set<string>> {
+  const rows = await tx.execute<{ id: string }>(sql`
+    select id from ${sourceTables} where ${called} in (
+      select coalesce(t.name, t.label) from ${sourceTables} t join ${suppressedIds} s on s.table_id = t.id where s.near)`);
+  return new Set(rows.map((r) => r.id));
+}
+/**
+ * Somebody said that this ID of a table is somebody else, although it is like an erased one (FR-176). Gives why it cannot
+ * be let in: it was `erased` itself, or nothing keeps it out.
+ */
+export async function letIn(
+  tx: Tx,
+  vault: Vault,
+  tenant: Required<Tenant>,
+  { table, id }: { table: string; id: string },
+): Promise<'erased' | 'not out' | undefined> {
+  const key = await keyNow(tx, vault, tenant);
+  if (!key) return 'not out';
+  const rows = (
+    await tx
+      .select({ row: suppressedIds })
+      .from(suppressedIds)
+      .innerJoin(sourceTables, eq(sourceTables.id, suppressedIds.tableId))
+      .where(and(calledLike(table), eq(suppressedIds.own, true)))
+  ).map((r) => r.row);
+  // One table can hold the records of two questions, each with an ID of its own
+  const columns = [...new Set(rows.flatMap((r) => (r.near ? r.columnName : [])))].map((column) => {
+    const its = rows.filter((r) => r.columnName === column);
+    return { its, how: erasedBy(key, its)(id) };
+  });
+  if (columns.some((c) => c.how === 'erased')) return 'erased';
+  const short = hashOf(key, tidyId(id));
+  const near = columns.flatMap(({ its, how }) =>
+    how === 'alike' ? its.filter((r) => r.near && short.equals(r.hash)) : [],
+  );
+  if (near.length === 0) return 'not out';
+  await tx
+    .insert(suppressedIds)
+    .values(near.map((r) => ({ ...r, tidied: false, near: false, allowed: true, hash: hashOf(key, id) })))
+    .onConflictDoNothing();
+  return undefined;
 }
