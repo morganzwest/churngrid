@@ -15,7 +15,7 @@ export const PASSWORD = 'made-up';
 
 /** A git worktree has servers of its own, so that two pieces of work do not wait for each other. */
 const root = join(import.meta.dirname, '..', '..', '..');
-const own = lstatSync(join(root, '.git'), { throwIfNoEntry: false })?.isFile()
+const own = lstatSync(join(root, '..', '.git'), { throwIfNoEntry: false })?.isFile()
   ? `-${createHash('sha256').update(root).digest('hex').slice(0, 6)}`
   : '';
 const named = (what: string) => `churngrid-test-${what}${own}`;

@@ -2,7 +2,7 @@
 
 ChurnGrid tells a business with recurring revenue which clients are likely to leave, and what points that way. This is the part that learns and scores. It is a Python program that gets a file and a question, and gives back an answer.
 
-It is not finished, and has been tried on made-up companies only. There is no licence yet, so all rights are reserved.
+It is an early preview, tried on made-up companies only.
 
 ## What it does
 
@@ -17,13 +17,9 @@ It never connects to anything outside, and has no accounts and no lasting secret
 
 ## Where it belongs
 
-ChurnGrid is three repositories, in folders beside each other:
+[The front page](../README.md) says what ChurnGrid is for. [`churngrid-app`](../churngrid-app) has the website, the API and everything that reads customers' data. It starts this engine and sends it work. [How it works](../churngrid-app/docs/HOW-IT-WORKS.md) explains in plain words what the engine does. Numbers such as FR-60 and SEC-30 in the code are from [the build plan](../churngrid-plan/BUILD_PLAN.md).
 
-- `churngrid-app` has the website, the API and everything that reads customers' data. It starts this engine and sends it work. Begin there: its README says what ChurnGrid is for, and how to try and run it. `docs/HOW-IT-WORKS.md` explains in plain words what the engine does.
-- `churngrid-engine` is this one.
-- `churngrid` has the plan and the prototype. Numbers such as FR-60 and SEC-30 in the code are from the plan.
-
-The messages between the app and the engine are described once, in `churngrid-app`, and the Python classes for them are made from that. So this folder needs `churngrid-app` beside it, even for its tests.
+The messages between the app and the engine are described once, in `churngrid-app`, and the Python classes for them are made from that. So this folder needs `churngrid-app`, even for its tests.
 
 ## Check it
 

@@ -2,7 +2,7 @@
 
 The icons in `packages/ui/src/icons.tsx` come from [IBM Carbon](https://github.com/carbon-design-system/carbon), Copyright IBM Corp. They are used under the Apache License 2.0, which follows. Only the outlines of some icons were taken, and each was joined into one path.
 
-This is about the icons only. ChurnGrid itself has no licence yet.
+This is about the icons only. ChurnGrid itself is under [the licence](../../../LICENSE) of this repository.
 
 ```text
                                  Apache License

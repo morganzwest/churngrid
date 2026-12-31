@@ -6,7 +6,7 @@ Nothing has been reviewed from outside yet. The tests in [THREAT_MODEL.md](THREA
 
 ## The security test
 
-**What to test.** One installation as in [RUNNING.md](RUNNING.md): the front door, the console, the private API, the public API under `/v1`, the directory address under `/scim`, the address that HubSpot calls, company sign-on, the reader, the engine, the guard and the backups. Two repositories, `churngrid-app` and `churngrid-engine`, both open to the tester.
+**What to test.** One installation as in [RUNNING.md](RUNNING.md): the front door, the console, the private API, the public API under `/v1`, the directory address under `/scim`, the address that HubSpot calls, company sign-on, the reader, the engine, the guard and the backups. The code is in one public repository, in the folders `churngrid-app` and `churngrid-engine`.
 
 **How.** With the source code and an account of each role. A test from outside only would spend most of its time on what the code shows at once.
 

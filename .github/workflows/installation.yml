@@ -1,26 +1,24 @@
-name: Check
+# The long checks, which start whole installations. Before a release, and by hand.
+name: Installation
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  check:
+  installation:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ["check:network", "check:restore", "check:install", "check:sqlserver"]
+    name: ${{ matrix.check }}
     defaults:
       run:
         working-directory: churngrid-app
     steps:
       - uses: actions/checkout@v6
-        with: { persist-credentials: false, path: churngrid-app }
-      # Some tests start the engine
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          repository: ${{ github.repository_owner }}/churngrid-engine
-          path: churngrid-engine
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v6
         with: { node-version: 24 }
       - uses: actions/setup-python@v6
@@ -28,6 +26,5 @@ jobs:
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @churngrid/console exec playwright install --with-deps chromium-headless-shell
-      - run: pnpm check
-      - run: node scripts/check-the-checks.mjs
-      - run: pnpm dev:up && pnpm db:migrate
+      - run: node scripts/uv.mjs --version
+      - run: pnpm ${{ matrix.check }}

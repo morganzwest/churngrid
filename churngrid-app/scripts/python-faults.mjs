@@ -10,7 +10,7 @@ const stopped = (why) => {
   console.error(why);
   process.exit(1);
 };
-if (!existsSync(ENGINE)) stopped('The churngrid-engine repository has to be beside this one.');
+if (!existsSync(ENGINE)) stopped('The folder churngrid-engine has to be beside this one.');
 
 /** Each package once, with the projects that use it. */
 const packages = new Map();

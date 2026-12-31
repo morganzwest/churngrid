@@ -1,44 +1,8 @@
-# ChurnGrid
+# churngrid-app
 
-ChurnGrid tells a business with recurring revenue which clients are likely to leave, what in its own records points that way, and what those clients are worth.
+The console, the API, the connectors and everything that touches customers' data. [The front page](../README.md) says what ChurnGrid is for, and has the pictures. The engine that learns and scores is in [`churngrid-engine`](../churngrid-engine).
 
-It is for firms that earn a monthly fee from each client, such as IT support, maintenance, software or cleaning. You give it the records you already have: clients, contracts, invoices, support tickets. It learns from the clients who left before. Then, for every client you have now, it says:
-
-- **How likely they are to leave** in the next 90 days.
-- **What points that way**, as a list of facts from your own records, such as a contract that ends soon or replies that got slower.
-- **Who to contact first**, by the chance and what they pay.
-- **Whether contact helped**, once enough time has passed to tell.
-
-It suggests, and a person decides. It never contacts a client by itself.
-
-> **Not finished.** It has been tried on made-up companies only, never on the data of a real one, and nobody from outside has tested its security yet. [What is done and what is not](docs/PROGRESS.md) is written down.
-
-There is no licence yet, so all rights are reserved.
-
-## What it looks like
-
-These are pictures of the prototype. **The companies and people in them are made up.** The product has the same pages, and says some things in other words.
-
-**Overview: who to contact first.** Each square is one client. The darker it is, the likelier they are to leave.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/overview-dark.png">
-  <img src="docs/pictures/overview-light.png" alt="Prototype with made-up companies. Nine clients are at high risk. A grid has one square for each client, and a list beside it says who to contact first, with the reason and the value at risk." width="820">
-</picture>
-
-**One client: why the chance is what it is.** Every fact adds or takes away points, and the points add up.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/reasons-dark.png">
-  <img src="docs/pictures/reasons-light.png" alt="Prototype with made-up companies. One client has a 56% chance to leave. The largest reasons are 3.1 months to renewal and long hours spent on tickets. Beside them is what has changed since last month." width="820">
-</picture>
-
-**One version: how good it is.** Tested on months it had not seen, and compared with picking clients at random ("by chance").
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/test-dark.png">
-  <img src="docs/pictures/test-light.png" alt="Prototype with made-up companies. The page of a version says how many of its riskiest tenth really left, beside how many would have by chance." width="820">
-</picture>
+> **Early preview.** It has been tried on made-up companies only, never on the data of a real one, and nobody from outside has tested its security yet. [What is done and what is not](docs/PROGRESS.md) is written down.
 
 ## What it can answer
 
@@ -75,9 +39,9 @@ You need the history of at least 100 clients, counting those who have left: 30 w
 
 ## Try it
 
-**The quickest way** is the prototype, which needs no installation. It is in the repository `churngrid`, in a folder beside this one: open `prototype/index.html` in a browser. It holds made-up companies, and what you do stays in that browser.
+**The quickest way** is the prototype, which needs no installation. Open [`churngrid-plan/prototype/index.html`](../churngrid-plan/prototype/index.html) in a browser. It holds made-up companies, and what you do stays in that browser.
 
-**The product itself, with a made-up firm.** You need Node 24, pnpm 12, Python 3.13 (on Debian and Ubuntu `python3-venv` too) and Docker, which has to be running, and the repository `churngrid-engine` in a folder beside this one. The ports 53000 to 53002 have to be free. In this folder:
+**The product itself, with a made-up firm.** You need Node 24, pnpm 12, Python 3.13 (on Debian and Ubuntu `python3-venv` too) and Docker, which has to be running. The ports 53000 to 53002 have to be free. In this folder:
 
 ```bash
 pnpm install
@@ -91,7 +55,7 @@ pnpm try       # after a minute or two, open http://localhost:53000
 
 ## Run it
 
-[Running ChurnGrid](docs/RUNNING.md) installs it on a machine of your own, with backups and what to do when something goes wrong. On Linux, `./churngrid install` does it with two questions, and `./churngrid update` moves to a new release. That has been tried with a stand-in for Docker only. You need Docker, about 16 GB of memory and 50 GB of disk. There is no hosted service and there are no ready-made images.
+[Running ChurnGrid](docs/RUNNING.md) installs it on a machine of your own, with backups and what to do when something goes wrong. On Linux, `./churngrid install` does it with two questions, and `./churngrid update` moves to a new release. That has been tried with a stand-in for Docker only. You need Docker, about 16 GB of memory and 50 GB of disk. There is no hosted service, and there are no ready-made images: your machine builds them.
 
 ## Read on
 
@@ -104,5 +68,3 @@ pnpm try       # after a minute or two, open http://localhost:53000
 | Know how fast it is                                  | [Speed and failure](docs/SPEED.md)             |
 | Review it from outside                               | [What an outside review needs](docs/REVIEW.md) |
 | Work on it                                           | [Contributing](CONTRIBUTING.md)                |
-
-ChurnGrid is three repositories in folders beside each other. This one, `churngrid-app`, has the website, the API and everything that touches your data. `churngrid-engine` learns and scores. `churngrid` has the plan and the prototype.

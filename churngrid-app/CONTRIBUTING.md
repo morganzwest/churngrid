@@ -1,17 +1,17 @@
 # Working on ChurnGrid
 
-There is no licence yet, so all rights are reserved. Talk to whoever gave you the code before you change it for others.
+You may change ChurnGrid for your own use under [the licence](../LICENSE). To suggest a change for everybody, open an issue first and say what it is for.
 
 ## Read first
 
 - [CLAUDE.md](CLAUDE.md) has the rules that are easy to break and every command. It is written for people and for coding agents alike.
-- `BUILD_PLAN.md` in the repository `churngrid` says what ChurnGrid should do and why. Numbers such as FR-60, SEC-20 and T5.2 in the code and in these pages are from it.
+- [The build plan](../churngrid-plan/BUILD_PLAN.md) says what ChurnGrid should do and why. Numbers such as FR-60, SEC-20 and T5.2 in the code and in these pages are from it.
 - [docs/PROGRESS.md](docs/PROGRESS.md) says how far each task is.
 - [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) has the parts of the system on one picture.
 
 ## Starting
 
-You need Node 24, pnpm 12, Python 3.13 (on Debian and Ubuntu `python3-venv` too) and Docker, and the repositories `churngrid-engine` and `churngrid` in folders beside this one. Everything else installs inside the folders.
+You need Node 24, pnpm 12, Python 3.13 (on Debian and Ubuntu `python3-venv` too) and Docker. Everything else installs inside the folders. Give the commands in `churngrid-app`.
 
 ```bash
 pnpm install
@@ -37,9 +37,8 @@ The tests need a few small servers in Docker: a database, object storage and a k
 - `pnpm check` passes. A change to a check needs `node scripts/check-the-checks.mjs` too, which plants faults and makes sure they are caught.
 - A new way in, a new table or a new kind of secret has a test in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) if it touches one of the threats there.
 - Links and commands in the pages are checked by `node scripts/pages.mjs`, which runs with every check.
-- `node scripts/pictures.mjs` makes the pictures of the README again after the prototype has changed.
 
-The checks are also written down for GitHub (`.github/workflows/check.yml`), but have never run there, because the code is in no hosted repository yet.
+GitHub runs the same checks on every pull request (`.github/workflows/check.yml`). The long ones that start whole installations are started by hand there (`installation.yml`), before a release.
 
 ## What is here
 

@@ -1,0 +1,62 @@
+name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: churngrid-app
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @churngrid/console exec playwright install --with-deps chromium-headless-shell
+      - run: node scripts/uv.mjs --version
+      - run: pnpm check
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: what-failed
+          path: |
+            churngrid-app/test-results
+            churngrid-app/apps/console/test-results
+          if-no-files-found: ignore
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: churngrid-engine
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: node scripts/check.mjs
+  # Every past version of every file, too
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: node scripts/check-public.mjs --before-publishing

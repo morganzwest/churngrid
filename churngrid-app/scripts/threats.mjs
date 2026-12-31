@@ -20,7 +20,7 @@ for (let n = 1; n <= THREATS; n++)
 const all = rows.flatMap((r) => r.tests.map((t) => ({ ...t, n: r.n })));
 for (const { n, title, file } of all) {
   const inEngine = file.startsWith('../churngrid-engine/');
-  // The engine is another repository. Without it beside this one there is nothing to look at
+  // Without the engine beside this folder there is nothing to look at
   if (inEngine && !existsSync('../churngrid-engine')) {
     unseen++;
     continue;

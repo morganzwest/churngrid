@@ -79,9 +79,9 @@ runs() { [ -n "$(cg ps -q --status running "$1" 2>/dev/null </dev/null)" ]; }
 
 # A release is a tag such as v1.4.0. Between two of them, the commit has to do as a name
 releases() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'; }
-release_tag() { git -C "$1" tag --points-at HEAD --sort=v:refname | releases | tail -n 1; }
+release_tag() { git tag --points-at HEAD --sort=v:refname | releases | tail -n 1; }
 release_here() {
-  tag=$(release_tag .)
+  tag=$(release_tag)
   printf '%s' "${tag:-$(git rev-parse --short=12 HEAD)}"
 }
 # Words of a tag, without anything that would give a terminal orders
@@ -116,15 +116,13 @@ check_files() {
   elif half=$(half_way); then
     fix "$half"
     return
-  elif [ -n "$(release_tag .)" ]; then
-    ok "ChurnGrid $(release_tag .)"
+  elif [ -n "$(release_tag)" ]; then
+    ok "ChurnGrid $(release_tag)"
   else
-    look "The files here are between two releases, at $(release_here). To choose a release, give git checkout with its name, here and in $beside. git tag --list 'v*' shows them."
+    look "The files here are between two releases, at $(release_here). To choose a release, give git checkout with its name. git tag --list 'v*' shows them."
   fi
   if [ ! -f "$beside/pyproject.toml" ]; then
-    fix "The engine is not here. Put the repository churngrid-engine beside this folder: $(dirname "$PWD")/churngrid-engine"
-  elif [ -n "$(release_tag . 2>/dev/null)" ] && ! git -C "$beside" tag --points-at HEAD 2>/dev/null | grep -qxF "$(release_tag .)"; then
-    fix "The engine is of another release. Give: git -C $beside checkout $(release_tag .)"
+    fix "The engine is not here, but it belongs to what git clone gives you. To get it back, give: git checkout HEAD -- $beside"
   else
     ok 'The engine is beside this folder'
   fi
@@ -492,7 +490,7 @@ Put the new infra/.env in place of the copy in your safe place.'
 was() { sed -n "s/^$1=//p" "$state" 2>/dev/null; }
 # What is needed to go back, also after the machine was switched off half way
 note() {
-  printf '%s\n' "stage=$1" "pid=$$" "from=$from" "to=$to" "app=$app" "engine=$engine" "images=$images" >"$state.new" &&
+  printf '%s\n' "stage=$1" "pid=$$" "from=$from" "to=$to" "commit=$commit" "images=$images" >"$state.new" &&
     mv "$state.new" "$state" || stop "$state cannot be written."
 }
 under_way() { tr '\0' ' ' 2>/dev/null <"/proc/$(was pid)/cmdline" | grep -qE 'churngrid (update|back)'; }
@@ -511,21 +509,16 @@ same_release() {
   case $running in '' | "$(release_here)") return ;; esac
   # It may have been built before its commit became a release
   [ "$(git rev-parse -q --verify "$running^{commit}")" != "$(git rev-parse HEAD)" ] || return
-  there=$running
-  [ -n "$(printf '%s\n' "$running" | releases)" ] || there='what belonged to it'
   stop "ChurnGrid runs $running, and the files here are of $(release_here). Nothing was changed.
-Give git checkout $running here, and in $beside git checkout with $there. Then give ./churngrid update. That makes sure
-of a backup and can go back."
+Give git checkout $running, and then ./churngrid update. That makes sure of a backup and can go back."
 }
 own_images() { cg --profile by-hand config --images | grep "^$(project)-"; }
 drop_images() {
   for image in $(own_images); do docker image rm "$image:before" >/dev/null 2>&1; done
 }
 unchanged() {
-  for repository in . "$beside"; do
-    [ -z "$(git -C "$repository" status --porcelain --untracked-files=no)" ] ||
-      stop "Somebody has changed files in $(cd "$repository" && pwd). An update would mix them up, so nothing was changed. git status shows which."
-  done
+  [ -z "$(git status --porcelain --untracked-files=no)" ] ||
+    stop "Somebody has changed files in $(git rev-parse --show-toplevel). An update would mix them up, so nothing was changed. git status shows which."
 }
 # Newest moment that a backup leads to, or nothing
 newest_backup() { cg exec -T backup node main.mjs points 2>>"$log" </dev/null | sed -n 's/^From .* to //p'; }
@@ -533,14 +526,13 @@ later() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | LC_ALL=C sort | tai
 
 # Used by an update that failed, and by hand. Everything that it needs is on this machine
 go_back() {
-  from=$(was from) app=$(was app) engine=$(was engine) images=$(was images) stage=$(was stage)
+  from=$(was from) commit=$(was commit) images=$(was images) stage=$(was stage)
   CHURNGRID_RELEASE=$from
   export CHURNGRID_RELEASE
   # By force, because one that was stopped may have left some files of the other release. What somebody has changed since
   # is in the log then
-  for repository in . "$beside"; do git -C "$repository" diff HEAD >>"$log" 2>&1; done
-  quiet held git checkout --force --detach "$app" && quiet held git -C "$beside" checkout --force --detach "$engine" ||
-    return 1
+  git diff HEAD >>"$log" 2>&1
+  quiet held git checkout --force --detach "$commit" || return 1
   gone=
   for image in $images; do
     held docker tag "$image:before" "$image:latest" >>"$log" 2>&1 || gone=yes
@@ -585,18 +577,15 @@ Give ./churngrid back to try that again. If it fails again, see “A new release
   exit 1
 }
 find_releases() {
-  for repository in . "$beside"; do
-    if git -C "$repository" remote get-url origin >/dev/null 2>&1; then
-      git -C "$repository" fetch --quiet --tags origin || stop 'New releases could not be looked for. What stands above says why. Nothing was changed.'
-    else
-      say "New releases cannot be looked for in $(cd "$repository" && pwd), because it does not know where it came from. Only those that are there count."
-    fi
-  done
-  # Those that follow the one here, and that the engine has too
+  if git remote get-url origin >/dev/null 2>&1; then
+    git fetch --quiet --tags origin || stop 'New releases could not be looked for. What stands above says why. Nothing was changed.'
+  else
+    say "New releases cannot be looked for, because this folder does not know where it came from. Only those that are there count."
+  fi
+  # Those that follow the one here
   here=$(git tag --points-at HEAD)
   newer=$(git tag --contains HEAD --sort=v:refname | releases | while read -r tag; do
-    printf '%s\n' "$here" | grep -qxF "$tag" && continue
-    git -C "$beside" rev-parse -q --verify "refs/tags/$tag" >/dev/null && say "$tag"
+    printf '%s\n' "$here" | grep -qxF "$tag" || say "$tag"
   done)
   to=$(printf '%s\n' "$newer" | head -n 1)
 }
@@ -609,7 +598,7 @@ update() {
   find_releases
   from=$(release_here)
   if [ -z "$to" ]; then
-    say "ChurnGrid is at $from. There is no newer release that both folders have."
+    say "ChurnGrid is at $from. There is no newer release."
     return
   fi
   say "From $from to $to
@@ -631,8 +620,7 @@ $found"
   not_half_way
   [ "$(release_here)" = "$from" ] || stop 'Somebody has moved it to another release meanwhile. Nothing was changed.'
 
-  app=$(git rev-parse HEAD)
-  engine=$(git -C "$beside" rev-parse HEAD)
+  commit=$(git rev-parse HEAD)
   # The images that run now get a second name, by which the way back finds them. What had it is no longer needed
   rm -f "$state"
   drop_images
@@ -651,7 +639,7 @@ Stopped."; exit 1' INT TERM HUP
   # Nor may it end here when what it says goes to a program that has ended
   trap '' PIPE
 
-  quiet git checkout --detach "refs/tags/$to" && quiet git -C "$beside" checkout --detach "refs/tags/$to" ||
+  quiet git checkout --detach "refs/tags/$to" ||
     stop "The files of $to could not be put here."
   CHURNGRID_RELEASE=$to
   export CHURNGRID_RELEASE
@@ -673,7 +661,7 @@ Waiting for a backup. They come every two minutes, and it can take up to ten.'
 
 Starting $to:"
   note starting
-  start_programs "$app" prepare && open_front || stop "$to did not start."
+  start_programs "$commit" prepare && open_front || stop "$to did not start."
   wait_until_well || stop "Not every part of $to works."
   note 'done'
   trap - EXIT INT TERM HUP PIPE
@@ -686,7 +674,7 @@ back() {
   stage=$(was stage)
   [ -n "$stage" ] || stop 'There is nothing to go back to. That works once after each update, and only to the release before.'
   alone
-  from=$(was from) to=$(was to) app=$(was app) engine=$(was engine) images=$(was images)
+  from=$(was from) to=$(was to) commit=$(was commit) images=$(was images)
   if [ "$stage" = 'done' ]; then
     [ "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$to^{commit}")" ] ||
       stop "The files here are no longer those of $to. Nothing was changed. See “A new release” in docs/RUNNING.md."

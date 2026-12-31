@@ -2,9 +2,9 @@
 
 The Python half of ChurnGrid: preparation, training, timing, forecast, reasons and drift.
 
-Read the task and its sections in `../churngrid/BUILD_PLAN.md` first (sections 7, 8, 9 and 17). One task at a time.
+Read the task and its sections in `../churngrid-plan/BUILD_PLAN.md` first (sections 7, 8, 9 and 17). One task at a time.
 
-- **Written to be public.** No secret, personal detail or private address, not even in history. No protection may depend on this code being hidden. `node scripts/check-public.mjs` looks for them.
+- **Written to be public.** No secret, personal detail or private address, not even in history. No protection may depend on this code being hidden. `node ../scripts/check-public.mjs` looks for them.
 - One function prepares data, for training, for everyone and for one record (FR-60). Nothing dated on or after the reference date is ever used.
 - Models are plain JSON. No pickle in any form (SEC-30).
 - The engine never connects to anything outside. It is given files and answers.

@@ -7,7 +7,7 @@ const root = resolve(import.meta.dirname, '..');
 /** Gives what is wrong, if anything is. Takes a moment when there is nothing to do. */
 export function readyServices() {
   const engine = resolve(root, '../churngrid-engine');
-  if (!existsSync(engine)) return 'The churngrid-engine repository has to be beside this one.';
+  if (!existsSync(engine)) return 'The folder churngrid-engine has to be beside this one.';
   for (const project of [resolve(root, 'python/reader'), engine]) {
     const args = [resolve(root, 'scripts/uv.mjs'), 'sync', '--quiet', '--frozen', '--project', project];
     const { status } = spawnSync(process.execPath, args, { stdio: ['ignore', 'ignore', 'inherit'] });

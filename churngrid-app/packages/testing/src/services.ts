@@ -42,7 +42,7 @@ const APP = resolve(import.meta.dirname, '../../..');
  */
 export const startReader = (publicKey: string, authority = '') =>
   startService(`${APP}/python/reader`, 'churngrid_reader', publicKey, authority);
-/** The real engine, out of its own repository, which is beside this one. */
+/** The real engine, from the folder beside this one. */
 export const startEngine = (publicKey: string) =>
   startService(`${APP}/../churngrid-engine`, 'churngrid_engine', publicKey);
 

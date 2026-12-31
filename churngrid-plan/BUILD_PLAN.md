@@ -6,8 +6,8 @@ This document is both the specification (what ChurnGrid does and the rules it fo
 
 | | |
 |---|---|
-| **Prototype** | In [`prototype/`](prototype/) |
-| **Status** | Specification complete for version 1. Building has started with Phase 0. `docs/PROGRESS.md` in each code repository says which tasks are done |
+| **Prototype** | In [`prototype/`](prototype/). Open `index.html` in a browser |
+| **Status** | Built as an early preview. [`docs/PROGRESS.md`](../churngrid-app/docs/PROGRESS.md) says which tasks are done |
 | **Agreement** | Names, screens, limits and rules here match the prototype. Section 4.3 lists every place where the product goes further |
 | **Example figures** | Every company, person and number is made up |
 
@@ -114,7 +114,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D19 | Sources in version 1 | PostgreSQL, MySQL and MariaDB, SQL Server, Amazon S3 and compatible (R2, MinIO), file upload (XLSX, CSV, TSV, Parquet, JSON Lines), HubSpot, Xero, QuickBooks Online, Sage Accounting, Google Sheets, a CSV from a link | Many small firms keep their clients in a shared sheet, so Google Sheets did not wait for 1.1. Warehouses do |
 | D20 | Sign-in | Our own code on Node's cryptography, with known libraries for passkeys, SAML and OpenID Connect. A required second step, passkeys, SAML, OpenID Connect and our own SCIM 2.0 endpoints | Identities stay in our database. Better Auth was the first choice, but it keeps session tokens readable and does not refuse a used code |
 | D21 | Matching tables | On any ID two tables share, tidied for case, zeros and punctuation. With no shared ID, on names, each match approved by a person | A wrong match gives one client another's history, so ChurnGrid never decides alone |
-| D22 | Written to be public | Every repository is written as if anyone can read it: this plan, the app and the engine. No secret, private name or personal detail goes in, not even in history. No protection depends on the code being hidden | Openness cannot be added later, because history cannot be taken back. Publishing itself still waits for O1 |
+| D22 | Written to be public | Everything is written as if anyone can read it: this plan, the app and the engine. No secret, private name or personal detail goes in, not even in history. No protection depends on the code being hidden | Openness cannot be added later, because history cannot be taken back |
 | D23 | When, as well as whether | The same method also learns the outcome within 30, 60, 90 and 180 days. The question's own window stays the main score | A date is never predicted. A forecast can be built from the chances |
 | D24 | "Did it work?" | Contacted clients are compared with similar ones nobody had contacted, on the same day, with a likely range | It is called a link and never proof, because people chose whom to contact |
 | D25 | Email and PDF | Email shows IDs instead of names if the workspace chooses. A finished report never changes | Both are outside ChurnGrid once sent, so they hold as little as is useful |
@@ -138,7 +138,7 @@ The cost is a boundary to look after. Three rules keep it cheap:
 
 | # | Question | Default until decided | Needed by |
 |---|---|---|---|
-| O1 | Licence, and when to publish | Written as public (D22), but nothing is published and there is no licence file. Without a licence, people may read the code but not use it. The suggestion is AGPL-3.0 for the app and the engine, Apache-2.0 for the contract, the API client and the HubSpot parts, a contributor agreement so that a commercial licence stays possible, and a protected name | Before any repository is made public. Needs legal advice |
+| O1 | Licence | Settled: source-available, under the [ChurnGrid Community Licence](../LICENSE). Free to run and change inside an organisation. Hosting it for others needs a commercial licence | Done |
 | O2 | Provider and region for the hosted service | None. Everything runs on containers and S3-compatible storage | Milestone M5 |
 | O3 | Prices and plan limits | None shown. Limits are settings, not constants | Milestone M5 |
 | O4 | Product name check (trade mark and domain) | "ChurnGrid" as a working name. All addresses use `.example` | Before launch |
@@ -826,11 +826,11 @@ Jobs are rows in PostgreSQL, in a table of our own. Each carries the tenant, an 
 
 ### 11.4 Repository
 
-Three repositories, all written to be public (D22). The app and the engine stay apart because they use different languages, run in separate networks, and may have different licences.
+One public repository with three folders (D22). The app and the engine stay apart because they use different languages and run in separate networks.
 
-| Repository | Holds |
+| Folder | Holds |
 |---|---|
-| `churngrid` | This plan and the prototype |
+| `churngrid-plan` | This plan and the prototype |
 | `churngrid-app` | Console, API, worker, outbound guard, reader, connectors, contract, HubSpot app |
 | `churngrid-engine` | Preparation, training, timing, forecast, reasons, drift |
 
@@ -866,9 +866,9 @@ churngrid-engine/
 └── tests/
 ```
 
-The two meet at one place: the contract package, which `churngrid-engine` installs as a fixed version, and an engine address in the app's settings. The app asks an engine what it can do, and a screen whose part is missing says so.
+The two meet at one place: the contract package, which `churngrid-engine` installs from the folder beside it, and an engine address in the app's settings. The app asks an engine what it can do, and a screen whose part is missing says so.
 
-Boundaries checked in CI: only `packages/db` opens a database connection; only `packages/vault` unseals; only `packages/egress` makes outside calls; the engine imports nothing from the reader; no repository holds a secret, a personal detail or a private address; nothing imports `pickle`, `joblib`, `dill` or `cloudpickle`.
+Boundaries checked in CI: only `packages/db` opens a database connection; only `packages/vault` unseals; only `packages/egress` makes outside calls; the engine imports nothing from the reader; nothing here holds a secret, a personal detail or a private address; nothing imports `pickle`, `joblib`, `dill` or `cloudpickle`.
 
 ### 11.5 Main choices of library
 
@@ -1350,7 +1350,7 @@ These are targets to be proved, not results.
   6. **Opens the front door and checks** each part, the front door and the pages too. Nobody can reach an installation that has no Owner yet, because whoever comes first runs it.
 
   Given again after any failure, it goes on where it stopped. A further command, `./churngrid email`, asks about the mail server, writes the settings and says whether the server takes the sign-in. It waits until the first Owner has come in, because with email anybody can sign up.
-- **FR-182** **Moving to a new release.** A release is a tag that both repositories have. `./churngrid update` goes to the next one, and says how many more there are, because going back is only promised over one release (Upgrades, below).
+- **FR-182** **Moving to a new release.** A release is a tag. `./churngrid update` goes to the next one, and says how many more there are, because going back is only promised over one release (Upgrades, below).
   1. It stops before it changes anything when a part does not work, the backups are not healthy, the disk is nearly full, or somebody has changed files of ChurnGrid.
   2. It builds the new release while the old one goes on working.
   3. It waits for a backup that was made after it began, and says which moment that is.
@@ -1369,9 +1369,9 @@ These are targets to be proved, not results.
 
 ### 16.1 One task, one branch, one pull request
 
-1. Open a Claude Code session in the repository the task belongs to. Preparing, training, scoring, forecasting and explaining belong in `churngrid-engine`. Everything else belongs in `churngrid-app`. A task that touches both gets one pull request in each, the contract first.
-2. Paste the prompt in 16.3 with the task number.
-3. Claude restates the acceptance list, writes tests first for rules, builds, and runs every check.
+1. Begin in the folder the task belongs to. Preparing, training, scoring, forecasting and explaining belong in `churngrid-engine`. Everything else belongs in `churngrid-app`. A task that touches both starts with the contract.
+2. Follow the steps in 16.3.
+3. Restate the acceptance list, write tests first for rules, build, and run every check.
 4. A person reviews the change against the task card and the definition of done, tries the demo step, and merges.
 5. The main branch is always releasable.
 
@@ -1388,11 +1388,11 @@ These are targets to be proved, not results.
 - [ ] Database changes were read by a person and can be undone.
 - [ ] This plan is updated if a rule changed.
 
-### 16.3 Prompt for each task
+### 16.3 Steps for each task
 
 ```text
 Task <number>: <title>
-Read CLAUDE.md, then sections <list> and task <number> of BUILD_PLAN.md in the churngrid repository, then the matching prototype screen.
+Read CLAUDE.md, then sections <list> and task <number> of BUILD_PLAN.md, then the matching prototype screen.
 1. Restate the acceptance criteria as a checklist.
 2. List the files you will create or change. Ask before going outside the task's list.
 3. Write failing tests first for the rules. Then build.
@@ -2098,7 +2098,7 @@ M2 matters most. If a real company's history gives a result no better than sorti
 | R11 | People approve name matches without looking | Hundreds approved within a minute | Only identical names can be approved together, and only after a warning. The rest are one by one |
 | R12 | "Did it work?" is read as proof | Bonuses or budgets based on it | "Linked to", a likely range, and one sentence on why. Planned hold-back groups would be the next step |
 | R13 | An accounting system changes its prices, limits or approval rules | A connection is refused, or costs more | One shared table and three small connectors. A spreadsheet export does the same job |
-| R14 | A secret or personal detail reaches a repository that is later made public | It cannot be taken back | A check in every repository on every change, a scan of the full history before publishing, and no protection that depends on hidden code (D22) |
+| R14 | A secret or personal detail reaches the public repository | It cannot be taken back | A check on every change, a scan of the full history before publishing, and no protection that depends on hidden code (D22) |
 
 ### 19.3 Release gate
 

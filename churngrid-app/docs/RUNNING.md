@@ -33,7 +33,7 @@ function cg { docker compose -f infra/compose.yml @args }
 - **A name**, such as `churngrid.example`, that leads to the machine. Ports 80 and 443 have to be reachable from the internet, because that is how ChurnGrid gets and renews its certificate. If yours may not be, put it [behind your own proxy](#behind-your-own-proxy) with a certificate of your own. To try it on your own computer, use `https://localhost`. The browser then warns about the certificate, which is expected.
 - **A folder for backups on another disk or another computer**, such as a network share that this machine has connected.
 - **A password manager**, or another safe place away from the machine.
-- **Both repositories**, `churngrid-app` and `churngrid-engine`, in folders beside each other. You are reading a page of the first one. Whoever gave it to you has the second. Get both with `git clone`, and give `git checkout` with the name of the newest release, such as `v1.4.0`, in each.
+- **ChurnGrid itself:** `git clone https://github.com/morganzwest/churngrid.git`. Then give `git checkout` with the name of [the newest release](https://github.com/morganzwest/churngrid/releases), such as `v1.4.0`.
 
 ### With one command
 
@@ -128,7 +128,7 @@ docker run --rm -it -v "$PWD/infra:/infra" node:24-alpine node /infra/first-run.
 
 It asks where people will open ChurnGrid and where the backups go. Then it makes every key and password and writes them to `infra/.env`. It never replaces a file that is there.
 
-**Copy that file into your password manager now.** Without it nobody can open the data or the backups, and nobody can make it again. Write down with it which release you installed, because a restore needs the same: `git describe --tags`, or `git rev-parse HEAD` in both repositories if you are between two. Never keep a copy with the backups: whoever has both can read everything.
+**Copy that file into your password manager now.** Without it nobody can open the data or the backups, and nobody can make it again. Write down with it which release you installed, because a restore needs the same: `git describe --tags`, or `git rev-parse HEAD` if you are between two. Never keep a copy with the backups: whoever has both can read everything.
 
 ChurnGrid refuses to start with a password or key that is missing, short or a known default.
 
@@ -263,7 +263,7 @@ Also watch from outside that `https://churngrid.example/api/health` answers, and
 
 ## A new release
 
-A release has a name such as `v1.4.0`, which is a tag in both repositories. On Linux:
+A release has a name such as `v1.4.0`, which is a tag in the repository. On Linux:
 
 ```bash
 ./churngrid update
@@ -280,7 +280,7 @@ If your installation was made by hand, before there was a `./churngrid`, give `.
 
 If you find a fault later, `./churngrid back` goes back to the release before. That works once after each update, and not after a second one. If the machine was switched off during an update, give the same command.
 
-If `./churngrid back` fails, give it again. If it says that `index.lock` exists, git was cut off: make sure that no other git runs in either folder, and delete the file that it names. If it fails twice, do it by hand. `infra/.update` holds the two commits from before: give `git checkout` with the one after `app=` here, and with the one after `engine=` in `../churngrid-engine`. Then give `cg up -d --build`, and delete `infra/.update` when everything works.
+If `./churngrid back` fails, give it again. If it says that `index.lock` exists, git was cut off: make sure that no other git runs there, and delete the file that it names. If it fails twice, do it by hand. `infra/.update` holds the commit from before: give `git checkout` with the one after `commit=`. Then give `cg up -d --build`, and delete `infra/.update` when everything works.
 
 Write the name of the release beside the copy of `.env` in your password manager: a restore needs the same one.
 
@@ -289,23 +289,21 @@ Write the name of the release beside the copy of `.env` in your password manager
 ```bash
 cg exec backup node main.mjs points
 git rev-parse HEAD
-git -C ../churngrid-engine rev-parse HEAD
 git pull
-git -C ../churngrid-engine pull
 cg up -d --build
 ```
 
-The first line has to end with a time a few minutes ago, in UTC. Write down the two commits from before, and put the new ones beside `.env` in your password manager.
+The first line has to end with a time a few minutes ago, in UTC. Write down the commit from before, and put the new one beside `.env` in your password manager.
 
 `prepare` changes the database first, then the programs start again. Work that was under way goes on by itself.
 
-**To go back**, give `git checkout` with what you wrote down, in both repositories, and `cg up -d --build` again. The database does not have to go back: each release works with the changes of the next one. That holds for one release back, not for several. Before the next update, give `git checkout main` in both.
+**To go back**, give `git checkout` with what you wrote down, and `cg up -d --build` again. The database does not have to go back: each release works with the changes of the next one. That holds for one release back, not for several. Before the next update, give `git checkout main`.
 
 ### Making a release
 
 For whoever works on ChurnGrid:
 
-- Give the same tag to a commit in both repositories: `git tag -a v1.5.0`, with what is new in words for whoever looks after an installation. `./churngrid update` shows them, and leaves out a tag that only one repository has.
+- Give a commit a tag: `git tag -a v1.5.0`, with what is new in words for whoever looks after an installation. `./churngrid update` shows them.
 - Database changes have to work with the programs of the release before, or going back breaks.
 - A new setting needs a default. If there cannot be one, the update stops and names it, and the words of the tag have to say what to write.
 - The `churngrid` of the release before does the update. What it needs from the new one has to stay as it is: the names of the programs, `main.mjs check`, `points` and `health`, and `infra/.env`.
@@ -321,7 +319,7 @@ You need the folder of the backups and your copy of `infra/.env`. If you replace
 
 1. **Tell the Owners** that ChurnGrid is down, and from which moment on work may be lost.
 
-2. **On a new machine, or when the disk with Docker's data was replaced**, make sure that any old machine is off and stays off: two installations must never write to one folder. Get the same release of both repositories, and put your copy of `.env` into `infra/`. Connect the folder of the backups, and correct `CHURNGRID_BACKUP_FOLDER` if it is somewhere else now. Do not start ChurnGrid yet, and go on with step 3.
+2. **On a new machine, or when the disk with Docker's data was replaced**, make sure that any old machine is off and stays off: two installations must never write to one folder. Get the same release, and put your copy of `.env` into `infra/`. Connect the folder of the backups, and correct `CHURNGRID_BACKUP_FOLDER` if it is somewhere else now. Do not start ChurnGrid yet, and go on with step 3.
 
    **On the same machine**, first check that the backups can be used. This also works when ChurnGrid is stopped:
 

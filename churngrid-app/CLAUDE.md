@@ -1,14 +1,14 @@
 # churngrid-app
 
-The app half of ChurnGrid: console, API, worker, reader, outbound guard, reader and connectors. The engine is a separate repository, `../churngrid-engine`.
+The app half of ChurnGrid: console, API, worker, reader, outbound guard, reader and connectors. The engine is in `../churngrid-engine`, and the plan in `../churngrid-plan`.
 
 ## Before starting a task
 
-Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matching screen in `../churngrid/prototype`. One task at a time. `docs/PROGRESS.md` says what is done.
+Read the task and its sections in `../churngrid-plan/BUILD_PLAN.md`, then the matching screen in `../churngrid-plan/prototype`. One task at a time. `docs/PROGRESS.md` says what is done.
 
 ## Rules that are easy to break
 
-- **Written to be public.** No secret, personal detail or private address, not even in history. No protection may depend on this code being hidden. `node scripts/check-public.mjs` looks for them, and runs with every check. Nothing is pushed or published without being asked.
+- **Written to be public.** No secret, personal detail or private address, not even in history. No protection may depend on this code being hidden. `node ../scripts/check-public.mjs` looks for them, and runs with every check. Nothing is pushed or published without being asked.
 - Tenant tables are only reached through `withTenant`. A new table needs a forced policy, or the migration fails.
 - A migration that has run is never edited. Add another.
 - Every change of state writes an audit entry with `append`, in the same transaction.

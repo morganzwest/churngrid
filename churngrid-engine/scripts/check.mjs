@@ -7,7 +7,7 @@ const checks = {
   'Lint, no pickle and no way out': uv('ruff', 'check', '.'),
   Boundaries: uv('lint-imports'),
   Tests: uv('pytest', '-n', '4', '--dist', 'loadfile'),
-  'No personal details': ['scripts/check-public.mjs'],
+  'No personal details': ['../scripts/check-public.mjs'],
 };
 // Four files are tested side by side, so each has one thread, or they would fill the computer
 const env = { ...process.env, OMP_NUM_THREADS: '1', OPENBLAS_NUM_THREADS: '1', POLARS_MAX_THREADS: '1' };

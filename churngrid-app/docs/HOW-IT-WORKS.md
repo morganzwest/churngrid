@@ -105,7 +105,7 @@ flowchart TB
 - **Console and API** are what people and other systems talk to. The API checks each request against the role or the key.
 - **The worker** takes long jobs from a queue in the database: copying, training, scoring, emails, erasing. If it stops in the middle, the job carries on later.
 - **The reader** opens files that nobody can trust, in a program of its own for each.
-- **The engine** prepares, learns, scores and explains. It has no accounts, no lasting secrets and no way out. It is in a repository of its own, `churngrid-engine`.
+- **The engine** prepares, learns, scores and explains. It has no accounts, no lasting secrets and no way out. It is in a folder of its own, `churngrid-engine`.
 - **The guard** checks each address before anything leaves. The programs that hold your data have no other way out.
 - **Beside them**, a backup runs every two minutes and is tried out once a month. The worker and the API also use the encrypted files, which the picture leaves out.
 
@@ -113,7 +113,7 @@ flowchart TB
 
 ## Where this is shown
 
-Files under `tests/` are in the repository `churngrid-engine`.
+Files under `tests/` are in the folder `churngrid-engine`.
 
 | Claim                                                                                             | Test                                                                                                     |
 | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |

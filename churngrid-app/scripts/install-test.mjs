@@ -32,7 +32,7 @@ const must = async (command, args, input) => {
 };
 /** A command on the machine, as somebody would type it in the folder of the app. */
 const type = (line, input) =>
-  run('docker', ['exec', '-i', '-w', '/srv/churngrid-app', machine, 'sh', '-c', line], input);
+  run('docker', ['exec', '-i', '-w', '/srv/churngrid/churngrid-app', machine, 'sh', '-c', line], input);
 const wait = (seconds) => new Promise((next) => setTimeout(next, seconds * 1000));
 let started = Date.now();
 const took = () => (Date.now() - started) / 1000;
@@ -60,9 +60,10 @@ const check = (what, ok, more = '') => {
   say(`${ok ? 'ok    ' : 'FAILED'} ${what}${ok || !more ? '' : `:\n${more.slice(-3000)}`}`);
 };
 
-// --- Two repositories with made-up releases, from what is committed here
+// --- A repository with made-up releases, from what is committed here
 
-const app = join(place, 'churngrid-app');
+const all = join(place, 'churngrid');
+const app = join(all, 'churngrid-app');
 const git = (at, ...args) => {
   const who = ['-c', 'user.name=Made up', '-c', 'user.email=made-up@example.com', '-c', 'core.autocrlf=false'];
   const { status, stderr } = spawnSync('git', ['-C', at, ...who, ...args], { encoding: 'utf8' });
@@ -77,10 +78,8 @@ const release = (name, from, files) => {
   git(app, 'tag', '-am', `Made up for a test`, name);
 };
 function makeReleases() {
-  for (const name of ['churngrid-app', 'churngrid-engine']) {
-    git(place, 'clone', '-q', '--no-local', '-c', 'core.autocrlf=false', resolve('..', name), name);
-    git(join(place, name), 'tag', '-am', 'Made up for a test', 'v900.1.0');
-  }
+  git(place, 'clone', '-q', '--no-local', '-c', 'core.autocrlf=false', resolve('..'), 'churngrid');
+  git(all, 'tag', '-am', 'Made up for a test', 'v900.1.0');
   const consoleFile = readFileSync(join(app, 'infra', 'images', 'console.Dockerfile'), 'utf8');
   const note = (text) => `comment on schema churngrid is '${text}';\n`;
   release('v900.2.0', 'v900.1.0', { [MIGRATION]: note('two') });
@@ -93,10 +92,7 @@ function makeReleases() {
   release('v900.5.0', 'v900.2.0', {
     'infra/images/console.Dockerfile': `${consoleFile}\nCMD ["node", "-e", "setInterval(() => {}, 1e9)"]\n`,
   });
-  for (const name of ['v900.2.0', 'v900.3.0', 'v900.4.0', 'v900.5.0'])
-    git(join(place, 'churngrid-engine'), 'tag', '-am', 'Made up for a test', name);
-  for (const name of ['churngrid-app', 'churngrid-engine'])
-    git(join(place, name), 'bundle', 'create', '-q', join(place, `${name}.bundle`), '--all');
+  git(all, 'bundle', 'create', '-q', join(place, 'churngrid.bundle'), '--all');
 }
 
 // --- Somebody in a browser, through the front door
@@ -174,13 +170,12 @@ try {
   port = (await must('docker', ['port', machine, '443'])).split('\n')[0].split(':').at(-1);
   await must('docker', ['exec', machine, 'apk', 'add', '--no-cache', 'git']);
   await must('docker', ['exec', machine, 'mkdir', '/mnt/backups']);
-  for (const name of ['churngrid-app', 'churngrid-engine']) {
-    await must('docker', ['cp', join(place, `${name}.bundle`), `${machine}:/srv/${name}.bundle`]);
-    const line = `cd /srv && git clone -q --mirror ${name}.bundle origin/${name}.git && git clone -q origin/${name}.git ${name} && git -C ${name} checkout -q v900.1.0`;
-    await must('docker', ['exec', machine, 'sh', '-c', line]);
-  }
+  await must('docker', ['cp', join(place, 'churngrid.bundle'), `${machine}:/srv/churngrid.bundle`]);
+  const line =
+    'cd /srv && git clone -q --mirror churngrid.bundle origin.git && git clone -q origin.git churngrid && git -C churngrid checkout -q v900.1.0';
+  await must('docker', ['exec', machine, 'sh', '-c', line]);
   started = Date.now();
-  say('An empty machine with Docker and git, and the two repositories');
+  say('An empty machine with Docker and git, and the repository');
 
   const answers = `${HOME}\n/mnt/backups/churngrid\nsaved\nHarbour IT Support\nMarta Ellis\n${EMAIL}\n`;
   const first = await type('./churngrid install', answers);
@@ -230,9 +225,8 @@ try {
       output,
     );
     // It is withdrawn, so that the next one is offered
-    for (const repository of ['churngrid-app', 'churngrid-engine'])
-      for (const at of [repository, `origin/${repository}.git`])
-        await must('docker', ['exec', machine, 'git', '-C', `/srv/${at}`, 'tag', '-d', name]);
+    for (const at of ['churngrid', 'origin.git'])
+      await must('docker', ['exec', machine, 'git', '-C', `/srv/${at}`, 'tag', '-d', name]);
   }
 } catch (error) {
   failed = true;

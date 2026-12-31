@@ -1,20 +1,19 @@
-// Every repository is written as if anyone can read it. This looks for personal details that do not belong in one.
+// This repository is public. This looks for personal details that do not belong in one.
 // With --before-publishing it also reads every past version of every file, and the addresses on the commits.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 
+process.chdir(resolve(import.meta.dirname, '..'));
 const git = (...args) => spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30 }).stdout ?? '';
 const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // The person's own details come from their machine, so that this file does not hold them either. An address set for this
-// repository alone was chosen to be public, so only the one for everything else on the machine is private
+// repository alone was chosen to be public, and so are the name on the licence and the account on GitHub
 const agreed = git('config', '--local', 'user.email').trim();
-const own = [
-  git('config', 'user.name').trim(),
-  git('config', '--global', 'user.email').trim().split('@')[0],
-  basename(homedir()),
-].filter((text) => text.length > 3 && !/^(root|runner|ubuntu|admin|administrator|user|home)$/i.test(text));
+const own = [basename(homedir())].filter(
+  (text) => text.length > 3 && !/^(root|runner|ubuntu|admin|administrator|user|home)$/i.test(text),
+);
 
 const LOOK_FOR = [
   ['a home folder', /(?:[a-z]:[\\/]+users[\\/]+|\/(?:home|Users)\/)(?!runner\b|node\b|app\b|you\b)[\w.-]+/i],
@@ -22,7 +21,8 @@ const LOOK_FOR = [
   ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----\s*\\?n?[A-Za-z0-9+/]{40}/],
   ...(own.length ? [['your own name', new RegExp(`\\b(?:${own.map(literal).join('|')})\\b`, 'i')]] : []),
 ];
-const ALLOWED = [/noreply@anthropic\.com/i, /git@github\.com/i, /\/v\d[\w.]*@sha256/i];
+// The last is what a directory calls (SCIM), and not a folder: an ID of ours or its way to search
+const ALLOWED = [/git@github\.com/i, /\/v\d[\w.]*@sha256/i, /^\/Users\/(usr_x|\.search)$/];
 const SKIP = /(^|\/)(pnpm-lock\.yaml|uv\.lock|icons\.js)$|\.(png|woff2?|ico|parquet|cgf)$/;
 
 let found = 0;
@@ -60,9 +60,11 @@ if (process.argv.includes('--before-publishing')) {
     look(`${name} in history (${id.slice(0, 8)})`, git('cat-file', 'blob', id));
   }
   const authors = new Set(git('log', '--all', '--format=%ae%n%ce').split('\n').filter(Boolean));
-  const open = [...authors].filter((a) => a !== agreed && !/@users\.noreply\.github\.com$|@.*\.example$/.test(a));
+  const open = [...authors].filter((a) => a !== agreed && !/^churngrid@morganwest\.me$|@users\.noreply\.github\.com$|@.*\.example$/.test(a));
   if (open.length) {
-    console.log(`The commits carry ${open.length} email address${open.length > 1 ? 'es' : ''} that nobody agreed to publish`);
+    console.log(
+      `The commits carry ${open.length} email address${open.length > 1 ? 'es' : ''} that nobody agreed to publish`,
+    );
     found += open.length;
   }
 }

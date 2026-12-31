@@ -1,11 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 /**
- * `./churngrid` with stand-ins for Docker and for what it asks of the machine. git and the repositories are real.
+ * `./churngrid` with stand-ins for Docker and for what it asks of the machine. git and the repository are real.
  * scripts/install-test.mjs does the same with everything real, on a throwaway machine.
  */
 const ROOT = join(import.meta.dirname, '..', '..', '..');
@@ -89,30 +89,24 @@ for (const [name, text] of Object.entries(STANDINS)) {
   chmodSync(join(bin, name), 0o755);
 }
 
-// Two repositories with three releases. The newest has a tag only in one of them
+// A repository with three releases, and a tag that is not one
 const source = join(top, 'source');
-for (const name of ['churngrid-app', 'churngrid-engine']) {
-  const at = join(source, name);
-  mkdirSync(at, { recursive: true });
-  git(at, 'init', '-q');
-  writeFileSync(join(at, 'pyproject.toml'), '');
-  if (name === 'churngrid-app') {
-    for (const file of ['churngrid', '.gitignore']) cpSync(join(ROOT, file), join(at, file));
-    cpSync(join(ROOT, 'infra'), join(at, 'infra'), {
-      recursive: true,
-      filter: (from) => !/[\\/](\.env|\.update.*|churngrid\.log.*)$/.test(from),
-    });
-  }
-  const versions =
-    name === 'churngrid-app' ? ['v1.4.0', 'v1.10.0', 'v1.11.0', 'v2.0.0'] : ['v1.4.0', 'v1.10.0', 'v1.11.0'];
-  for (const version of versions) {
-    writeFileSync(join(at, 'RELEASE'), version);
-    git(at, 'add', '-A');
-    git(at, 'commit', '-qm', version);
-    git(at, 'tag', '-am', `What is new in ${version}\u001b[2J`, version);
-  }
-  git(at, 'tag', 'acc-before');
+const PARTS = ['churngrid-app', 'churngrid-engine'];
+for (const part of PARTS) mkdirSync(join(source, part), { recursive: true });
+git(source, 'init', '-q');
+writeFileSync(join(source, 'churngrid-engine', 'pyproject.toml'), '');
+for (const file of ['churngrid', '.gitignore']) cpSync(join(ROOT, file), join(source, 'churngrid-app', file));
+cpSync(join(ROOT, 'infra'), join(source, 'churngrid-app', 'infra'), {
+  recursive: true,
+  filter: (from) => !/[\\/](\.env|\.update.*|churngrid\.log.*)$/.test(from),
+});
+for (const version of ['v1.4.0', 'v1.10.0', 'v1.11.0']) {
+  for (const part of PARTS) writeFileSync(join(source, part, 'RELEASE'), version);
+  git(source, 'add', '-A');
+  git(source, 'commit', '-qm', version);
+  git(source, 'tag', '-am', `What is new in ${version}\u001b[2J`, version);
 }
+git(source, 'tag', 'acc-before');
 
 const release = (at: string) => readFileSync(join(at, 'RELEASE'), 'utf8');
 const ADDRESS = 'https://churngrid.example';
@@ -124,16 +118,15 @@ let count = 0;
 /** A machine of its own for each test, so that they can run beside each other. */
 function machine(like?: string) {
   const place = join(top, String(count++));
-  const [app, engine, fake] = [join(place, 'churngrid-app'), join(place, 'churngrid-engine'), join(place, 'fake')];
+  const all = join(place, 'churngrid');
+  const [app, engine, fake] = [join(all, 'churngrid-app'), join(all, 'churngrid-engine'), join(place, 'fake')];
   const put = (name: string, text: string) => writeFileSync(join(fake, name), text);
   const took = (name: string) => (existsSync(join(fake, name)) ? readFileSync(join(fake, name), 'utf8') : '');
   if (like) cpSync(like, place, { recursive: true, preserveTimestamps: true });
   else {
     mkdirSync(fake, { recursive: true });
-    for (const at of [app, engine]) {
-      git(top, 'clone', '-q', '-c', 'core.autocrlf=false', join(source, basename(at)), at);
-      git(at, 'checkout', '-q', '--detach', 'v1.4.0');
-    }
+    git(top, 'clone', '-q', '-c', 'core.autocrlf=false', source, all);
+    git(all, 'checkout', '-q', '--detach', 'v1.4.0');
     put('fails', '');
     put('memory', '16500000000');
     put('compose', '5.0.1');
@@ -232,13 +225,6 @@ describe.concurrent('a check of the machine', () => {
     expect(said).toContain(what);
     expect(said).toContain('Port 443 is taken');
     expect(said).not.toContain('GB');
-  });
-  it('does not take an engine of another release', async () => {
-    const { run, engine } = machine();
-    git(engine, 'checkout', '-q', 'v1.10.0');
-    const { status, said } = await run('install', ANSWERS);
-    expect(status).toBe(1);
-    expect(said).toContain('git -C ../churngrid-engine checkout v1.4.0');
   });
   it('never says how to let everybody read the keys', async () => {
     const { run, standIn } = machine();
@@ -379,10 +365,10 @@ describe.concurrent('an installation', () => {
     expect(await run('install')).toMatchObject({ status: 0 });
   });
   it('is not the way to another release', async () => {
-    const { run, put, app, engine } = machine();
+    const { run, put, app } = machine();
     await run('install', ANSWERS);
     put('release', 'v1.4.0');
-    for (const at of [app, engine]) git(at, 'checkout', '-q', 'v1.10.0');
+    git(app, 'checkout', '-q', 'v1.10.0');
     const { status, said } = await run('install');
     expect(status).toBe(1);
     expect(said).toContain('git checkout v1.4.0');
@@ -496,7 +482,6 @@ describe('once it is installed', () => {
       const { status, said } = await run('update', 'yes\n');
       expect(said).toContain('From v1.4.0 to v1.10.0');
       expect(said).toContain('What is new in v1.10.0');
-      // Not v2.0.0, which the engine does not have
       expect(said).toContain('After it: v1.11.0. ');
       expect(said).not.toContain('\u001b');
       expect(said).toContain('ChurnGrid v1.10.0 runs');
@@ -516,13 +501,13 @@ describe('once it is installed', () => {
       expect(order).not.toContain(-1);
     });
     it('says so when there is none, and changes nothing without a yes', async () => {
-      const { run, put, asked, releases, app, engine } = machine(like);
+      const { run, put, asked, releases, app } = machine(like);
       expect(await run('update', 'no\n')).toMatchObject({
         status: 1,
         said: expect.stringContaining('Nothing was changed'),
       });
       expect(releases()).toEqual(OLD);
-      for (const at of [app, engine]) git(at, 'checkout', '-q', 'v1.11.0');
+      git(app, 'checkout', '-q', 'v1.11.0');
       put('release', 'v1.11.0');
       put('asked', '');
       expect(await run('update')).toMatchObject({
@@ -530,7 +515,7 @@ describe('once it is installed', () => {
         said: expect.stringContaining('ChurnGrid is at v1.11.0. There is no newer release'),
       });
       expect(asked()).toEqual([]);
-      git(engine, 'remote', 'remove', 'origin');
+      git(app, 'remote', 'remove', 'origin');
       expect((await run('update')).said).toContain('does not know where it came from');
     });
     it('lets nobody else begin meanwhile', async () => {

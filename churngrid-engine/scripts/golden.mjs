@@ -1,5 +1,5 @@
 // Facts as the prototype works them out for its made-up companies, for `tests/test_golden.py` to compare with.
-// Run it again when the prototype's calculations change: node scripts/golden.mjs. Expects the plan's repository beside
+// Run it again when the prototype's calculations change: node scripts/golden.mjs. Expects the folder of the plan beside
 // this one.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -8,7 +8,7 @@ import { runInThisContext } from 'node:vm';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 for (const file of ['engine', 'mock']) {
-  const path = join(root, '..', 'churngrid', 'prototype', 'js', `${file}.js`);
+  const path = join(root, '..', 'churngrid-plan', 'prototype', 'js', `${file}.js`);
   runInThisContext(readFileSync(path, 'utf8'), { filename: path });
 }
 const { E, MOCK } = globalThis;

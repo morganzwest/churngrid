@@ -5,7 +5,7 @@ What could go wrong, and the tests that show what stands against it. The threats
 **Worth protecting:** the rows of customers, the credentials of their sources, model bundles, the audit chain, and the scores that people act on.
 
 - `node scripts/threats.mjs` checks that every threat has a test here and that each test is still there. It runs with every check.
-- `node scripts/threats.mjs --run` runs only these tests. It needs Docker, and the engine repository beside this one.
+- `node scripts/threats.mjs --run` runs only these tests. It needs Docker, and the folder `churngrid-engine` beside this one.
 - What is marked “whole installation” runs with `pnpm check:network`, which starts one and tries to break out of it.
 - The tests of the locked-down reader need Linux, and run in a container with `node scripts/reader-test.mjs`. So does the one of a job that wants too much memory (T-20). Anywhere else `--run` names what it left out.
 - A tenant is an organisation, or one of its workspaces. A bundle is the file of a version.
@@ -41,6 +41,6 @@ What could go wrong, and the tests that show what stands against it. The threats
 
 These are controls of section 14.1 that no test can show, or that are not there yet:
 
-- **Signed images and a list of what is in them** (SEC-35) need a place to publish images. Nothing is published yet.
+- **Signed images and a list of what is in them** (SEC-35) need a place to publish images. There are no ready-made images yet.
 - **Nobody at the hosted service has standing access** (SEC-36). There is no hosted service yet. Whoever runs their own installation holds its database and its keys.
 - **An outside security test and a review of data protection** (T10.5). [What they need to begin](REVIEW.md) is written down.
