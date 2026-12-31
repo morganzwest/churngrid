@@ -2,6 +2,7 @@
 import { type ComponentPropsWithRef, type CSSProperties, type ReactNode, useRef } from 'react';
 import { useField } from './field.tsx';
 import { Search, X } from './icons.tsx';
+import { useToast } from './toast.tsx';
 import { useValue } from './value.ts';
 
 type Kept = 'onChange' | 'value' | 'defaultValue' | 'type' | 'id';
@@ -80,19 +81,28 @@ interface OnOff {
   why?: string | undefined;
   children: ReactNode;
 }
-const tick = ({ checked, defaultChecked, onChange, disabled, why }: OnOff) => ({
-  ...(checked === undefined ? { defaultChecked } : { checked }),
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange?.(e.target.checked),
-  disabled: disabled || Boolean(why),
-  title: why,
-});
+/** One that cannot be used can still be reached, and says why. */
+const useTick = ({ checked, defaultChecked, onChange, disabled, why }: OnOff) => {
+  const say = useToast();
+  const off = disabled || Boolean(why);
+  return {
+    ...(checked === undefined ? { defaultChecked } : { checked }),
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange?.(e.target.checked),
+    onClick: (e: React.MouseEvent) => {
+      if (off) e.preventDefault();
+      if (why) say(why, 'bad');
+    },
+    'aria-disabled': off || undefined,
+    title: why,
+  };
+};
 
 /** On or off, at once. Never inside a form that has a Save button. */
 export function Toggle(props: Omit<OnOff, 'name' | 'value'> & { hideLabel?: boolean }) {
   return (
     <label className="check">
       {/* biome-ignore lint/a11y/useAriaPropsForRole: a real checkbox already says whether it is on */}
-      <input type="checkbox" role="switch" className="sw" {...tick(props)} />
+      <input type="checkbox" role="switch" className="sw" {...useTick(props)} />
       <span className={props.hideLabel ? 'sr' : undefined}>{props.children}</span>
     </label>
   );
@@ -102,7 +112,7 @@ export function Toggle(props: Omit<OnOff, 'name' | 'value'> & { hideLabel?: bool
 export function Checkbox(props: OnOff & { hideLabel?: boolean }) {
   return (
     <label className="check">
-      <input type="checkbox" name={props.name} value={props.value} {...tick(props)} />
+      <input type="checkbox" name={props.name} value={props.value} {...useTick(props)} />
       <span className={props.hideLabel ? 'sr' : undefined}>{props.children}</span>
     </label>
   );

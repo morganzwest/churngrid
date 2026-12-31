@@ -180,6 +180,7 @@ pre,
   outline-offset: 2px;
 }
 h1:focus,
+.dialog h2:focus,
 .dialog:focus {
   outline: 0;
 }
@@ -499,14 +500,14 @@ h1:focus,
 .btn.icon.sm {
   width: var(--hs);
 }
-.btn:disabled {
+.btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.btn:disabled:not(.primary, .danger, .plain) {
+.btn[aria-disabled="true"]:not(.primary, .danger, .plain) {
   background: var(--card);
 }
-.btn.plain:disabled {
+.btn.plain[aria-disabled="true"] {
   background: none;
 }
 .btn .dot {
@@ -565,7 +566,7 @@ textarea,
 }
 input:not([type="checkbox"], [type="radio"], [type="range"]):hover:not(:disabled),
 textarea:hover:not(:disabled),
-.ddb:hover:not(:disabled) {
+.ddb:hover:not([aria-disabled="true"]) {
   border-color: var(--ink);
 }
 input:not([type="checkbox"], [type="radio"], [type="range"]):focus,
@@ -578,7 +579,7 @@ textarea:focus,
 }
 input:disabled:not([type="checkbox"], [type="radio"], [type="range"]),
 textarea:disabled,
-.ddb:disabled,
+.ddb[aria-disabled="true"],
 input[readonly] {
   background: var(--soft);
   color: var(--muted);
@@ -828,7 +829,7 @@ input[type="radio"] {
 input[type="radio"] {
   border-radius: 99px;
 }
-input[type="checkbox"]:hover:not(:disabled),
+input[type="checkbox"]:hover:not([aria-disabled="true"]),
 input[type="radio"]:hover:not(:disabled) {
   border-color: var(--ink);
 }
@@ -840,16 +841,16 @@ input[type="checkbox"]:checked {
 input[type="radio"]:checked {
   border: 5px solid var(--accent);
 }
-input[type="checkbox"]:checked:hover:not(:disabled),
+input[type="checkbox"]:checked:hover:not([aria-disabled="true"]),
 input[type="radio"]:checked:hover:not(:disabled) {
   border-color: var(--accent);
 }
-input[type="checkbox"]:disabled,
+input[type="checkbox"][aria-disabled="true"],
 input[type="radio"]:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.check:has(input:disabled) {
+.check:has(input:is(:disabled, [aria-disabled="true"])) {
   cursor: not-allowed;
 }
 :root {
@@ -876,11 +877,11 @@ input.sw::after {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   transition: transform 0.15s;
 }
-input.sw:hover:not(:disabled) {
+input.sw:hover:not([aria-disabled="true"]) {
   background: var(--muted);
 }
 input.sw[type="checkbox"]:checked,
-input.sw[type="checkbox"]:checked:hover:not(:disabled) {
+input.sw[type="checkbox"]:checked:hover:not([aria-disabled="true"]) {
   background: var(--accent);
 }
 input.sw:checked::after {
@@ -1962,6 +1963,10 @@ p.inset,
 .menu button:hover,
 .menu button:focus-visible {
   background: var(--hover);
+}
+.menu button[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 .menu hr {
   border: 0;

@@ -1,10 +1,8 @@
 'use client';
 import {
-  createContext,
   type KeyboardEvent,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -12,14 +10,9 @@ import {
   useState,
 } from 'react';
 import { Button, type ButtonProps } from './button.tsx';
-import { CircleAlert, CircleCheck, type Icon, X } from './icons.tsx';
+import { type Icon, X } from './icons.tsx';
 import { usePopup } from './popup.ts';
-
-/** The browser gives the focus back to the button that opened a dialog. If that has gone meanwhile, the page has it. */
-function keepFocus() {
-  if (document.activeElement === document.body)
-    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
-}
+import { ToastsAloud, useToast } from './toast.tsx';
 
 /** The browser's own dialog holds the focus and hides the page behind from a screen reader. */
 export function Dialog(props: {
@@ -43,19 +36,12 @@ export function Dialog(props: {
       // The browser gives the focus to the first button, which is Close
       dialog.querySelector<HTMLElement>('[data-first]')?.focus();
     }
-    if (open || !dialog.open) return;
-    dialog.close();
-    keepFocus();
+    if (!open) dialog.close();
   }, [open]);
   // One that is taken away while it is open closes first, so that the focus goes back to where it was
   useLayoutEffect(() => {
     const dialog = box.current;
-    return () => {
-      if (!dialog?.open) return;
-      dialog.close();
-      // Once React has taken it away, because React moves the focus itself until then
-      queueMicrotask(keepFocus);
-    };
+    return () => dialog?.close();
   }, []);
   return (
     <dialog
@@ -83,13 +69,16 @@ export function Dialog(props: {
         <>
           <header>
             <div>
-              <h2 id={`${id}-t`}>{props.title}</h2>
+              <h2 id={`${id}-t`} tabIndex={-1}>
+                {props.title}
+              </h2>
               {props.about && <p id={`${id}-d`}>{props.about}</p>}
             </div>
             {onClose && <Button kind="plain" small icon={X} label="Close" onClick={onClose} />}
           </header>
           {props.children && <div className="body">{props.children}</div>}
           {props.footer && <footer>{props.footer}</footer>}
+          <ToastsAloud />
         </>
       )}
     </dialog>
@@ -106,7 +95,7 @@ export type MenuItem =
       fresh?: boolean;
       icon?: Icon;
       onSelect: () => void;
-      disabled?: boolean;
+      /** Why it cannot be chosen. */
       why?: string | undefined;
     }
   | { heading: string }
@@ -131,15 +120,16 @@ export function Menu({
   }) => ReactNode;
 }) {
   const id = useId();
+  const say = useToast();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   usePopup({ open, anchor: wrap, popup, close });
   const heading = items.find((i) => i !== 'line' && 'heading' in i) as { heading: string } | undefined;
-  const rows = () => [...(popup.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+  const rows = () => [...(popup.current?.querySelectorAll('button') ?? [])];
   useEffect(() => {
-    if (open) (popup.current?.querySelector<HTMLElement>('button:not(:disabled)') ?? popup.current)?.focus();
+    if (open) (popup.current?.querySelector('button') ?? popup.current)?.focus();
   }, [open]);
   const back = () => {
     close();
@@ -205,9 +195,10 @@ export function Menu({
                 type="button"
                 role="menuitem"
                 className={item.note ? 'note' : undefined}
-                disabled={item.disabled || Boolean(item.why)}
+                aria-disabled={item.why ? true : undefined}
                 title={item.why}
                 onClick={() => {
+                  if (item.why) return say(item.why, 'bad');
                   back();
                   item.onSelect();
                 }}
@@ -224,46 +215,5 @@ export function Menu({
         </div>
       )}
     </span>
-  );
-}
-
-interface Toast {
-  id: number;
-  text: string;
-  bad: boolean;
-}
-type Say = (text: string, tone?: 'ok' | 'bad') => void;
-const ToastContext = createContext<Say>(() => {});
-/** Says briefly that something happened. Anything a person has to act on belongs in a message on the page. */
-export const useToast = () => useContext(ToastContext);
-
-export function Toasts(props: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const next = useRef(0);
-  const box = useRef<HTMLDivElement>(null);
-  const say = useCallback<Say>((text, tone = 'ok') => {
-    const id = next.current++;
-    setToasts((now) => [...now.slice(-2), { id, text, bad: tone === 'bad' }]);
-    setTimeout(() => setToasts((now) => now.filter((t) => t.id !== id)), tone === 'bad' ? 7000 : 4200);
-  }, []);
-  useEffect(() => {
-    const area = box.current;
-    if (!area) return;
-    // Shown again each time, so that it is above a dialog opened since
-    if (area.matches(':popover-open')) area.hidePopover();
-    if (toasts.length > 0) area.showPopover();
-  }, [toasts]);
-  return (
-    <ToastContext value={say}>
-      {props.children}
-      <div ref={box} className="toasts" popover="manual" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className="toast">
-            {t.bad ? <CircleAlert className="ic" /> : <CircleCheck className="ic" />}
-            <span>{t.text}</span>
-          </div>
-        ))}
-      </div>
-    </ToastContext>
   );
 }

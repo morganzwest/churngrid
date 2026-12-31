@@ -131,7 +131,8 @@ export function Shell(props: {
         </nav>
       </aside>
       {open && <button type="button" className="veil" aria-label="Close the menu" tabIndex={-1} onClick={close} />}
-      <div className="main">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: whoever tabs out of the menu would go on behind it */}
+      <div className="main" onFocus={() => open && setOpen(false)}>
         <header className="bar">
           <Button
             ref={opener}

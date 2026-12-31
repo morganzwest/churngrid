@@ -20,7 +20,6 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { NewAction, useWhyNot, type Whom } from '../../../../lib/actions.tsx';
-import { keepFocus } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
@@ -289,7 +288,6 @@ function Clients() {
             <Button
               onClick={() => {
                 setPicked([]);
-                keepFocus();
               }}
             >
               Clear the selection

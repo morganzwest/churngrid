@@ -5,7 +5,7 @@ import { Busy, Chip, CircleAlert, CircleCheck, TriangleAlert } from '@churngrid/
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
-import { ask, keepFocus, Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
+import { ask, Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
@@ -68,7 +68,7 @@ export function Screen() {
         if (!(e instanceof Refused)) throw e;
         say(e.message, 'bad');
       }
-    }).then(keepFocus);
+    });
   if (!map || !recipe)
     return (
       <>
@@ -240,7 +240,6 @@ export function Screen() {
               } finally {
                 // Also when it is refused, because then something has changed that this page does not show yet
                 await read();
-                keepFocus();
               }
             }}
           />

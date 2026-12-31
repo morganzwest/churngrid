@@ -16,7 +16,7 @@ import { CircleCheck, History } from '@churngrid/ui/icons';
 import { useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
 import { useAgain } from './again.tsx';
-import { ask, keepFocus, Refused, useForm, valuesOf } from './ask.ts';
+import { ask, Refused, useForm, valuesOf } from './ask.ts';
 import { useHere } from './inside.tsx';
 import type { Change, VersionPage } from './models.tsx';
 import { number } from './sources.ts';
@@ -54,7 +54,6 @@ export function LiveButtons(props: {
     } finally {
       await read();
       setBusy(false);
-      keepFocus();
     }
   };
   return (
@@ -129,8 +128,6 @@ function Decide(props: { page: VersionPage; asking: Asking; close: () => void; r
     } finally {
       // Also when it is refused, because then somebody else has changed something
       await read();
-      // The button that opened this may be gone
-      keepFocus();
     }
   };
   const decide = async (reason: string | undefined) => {
@@ -264,7 +261,6 @@ export function WhatWasLive(props: { changes: Change[]; approval: boolean; read:
     } finally {
       await read();
       setBusy(false);
-      keepFocus();
     }
   };
   // The newest one that went live is the one that is live

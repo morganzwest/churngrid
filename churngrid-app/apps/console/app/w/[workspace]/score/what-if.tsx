@@ -2,7 +2,7 @@ import { chanceOf, factValue, type Value } from '@churngrid/contract';
 import { Button, Card, Dropdown, Field, Message, Slider } from '@churngrid/ui';
 import { useEffect, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
-import { ask, keepFocus, Refused } from '../../../../lib/ask.ts';
+import { ask, Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import type { Move, OneScore, ScoreOnePage } from '../../../../lib/scores.tsx';
@@ -95,7 +95,6 @@ export function WhatIf({ page, id, onWho }: { page: ScoreOnePage; id: string; on
               disabled={count === 0}
               onClick={() => {
                 setMoved({});
-                keepFocus();
               }}
             >
               Reset

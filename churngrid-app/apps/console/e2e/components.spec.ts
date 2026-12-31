@@ -182,6 +182,31 @@ test('the menu on a phone opens, holds the focus and closes with Escape', async 
   await expect(opener).toBeFocused();
 });
 
+test('what cannot be used is reached by keyboard, and says why', async ({ page }) => {
+  const button = page.getByRole('button', { description: 'Your role (Viewer) cannot do this' });
+  await expect(button).toBeDisabled();
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.toast')).toHaveText('Your role (Viewer) cannot do this');
+  await expect(button).toBeFocused();
+  const previous = page.getByRole('button', { name: 'Previous', exact: true });
+  await expect(previous).toBeDisabled();
+  await expect(previous).toHaveAccessibleDescription('This is the first page');
+});
+
+test('the focus is never nowhere when what held it goes', async ({ page }) => {
+  const go = async (name: string) => {
+    const button = page.getByRole('button', { name, exact: true });
+    await button.focus();
+    await button.evaluate((b) => b.remove());
+  };
+  await go('Next');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await page.getByRole('button', { name: 'Open in a dialog' }).click();
+  await go('Done');
+  await expect(page.getByRole('heading', { name: 'An example dialog' })).toBeFocused();
+});
+
 test('sends the headers that keep a page to itself, and a new nonce each time', async ({ request }) => {
   const policies = await Promise.all([1, 2].map(async () => (await request.get('/components')).headers()));
   for (const h of policies) {

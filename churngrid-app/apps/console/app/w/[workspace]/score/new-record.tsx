@@ -3,7 +3,7 @@ import { addDays, Button, Card, DateField, Dropdown, Field, Message, Suggest, Te
 import { Plus, X } from '@churngrid/ui/icons';
 import { type Dispatch, type SetStateAction, useRef } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
-import { ask, keepFocus, Refused, useForm } from '../../../../lib/ask.ts';
+import { ask, Refused, useForm } from '../../../../lib/ask.ts';
 import { useHere } from '../../../../lib/inside.tsx';
 import type { OneScore, ScoreOnePage, SentColumn } from '../../../../lib/scores.tsx';
 import { number } from '../../../../lib/sources.ts';
@@ -126,7 +126,6 @@ export function NewRecord(props: {
                       // What was wrong is known by the number of the row, and those below move up
                       clear();
                       change(t.name, (all) => all.filter((x) => x.key !== r.key));
-                      keepFocus();
                     }}
                   />
                 </fieldset>
@@ -159,7 +158,6 @@ export function NewRecord(props: {
             why={something ? 'Clear what you entered first.' : undefined}
             onClick={() => {
               start(example(page));
-              keepFocus();
             }}
           >
             Fill in an example

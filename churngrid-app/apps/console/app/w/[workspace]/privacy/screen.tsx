@@ -19,7 +19,7 @@ import Link from 'next/link';
 import { Suspense, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { useAgain } from '../../../../lib/again.tsx';
-import { ask, keepFocus, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
+import { ask, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
@@ -106,7 +106,6 @@ function Erased({ page, guard, read }: Doing) {
       say((e as Refused).message, 'bad');
     }
     await read();
-    keepFocus();
   };
   const how = (r: RequestPage) => {
     if (r.state === 'failed')
@@ -251,7 +250,6 @@ function Kept({ page: { rules }, guard, read }: Doing) {
     if (!(await guard(() => ask(`${at}/privacy/keep`, sent(), me.token)))) return;
     say('Saved. It applies from the coming night');
     await read();
-    keepFocus();
   };
   // A shorter time deletes something this very night, so it is said first (FR-9)
   const begin = () => {

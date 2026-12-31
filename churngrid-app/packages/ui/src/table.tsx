@@ -51,7 +51,7 @@ export function Table<T>(props: {
                   {sorting && name ? (
                     <button type="button" onClick={() => sorting.onSort(name)}>
                       {c.title}
-                      {on && (sorting.down ? ' ↓' : ' ↑')}
+                      {on && <span aria-hidden="true">{sorting.down ? ' ↓' : ' ↑'}</span>}
                     </button>
                   ) : (
                     <span className={c.actions ? 'sr' : undefined}>{c.title}</span>
@@ -92,14 +92,18 @@ export function Pager(props: { page: number; size: number; total: number; onPage
   const n = (value: number) => value.toLocaleString('en-GB');
   return (
     <div className="pager">
-      <span>
+      <span aria-live="polite">
         {n(page * size + 1)} to {n(Math.min(total, (page + 1) * size))} of {n(total)}
       </span>
       <span className="row">
-        <Button small disabled={page === 0} onClick={() => props.onPage(page - 1)}>
+        <Button small why={page === 0 ? 'This is the first page' : undefined} onClick={() => props.onPage(page - 1)}>
           Previous
         </Button>
-        <Button small disabled={(page + 1) * size >= total} onClick={() => props.onPage(page + 1)}>
+        <Button
+          small
+          why={(page + 1) * size >= total ? 'This is the last page' : undefined}
+          onClick={() => props.onPage(page + 1)}
+        >
           Next
         </Button>
       </span>

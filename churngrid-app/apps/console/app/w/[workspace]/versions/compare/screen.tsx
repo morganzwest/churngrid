@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useAt } from '../../../../../lib/add-file.tsx';
-import { ask, keepFocus, Refused } from '../../../../../lib/ask.ts';
+import { ask, Refused } from '../../../../../lib/ask.ts';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useOf } from '../../../../../lib/goals.tsx';
 import { LiveButtons, Request, sameTest } from '../../../../../lib/going-live.tsx';
@@ -321,7 +321,7 @@ function Today({ a, b }: { a: VersionPage; b: VersionPage }) {
             if (!(e instanceof Refused)) throw e;
             setRefused(e.message);
           }
-        }).then(keepFocus)
+        })
       }
     >
       {words}

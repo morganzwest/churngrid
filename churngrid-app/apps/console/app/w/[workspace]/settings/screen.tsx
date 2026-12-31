@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
-import { ask, keepFocus, useForm } from '../../../../lib/ask.ts';
+import { ask, useForm } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { NewQuestion, QuestionForm, type QuestionPage, useOf } from '../../../../lib/goals.tsx';
 import { type Asked, useHere, useUnsaved } from '../../../../lib/here.tsx';
@@ -70,7 +70,6 @@ function Words({ page, again, why }: Of) {
   if (!unsaved && form.page !== page) setForm({ ...form, page });
   const afresh = async () => {
     await again();
-    keepFocus();
     setUnsaved(false);
     setForm((f) => ({ ...f, round: f.round + 1 }));
   };
@@ -192,7 +191,6 @@ function Lines({ page, again, why }: Of) {
                   await ask(`${at}/questions/bands`, { goal: page.id, seen, ...lines }, me.token);
                   await again();
                   setMoved(undefined);
-                  keepFocus();
                   say('Bands saved');
                 })
               }
@@ -204,7 +202,6 @@ function Lines({ page, again, why }: Of) {
                 kind="plain"
                 onClick={() => {
                   setMoved(undefined);
-                  keepFocus();
                 }}
               >
                 Put them back

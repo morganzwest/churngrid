@@ -30,7 +30,7 @@ import {
 import { CircleAlert, CircleCheck, CircleDot, Clock, Pencil } from '@churngrid/ui/icons';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
-import { ask, keepFocus, Refused, useForm, valuesOf } from './ask.ts';
+import { ask, Refused, useForm, valuesOf } from './ask.ts';
 import { Moment } from './frame.tsx';
 import { useOf } from './goals.tsx';
 import { useHere } from './here.tsx';
@@ -132,7 +132,7 @@ export function ActionTable(props: {
         if (!(e instanceof Refused)) throw e;
         say(e.message, 'bad');
       }
-    }).then(keepFocus);
+    });
   const saved = (text: string) => {
     say(text);
     close();
@@ -140,7 +140,7 @@ export function ActionTable(props: {
   // What is shown may be old, and that may be why somebody closed it
   const close = () => {
     setOpen(undefined);
-    doing('', async () => {}).then(keepFocus);
+    doing('', async () => {});
   };
   const settle = async (action: ActionRow, to: 'reopen' | 'remove', text: string) => {
     try {

@@ -1,5 +1,5 @@
 import '@churngrid/ui/styles.css';
-import { THEME_SCRIPT, Toasts } from '@churngrid/ui';
+import { KeepFocus, THEME_SCRIPT, Toasts } from '@churngrid/ui';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
@@ -20,6 +20,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <Toasts>{children}</Toasts>
+        <KeepFocus />
       </body>
     </html>
   );

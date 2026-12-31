@@ -4,7 +4,7 @@ import { Badge, Button, Card, Dialog, LinkButton, Message, Progress, Table, useT
 import { Download, FileUp, Trash } from '@churngrid/ui/icons';
 import { useEffect, useRef, useState } from 'react';
 import { FileSteps, useAt, useFile } from './add-file.tsx';
-import { ask, keepFocus, Refused, save } from './ask.ts';
+import { ask, Refused, save } from './ask.ts';
 import { Moment } from './frame.tsx';
 import { useOf } from './goals.tsx';
 import { useHere } from './here.tsx';
@@ -114,7 +114,7 @@ export function useScoredFiles(goal: Goal | undefined, live: number | null) {
           onClose={() => {
             setOpen('');
             // The one that was open may be gone from the list, and the focus with it
-            list.read().then(keepFocus);
+            list.read();
           }}
         />
       )}

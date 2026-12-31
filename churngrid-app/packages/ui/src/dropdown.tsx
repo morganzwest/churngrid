@@ -4,6 +4,7 @@ import { useField } from './field.tsx';
 import { ChevronDown } from './icons.tsx';
 import { List, moved } from './list.tsx';
 import { matching, type Option, plain, SEARCH_FROM } from './search.ts';
+import { useToast } from './toast.tsx';
 import { useValue } from './value.ts';
 
 /** One choice from a list. More than five options get a search box. A real field underneath keeps forms working. */
@@ -20,6 +21,8 @@ export function Dropdown(props: {
   why?: string | undefined;
   label?: string;
 }) {
+  const say = useToast();
+  const off = props.disabled || Boolean(props.why);
   const field = useField(props.label);
   const { id } = field;
   const options = props.options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o));
@@ -43,6 +46,8 @@ export function Dropdown(props: {
     button.current?.focus({ preventScroll: true });
   };
   const show = (start = '') => {
+    if (props.why) say(props.why, 'bad');
+    if (off) return;
     setQuery(searches ? start : '');
     setAt(
       start && searches
@@ -137,7 +142,7 @@ export function Dropdown(props: {
         aria-expanded={open}
         aria-controls={`${id}-p`}
         aria-activedescendant={open && !searches && shown[at] ? `${id}-o${at}` : undefined}
-        disabled={props.disabled || Boolean(props.why)}
+        aria-disabled={off || undefined}
         title={props.why}
         onClick={() => (open ? back() : show())}
         onKeyDown={onKeyDown}

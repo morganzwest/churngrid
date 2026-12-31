@@ -2,7 +2,7 @@
 import { Button } from './button.tsx';
 import { highlight, type Language } from './highlight.ts';
 import { Copy } from './icons.tsx';
-import { useToast } from './overlay.tsx';
+import { useToast } from './toast.tsx';
 
 function useCopy(text: string) {
   const say = useToast();

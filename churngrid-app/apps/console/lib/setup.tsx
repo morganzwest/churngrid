@@ -2,7 +2,7 @@
 import { can, type SetupStep, whoCan } from '@churngrid/contract';
 import { Button, Head, Message } from '@churngrid/ui';
 import { type ComponentProps, createContext, type ReactNode, useContext, useState } from 'react';
-import { keepFocus, Refused } from './ask.ts';
+import { Refused } from './ask.ts';
 import { useHere } from './here.tsx';
 
 /** What each step is called, what it asks, and what somebody does there. */
@@ -109,7 +109,6 @@ export function Foot(props: {
       setRefused(e.message);
     } finally {
       setBusy(false);
-      keepFocus();
     }
   };
   return (

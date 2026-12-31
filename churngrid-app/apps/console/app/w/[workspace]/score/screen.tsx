@@ -3,8 +3,7 @@ import { Card, Empty, Head, Message, Table, Tabs } from '@churngrid/ui';
 import { History, Meter } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
-import { keepFocus } from '../../../../lib/ask.ts';
+import { Suspense, useState } from 'react';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
@@ -33,12 +32,6 @@ function Score() {
   const [typed, setTyped] = useState(empty);
   const [answers, setAnswers] = useState<{ existing?: OneScore; new?: OneScore }>({});
   const id = query.get('id') ?? '';
-  const last = useRef(id);
-  // The button that chose somebody else is gone by now
-  useEffect(() => {
-    if (last.current !== id) keepFocus();
-    last.current = id;
-  }, [id]);
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { goal, live } = page;
   const { noun } = goal.question;
