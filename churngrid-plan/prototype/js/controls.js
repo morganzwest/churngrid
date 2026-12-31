@@ -8,7 +8,7 @@ const pairOf = x => Array.isArray(x) ? x : [x, x];
 /* A real <select> stays in the form and holds the value; the button and list are what people see. */
 const sel = (id, value, opts, o = {}) => {
   const L = opts.map(pairOf), now = L.find(x => String(x[0]) === String(value ?? '')) || L[0] || ['', ''], off = !!o.disabled || (o.ch && !may(o.ch));
-  return `<span class="dd"><select${attr({ id: id + '-v', name: o.name || id, 'data-ch': o.ch, 'data-arg': o.arg, disabled: !!off, tabindex: -1, 'aria-hidden': 'true' })}>${L.map(([v, t, n]) => `<option value="${esc(v)}"${attr({ 'data-n': n })}${String(v) === String(value ?? '') ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select><button type="button" role="combobox" class="ddb"${attr({ id, 'data-dd': 1, disabled: !!off, 'aria-label': o.label, 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': id + '-p', 'aria-invalid': o.err ? 'true' : null, 'aria-describedby': o.err ? id + '-e' : null, title: o.ch && !may(o.ch) ? `Your role (${roleName()}) cannot do this` : null })}><span class="ddt${String(now[0]) === '' && /^(Choose|Pick|Select)/.test(now[1]) ? ' ph' : ''}">${esc(now[1])}</span>${ic('chevron-down')}</button></span>`;
+  return `<span class="dd"><select${attr({ id: id + '-v', name: o.name || id, 'data-ch': o.ch, 'data-arg': o.arg, disabled: !!off, tabindex: -1, 'aria-hidden': 'true' })}>${L.map(([v, t, n]) => `<option value="${esc(v)}"${attr({ 'data-n': n })}${String(v) === String(value ?? '') ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select><button type="button" role="combobox" class="ddb"${attr({ id, 'data-dd': 1, 'aria-disabled': off ? 'true' : null, 'aria-label': o.label, 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': id + '-p', 'aria-invalid': o.err ? 'true' : null, 'aria-describedby': o.err ? id + '-e' : null, title: o.ch && !may(o.ch) ? `Your role (${roleName()}) cannot do this` : null })}><span class="ddt${String(now[0]) === '' && /^(Choose|Pick|Select)/.test(now[1]) ? ' ph' : ''}">${esc(now[1])}</span>${ic('chevron-down')}</button></span>`;
 };
 /* Free text with suggestions. list() returns [value, name, note] and is only called when the box opens. */
 const combo = (id, value, list, o = {}) => { SUGGEST[id] = list; return `<span class="dd cb"><input${attr({ id, name: o.name || id, value: value ?? '', type: 'text', role: 'combobox', placeholder: o.ph, autocomplete: 'off', 'data-cb': 1, 'aria-label': o.label, 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': id + '-p', 'aria-invalid': o.err ? 'true' : null, 'aria-describedby': o.err ? id + '-e' : null, maxlength: 200 })}><button type="button" class="ddx" data-cbx="1" tabindex="-1" aria-label="Show suggestions">${ic('chevron-down')}</button></span>`; };
@@ -26,7 +26,7 @@ function marked(t, q) { const w = plain(q).split(/\s+/).filter(Boolean)[0]; if (
 
 function openDD(wrap, kind, how = {}) {
   closeDD(); closeMenu(); tip.hide();
-  const from = kind === 'sel' ? $('.ddb', wrap) : $('input', wrap); if (from.disabled) return;
+  const from = kind === 'sel' ? $('.ddb', wrap) : $('input', wrap); if (from.disabled || barred(from)) return;
   const pop = document.createElement('div'); pop.className = 'ddp' + (kind === 'dt' ? ' cal' : ''); pop.dataset.id = from.id;
   dd = { wrap, kind, from, pop, q: '', i: -1 };
   if (kind === 'dt') { const d = E.toDay(from.value); dd.day = d === null ? E.today() : d; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Choose a date'); pop.id = from.id + '-p'; wrap.append(pop); drawCal(); }
@@ -74,7 +74,7 @@ function calAct(a) { if (a === 'x') return closeDD(true); if (a[0] === 'm') { dd
 const fill = r => r.style.setProperty('--p', `${100 * (r.value - r.min) / ((r.max - r.min) || 1)}%`);
 function syncDD() {
   $$('.dd>select').forEach(s => { const t = $('.ddt', s.parentNode), o = s.selectedOptions[0], x = o ? o.textContent : ''; if (t.textContent !== x) t.textContent = x; t.classList.toggle('ph', !!o && !o.value && /^(Choose|Pick|Select)/.test(x)); });
-  $$('input[type=range]').forEach(fill); if (!dd) return; if (!dd.pop.isConnected || dd.from.disabled) return closeDD();
+  $$('input[type=range]').forEach(fill); if (!dd) return; if (!dd.pop.isConnected || dd.from.matches(':disabled,[aria-disabled=true]')) return closeDD();
   if (dd.kind === 'sel') { const L = itemsOf(dd), k = L.map(x => x.v + x.t + x.on).join('|'); if (k !== dd.items.map(x => x.v + x.t + x.on).join('|')) { dd.items = L; drawList(); } } markDD(); placeDD();
 }
 

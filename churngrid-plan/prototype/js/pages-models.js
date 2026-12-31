@@ -14,7 +14,7 @@ const readyStamp = w => [cur('map')?.v, cur('recipe')?.v, cur('goal').v, listSta
 function readySet(w = W()) { const hit = READY.get(w.g), st = readyStamp(w); if (hit && hit.st === st) return hit; const set = buildSet(w, E.today()), checks = E.readiness(set, cur('map').data, w.tables), o = { st, set, checks, stop: checks.some(c => c.level === 'stop') }; READY.set(w.g, o); return o; }
 /* long sums run after the page has shown that it is working */
 function later(key, fn, icon = 'busy') { const c = U.later = U.later || {}; if (key in c) return c[key]; c[key] = null; setTimeout(() => { try { c[key] = fn(); } catch (e) { console.error(e); c[key] = { error: e }; } render(); }, 30); return null; }
-const waiting = t => `<div class="empty" role="status">${ic('busy', 'spin')}<h3>${t}</h3></div>`;
+const waiting = t => `<div class="empty" role="status">${ic('busy', 'spin')}<p class="title">${t}</p></div>`;
 const LV = { ok: ['circle-check', 'ok'], warn: ['circle-alert', 'warn'], stop: ['triangle-alert', 'bad'] };
 function readyCard() {
   const w = W(), r = later('ready' + w.gid + readyStamp(w), () => readySet(w)); if (!r) return card('Is the data good enough?', '', waiting('Checking every record')); if (r.error) return card('Is the data good enough?', '', box('bad', 'circle-alert', '<p>The check could not finish. Look at the data map: the main table, ID and outcome must all be set.</p>'));
