@@ -66,6 +66,7 @@ export function Screen() {
     <>
       <Title title="Sources" actions={guide && !sources?.length ? undefined : add}>
         Where the data comes from. Each sync keeps a dated copy, so any score can be traced to the rows behind it.
+        {why && ' You can look at them here, but not change them.'}
       </Title>
       {problem && <Message tone="bad">{problem}</Message>}
       {!sources && !problem && <Moment />}

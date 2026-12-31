@@ -239,7 +239,7 @@ export function Screen() {
                 ),
               },
               { title: 'Last good copy', cell: (s) => (s.syncedAt ? ago(s.syncedAt) : 'None yet') },
-              { title: 'Should sync', cell: (s) => EVERY[s.every] },
+              { title: 'Schedule', cell: (s) => EVERY[s.every] },
               {
                 title: 'Status',
                 cell: (s) => {
@@ -406,7 +406,8 @@ function Concerned(props: {
                 ? [
                     {
                       title: 'Account manager',
-                      cell: (r: ConcernedPage['rows'][number]) => r.owner ?? <span className="muted">Nobody</span>,
+                      cell: (r: ConcernedPage['rows'][number]) =>
+                        r.owner ?? <span className="muted">No account manager</span>,
                     },
                   ]
                 : []),

@@ -77,7 +77,7 @@ describe('one map from the first suggestion to the third version', () => {
     const page = await a.ready(who);
     expect(page.changed).toEqual([
       expect.objectContaining({ setting: 'Join: Calls', after: expect.stringContaining('41 approved') }),
-      { setting: 'Column: Monthly Fee', before: 'Used', after: 'Shown only' },
+      { setting: 'Column: Monthly Fee', before: 'Use for scoring', after: 'Show only' },
     ]);
     expect(page.joins[call]?.counted?.names).toEqual({ yes: 41, no: 2, wait: 0, found: 41 });
     await a.maps.discard(who, { goal });

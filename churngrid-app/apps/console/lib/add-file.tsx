@@ -99,10 +99,17 @@ export const ACCEPT = ['.csv', '.tsv', '.txt', '.jsonl', '.ndjson', '.json', '.x
 /** Everything until the file has been read: the place to drop it, how far it is, and why it was refused. */
 export function FileSteps({ file, about }: { file: ReturnType<typeof useFile>; about?: ReactNode }) {
   const { sending, upload } = file;
+  // First in every step, so that it stays the same element and is read out
+  const said = (
+    <p className="sr" role="status">
+      {sending ? `Sending ${file.name}` : upload?.status === 'looking' && `Reading ${upload.name}`}
+    </p>
+  );
   if (sending) {
     const percent = sending.total ? (100 * sending.sent) / sending.total : 0;
     return (
       <div className="stack">
+        {said}
         <h3 className="wrap">Sending {file.name}</h3>
         <Progress percent={percent} label={`Sending ${file.name}`} />
         <p className="muted small">
@@ -125,6 +132,7 @@ export function FileSteps({ file, about }: { file: ReturnType<typeof useFile>; a
   if (upload?.status === 'looking')
     return (
       <div className="stack">
+        {said}
         <h3 className="wrap">Reading {upload.name}</h3>
         <Progress percent={upload.progress} label={`Reading ${upload.name}`} />
         <p className="muted small">Working out what each column holds. A large file can take a few minutes.</p>
@@ -133,6 +141,7 @@ export function FileSteps({ file, about }: { file: ReturnType<typeof useFile>; a
   const refused = upload?.status === 'refused' ? upload.problem : null;
   return (
     <div className="stack">
+      {said}
       {refused && (
         <Message tone="bad" title={`${refused.title}.`}>
           {refused.text}

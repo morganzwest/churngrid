@@ -20,7 +20,7 @@ import { Box, Database, FileUp, Flow, Receipt } from '@churngrid/ui/icons';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { DatabaseForm, useDatabase } from './add-database.tsx';
 import { FileSteps, useAt, useFile } from './add-file.tsx';
-import { ask, type Refused, useForm } from './ask.ts';
+import { ask, goTo, type Refused, useForm } from './ask.ts';
 import { BooksForm } from './books.tsx';
 import { useHere } from './inside.tsx';
 import { FLAGS, KINDS, many, number, share, TYPES } from './sources.ts';
@@ -137,7 +137,7 @@ export function AddSource(props: {
         </Choose>
       )}
       <p className="sr" role="status">
-        {kind && isBooks(kind) && connection && 'The invoices are here. Choose what to copy.'}
+        {(upload || connection) && 'The tables are here. Choose what to copy.'}
       </p>
       {kind && isBooks(kind) && !connection && <BooksForm kind={kind} database={database} after={after} />}
       {kind && kind !== 'file' && !isBooks(kind) && (
@@ -258,6 +258,9 @@ function Choose(props: {
       )}
       <h3>Choose tables</h3>
       {found.tables.length > MANY && <SearchBox label="Search the tables" value={search} onChange={setSearch} />}
+      <span className="sr" role="status">
+        {search.trim() && `${many(found.tables.filter(shown).length, 'table')} found`}
+      </span>
       {found.tables.every((t) => !shown(t)) && <p className="muted">No table has “{search.trim()}” in its name.</p>}
       <div className="stack">
         {found.tables.map((t, i) => {
@@ -364,7 +367,7 @@ function OneTable(props: {
               },
               { title: 'Blank', cell: (c) => share(c.blank, sample ? table.looked_at : table.rows) },
               {
-                title: 'Different',
+                title: 'Different values',
                 number: true,
                 cell: (c) => `${number(c.distinct)}${c.more || (sample && c.type !== 'yes_no') ? '+' : ''}`,
               },
@@ -433,10 +436,14 @@ function ReadAgain(props: {
   const [encoding, setEncoding] = useState<string>(found.encoding ?? '');
   const [row, setRow] = useState(heading ? String(heading) : '');
   const [fault, setFault] = useState('');
+  const field = useRef<HTMLInputElement>(null);
   if (!found.separator && !found.encoding && !heading) return null;
   const go = () => {
     const at = Number(row);
-    if (heading && !(Number.isInteger(at) && at >= 1 && at <= 1000)) return setFault('Enter a row from 1 to 1,000.');
+    if (heading && !(Number.isInteger(at) && at >= 1 && at <= 1000)) {
+      setFault('Enter a row from 1 to 1,000.');
+      return goTo(field.current);
+    }
     setFault('');
     return props.again({
       ...choices,
@@ -465,7 +472,7 @@ function ReadAgain(props: {
         )}
         {heading && (
           <Field label="Row with the headings" error={fault || undefined}>
-            <TextField value={row} onChange={setRow} inputMode="numeric" maxLength={4} />
+            <TextField ref={field} value={row} onChange={setRow} inputMode="numeric" maxLength={4} />
           </Field>
         )}
       </div>

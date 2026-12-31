@@ -99,7 +99,7 @@ export class Enrich {
       const waits = old.problem === 'limit' && limit > (old.monthlyLimit ?? 0);
       await change(tx, 'jev', { monthlyLimit: limit, ...(waits ? { problem: null, restUntil: null } : {}) });
       if (waits) await over(tx, 'jev', 'jev.stopped');
-      await tell(tx, tenant, 'jev', `Jev may cost up to £${limit} a month, before £${old.monthlyLimit}`);
+      await tell(tx, tenant, 'jev', `Jev’s monthly limit changed from £${old.monthlyLimit} to £${limit}`);
       if (waits) await queueWork(tx, tenant, 'jev', true);
     });
   }

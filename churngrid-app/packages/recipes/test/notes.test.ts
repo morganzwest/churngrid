@@ -31,9 +31,9 @@ it.each(['How many tickets does the note mention?', 'When does the contract end?
   (question) => expect(notForJev(about(question))?.message).toMatch(/^Jev is weak at sums, dates and counting/),
 );
 it.each([
-  'Does the client sound unhappy with the service in this note?',
+  'Does anybody in this note sound unhappy with the service?',
   'Does the client say that they want to cancel?',
-  'Does the client mention another supplier?',
+  'Does the note mention another supplier?',
   'Was a renewal discussed?',
   'Does the client say they may cancel?',
 ])('takes a question about what the note says: %s', (question) => expect(notForJev(about(question))).toBeUndefined());

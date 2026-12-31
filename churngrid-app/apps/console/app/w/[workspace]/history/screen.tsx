@@ -9,11 +9,12 @@ import { useHere } from '../../../../lib/inside.tsx';
 import { LineageCard } from '../../../../lib/lineage.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import type { Version } from '../../../../lib/map.ts';
+import { many } from '../../../../lib/sources.ts';
 import { moment } from '../../../../lib/time.ts';
 
 /** Each opens where it can be compared and restored. The rules have one place, where they are read and changed. */
 const KINDS = {
-  model: { name: 'Model', at: (n: number) => `versions/${n}` },
+  model: { name: 'Trained version', at: (n: number) => `versions/${n}` },
   map: { name: 'Data map', at: (n: number) => `map?version=${n}` },
   recipe: { name: 'Recipe', at: (n: number) => `recipe?version=${n}` },
   question: { name: 'Question', at: (n: number) => `settings?kind=question&version=${n}` },
@@ -48,8 +49,8 @@ export function Screen() {
         title="History"
         above={record && <Link href={to(`clients/one?id=${encodeURIComponent(record)}`)}>Back to {record}</Link>}
       >
-        Every saved version of every setting and model. Nothing is overwritten. Open a setting to compare or restore it,
-        which makes a new version. Open a model to go back to it.
+        Every saved version of every setting, and every trained version. Nothing is overwritten. Open a setting to
+        compare or restore it, which makes a new version. Open a trained version to go back to it.
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
       <LineageCard
@@ -79,12 +80,15 @@ export function Screen() {
           />
         }
       >
+        <p className="sr" role="status">
+          {page && `${many(saved.length, 'version')} found`}
+        </p>
         {!page ? (
           !problem && <Moment />
         ) : saved.length === 0 ? (
           <Empty
             icon={History}
-            title={kind === 'model' ? 'No model yet' : 'Nothing saved yet'}
+            title={kind === 'model' ? 'No trained version yet' : 'Nothing saved yet'}
             actions={
               <Link className="btn" href={to(kind === 'model' ? 'train' : 'map')}>
                 {kind === 'model' ? 'Go to training' : 'Open the data map'}
@@ -107,7 +111,8 @@ export function Screen() {
                   cell: (s) => (
                     <span className="row">
                       <Link className="link nowrap" href={to(KINDS[s.kind].at(s.number))}>
-                        {KINDS[s.kind].name} v{s.number}
+                        {s.kind === 'model' ? 'Version ' : `${KINDS[s.kind].name} v`}
+                        {s.number}
                       </Link>
                       {s.now && <Badge tone="ok">{s.kind === 'model' ? 'Live' : 'In use'}</Badge>}
                     </span>

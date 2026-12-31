@@ -594,7 +594,7 @@ function problemsOf(map: DataMap, tables: Copied[], counts: Counts, { noun }: Qu
       ? `This column does not hold ${holds}.`
       : `No column in “${main?.label}” holds ${holds}. Choose “${other}” instead.`;
   if (map.outcome.kind === 'date' && !map.start)
-    problems.start = 'A start date is needed, so that nobody is counted before they joined.';
+    problems.start = `A start date is needed, so that no ${noun} is counted before its start.`;
   for (const j of map.joins) {
     const count = counts.joins.get(j.table);
     if (j.on && count && 'id' in count && count.id.found < count.id.rows * 0.05)

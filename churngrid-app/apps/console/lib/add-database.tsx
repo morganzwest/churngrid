@@ -276,7 +276,7 @@ function NoHubSpot({ app }: { app: boolean }) {
   if (!app)
     return (
       <Empty icon={Flow} title="HubSpot is not set up here">
-        Whoever runs this installation of ChurnGrid has to make its app at HubSpot first.
+        Whoever runs ChurnGrid for you has to make its app at HubSpot first.
       </Empty>
     );
   const may = can(organisation.role, 'keys');
@@ -288,7 +288,7 @@ function NoHubSpot({ app }: { app: boolean }) {
     >
       {may
         ? 'Connect it on its own page. You approve ChurnGrid in HubSpot, so there is no key to copy. Then go to Sources, and add HubSpot again.'
-        : 'An Owner or an Admin has to connect it first, on the HubSpot page. Ask one of them, and then add this source again.'}
+        : 'An Owner or Admin has to connect it first, on the HubSpot page. Ask one of them, and then add this source again.'}
     </Empty>
   );
 }

@@ -296,7 +296,7 @@ it('stops at the limit before anything more is sent, and goes on when it is rais
   expect([(await state())?.problem, (await notices()).unread]).toEqual(['limit', 1]);
   await enrich.limitJev(harbour, { limit: 3 });
   expect((await notices()).unread).toBe(0);
-  expect((await trail())[0]).toBe('Jev may cost up to £3 a month, before £1');
+  expect((await trail())[0]).toBe('Jev’s monthly limit changed from £1 to £3');
   await quiet();
   expect(new Set(sent()).size).toBe(40);
   expect(jev.asked).toHaveLength(40);

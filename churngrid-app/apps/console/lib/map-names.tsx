@@ -18,7 +18,7 @@ import {
 import { Box, CircleCheck } from '@churngrid/ui/icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAt } from './add-file.tsx';
-import { ask, Refused } from './ask.ts';
+import { ask, goTo, Refused } from './ask.ts';
 import { Moment } from './frame.tsx';
 import { useHere } from './inside.tsx';
 import type { MapPage, NameRow, NamesPage } from './map.ts';
@@ -49,7 +49,7 @@ export function Names({
   const { me } = useHere();
   const at = useAt();
   const say = useToast();
-  const { noun } = page.goal.question;
+  const { noun, nouns } = page.goal.question;
   const [state, setState] = useState<State>('wait');
   const [number_, setNumber] = useState(0);
   const [names, setNames] = useState<NamesPage>();
@@ -72,6 +72,7 @@ export function Names({
       if (turn !== latest.current) return;
       setProblem('');
       setNames(found);
+      setTold(search ? `${many(found.total, 'name')} found` : '');
       // The last one on this page has just been decided
       if (found.names.length === 0 && number_ > 0) setNumber(number_ - 1);
     } catch (e) {
@@ -98,7 +99,7 @@ export function Names({
     next?.querySelector<HTMLElement>('input, button:not(:disabled)')?.focus();
   }, [names]);
 
-  const send = async (name: string, path: string, body: object, done?: (answer: { approved?: number }) => void) => {
+  const send = async (name: string, path: string, body: Decision, done?: (answer: { approved?: number }) => void) => {
     setBusy(name);
     try {
       const answer = await ask<{ approved?: number }>(
@@ -108,8 +109,9 @@ export function Names({
       );
       done?.(answer);
       row.current = names?.names.findIndex((n) => n.name === name);
-      setTold(path === '/same' ? '' : `${name}: ${path === '/undo' ? 'taken back' : 'decided'}.`);
       await read();
+      if (path !== '/same')
+        setTold(`${name}: ${path === '/undo' ? 'undone' : body.record === null ? 'not a match' : 'approved'}.`);
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
       // Whatever has changed since is on the page now, with the reason beneath it
@@ -141,7 +143,7 @@ export function Names({
         {state === 'wait' && names.same > 0 && !search && (
           <Same
             count={names.same}
-            noun={noun}
+            nouns={nouns}
             why={why}
             asking={asking}
             busy={busy === 'same'}
@@ -149,7 +151,7 @@ export function Names({
             onApprove={() =>
               send('same', '/same', {}, ({ approved = 0 }) => {
                 setAsking(false);
-                say(`${many(approved, 'match').replace('matchs', 'matches')} approved`);
+                say(`${many(approved, 'match', 'matches')} approved`);
               })
             }
           />
@@ -274,14 +276,14 @@ const approved = (noun: string) => ({
 
 function Same(props: {
   count: number;
-  noun: string;
+  nouns: string;
   why: string | undefined;
   asking: boolean;
   busy: boolean;
   onAsk: (on: boolean) => void;
   onApprove: () => void;
 }) {
-  const { count, noun, why, asking, busy, onAsk, onApprove } = props;
+  const { count, nouns, why, asking, busy, onAsk, onApprove } = props;
   if (!asking)
     return (
       <div className="row apart">
@@ -309,19 +311,23 @@ function Same(props: {
         </span>
       }
     >
-      Two different {noun === 'company' ? 'companies' : 'businesses'} can still share a name. Look through the list
-      first if that is likely.
+      Two different {nouns} can still share a name. Look through the list first if that is likely.
     </Message>
   );
 }
 
+/** What is sent about one name. The record is `null` when none of them is a match. */
+interface Decision {
+  name?: string;
+  record?: string | null;
+}
 interface RowPart {
   name: NameRow;
   noun: string;
   why: string | undefined;
   busy: string;
   goal: string;
-  send: (name: string, path: string, body: object) => Promise<void>;
+  send: (name: string, path: string, body: Decision) => Promise<void>;
 }
 /** Up to five records it might be. The closest is chosen until somebody picks another. */
 function Decide({ name: n, noun, why, busy, send }: RowPart) {
@@ -379,6 +385,11 @@ function ByHand({ name: n, noun, why, busy, send, goal }: RowPart) {
   const [typed, setTyped] = useState('');
   const [found, setFound] = useState<{ id: string; name: string }[]>([]);
   const [fault, setFault] = useState('');
+  const form = useRef<HTMLFormElement>(null);
+  const refuse = (text: string) => {
+    setFault(text);
+    goTo(form.current?.querySelector('input'));
+  };
   const [looking, setLooking] = useState(false);
   const search = useCallback(
     (words: string) =>
@@ -405,26 +416,27 @@ function ByHand({ name: n, noun, why, busy, send, goal }: RowPart) {
   }, [typed, search]);
   const link = async () => {
     const words = typed.trim().toLowerCase();
-    if (!words) return setFault('Enter a name or ID.');
+    if (!words) return refuse('Enter a name or ID.');
     let records: { id: string; name: string }[];
     setLooking(true);
     try {
       records = await search(typed);
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
-      return setFault(e.message);
+      return refuse(e.message);
     } finally {
       setLooking(false);
     }
     const byId = records.filter((r) => r.id.toLowerCase() === words);
     const fits = byId.length > 0 ? byId : records.filter((r) => r.name.toLowerCase() === words);
-    if (fits[1]) return setFault('More than one has this name. Use the ID.');
-    if (!fits[0]) return setFault(`No ${noun} has this name or ID.`);
+    if (fits[1]) return refuse('More than one has this name. Use the ID.');
+    if (!fits[0]) return refuse(`No ${noun} has this name or ID.`);
     setFault('');
     await send(n.name, '', { name: n.name, record: fits[0].id });
   };
   return (
     <form
+      ref={form}
       className="row match"
       noValidate
       onSubmit={(e) => {

@@ -93,6 +93,8 @@ export function Screen() {
   const main = map && tables.find((t) => t.id === map.main);
   const [first] = Object.values(problems);
   const counting = Object.values(page.joins).some((j) => !j.counted) || page.main?.records === null;
+  /** Nothing has been saved yet, so the guide begins again with a new suggestion. */
+  const fresh = guide && !version;
   const unsaved = Boolean(map) && (!version || changed.length > 0);
   /** Whether it can be saved. If it cannot, it says why. */
   const settled = () => {
@@ -124,7 +126,7 @@ export function Screen() {
           <>
             {['change', 'join', 'suggest'].includes(busy) && (
               <span className="muted small" role="status">
-                Saving…
+                {busy === 'suggest' ? 'Reading the columns…' : 'Saving…'}
               </span>
             )}
             {draft && (
@@ -134,7 +136,7 @@ export function Screen() {
                 disabled={unsettled}
                 onClick={() => setAsking({ to: 'discard', seen })}
               >
-                {guide && !version ? 'Start again' : 'Discard changes'}
+                {fresh ? 'Start again' : 'Discard changes'}
               </Button>
             )}
             {map &&
@@ -270,11 +272,11 @@ export function Screen() {
       <Dialog
         open={asking?.to === 'discard'}
         onClose={() => setAsking(undefined)}
-        title={draft ? `Discard the draft by ${draft.person}?` : 'Discard the draft?'}
+        title={fresh ? 'Start again?' : draft ? `Discard the draft by ${draft.person}?` : 'Discard the draft?'}
         about={
           version
-            ? `Every change since version ${version.number} goes, also the decisions about names. This cannot be undone.`
-            : 'The suggestion, every change to it and every decision about names will go. This cannot be undone.'
+            ? `Every change since version ${version.number} will be lost, including decisions about names. This cannot be undone.`
+            : 'The suggestion, every change to it and every decision about names will be lost. This cannot be undone.'
         }
         footer={
           <>
@@ -287,7 +289,7 @@ export function Screen() {
                 setAsking(undefined);
               }}
             >
-              Discard
+              {fresh ? 'Start again' : 'Discard'}
             </Button>
           </>
         }
@@ -298,7 +300,9 @@ export function Screen() {
           !map
             ? undefined
             : unsettled
-              ? 'Saving your change'
+              ? busy === 'suggest'
+                ? 'Reading the columns'
+                : 'Saving your change'
               : unsaved && !first && counting
                 ? 'Counting the matches'
                 : undefined
@@ -497,7 +501,7 @@ function Settings({ page, map, main, why, change, suggest }: Part & { suggest: (
             label="Amount each month"
             hint={
               map.money
-                ? `Value at risk is the chance × this amount × ${map.term ? 'the contract length' : `${goal.question.value_months} months`}.`
+                ? `Value at risk is the chance × this amount × ${map.term ? 'the contract length' : many(goal.question.value_months, 'month')}.`
                 : `Without it, ${nouns} are ranked by chance alone.`
             }
           >
@@ -534,11 +538,10 @@ function Uses({ page, map, main, why, change }: Part) {
       {map.columns.length > 15 && (
         <div className="row inset">
           <SearchBox label="Find a column" placeholder="Find a column" value={words} onChange={setWords} />
-          {shown.length === 0 && (
-            <span className="muted small" role="status">
-              No column has this in its name.
-            </span>
-          )}
+          {shown.length === 0 && <span className="muted small">No column has this in its name.</span>}
+          <span className="sr" role="status">
+            {words.trim() && `${many(shown.length, 'column')} found`}
+          </span>
         </div>
       )}
       <Table

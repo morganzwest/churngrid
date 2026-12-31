@@ -55,7 +55,9 @@ const mapped = (source: SourcePage, table: string, column: string) => {
     source.tables.filter((t) => t.id === table),
     column,
   );
-  return some.length > 0 ? ` The data map of ${some.join(' and ')} uses “${column}”.` : '';
+  return some.length > 0
+    ? ` The data ${some.length > 1 ? 'maps' : 'map'} of ${some.join(' and ')} ${some.length > 1 ? 'use' : 'uses'} “${column}”.`
+    : '';
 };
 const such = (examples: string[]) => {
   const some = examples.slice(0, 3).map((e) => `“${e.slice(0, 30)}”`);

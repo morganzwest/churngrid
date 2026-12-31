@@ -26,7 +26,7 @@ export function Joins({ page, why, change, add, review }: Part) {
       about={`Rows about each ${noun}, matched on any ID the two tables share, or on names you approve. Rows with a date count only if they come before the reference date.`}
       flush
     >
-      <div className="list wrap">
+      <ul className="list wrap">
         {map.joins.map((j) => {
           const table = tables.find((t) => t.id === j.table);
           return table && main ? (
@@ -34,7 +34,7 @@ export function Joins({ page, why, change, add, review }: Part) {
           ) : null;
         })}
         {others.map((t) => (
-          <div key={t.id}>
+          <li key={t.id}>
             <div className="grow">
               <strong className="wrap">{t.label}</strong>
               <div className="muted small" role="status">
@@ -48,12 +48,12 @@ export function Joins({ page, why, change, add, review }: Part) {
             <Button small icon={Plus} why={why} busy={finding.has(t.id)} onClick={() => add(t.id)}>
               Join<span className="sr"> {t.label}</span>
             </Button>
-          </div>
+          </li>
         ))}
         {tables.length < 2 && (
-          <p className="muted">There is no other table yet. Add another source to join its tables.</p>
+          <li className="muted">There is no other table yet. Add another source to join its tables.</li>
         )}
-      </div>
+      </ul>
     </Card>
   );
 }
@@ -88,7 +88,7 @@ function JoinRow({
   const keys = [...new Set([...(page.main?.keys ?? []), ...(j.by === 'id' ? [j.main] : [])])];
   const set = (what: string) => (column: string) => change({ set: what, table: j.table, column: column || null });
   return (
-    <div className="join">
+    <li className="join">
       <Toggle
         hideLabel
         checked={j.on}
@@ -174,6 +174,6 @@ function JoinRow({
           />
         </Field>
       </div>
-    </div>
+    </li>
   );
 }

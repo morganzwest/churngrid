@@ -76,7 +76,7 @@ test('Jev is allowed with a key and a limit, asked a question that was tried fir
   await expect(page.getByText('No text leaves ChurnGrid.')).toBeVisible();
 
   // It says where the text goes. A wrong key is not kept, nor is a limit that makes no sense
-  await main(page).getByRole('button', { name: 'Allow', exact: true }).click();
+  await main(page).getByRole('button', { name: 'Allow Jev' }).click();
   await expect(dialog(page)).toContainText('mainly in the United States');
   await looksRight(page);
   await dialog(page).getByLabel('API key').fill('not-the-right-key');
@@ -109,7 +109,7 @@ test('Jev is allowed with a key and a limit, asked a question that was tried fir
   await expect(dialog(page).getByText('Jev is weak at sums')).toBeVisible();
   await looksRight(page);
   await dialog(page).getByRole('combobox', { name: 'Question' }).click();
-  await page.getByRole('option', { name: 'Client sounds unhappy' }).click();
+  await page.getByRole('option', { name: 'Sounds unhappy' }).click();
   await dialog(page).getByRole('button', { name: 'Try it' }).click();
   await expect(dialog(page).getByText('% sure').first()).toBeVisible(slow);
   await expect(dialog(page)).toContainText(
@@ -118,9 +118,9 @@ test('Jev is allowed with a key and a limit, asked a question that was tried fir
   await looksRight(page);
   expect((await jev(page, own)).sent).toHaveLength(5);
   await dialog(page).getByRole('button', { name: 'Add to the recipe' }).click();
-  await expect(page.getByRole('switch', { name: 'Client sounds unhappy' })).toBeChecked(slow);
+  await expect(page.getByRole('switch', { name: 'Sounds unhappy' })).toBeChecked(slow);
   await looksRight(page);
-  await page.getByRole('button', { name: 'Show Client sounds unhappy' }).click();
+  await page.getByRole('button', { name: 'Show Sounds unhappy' }).click();
   await expect(dialog(page).getByRole('table').first()).toBeVisible(slow);
   await looksRight(page);
   await dialog(page).getByRole('button', { name: 'Close', exact: true }).last().click();
@@ -146,7 +146,7 @@ test('Jev is allowed with a key and a limit, asked a question that was tried fir
   await expect(page.getByText('Not used, because “Join Notes')).toHaveCount(0, slow);
 
   // It goes when somebody says so, and Jev too
-  await page.getByRole('button', { name: 'Remove Client sounds unhappy' }).click();
+  await page.getByRole('button', { name: 'Remove Sounds unhappy' }).click();
   await looksRight(page);
   await dialog(page).getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText('No question is asked yet.')).toBeVisible(slow);

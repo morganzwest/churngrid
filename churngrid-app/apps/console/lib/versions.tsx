@@ -77,12 +77,15 @@ export function Versions(props: {
   return (
     <Card title="Versions" about="Nothing is overwritten. Open one to compare it with another, or to restore it." flush>
       {problem && <Message tone="bad">{problem}</Message>}
-      <div className="list">
+      <ul className="list">
         {shown?.map((v, i) => (
-          <div key={v.number}>
+          <li key={v.number}>
             <strong>v{v.number}</strong>
             <div className="grow">
-              <LinkButton onClick={() => setOpen(v.number)}>{v.note}</LinkButton>
+              <LinkButton onClick={() => setOpen(v.number)}>
+                <span className="sr">v{v.number}: </span>
+                {v.note}
+              </LinkButton>
               <div className="muted small">
                 {moment(v.at)}, {v.person}
               </div>
@@ -92,9 +95,9 @@ export function Versions(props: {
                 In use
               </Badge>
             )}
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
       {versions && versions.length > SHOWN && !all && (
         <div className="row inset">
           <Button small onClick={() => setAll(true)}>

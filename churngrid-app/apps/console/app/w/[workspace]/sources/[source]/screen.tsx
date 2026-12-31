@@ -35,6 +35,7 @@ import {
   questionsOf,
   type SourcePage,
   type SourceTable,
+  STATUS,
   share,
   TYPES,
 } from '../../../../../lib/sources.ts';
@@ -140,7 +141,8 @@ export function Screen() {
     setBusy(false);
   };
   const books = isBooks(source.kind) ? BOOKS[source.kind] : undefined;
-  const maps = questionsOf(source.tables).join(' and ');
+  const maps = questionsOf(source.tables);
+  const several = maps.length > 1;
   const [use] = source.tables.flatMap((t) => t.usedBy);
   const wait = why ?? (syncing ? 'Wait until this copy has finished.' : undefined);
   return (
@@ -195,7 +197,11 @@ export function Screen() {
           : syncing
             ? 'Its first copy is being made.'
             : 'Nothing has been copied yet.'}
+        {why && ' You can look at it here, but not change it.'}
       </Head>
+      <p className="sr" role="status">
+        Status: {STATUS[source.status].words}
+      </p>
       {problem && <Message tone="bad">{problem.message}</Message>}
       {source.change ? (
         <Changed key={source.change.id} source={source} change={source.change} done={read} />
@@ -239,9 +245,9 @@ export function Screen() {
         )}
       </Card>
       <div className="cols">
-        <Card title="Copies" about="Each is dated, and only changed when somebody is erased." flush>
+        <Card title="Copies" about="Each is dated. Only erasing a record changes one." flush>
           {source.copies.length === 0 ? (
-            <p className="muted inset">The first one is on its way.</p>
+            <p className="muted inset">{syncing ? 'The first copy is being made.' : 'No copy has been made yet.'}</p>
           ) : (
             <Table
               label="Dated copies"
@@ -271,9 +277,9 @@ export function Screen() {
           )}
         </Card>
         <Card title="Shape history" about="Every time the columns changed." flush>
-          <div className="list">
+          <ul className="list">
             {source.shapes.map((s) => (
-              <div key={s.number}>
+              <li key={s.number}>
                 <strong>v{s.number}</strong>
                 <div className="grow">
                   {s.change}
@@ -281,9 +287,9 @@ export function Screen() {
                     {moment(s.at)}, {s.person}
                   </div>
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </Card>
       </div>
       {source.kind !== 'file' && <Schedule source={source} done={read} />}
@@ -310,7 +316,13 @@ export function Screen() {
             <Button
               kind="danger"
               busy={busy}
-              why={maps ? 'A data map uses this source. Change the map first.' : undefined}
+              why={
+                maps.length === 0
+                  ? undefined
+                  : several
+                    ? 'Data maps use this source. Change them first.'
+                    : 'A data map uses this source. Change the map first.'
+              }
               onClick={remove}
             >
               Remove
@@ -318,17 +330,20 @@ export function Screen() {
           </>
         }
       >
-        {maps && (
+        {maps.length > 0 && (
           <Message
             tone="warn"
-            title="A data map uses this source."
+            title={several ? 'Data maps use this source.' : 'A data map uses this source.'}
             actions={
               <Link className="btn sm" href={`/w/${workspace.id}/map?question=${use?.goal}`}>
                 Open the data map
               </Link>
             }
           >
-            The map of {maps} takes columns from it. Change the map and save it, and then remove the source.
+            {several
+              ? `The maps of ${maps.join(' and ')} take columns from it. Change them and save them`
+              : `The map of ${maps[0]} takes columns from it. Change the map and save it`}
+            , and then remove the source.
           </Message>
         )}
       </Dialog>
@@ -394,7 +409,7 @@ function Columns({ source, table: t, done }: { source: SourcePage; table: Source
       `${many(t.skipped, 'row')} had more values than headings and ${t.skipped === 1 ? 'was' : 'were'} left out.`,
     t.shortened > 0 && `${many(t.shortened, 'long value')} cut to 4,000 characters.`,
     t.blocked > 0 &&
-      `${many(t.blocked, 'row')} left out because ${t.blocked === 1 ? 'it is' : 'they are'} about somebody who was erased here. Delete ${t.blocked === 1 ? 'it' : 'them'} in the source too.`,
+      `${many(t.blocked, 'row')} left out because ${t.blocked === 1 ? 'it is about a record that was' : 'they are about records that were'} erased here. Delete ${t.blocked === 1 ? 'it' : 'them'} in the source too.`,
     t.later > 0 &&
       `Another system has sent something about ${many(t.later, 'record')}. It counts in scores, but is not shown here. The next copy that has a record replaces what was sent about it, so change the source too.`,
   ].filter(Boolean);

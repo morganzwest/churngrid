@@ -14,7 +14,7 @@ const small = (name: string) => label(name).toLowerCase();
 
 /** The same as the engine calls it. Without its tables nobody can ask the engine about an old version. */
 export function titleOf(step: Step, tables: Map<string, string>): string {
-  const table = 'table' in step ? (tables.get(step.table) ?? 'A table that is gone') : '';
+  const table = 'table' in step ? (tables.get(step.table) ?? 'A table that has gone') : '';
   switch (step.kind) {
     case 'dedupe':
       return 'Remove repeated records';
@@ -67,7 +67,7 @@ export function inWords({ steps }: Recipe, map: number | null, tables: Map<strin
   const lines = steps.flatMap((step): Line[] => {
     const title = titleOf(step, tables);
     // Only a detail does not say which table it is from
-    const from = step.kind === 'lookup' ? `, from ${tables.get(step.table) ?? 'a table that is gone'}` : '';
+    const from = step.kind === 'lookup' ? `, from ${tables.get(step.table) ?? 'a table that has gone'}` : '';
     // Two questions can have the same name
     const asked = step.kind === 'jev' ? `: ${[step.question, ...step.choices].join(' / ')}` : '';
     return [

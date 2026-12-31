@@ -73,7 +73,7 @@ test('a database becomes a source, and each thing that can go wrong is said', as
   await looksRight(page);
 
   await page.getByRole('button', { name: 'Sync now' }).click();
-  await expect(page.getByText('Syncing')).toBeVisible();
+  await expect(page.getByText(/^Syncing/)).toBeVisible();
   await expect(page.getByText('Working', { exact: true })).toBeVisible(slow);
   await expect(page.getByRole('region', { name: 'Dated copies' }).getByText('v2')).toHaveCount(0);
 

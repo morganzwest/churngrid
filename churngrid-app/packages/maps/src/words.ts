@@ -3,10 +3,10 @@ import { type Difference, differ, type Line } from '@churngrid/settings';
 
 const USES: Record<ColumnUse, string> = {
   role: 'Used above',
-  use: 'Used',
-  show: 'Shown only',
-  after: 'Left out: known afterwards',
-  overwritten: 'Left out: gets overwritten',
+  use: 'Use for scoring',
+  show: 'Show only',
+  after: 'Leave out: known afterwards',
+  overwritten: 'Leave out: gets overwritten',
 };
 
 /**

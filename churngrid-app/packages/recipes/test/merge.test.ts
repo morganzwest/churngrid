@@ -198,5 +198,7 @@ test('a recipe reads line by line, with the names the engine gives its steps', (
     'Monthly fee per employee',
   );
   expect(titleOf({ id: 's1', on: true, kind: 'since', table: tickets }, names)).toBe('Days since last ticket');
-  expect(titleOf({ id: 's1', on: true, kind: 'join', table: newId('table') }, names)).toBe('Join A table that is gone');
+  expect(titleOf({ id: 's1', on: true, kind: 'join', table: newId('table') }, names)).toBe(
+    'Join A table that has gone',
+  );
 });

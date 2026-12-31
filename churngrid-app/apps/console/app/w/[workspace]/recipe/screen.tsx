@@ -66,16 +66,13 @@ export function Screen() {
     const turn = async () => {
       await change({ step: step.id, on });
     };
-    if (!on) {
-      if (step.kind === 'jev' && jev !== 'off') say(STILL);
-      return turn();
-    }
+    if (!on) return turn();
     const service = step.kind === 'companies' || step.kind === 'jev' ? step.kind : undefined;
     if (service && page[service] === 'off') return setMissing(service);
     if (service === 'companies')
       return consider({
         title: 'Send company numbers to Companies House?',
-        about: `Every number in the column “${step.column}” is looked up in the UK register of companies: those of all your ${goal.question.nouns}, old ones included, and of those that come later. This begins now, before the recipe is saved. Only the numbers are sent, never names or amounts. Thousands of companies take hours, and training with this step waits for them.`,
+        about: `Every number in the column “${step.column}” is looked up in the UK register of companies. This covers all your ${goal.question.nouns}, past ones included, and any added later. It begins now, before the recipe is saved. Only the numbers are sent, never names or amounts. Thousands of companies can take hours, and training with this step waits until they are done.`,
         yes: 'Switch on',
         work: turn,
       });
@@ -85,7 +82,7 @@ export function Screen() {
     if (jev === 'off' || step.without || asked.length === 0) return turn();
     consider({
       title: 'Send notes to Jev?',
-      about: `Every note that Jev has not answered ${asked.map((s) => `“${s.title}”`).join(' or ')} about is sent to it, and new ones as they come. This begins now, before the recipe is saved. Each counts towards the monthly limit. Names, emails and phone numbers are masked as far as ChurnGrid recognises them. A name can still slip through.`,
+      about: `Every note for which Jev has not answered ${asked.map((s) => `“${s.title}”`).join(' or ')} yet is sent to it, and so are new ones as they come. This begins now, before the recipe is saved. Each counts towards the monthly limit. Names, emails and phone numbers are masked as far as ChurnGrid recognises them. A name can still slip through.`,
       yes: 'Switch on',
       work: turn,
     });
@@ -102,11 +99,16 @@ export function Screen() {
   const outside = steps.find((s) => s.kind === 'companies');
   const asks = steps.some((s) => s.kind === 'jev' && s.on && !s.without);
   const jevNews = asks ? lookupNews('jev', jev) : undefined;
+  const stillAsked =
+    jev !== 'off' && changed.some((d) => d.before?.startsWith('On: ') && !d.after?.startsWith('On: '))
+      ? 'A question that is off or removed in this draft is still asked until the draft is saved. If the live version uses it, it is asked for as long as that version is live.'
+      : '';
   const sends = [
     ...(outside?.on && companies !== 'off' && companies.problem !== 'refused'
       ? ['Company numbers are already being sent to Companies House.']
       : []),
     ...(asks && isAsking(jev) ? ['Notes are already being sent to Jev.'] : []),
+    ...(stillAsked ? [stillAsked] : []),
   ];
   const suggested = noteFor(changed, 'Changed steps');
   const save = async (note: string, seen: string | null) => {
@@ -203,6 +205,9 @@ export function Screen() {
           </Empty>
         </Card>
       )}
+      <p className="sr" role="status">
+        {stillAsked}
+      </p>
       {version && draft && <Draft {...{ version, draft, changed }} sends={sends.join(' ')} />}
       <LookupStatus of="companies" state={outside?.on ? companies : undefined} />
       <LookupStatus of="jev" state={asks ? jev : undefined} />
@@ -332,7 +337,7 @@ export function Screen() {
         open={asking?.to === 'discard'}
         onClose={() => setAsking(undefined)}
         title={draft ? `Discard the draft by ${draft.person}?` : 'Discard the draft?'}
-        about={`Every change since version ${version?.number} goes. This cannot be undone.`}
+        about={`Every change since version ${version?.number} will be lost. This cannot be undone.`}
         footer={
           <>
             <Button onClick={() => setAsking(undefined)}>Cancel</Button>

@@ -184,7 +184,7 @@ function Effect(props: Parameters<typeof StepLook>[0] & What) {
       {join && <JoinLook join={join} question={question} />}
       {facts && rows && facts.length > 0 && (
         <>
-          <p className="muted small">For the first {many(rows.length, question.noun)} in your list.</p>
+          <p className="muted small">For the first {many(rows.length, question.noun, question.nouns)} in your list.</p>
           <Facts facts={facts} rows={rows} question={question} />
           <Past facts={facts} />
         </>
