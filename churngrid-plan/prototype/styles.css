@@ -182,5 +182,6 @@ td.acts{text-align:right;white-space:nowrap}
 @media(max-width:820px),(pointer:coarse){
   :root{--h:44px;--hs:40px;--row:9px;--nav:9px}.btn .dot{top:9px;right:9px}input:not([type=checkbox],[type=radio],[type=range],[type=file]),textarea,.ddb{font-size:16px}.ddq .ic{top:16px}.ddl [role=option],.menu button{min-height:44px}.ddx{width:36px;height:36px}.cb>input,.srch>input{padding-right:42px!important}.cal{width:316px}.cal td button{height:40px}input[type=checkbox]:not(.sw),input[type=radio]{width:20px;height:20px}.check{min-height:40px;padding-block:8px}input.sw[type=checkbox]{width:40px;height:23px}input.sw::after{width:17px}input.sw:checked::after{transform:translateX(17px)}.seg button,.tabs button,.wiz ol button{min-height:40px}.side nav a{min-height:42px}input[type=range]{height:40px}.codebox pre{padding-top:52px}}
 .filters.inset{padding:9px var(--pc)}
+.row.inset{padding:9px var(--pc) 12px}
 td.acts .row{justify-content:flex-end}
 @media(max-width:820px){.fbox{position:static}.filters{position:relative}.fpanel{left:var(--pc);right:var(--pc);width:auto;max-width:none}}
