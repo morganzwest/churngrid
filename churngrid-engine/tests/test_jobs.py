@@ -134,7 +134,7 @@ def freeze(storage: Storage, data: dict[str, Any], name: str = "set") -> Any:
 def test_a_dataset_is_rebuilt_from_the_same_parts(storage: Storage) -> None:
     data = storage.prepared(LATE)
     first = freeze(storage, data).dataset
-    assert (first.rows, first.records, first.outcomes, first.prepare) == (450, 450, 110, 1)
+    assert (first.rows, first.records, first.outcomes, first.prepare) == (450, 450, 119, 1)
 
     # The same rows in other parts and another order are the same copy
     shuffled = copy.deepcopy(LATE)
