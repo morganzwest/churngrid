@@ -1,4 +1,4 @@
-import { expect, faults, type Page, phone, test } from './test.ts';
+import { expect, faults, type Page, phone, stops, test } from './test.ts';
 
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.textContent ?? '');
 
@@ -25,6 +25,10 @@ test('every control can be reached and is large enough to press', async ({ page 
     phone(page) ? 40 : 24,
   );
   expect(small).toEqual([]);
+});
+
+test('every stop of the Tab key is seen and has a name', async ({ page }) => {
+  expect(await stops(page)).toEqual([]);
 });
 
 test('a dropdown with five options or fewer has no search, and works by keyboard', async ({ page }) => {

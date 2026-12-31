@@ -32,13 +32,50 @@ export const faults = async (page: Page) => {
   const { violations } = await new AxeBuilder({ page }).analyze();
   return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
 };
-/** Nothing sticks out of the screen, and nothing is hard to use with a screen reader. */
+/** What is wrong for somebody who goes through the page with the Tab key: a stop that is not seen, or has no name. */
+export const stops = async (page: Page) => {
+  const wrong: string[] = [];
+  const was = await page.evaluateHandle(() => document.activeElement);
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    for (const e of document.querySelectorAll('[data-stop]')) e.removeAttribute('data-stop');
+  });
+  let [found, outside] = [0, 0];
+  while (found < 300) {
+    await page.keyboard.press('Tab');
+    const said = await page.evaluate(() => {
+      const e = document.activeElement as HTMLInputElement | null;
+      if (!e || e === document.body) return 'outside';
+      if (e.dataset.stop) return 'again';
+      e.dataset.stop = 'yes';
+      const box = e.getBoundingClientRect();
+      const name =
+        e.ariaLabel || e.ariaLabelledByElements?.[0]?.textContent || e.labels?.[0]?.textContent || e.textContent;
+      // The ring of a file is around its box, and that of a slider around its handle
+      const ring = getComputedStyle(e.closest('.drop') ?? e).outlineStyle !== 'none' || e.type === 'range';
+      const seen = box.width > 0 && box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+      const faults = [!name?.trim() && 'no name', !ring && 'no ring', !seen && 'not in sight'].filter(Boolean);
+      return faults.length ? `${e.tagName} ${e.className} “${name?.trim().slice(0, 40)}”: ${faults.join(', ')}` : '';
+    });
+    // It begins where the focus was, so it goes out of the page once before it has been everywhere
+    if (said === 'again' || (said === 'outside' && ++outside > 1)) break;
+    if (said === 'outside') continue;
+    found++;
+    if (said) wrong.push(said);
+  }
+  await was.evaluate((e) => (e as HTMLElement | null)?.focus({ preventScroll: true }));
+  return found ? wrong : ['no stop at all'];
+};
+/** Nothing sticks out of the screen, and nothing is hard to use with a screen reader or by keyboard. */
 let pictures = 0;
 export const looksRight = async (page: Page) => {
   // Between two pages there is no title for a moment
   await expect(page).toHaveTitle(/ChurnGrid/);
   expect(await faults(page)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  // Once is enough, because the order is the same in every colour. A list that is open would close
+  if (test.info().project.name === 'desktop light' && !(await page.locator(':popover-open').count()))
+    expect(await stops(page)).toEqual([]);
   // Inside a workspace only the main part scrolls. Anything that slips out of it makes a blank page underneath
   const under = () => (document.querySelector('.shell') ? document.documentElement.scrollHeight - innerHeight : 0);
   expect(await page.evaluate(under)).toBeLessThanOrEqual(0);

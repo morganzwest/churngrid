@@ -105,7 +105,7 @@ export function List(props: {
           );
         })}
       </div>
-      <p className="ddn" role="status" hidden={!note}>
+      <p className="ddn" role="status">
         {note}
       </p>
     </div>
