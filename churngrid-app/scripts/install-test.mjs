@@ -1,4 +1,4 @@
-// The test of an installation (FR-175, FR-176, NFR-11): an empty Linux machine with Docker and git, which is a throwaway
+// The test of an installation (FR-181, FR-182, NFR-11): an empty Linux machine with Docker and git, which is a throwaway
 // container, gets ChurnGrid with `./churngrid install`, and somebody signs in. Then it moves to a new release and back,
 // and has to go back by itself from one with a broken migration, from one that does not start and from one without pages.
 // The releases are made up here, from what is committed. All that it makes in the Docker of this computer is that one

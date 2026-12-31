@@ -67,6 +67,13 @@ for (const page of pages) {
     if (existsSync(ENGINE) && !(existsSync(join(ENGINE, file)) && read(join(ENGINE, file)).includes(`def ${test}(`)))
       problems.push(`${page}: ${file} has no ${test}`);
 }
+// Two people may have given the same number to a new requirement
+const PLAN = '../churngrid/BUILD_PLAN.md';
+if (existsSync(PLAN)) {
+  const numbers = [...read(PLAN).matchAll(/^(?:- |\| )\*\*(N?FR-\d+)\*\*/gm)].map(([, number]) => number);
+  for (const number of numbers.filter((n, i) => numbers.indexOf(n) !== i))
+    problems.push(`${PLAN}: ${number} is there twice`);
+}
 for (const problem of problems) console.error(problem);
 if (problems.length > 0) process.exit(1);
 console.log(`${links} links in ${pages.length} pages`);
