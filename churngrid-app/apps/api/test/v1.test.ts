@@ -186,6 +186,7 @@ describe('one score', () => {
     expect(await fields({ record: { Seats: { many: 1 } } })).toEqual([422, 'record.Seats']);
     expect(await fields([])).toEqual([422, '']);
     expect(await post('{"record_id":')).toMatchObject({ status: 422, body: { detail: 'Send the body as JSON.' } });
+    expect(await post('[]')).toMatchObject({ body: { errors: [{ message: 'Send a JSON object.' }] } });
     expect(await fields('{"record":{"Seats":1e999}}')).toEqual([422, 'record.Seats']);
     expect(await fields('{"record":{"Seats":"\\ud83d"}}')).toEqual([422, 'record.Seats']);
     // No database takes these

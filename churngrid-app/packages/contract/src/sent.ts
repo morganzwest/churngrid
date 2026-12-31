@@ -67,10 +67,16 @@ export const Related = first<Related>(inRelated, {
   maxProperties: MOST_TABLES,
 });
 /** One line of many records that are sent together (13.1 in the plan). */
-export const SentRecord = z.strictObject({
-  record: Row.describe('By the names of its columns, with its ID'),
-  related: Related.optional().describe(
-    'Rows about it, by the name of their table. Leave a table out, or send null, as when one record is scored',
-  ),
-});
+export const SentRecord = z.strictObject(
+  {
+    record: Row.describe('By the names of its columns, with its ID'),
+    related: Related.optional().describe(
+      'Rows about it, by the name of their table. Leave a table out, or send null, as when one record is scored',
+    ),
+  },
+  {
+    error: ({ code }) =>
+      code === 'unrecognized_keys' ? 'Send only record and related.' : 'Send an object with a record.',
+  },
+);
 export type SentRecord = z.infer<typeof SentRecord>;

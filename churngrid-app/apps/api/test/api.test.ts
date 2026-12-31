@@ -993,7 +993,7 @@ describe('every request', () => {
     for (const body of ['', 'null', '[]', '{"email":1}', '{"email":"a@b.example","password":"x","more":1}']) {
       const answer = await post('/api/auth/sign-in', body);
       expect(answer.status, body).toBe(422);
-      expect((await json(answer)).detail).toBe('The request was not understood.');
+      expect((await json(answer)).detail).toBe('The request was not understood. Load the page again.');
     }
     expect((await post('/api/auth/sign-in', { email: 'x'.repeat(70_000), password: 'x' })).status).toBe(413);
     expect((await app.request('/api/nothing')).status).toBe(404);

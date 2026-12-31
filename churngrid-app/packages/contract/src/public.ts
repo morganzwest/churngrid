@@ -34,11 +34,11 @@ const reasons = z.array(
 );
 const band = z.enum(['high', 'medium', 'low']);
 const RECORD = z
-  .string()
+  .string('Send the ID as text.')
   .min(1, 'Enter an ID.')
   .max(200, 'An ID has at most 200 characters.')
   // The database takes neither
-  .refine((id) => !unkept(id), 'No ID holds such a character.');
+  .refine((id) => !unkept(id), 'This ID holds a character that cannot be kept. Leave it out.');
 const said = z.array(z.strictObject({ field: z.string().nullable(), message: z.string() }));
 /** One score, whoever asks and however. */
 const score = z.strictObject({
@@ -179,7 +179,7 @@ export const PUBLIC_CALLS = {
     example: SCORE,
   },
   'GET /goals/{goal}/scores/{record_id}': {
-    does: 'The latest score of one record, from a run or by itself',
+    does: 'The latest score of one record, from a scoring run or by itself',
     needs: 'scores:read',
     path: z.strictObject({ goal: GOAL, record_id: RECORD.describe('The ID of the record, encoded for an address') }),
     query: z.strictObject(HOW_MANY),

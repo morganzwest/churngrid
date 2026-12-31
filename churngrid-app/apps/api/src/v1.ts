@@ -239,7 +239,7 @@ function checked(shape: PublicCall['body'], given: unknown) {
           ? issue.keys
               .slice(0, MOST_ERRORS)
               .map((field) => ({ field: field.slice(0, 200), message: 'There is nothing of this name here.' }))
-          : [{ field: issue.path.join('.'), message: issue.message }],
+          : [{ field: issue.path.join('.'), message: issue.path.length > 0 ? issue.message : 'Send a JSON object.' }],
       ),
   });
 }

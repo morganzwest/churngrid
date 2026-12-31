@@ -79,7 +79,7 @@ export function makeApi(options: ApiOptions) {
   const from = (c: C): From => ({ address: addressOf(c), agent: c.req.header('user-agent') });
   const understood = <T>(form: z.ZodType<T>, given: unknown): T => {
     const body = form.safeParse(given);
-    if (!body.success) throw new AuthFault('form', 'The request was not understood.');
+    if (!body.success) throw new AuthFault('form', 'The request was not understood. Load the page again.');
     return body.data;
   };
   const read = async <T>(c: C, form: z.ZodType<T>) => understood(form, await c.req.json().catch(() => undefined));
@@ -148,7 +148,7 @@ export function makeApi(options: ApiOptions) {
       if (strength === 'full' && session.strength !== 'full')
         return refuse(c, 'not-allowed', 'Finish signing in with your second step first.');
       if (c.req.method !== 'GET' && !same(c.req.header('x-churngrid-token') ?? '', tokenFor(secret)))
-        return refuse(c, 'not-allowed', 'Reload the page and try again.');
+        return refuse(c, 'not-allowed', 'Load the page again, then try once more.');
       c.set('session', session);
       c.set('secret', secret);
       return next();
