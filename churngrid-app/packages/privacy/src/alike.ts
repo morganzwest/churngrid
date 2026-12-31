@@ -4,7 +4,7 @@ import { like, scoredLike, sentAs, waitingAs } from '@churngrid/maps';
 import type { Work } from '@churngrid/queue';
 import { dayOf, type WithEngine } from '@churngrid/recipes';
 import { listedInReports } from '@churngrid/reports';
-import { askReader, erasedIn, tidyId, type Workspace } from '@churngrid/sources';
+import { askReader, erasedIn, sameTables, tidyId, type Workspace } from '@churngrid/sources';
 import type { Item } from '@churngrid/storage';
 import { copiesOf, heldOf, partsWithDays, some } from './files.ts';
 import { type Like, Likes } from './said.ts';
@@ -109,7 +109,7 @@ const versionsBy = (tx: Tx, { main, id, goals }: Asked) =>
     .where(
       and(
         inArray(modelVersions.goalId, goals),
-        sql`${settingVersions.body} -> 'map' ->> 'main' = ${main}`,
+        sql`${settingVersions.body} -> 'map' ->> 'main' in ${sameTables(main)}`,
         sql`${settingVersions.body} -> 'map' ->> 'id' = ${id}`,
       ),
     );

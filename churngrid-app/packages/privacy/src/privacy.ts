@@ -10,7 +10,7 @@ import { rulesOf } from './clear.ts';
 import { type Counts, ERASE, LOOK, type Request } from './erase.ts';
 import type { Found } from './find.ts';
 import type { Rules } from './kept.ts';
-import { type Said, undecided } from './said.ts';
+import { answered, type Said, undecided } from './said.ts';
 
 const { modelVersions, privacyRules, recordRequests, settingVersions } = schema;
 const DAY = 86_400_000;
@@ -173,15 +173,12 @@ export class Privacy {
     await this.#o.db.withTenant(tenant, async (tx) => {
       const row = await here(tx, form.id, true);
       if (row.state !== 'choosing')
-        throw new Fault('not-allowed', 'This was decided or closed already. Load the page again.');
-      const said = alikeOf(row).map((s) => {
-        const [same, other] = [form.same.includes(s.id), form.other.includes(s.id)];
-        return { ...s, same: s.id === row.recordId || (same === other ? null : same) };
-      });
+        throw new Fault('not-allowed', 'This was answered already. Read what comes next before you go on.');
+      const said = answered(alikeOf(row), row.recordId, form);
       const open = undecided(said);
       if (open.length > 0)
         throw new Fault('the-form-has-problems', 'Say for each ID whose it is.', {
-          errors: open.map((s) => ({ field: s.id, message: `Say whose “${s.id}” is.` })),
+          errors: open.map((s) => ({ field: s.id, message: 'Say whose this ID is.' })),
         });
       const jobId = await enqueue(tx, tenant, { kind: LOOK, refs: { request: row.id } });
       await tx

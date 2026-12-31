@@ -53,6 +53,13 @@ export function saidOf(record: string, seen: Like[], before: Said[] | null): Sai
   const now = seen.map((s) => ({ ...s, ...said.get(s.id), same: s.id === record || (said.get(s.id)?.same ?? null) }));
   return [...now, ...[...said.values()].filter((s) => s.same !== null && !seen.some(({ id }) => id === s.id))];
 }
+/** With what somebody says now. What they said earlier about others stays, because nobody is asked about those again. */
+export const answered = (said: Said[], record: string | null, now: { same: string[]; other: string[] }): Said[] =>
+  said.map((s) => {
+    const [same, other] = [now.same.includes(s.id), now.other.includes(s.id)];
+    // Both at once is no answer
+    return { ...s, same: s.id === record || (same && other ? null : same || (other ? false : s.same)) };
+  });
 export const undecided = (said: Said[]) => said.filter((s) => s.same === null);
 /** The IDs that mean the record, that one first, and those of somebody else. */
 export function chosen(record: string, said: Said[]): { same: string[]; others: string[]; joined: boolean } {

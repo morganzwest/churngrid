@@ -266,7 +266,7 @@ export function problemsOf(o: Looked): Problem[] {
       add({
         ...{ kind: 'left out', weight: 0, share: 1, page: 'privacy', button: 'Open Privacy' },
         title: `${some(alike, 'row')} of ${label} ${alike === 1 ? 'was' : 'were'} left out`,
-        text: 'The ID is nearly that of a record that was erased. If it is somebody else, an Owner or an Admin can let it in.',
+        text: 'The ID is nearly that of a record that was erased. If it is the same one, delete it in the source. If it is somebody else, an Owner or Admin can let it in.',
       });
 
   if (o.guessed) return out;

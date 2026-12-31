@@ -494,7 +494,7 @@ export const wasErased = (field: string, noun: string, how: NonNullable<LeftOut>
   message:
     how === 'erased'
       ? `The ${noun} with this ID was erased here, so it cannot be scored.`
-      : `One with nearly the same ID was erased here, so this cannot be scored. If it is another ${noun}, an Owner or an Admin can let its ID in under Privacy.`,
+      : `One with nearly the same ID was erased here, so this cannot be scored. If it is another ${noun}, an Owner or Admin can let its ID in under Privacy.`,
 });
 export const noVersion = () => new Fault('no-live-version', 'Put a version live before asking for scores.');
 export async function liveId(tx: Tx, goalId: string): Promise<string | undefined> {

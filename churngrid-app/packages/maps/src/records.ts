@@ -3,7 +3,7 @@ import { type ColumnType, Fault, type PublicAnswer, type Row, type Value } from 
 import { and, type Db, desc, eq, inArray, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { mapsOf } from '@churngrid/settings';
-import { blockedIn, howMuchLater, leftOut, sendLater, tidyId } from '@churngrid/sources';
+import { blockedIn, howMuchLater, leftOut, sameTables, sendLater, tidyId } from '@churngrid/sources';
 import type { Vault } from '@churngrid/vault';
 import type { Workspace } from './parts.ts';
 import { apart, newest } from './tables.ts';
@@ -94,7 +94,7 @@ const nearlyErased = (field: string, noun: string) =>
     'the-record-has-problems',
     'One with nearly the same ID was erased here, so nothing about this one is taken.',
     {
-      errors: [{ field, message: `If this is another ${noun}, an Owner or an Admin can let its ID in under Privacy.` }],
+      errors: [{ field, message: `If this is another ${noun}, an Owner or Admin can let its ID in under Privacy.` }],
     },
   );
 
@@ -171,7 +171,7 @@ interface ById {
 /** Every way in which other systems have written this ID, by the audit trail, with the first and the last time. */
 export async function sentAs(tx: Tx, { table, column, id }: ById): Promise<{ id: string; first: Date; last: Date }[]> {
   const rows = await tx.execute<{ id: string; first: string; last: string }>(
-    sql`select id, first, last from churngrid.ledger_sent(${id}, ${table}, ${column})`,
+    sql`select id, first, last from churngrid.ledger_sent(${id}, array${sameTables(table)}, ${column})`,
   );
   return rows.map((r) => ({ id: r.id, first: new Date(r.first), last: new Date(r.last) }));
 }
@@ -180,8 +180,7 @@ export const waitingAs = (tx: Tx, { table, column, id }: ById) =>
   tx
     .select({ id: recordChanges.recordId, given: recordChanges.given, at: recordChanges.at })
     .from(recordChanges)
-    .where(and(eq(recordChanges.tableId, table), eq(recordChanges.key, column), like(recordChanges.recordId, id)))
-    .limit(1000);
+    .where(and(eq(recordChanges.tableId, table), eq(recordChanges.key, column), like(recordChanges.recordId, id)));
 /** An ID that is only written another way than a known one would become a second record. */
 async function oneWriting(tx: Tx, by: ById, alike: string[]): Promise<void> {
   const others = [...alike, ...(await waitingAs(tx, by)).map((r) => r.id)];

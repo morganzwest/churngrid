@@ -230,7 +230,7 @@ function KeptOut({ page: { out }, guard, read }: Doing) {
     run(async () => {
       const id = valuesOf(form.current).id ?? '';
       if (!(await guard(() => ask(`${at}/privacy/let-in`, { table, id }, me.token)))) return;
-      say('Let in. The next copy has it');
+      say('Let in. The next copy has it, if your data writes it exactly like this');
       close();
       await read();
     });

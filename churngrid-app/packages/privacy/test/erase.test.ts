@@ -19,7 +19,7 @@ import { fault, looked, send, settled } from '../../sources/test/start.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
 
-const { actions, ledgerEntries, recordChanges, runs, snapshots, sources } = schema;
+const { actions, ledgerEntries, notifications, recordChanges, recordRequests, runs, snapshots, sources } = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let p: ReturnType<typeof startPrivacy>;
 let made: Awaited<ReturnType<typeof a.live>>;
@@ -334,6 +334,9 @@ it('stops when another ID comes at the last moment, and takes nothing more once 
   expect(await p.ended(who, first.id)).toMatchObject({
     ...{ state: 'failed', record: null, problem: expect.stringContaining('Nothing was erased') },
   });
+  // Searching again is another request, so nothing would ever end a notice that lasts
+  const told = await inside((tx) => tx.select().from(notifications).where(eq(notifications.ref, first.id)));
+  expect(new Set(told.map((n) => n.kind))).toEqual(new Set(['erasure.stopped']));
   expect(await inside((tx) => tx.$count(recordChanges, eq(recordChanges.recordId, 'new 99')))).toBe(1);
 
   const { id } = await p.chosen(who, goal, 'new 99', { same: ['NEW-99'] });
@@ -367,8 +370,11 @@ it('asks again when a copy has brought it by an ID that is written another way',
   await p.privacy.confirm(who, { id: first.id, typed: 'new 88' });
   expect(await p.ended(who, first.id)).toMatchObject({ state: 'failed', record: null });
   const { id } = await p.chosen(who, goal, 'new 88', { same: ['NEW-88'] });
+  // Whoever searched for the other one, and called this one somebody else
+  const other = await p.chosen(who, goal, 'NEW-88', { other: ['new 88'], kind: 'export' });
   await p.privacy.confirm(who, { id, typed: 'new 88' });
   expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 1 } });
+  expect(await inside((tx) => tx.$count(recordRequests, eq(recordRequests.id, other.id)))).toBe(0);
   await a.scored(who);
   expect(await places(a.s, who, ['new 88', 'NEW-88', 'Rushmere'])).toEqual(['ledger_entries']);
 }, 120_000);
@@ -408,7 +414,9 @@ it('lets one in that is somebody else, and never one that was erased', async () 
   expect(entry).toMatchObject({ text: 'An ID like an erased one was let in to Clients', ref: null });
   // At once for another system, and only under this very ID
   await records.put(who, { table: 'Clients', id: 'NEW-088', record: { 'Company Name': 'Larkmoor Ltd' } });
-  await expect(records.put(who, { table: 'Clients', id: 'NEW 88', record: {} })).rejects.toThrow('erased here');
+  await expect(records.put(who, { table: 'Clients', id: 'NEW 88', record: { Seats: 4 } })).rejects.toThrow(
+    'erased here',
+  );
   await copyWith(...back);
   expect((await rowsOfCopies()).at(-1)).toBe(COUNT + 1);
   expect((await p.privacy.page(who)).out).toMatchObject([{ rows: 0 }]);
@@ -443,8 +451,19 @@ it('asks about an ID that only scoring runs still know, also once the source and
   };
   const before = { id: anotherWay(left), same: null, where: ['runs'] };
   expect(await about()).toContainEqual(before);
-  const { id } = await p.chosen(who, goal, left, { other: [before.id], kind: 'export' });
-  expect(JSON.stringify(await p.held(who, id))).not.toContain('Before Ltd');
+  const { id, state } = await p.found(who, goal, left, 'export');
+  expect(state).toBe('choosing');
+  // Another one comes while they think about the first
+  const third = left.replace('-', '.');
+  await scoreSent(third, 'Third Ltd');
+  await p.privacy.choose(who, { id, same: [], other: [before.id] });
+  const again = await p.ended(who, id);
+  expect(again.state).toBe('choosing');
+  expect(again.alike.filter((l) => l.same === null).map((l) => l.id)).toEqual([third]);
+  await p.privacy.choose(who, { id, same: [], other: [third] });
+  expect((await p.ended(who, id)).state).toBe('ready');
+  const held = JSON.stringify(await p.held(who, id));
+  for (const name of ['Before Ltd', 'Third Ltd']) expect(held).not.toContain(name);
 
   await a.s.t.asAdmin(
     (admin) => admin`update churngrid.sources set removed_at = now() - interval '31 days' where org_id = ${who.orgId}`,
@@ -453,4 +472,20 @@ it('asks about an ID that only scoring runs still know, also once the source and
   const now = await about();
   expect(now).toContainEqual(before);
   expect(now.find((l) => l.id === left)?.where).not.toContain('copies');
+
+  // As if the source had been added again since, and the data map saved with its new table
+  const twin = newId('table');
+  await a.s.t.asAdmin(async (admin) => {
+    const ours = admin`workspace_id = ${who.workspaceId}`;
+    const [map] = await admin`select body -> 'map' ->> 'main' as main from churngrid.setting_versions
+                               where ${ours} and kind = 'map' order by number desc limit 1`;
+    await admin`insert into churngrid.source_tables
+      select (jsonb_populate_record(t, jsonb_build_object('id', ${twin}::text, 'name', coalesce(t.name, t.label), 'position', 99))).*
+        from churngrid.source_tables t where id = ${map?.main}`;
+    await admin`insert into churngrid.setting_versions
+      select (jsonb_populate_record(v, jsonb_build_object('number', 99, 'created_at', now(),
+               'body', replace(v.body::text, ${map?.main}, ${twin})::jsonb))).*
+        from churngrid.setting_versions v where ${ours} and kind = 'map' order by number desc limit 1`;
+  });
+  expect(await about()).toContainEqual(before);
 }, 120_000);

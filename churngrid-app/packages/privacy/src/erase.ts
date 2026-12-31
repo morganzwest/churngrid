@@ -24,10 +24,10 @@ import {
   versionsOf,
 } from './find.ts';
 import { sweep } from './old.ts';
-import { eraseActions, eraseKept, eraseLinks, eraseRest, type Went } from './rows.ts';
+import { eraseActions, eraseKept, eraseLinks, eraseRest, namesOne, type Went } from './rows.ts';
 import { type Said, saidOf, undecided } from './said.ts';
 
-const { datasets, jobs, modelVersions, recordRequests, runs } = schema;
+const { datasets, jobs, modelVersions, recordRequests, runs, suppressedIds } = schema;
 export const LOOK = 'find-record';
 /** The queue runs nothing else of the workspace beside it. */
 export const ERASE = 'erase';
@@ -98,7 +98,9 @@ export const look = (o: WithKeeper): Handler => ({
     async function byName(instead: string[]) {
       const ids = await idsNamed(o, work, { goal: asked.goalId, name: asked.recordId });
       const { question } = await o.db.withTenant(tenant, (tx) => goal(tx, asked.goalId));
-      const list = (of: string[]) => `${of.slice(0, 5).join(', ')}${of.length > 5 ? ' and others' : ''}`;
+      // All of it has to fit in what a request keeps
+      const short = (one: string) => (one.length > 50 ? `${one.slice(0, 50)}…` : one);
+      const list = (of: string[]) => `${of.slice(0, 5).map(short).join(', ')}${of.length > 5 ? ' and others' : ''}`;
       if (ids.length > 1)
         return `More than one ${question.noun} has this name. Type the ID of the one you mean: ${list(ids)}.`.slice(
           0,
@@ -107,7 +109,7 @@ export const look = (o: WithKeeper): Handler => ({
       const named = ids[0] ? await by(ids[0]) : undefined;
       if (named && !('instead' in named)) return named;
       return instead.length > 0
-        ? `No ${question.noun} here has this ID exactly as written. These are like it: ${list(instead)}. Type the one you mean.`.slice(
+        ? `No ${question.noun} here has this ID exactly as written. ${instead.length === 1 ? 'This is' : 'These are'} like it: ${list(instead)}. Type the one you mean.`.slice(
             0,
             500,
           )
@@ -210,16 +212,20 @@ class Unsaid extends Error {}
 /** The erasure is over, and somebody has to look again (FR-175). It keeps no ID, so nothing stands in the way of that. */
 const unsaid = (tenant: Workspace, asked: Request) => ({
   async save(tx: Tx) {
-    const what = asked.counts ? 'What an earlier try left was not erased' : 'Nothing was erased';
-    const problem = `${what}, because another ID like this one has come since somebody searched. Search again, and say whose it is.`;
+    // Everything else begins once it is blocked
+    const begun = await tx.$count(suppressedIds, eq(suppressedIds.requestId, asked.id));
+    const what = begun > 0 ? 'What an earlier try left was not erased' : 'Nothing was erased';
+    const name = erasureName(asked.number);
+    const problem = `${what}, because another ID like this one has come since somebody searched. Search again, and say whose it is. The audit trail has the ID, under ${name}.`;
     await tx
       .update(recordRequests)
       .set({ state: 'failed', recordId: null, found: null, alike: null, problem, endedAt: sql`now()` })
       .where(eq(recordRequests.id, asked.id));
-    await tell(tx, tenant, { kind: 'erasure.failed', ref: asked.id });
+    await over(tx, asked.id, 'erasure.failed');
+    await tell(tx, tenant, { kind: 'erasure.stopped', ref: asked.id });
     await append(tx, tenant, {
       type: 'privacy.erased',
-      text: `${erasureName(asked.number)} stopped, because another ID like this one had come. ${what}`,
+      text: `${name} stopped, because another ID like this one had come. ${what}`,
       goal: asked.goalId,
       ref: asked.recordId,
     });
@@ -417,7 +423,7 @@ async function forgetExports(o: WithKeeper, tenant: Workspace, request: string, 
     tx
       .select({ id: recordRequests.id })
       .from(recordRequests)
-      .where(and(inArray(recordRequests.recordId, every), ne(recordRequests.id, request))),
+      .where(and(namesOne(every), ne(recordRequests.id, request))),
   );
   for (const { id } of rows) await o.store.remove(tenant, { kind: 'export', request: id });
 }

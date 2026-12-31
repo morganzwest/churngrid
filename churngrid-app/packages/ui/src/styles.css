@@ -966,8 +966,17 @@ input[type="range"]:disabled {
   border-radius: var(--rc);
   padding: 10px 12px;
 }
-.which .lab {
-  overflow-wrap: anywhere;
+/* Where it is comes before the choice, as people read it, and is still what the choice is described by */
+.which .f {
+  display: flex;
+  flex-direction: column;
+}
+.which .f > .row {
+  order: 1;
+  margin-top: 6px;
+}
+.which .f > .err {
+  order: 2;
 }
 .which .row {
   gap: 6px 18px;
@@ -2410,6 +2419,9 @@ fieldset.otp {
 .wrap {
   overflow-wrap: anywhere;
   unicode-bidi: isolate;
+}
+.exact {
+  white-space: pre-wrap;
 }
 /* Room for most names on one line, or the rest of the table would squeeze them */
 td strong.wrap {

@@ -412,7 +412,7 @@ function Columns({ source, table: t, done }: { source: SourcePage; table: Source
     erased > 0 &&
       `${many(erased, 'row')} left out because ${erased === 1 ? 'it is about a record that was' : 'they are about records that were'} erased here. Delete ${erased === 1 ? 'it' : 'them'} in the source too.`,
     t.alike > 0 &&
-      `${many(t.alike, 'row')} left out because the ID is nearly that of a record that was erased here. If it is somebody else, an Owner or an Admin can let it in under Privacy.`,
+      `${many(t.alike, 'row')} left out because the ID is nearly that of a record that was erased here. If it is the same one, delete it in the source too. If it is somebody else, an Owner or Admin can let it in under Privacy.`,
     t.later > 0 &&
       `Another system has sent something about ${many(t.later, 'record')}. It counts in scores, but is not shown here. The next copy that has a record replaces what was sent about it, so change the source too.`,
   ].filter(Boolean);

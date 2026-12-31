@@ -182,8 +182,11 @@ export const erasedBy = (key: Uint8Array, rows: Pick<Row, 'tidied' | 'near' | 'a
   return leftOutBy(key, blocks);
 };
 
+/** A source that was removed and added again has other IDs for its tables, and it is still the same table. */
 const calledLike = (table: string) =>
   sql`${called} = (select coalesce(t.name, t.label) from ${sourceTables} t where t.id = ${table})`;
+/** This table, and those that were the same one before. */
+export const sameTables = (table: string) => sql`(select id from ${sourceTables} where ${calledLike(table)})`;
 /** Which records of this table were erased, if any. Nothing about them is kept again, whoever sends it. */
 export async function erasedIn(
   tx: Tx,

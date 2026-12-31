@@ -31,6 +31,12 @@ const {
 /** The longest note that any of these tables takes. */
 const LONGEST = 400;
 const list = (values: string[]) => sql`${sql.param(values)}::text[]`;
+/** Requests about one of these IDs, or that list it beside the one that they are about. */
+export const namesOne = (ids: string[]) =>
+  or(
+    inArray(recordRequests.recordId, ids),
+    sql`exists (select from jsonb_array_elements(${recordRequests.alike}) l where l ->> 'id' = any(${list(ids)}))`,
+  );
 
 /** Scores of runs, and those that were asked for one at a time. */
 export interface Went {
@@ -217,15 +223,28 @@ export async function eraseRest(tx: Tx, request: string, record: Traced): Promis
         .set({ refs: { ...(refs as object), note: without(note, words).slice(0, LONGEST) } })
         .where(eq(jobs.id, id));
   }
-  // Whoever looked at it before, or asked for a copy of everything about it, by its ID or by its name
+  // Whoever looked at it before, or asked for a copy of everything about it, by its ID or by its name. Why a search failed
+  // can have IDs in it, and nobody needs it again
   const typed = [...every, ...words].map((w) => w.toLowerCase());
   await tx
     .delete(recordRequests)
     .where(
       and(
-        sql`lower(${recordRequests.recordId}) = any(${list(typed)})`,
+        or(
+          sql`lower(${recordRequests.recordId}) = any(${list(typed)})`,
+          namesOne(every),
+          eq(recordRequests.state, 'failed'),
+        ),
         isNull(recordRequests.number),
         ne(recordRequests.id, request),
       ),
     );
+  // An erasure that can still be tried again needs to know whom somebody told apart, but not by name
+  await tx
+    .update(recordRequests)
+    .set({
+      alike: sql`(select jsonb_agg(case when l ->> 'id' = any(${list(every)}) then l || '{"name": null}' else l end)
+                 from jsonb_array_elements(${recordRequests.alike}) l)`,
+    })
+    .where(and(namesOne(every), ne(recordRequests.id, request), isNotNull(recordRequests.alike)));
 }

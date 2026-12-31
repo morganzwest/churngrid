@@ -522,6 +522,9 @@ export class Sources {
       await tx.update(sources).set({ removedAt: sql`now()`, connectionId: null }).where(eq(sources.id, id));
       if (source.jobId) await cancel(tx, source.jobId);
       await over(tx, id);
+      // What other systems sent about its records counts nowhere any more, and nobody would find it to erase it
+      const its = tx.select({ id: sourceTables.id }).from(sourceTables).where(eq(sourceTables.sourceId, id));
+      await tx.delete(recordChanges).where(inArray(recordChanges.tableId, its));
       // What was waiting to be settled quotes rows, and so does its file
       if (source.changed) await this.#o.store.removeLooks(tenant, id);
       if (source.changed?.upload)

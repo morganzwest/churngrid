@@ -222,7 +222,7 @@ For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBo
 4. Look for the client everywhere: Clients, Scoring runs, Actions, Find. Press "Sync now" or bring in the same file again, and it stays away. The copy says that a record was erased. So does a monthly report that named the client, which has a new fingerprint.
 5. The version that learned from it now says by when it has to be replaced.
 6. In the file of the clients, add two rows for somebody new, one with the ID `X-7` and one with `X-07`, and replace the file. Then erase `X-7`. ChurnGrid asks whether `X-07` is the same client. Say that it is somebody else, and it stays.
-7. Now write `x 007` in the file as well, and replace it again. That row is left out, and Data health says so. Under Privacy, "Let one in" takes the ID as the file writes it, and the next copy has it.
+7. Now write `x 007` in the file as well, and replace it again. That row is left out, and Data health says so. Under Privacy, "Let one in" takes the ID as the file writes it. Replace the file once more, and the new copy has it.
 
 **Try to break it:** type a name instead of an ID, type another ID to confirm, keep scoring runs for a shorter time than before, or score the erased client in **Score one client**.
 

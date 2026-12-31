@@ -129,14 +129,14 @@ Without a program, press **Score a file** under **Scoring runs**.
 This needs an Owner or Admin.
 
 1. Open **Privacy**, or press **Export or erase** on the page of the client.
-2. Press **See everything held**. It lists the rows, scores and actions.
+2. Press **See everything held**. If other IDs are written nearly like this one, such as 123 and 00123, say for each whether it is the same client or somebody else. Then it lists the rows, scores and actions.
 3. Press **Download**. You get everything in one file. It holds personal data, so think about where you keep it.
 
 ## Erase somebody
 
 This needs an Owner or Admin. **It cannot be undone.**
 
-1. As above, but press **Erase**. ChurnGrid looks for everything first.
+1. As above, but press **Erase**. ChurnGrid looks for everything first, and asks the same about IDs that are nearly like this one. Whoever you call somebody else is left alone.
 2. Read the list: what will be erased, what stays, and what is still for you to do.
 3. Type the ID, and confirm. Under **Requests to erase** there is now a reference such as `ERA-001`. Keep it with the letter that asked for this.
 
@@ -149,5 +149,7 @@ What stays, and why:
 - **Backups**, normally for 35 days.
 
 **Still for you to do:** delete them in your own systems, in HubSpot, and in files that people downloaded. If the source still has them, ChurnGrid leaves them out of later copies.
+
+It also leaves out anybody who comes later with nearly the same ID, because that is most likely the same client. **Data health** says how many rows that was. If it is somebody else, press **Let one in** under **Privacy**.
 
 Everything else is deleted when it is old enough. **Privacy** says after how long, and an Owner or Admin can change it.

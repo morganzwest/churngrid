@@ -275,7 +275,18 @@ describe('a source', () => {
     try {
       const { id } = await s.sources.add(who, { upload, name: 'Clients', tables });
       await expect.poll(() => asked, { timeout: 10_000 }).toBe(true);
+      // What another system sent about its records goes with it, or nobody would find it any more
+      const sent = () => s.t.db.withTenant(who, (tx) => tx.select().from(schema.recordChanges));
+      await s.t.asAdmin(
+        (
+          admin,
+        ) => admin`insert into churngrid.record_changes (org_id, workspace_id, table_id, record_id, key, given, times)
+          select org_id, workspace_id, id, 'C-1', 'client_id', '{"client_id": "C-1"}', '{}'
+            from churngrid.source_tables where source_id = ${id}`,
+      );
+      expect(await sent()).toHaveLength(1);
       await s.sources.remove(who, id);
+      expect(await sent()).toEqual([]);
       await expect.poll(() => stopped, { timeout: 20_000 }).toBe(true);
       // Nobody hears about a failure that they asked for
       expect((await trail(s, who))[0]).toBe('Source removed. Its copies are deleted in 30 days');

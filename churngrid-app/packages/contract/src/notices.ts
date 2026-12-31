@@ -38,6 +38,8 @@ const PAUSED =
 const JEV_STOPPED =
   'It reached its monthly limit, or refused the key. New notes count as unknown until it goes on. Connections says which it is.';
 const STOPPED = 'A part of the record can still be here. Open Privacy and press Try again.';
+const UNSAID =
+  'Another ID that is nearly the same has come, and nobody has said whose it is. Search again under Privacy.';
 const NO_REPORT = 'The Reports page says why. Once that is put right, it can be made there by hand.';
 /** Everything that people are told about (T9.5 in the plan). */
 export const NOTICES = {
@@ -189,6 +191,15 @@ export const NOTICES = {
     title: (about) => `${about} did not finish`,
     text: () => STOPPED,
     email: ['Erasing a record did not finish', STOPPED],
+    page: () => 'privacy',
+  },
+  'erasure.stopped': {
+    group: 'privacy',
+    needs: 'privacy',
+    lasts: false,
+    title: (about) => `${about} stopped`,
+    text: () => UNSAID,
+    email: ['Erasing a record stopped', UNSAID],
     page: () => 'privacy',
   },
   // Only whoever was chosen for it is told

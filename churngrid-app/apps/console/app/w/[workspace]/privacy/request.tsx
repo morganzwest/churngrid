@@ -92,7 +92,7 @@ export function Request(props: {
   const at = `${useAt()}/privacy`;
   const { me } = useHere();
   const say = useToast();
-  const { page, problem, doing } = useLive<RequestPage>(`${at}/request?id=${encodeURIComponent(id)}`);
+  const { page, problem, read } = useLive<RequestPage>(`${at}/request?id=${encodeURIComponent(id)}`);
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
   const close = () => {
@@ -119,15 +119,28 @@ export function Request(props: {
     run(async () => {
       const said = new FormData(form.current ?? undefined);
       const those = (what: string) => open.filter((l) => said.get(l.id) === what).map((l) => l.id);
-      await ask(`${at}/choose`, { id, same: those('same'), other: those('other') }, me.token);
-      await doing('choose');
+      try {
+        await ask(`${at}/choose`, { id, same: those('same'), other: those('other') }, me.token);
+      } finally {
+        // Also when it is refused: the answer to an earlier try can have got lost
+        await read();
+      }
     });
 
   const found = page?.state === 'ready' ? page.found : null;
   const failed = problem || (page?.state === 'failed' ? page.problem : '');
   // The ID, once it is found, also for somebody who typed a name
   const record = page?.record ?? '';
-  const who = found?.name && found.name !== record ? `${found.name}, ${record}` : record;
+  const who = (
+    <>
+      {found?.name && found.name !== record && (
+        <>
+          <span className="wrap">{found.name}</span>,{' '}
+        </>
+      )}
+      <Id>{record}</Id>
+    </>
+  );
   const erasing = kind === 'erasure';
   return (
     <Dialog
@@ -140,7 +153,7 @@ export function Request(props: {
             ? `Erase this ${noun}?`
             : `Everything held about this ${noun}`
       }
-      about={erasing && found ? `${who}. This cannot be undone.` : who}
+      about={erasing && found ? <>{who}. This cannot be undone.</> : who}
       footer={
         <>
           <Button disabled={busy} onClick={close}>
@@ -225,7 +238,14 @@ export function Request(props: {
               erase();
             }}
           >
-            <Field label={`Type ${record} to confirm`} error={faults.typed}>
+            <Field
+              label={
+                <>
+                  Type <Id>{record}</Id> to confirm
+                </>
+              }
+              error={faults.typed}
+            >
               <TextField name="typed" autoCapitalize="none" autoComplete="off" spellCheck={false} />
             </Field>
           </form>
@@ -235,26 +255,39 @@ export function Request(props: {
   );
 }
 
+/** As it is written, also when only a space tells it from another one. */
+const Id = ({ children }: { children: string }) => <span className="wrap exact">{children}</span>;
+const Ids = ({ of }: { of: string[] }) =>
+  all.formatToParts(of).map(({ type, value }, i) =>
+    // biome-ignore lint/suspicious/noArrayIndexKey: the words between them are the same
+    type === 'element' ? <Id key={i}>{value}</Id> : value,
+  );
 /** One ID, and where it is. */
 const Called = ({ like }: { like: Like }) => (
   <>
-    <span className="mono">{like.id}</span> {like.name}
+    <span className="mono">
+      <Id>{like.id}</Id>
+    </span>{' '}
+    <span className="wrap">{like.name}</span>
   </>
 );
-const placesOf = (like: Like) =>
-  like.places.map(({ where, from, to }) => (
-    <Fragment key={where}>
-      {WHERE[where]}, {from === to ? day(from) : `${day(from)} to ${day(to)}`}
-      <br />
-    </Fragment>
-  ));
+const placesOf = ({ places }: Like) =>
+  places
+    // What waits for a copy was sent as well
+    .filter(({ where }) => !(where === 'sent' && places.some((p) => p.where === 'waiting')))
+    .map(({ where, from, to }) => (
+      <Fragment key={where}>
+        {WHERE[where]}, {from === to ? day(from) : `${day(from)} to ${day(to)}`}
+        <br />
+      </Fragment>
+    ));
 /** One that is nearly the same. Nothing is chosen for anybody, because nothing in the data says who it is. */
 const Whose = ({ like, noun, error }: { like: Like; noun: string; error: string | undefined }) => (
   <div className="which">
     <Field label={<Called like={like} />} hint={placesOf(like)} error={error}>
       <Choice
         name={like.id}
-        label={`Who ${like.id} is`}
+        label={`Who ${like.id}${like.name ? `, ${like.name},` : ''} is`}
         options={[
           { value: 'same', label: `The same ${noun}` },
           { value: 'other', label: 'Somebody else' },
@@ -275,16 +308,30 @@ const Same = ({ page, noun }: { page: RequestPage; noun: string }) => {
   return (
     ids.length > 1 && (
       <li>
-        Everything under {all.format(ids)}, which are the same {noun}.
+        Everything under <Ids of={ids} />, which are the same {noun}.
       </li>
     )
   );
 };
 const NOT_JOINED = 'Rows of other tables with this ID, because they are about the one that you called somebody else.';
+/** What is about somebody else, or could be, and so is not touched. */
+const Others = ({ page, found }: { page: RequestPage; found: Found }) => {
+  const ids = idsOf(page, false);
+  return (
+    ids.length > 0 && (
+      <>
+        <li>
+          Everything under <Ids of={ids} />, whom you called somebody else, and rows of other tables that write the ID
+          in yet another way, because nobody can say whose they are.
+        </li>
+        {found.joined === false && <li>{NOT_JOINED}</li>}
+      </>
+    )
+  );
+};
 
 type Shown = { page: RequestPage; found: Found; noun: string };
 function WhatIsHeld({ page, found, noun }: Shown) {
-  const others = idsOf(page, false);
   const scores = some([
     [found.scores, 'score'],
     [found.single, 'single score'],
@@ -297,9 +344,17 @@ function WhatIsHeld({ page, found, noun }: Shown) {
         {scores && <li>{scores}, with the reasons.</li>}
         {found.actions > 0 && <li>{many(found.actions, 'action')}.</li>}
         {found.later > 0 && <li>What another system sent about it.</li>}
+        {found.reports.length > 0 && <li>Which monthly reports name it.</li>}
         {found.versions.length > 0 && <li>Which versions learned from it.</li>}
       </ul>
-      {others.length > 0 && <p>Nothing under {all.format(others)} is in it, which you said is somebody else.</p>}
+      {idsOf(page, false).length > 0 && (
+        <div>
+          <h3>Not in it</h3>
+          <ul>
+            <Others page={page} found={found} />
+          </ul>
+        </div>
+      )}
       <p className="hint">
         One file in a format that people and programs can read (JSON). It holds personal data, so think about where you
         keep it. The copy here is deleted once you close this.
@@ -311,7 +366,6 @@ function WhatIsHeld({ page, found, noun }: Shown) {
 function WhatGoes({ page, found, noun }: Shown) {
   const { goal } = page;
   const { workspace } = useHere();
-  const others = idsOf(page, false);
   const learned = all.format(
     found.versions.map(
       (v) => `version ${v.number}${v.goal === goal ? '' : ` of “${v.question}”`}${v.stage === 'live' ? ' (live)' : ''}`,
@@ -340,10 +394,6 @@ function WhatGoes({ page, found, noun }: Shown) {
           {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies.</li>}
           {rest && <li>{rest}.</li>}
           {found.later > 0 && <li>What another system sent about it.</li>}
-          <li>
-            Whatever comes later with this ID, or with one that is nearly the same, such as 00123 for 123. Data health
-            says when that happens{others.length > 0 && ', and it is never so for whoever you called somebody else'}.
-          </li>
           {found.batches > 0 && (
             <li>
               {many(found.batches, 'file or batch', 'files or batches')} scored in the last week, with the results of
@@ -371,19 +421,18 @@ function WhatGoes({ page, found, noun }: Shown) {
               ? 'Every version. None learned from it.'
               : `What was learned from it, by ${learned}. A version keeps patterns and not rows, but it still has to be replaced within 30 days. After that it cannot be put live.`}
           </li>
-          {others.length > 0 && (
-            <li>
-              Everything under {all.format(others)}, which you said is somebody else, and rows of other tables that
-              write the ID in yet another way, because nobody can say whose they are.
-            </li>
-          )}
-          {found.joined === false && <li>{NOT_JOINED}</li>}
+          <Others page={page} found={found} />
           <li>
             The ID in the audit trail, and nothing else about this {noun}. If your IDs are names or email addresses,
             they stay readable there.
           </li>
         </ul>
       </div>
+      <p>
+        <strong>Kept out from now on.</strong> Rows that come later with this ID, or with one that is nearly the same,
+        such as 00123 for 123. The page of the source says how many they were.
+        {idsOf(page, false).length > 0 && ' Whoever you called somebody else is never kept out.'}
+      </p>
       <StillToDo />
       <p className="hint">
         This can take a few minutes, and nothing else runs in this workspace meanwhile. Nobody can stop it once it has

@@ -204,6 +204,9 @@ def _changes(
     new = pa.concat_tables([made.schema.empty_table(), *fresh]).combine_chunks()
     if made.counts.misfits or notes.shortened or any(new[name].null_count for name in key):
         return False
+    # One that was erased can have been written anew by an ID that is only like it, which leaves the same number of rows
+    if made.counts.alike:
+        return False
     ids = new.select(key)
     gone = [ids.slice(0, 0)]
     for given in asked.since.parts:

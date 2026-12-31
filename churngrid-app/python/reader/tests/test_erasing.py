@@ -5,18 +5,22 @@ import hashlib
 import hmac
 import io
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from churngrid_contract.models import AlikeResult, EraseResult, TraceResult
+from churngrid_contract.models import AlikeResult, Blocked, ColumnPlan, EraseResult, Since, TraceResult
 from churngrid_service.sealed import decrypt, encrypt
 from files import KEY, START
 from test_copying import Made, plan, text
 from test_jobs import storage  # noqa: F401
 
-from churngrid_reader.copying import fingerprint
+from churngrid_reader.connector import Column, Table
+from churngrid_reader.copying import Copy, fingerprint
+from churngrid_reader.database import _changes
 from churngrid_reader.jobs import run
+from churngrid_reader.table import Notes
 
 LOCK = base64.b64encode(KEY).decode()
 CLIENTS = pa.table(
@@ -245,3 +249,30 @@ def test_one_that_is_only_like_an_erased_one_is_counted_and_can_be_let_in(storag
     assert copied("c", near=["c7"], allowed=["C-7", "c 7"]) == ({"c 7", "C-8"}, 2, 1)
     # Rows of a joined table are the erased one's, unless they write the ID as the other one does
     assert copied("d", tidied="c7", allowed=["c 7"]) == ({"c 7", "C-8"}, 2, 0)
+
+
+def test_an_erased_one_that_was_written_anew_has_every_row_read(storage) -> None:  # noqa: F811
+    """A database still has as many rows as before, so their number does not say that one of them is only alike now."""
+    columns = [ColumnPlan.model_validate(c) for c in plan({"client_id": "id", "changed_at": "category"})]
+    files = Files(storage, part=pa.table({"client_id": ["C-8", "C-9"], "changed_at": ["1", "1"]}))
+    since = Since.model_validate(
+        {"mark": {"column": "changed_at", "until": "1"}, "parts": [files.pass_to("part")], "blocked": 1, "alike": 0}
+    )
+    asked: Any = SimpleNamespace(plan=SimpleNamespace(columns=columns), since=since)
+    kept = [
+        Column("client_id", "", in_key=1, shown="client_id"),
+        Column("changed_at", "", moment=True, shown="changed_at"),
+    ]
+    table = Table("clients", "", 3, can_write=False, key_size=1, columns=kept)
+    lists = Blocked.model_validate(blocked("client_id", "C-7", near=["c7"]))
+
+    def adds_up(changed: str) -> bool:
+        made = Copy(columns, "client_id", io.BytesIO(), lists)
+        batch = pa.RecordBatch.from_pydict({"client_id": [changed], "changed_at": ["2"]})
+        db: Any = SimpleNamespace(since=lambda *given: given[4](batch))
+        return _changes(db, made, Notes(), table, kept, asked, "1", 3)
+
+    # The erased one itself was counted before, and so was somebody whom the last copy has
+    assert adds_up("C-7")
+    assert adds_up("C-8")
+    assert not adds_up("c 7")

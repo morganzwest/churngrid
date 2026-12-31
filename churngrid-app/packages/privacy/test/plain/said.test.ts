@@ -1,6 +1,6 @@
 import { tidyId } from '@churngrid/sources';
 import { describe, expect, it } from 'vitest';
-import { chosen, type Like, Likes, type Said, saidOf, undecided, type Where } from '../../src/said.ts';
+import { answered, chosen, type Like, Likes, type Said, saidOf, undecided, type Where } from '../../src/said.ts';
 
 const DAY = '2026-06-01';
 const like = (id: string, where: Where = 'copies'): Like => ({
@@ -50,6 +50,23 @@ describe('which IDs a person still has to decide about', () => {
       ['C-7', false],
       ['c 07', null],
     ]);
+  });
+  it('are only the new ones when they are asked again, and what they said before stays', () => {
+    const before = [said('C-07', true), said('C-7', false), said('c 7', true), said('c 07', null)];
+    const now = (same: string[], other: string[]) =>
+      answered(before, 'C-07', { same, other }).map((s) => [s.id, s.same]);
+    const rest = [
+      ['C-07', true],
+      ['C-7', false],
+      ['c 7', true],
+    ];
+    expect(now([], ['c 07'])).toEqual([...rest, ['c 07', false]]);
+    expect(now(['c 07'], [])).toEqual([...rest, ['c 07', true]]);
+    // No answer, or two
+    expect(now([], [])).toEqual([...rest, ['c 07', null]]);
+    expect(now(['c 07'], ['c 07'])).toEqual([...rest, ['c 07', null]]);
+    // The one that they asked for is never somebody else
+    expect(now([], ['c 07', 'C-07'])).toEqual([...rest, ['c 07', false]]);
   });
   it('are none that are gone already when an erasure begins again', () => {
     const before = [said('C-07', true), said('c 07', true, 'waiting'), said('C-7', false)];
