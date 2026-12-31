@@ -61,8 +61,7 @@ for (const page of pages) {
   for (const [, name] of text.matchAll(/\bpnpm ((?:check|dev|db|contract):[a-z]+|check|try|sample|format)\b/g))
     if (!scripts[name]) problems.push(`${page}: there is no command “pnpm ${name}”`);
   for (const [, file] of text.matchAll(/\bnode ((?:scripts|style)\/[\w-]+\.mjs)/g))
-    if (!folders.some((folder) => existsSync(join(folder, file))))
-      problems.push(`${page}: there is no ${file}`);
+    if (!folders.some((folder) => existsSync(join(folder, file)))) problems.push(`${page}: there is no ${file}`);
   // A claim that names its test
   for (const [, file, test] of text.matchAll(/`(tests\/\S+\.py)`, `(test_\w+)`/g))
     if (existsSync(ENGINE) && !(existsSync(join(ENGINE, file)) && read(join(ENGINE, file)).includes(`def ${test}(`)))

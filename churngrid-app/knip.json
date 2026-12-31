@@ -27,7 +27,7 @@
       "entry": ["src/main.ts"]
     },
     "apps/console": {
-      "entry": ["e2e/speed.ts"],
+      "entry": ["e2e/speed.ts", "e2e/fill.ts"],
       "project": ["**/*.{ts,tsx,mjs}"]
     },
     "packages/ui": {
