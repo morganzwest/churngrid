@@ -1,6 +1,6 @@
 # ChurnGrid: the plan and the prototype
 
-ChurnGrid tells a business with recurring revenue which clients are likely to leave, why, and what they are worth. This repository says what it should be. The product itself is in two others.
+ChurnGrid tells a business with recurring revenue which clients are likely to leave, what points that way, and what those clients are worth. This repository says what it should be. The product itself is in two others.
 
 There is no licence yet, so all rights are reserved.
 
