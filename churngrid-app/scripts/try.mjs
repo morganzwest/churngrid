@@ -1,10 +1,12 @@
 // Starts ChurnGrid to look at: the console as it ships and the API, on a throwaway database. Everything is gone when
-// it stops.
+// it stops. With `full` it is filled first, by a browser that does what people would do.
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { readyServices } from './services.mjs';
 
 const root = resolve(import.meta.dirname, '..');
+const full = process.argv.includes('full');
 const stopped = (why) => {
   console.error(`\n  ${why}\n`);
   process.exit(1);
@@ -53,10 +55,30 @@ const answers = (url) =>
   );
 for (const url of ['http://localhost:53000/icon.svg', 'http://127.0.0.1:53001/api/health', 'http://localhost:53002'])
   while (!ending && !(await answers(url))) await new Promise((done) => setTimeout(done, 300));
+
+/** Everything a firm would have after some weeks. Takes about three minutes. */
+async function fill() {
+  console.log('\n  Filling it. This takes about three minutes.');
+  const run = (...args) =>
+    new Promise((done) =>
+      spawn(process.execPath, args, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] }).on('exit', done),
+    );
+  if (!existsSync(resolve(root, 'sample-data'))) await run('scripts/sample.mjs');
+  const memory = resolve(root, 'test-results/filled.json');
+  rmSync(memory, { force: true });
+  if ((await run('apps/console/e2e/fill.ts', memory)) !== 0)
+    return `\n  It is not quite full. This carries on: node apps/console/e2e/fill.ts "${memory}"\n`;
+  return `
+  Sign in as marta@harbour.example, who is the Owner, with the password: otter candle bridge 42
+  Tom (tom@harbour.example, Analyst) and Lena (lena@harbour.example, Viewer) have the same one.
+  The six digits are at http://localhost:53002/codes
+`;
+}
+const logins = full && !ending ? await fill() : '';
 if (!ending)
   console.log(`
   Ready.
-
+${logins}
   ChurnGrid   http://localhost:53000
   Emails      http://localhost:53002            (nothing is really sent, so read them here)
   Database    http://localhost:53002/customer   (the made-up firm's own, to connect to)

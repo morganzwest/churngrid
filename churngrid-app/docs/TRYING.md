@@ -22,6 +22,8 @@ After one or two minutes it says "Ready". These are the three pages you need:
 | <http://localhost:53002>          | The emails it would have sent. Nothing leaves your computer. Reload to see a new one |
 | <http://localhost:53002/customer> | The firm's own database, with its sign-in and buttons that let time pass             |
 
+To look at a firm that has all of this already, use `pnpm try full` instead. It takes about three minutes more, and says who to sign in as. The six digits are then at <http://localhost:53002/codes>, so you need no phone.
+
 Leave the terminal open. **When it stops, everything you did is gone**, and you begin again at step 1. Use made-up details only.
 
 ## The files

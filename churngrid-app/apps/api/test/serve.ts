@@ -6,6 +6,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Actions } from '@churngrid/actions';
 import { Auth, type Mail } from '@churngrid/auth';
+import { codeAt, stepAt } from '@churngrid/auth/totp';
 import { connect } from '@churngrid/db';
 import { Digests, sendDigests } from '@churngrid/digest';
 import { Inside, Outside } from '@churngrid/egress';
@@ -60,7 +61,7 @@ import { serve } from '@hono/node-server';
 import { makeApi } from '../src/app.ts';
 import { Installation } from '../src/installation.ts';
 import { posting } from '../src/post.ts';
-import { approvalPage, booksPage, customerPage, mailPage, workflowPage } from './pages.ts';
+import { approvalPage, booksPage, codesPage, customerPage, mailPage, workflowPage } from './pages.ts';
 
 const [address = '', port = '', mailPort = '', sample = ''] = process.argv.slice(2);
 const keys = makeTokenKeys();
@@ -459,6 +460,22 @@ createServer(async (request, response) => {
     const { code, company = '' } = google.approve();
     const back = new URLSearchParams({ code, state: searchParams.get('state') ?? '', picked_file_ids: company });
     return void response.writeHead(302, { location: `${address}/books/connected?${back}` }).end();
+  }
+  if (sample && pathname === '/codes') {
+    const all = await t.asAdmin(
+      (sql) => sql`select name, email, org_id, sealed_id from churngrid.authenticators a
+        join churngrid.users u on u.id = a.user_id where a.state = 'active' order by a.created_at`,
+    );
+    const people = [];
+    for (const { name, email, org_id: orgId, sealed_id: sealedId } of all) {
+      const tenant = { orgId, actor: ACTOR };
+      const key = await t.db.withTenant(tenant, (tx) => vault.open(tx, tenant, 'authenticator.key', sealedId));
+      people.push({ name, email, code: codeAt(key, stepAt(new Date())) });
+    }
+    const left = 30 - (Math.floor(Date.now() / 1000) % 30);
+    // Loads itself again when the digits change
+    response.setHeader('refresh', String(left));
+    return void show(codesPage(people, left));
   }
   if (pathname === '/jev') return void response.end(JSON.stringify({ key: jev.key, asked: jev.asked }));
   const to = searchParams.get('to');

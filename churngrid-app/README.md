@@ -85,6 +85,8 @@ pnpm sample    # writes the files of a made-up firm into sample-data/
 pnpm try       # after a minute or two, open http://localhost:53000
 ```
 
+`pnpm try full` fills it first, which takes about three minutes more and needs `pnpm --filter @churngrid/console exec playwright install chromium` once. Then you sign in to a firm with two versions, scores, actions, a team and a report, and it says how.
+
 [Trying ChurnGrid](docs/TRYING.md) goes through it step by step. The first start downloads what it needs, and says so. Everything is gone when it stops, so use it for looking only.
 
 ## Run it

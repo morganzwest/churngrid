@@ -15,13 +15,28 @@ input,textarea{font:13px ui-monospace,monospace;padding:6px;width:100%;box-sizin
 </style><h1>${title}</h1>${body}
 <script>for(const b of document.querySelectorAll('[data-copy]'))b.onclick=async()=>{await navigator.clipboard.writeText(b.previousElementSibling.value);b.textContent='Copied'}</script></html>`;
 
+/** The six digits an authenticator app would show, for somebody who looks around without one. */
+export function codesPage(people: readonly { name: string; email: string; code: string }[], left: number) {
+  return page(
+    'Six-digit codes',
+    `<p>What an authenticator app would show, for the made-up people here. Each code works once, and the next one is here in ${left} seconds. This page is only part of trying ChurnGrid: the product has nothing like it.</p>${
+      people
+        .map(
+          (p) =>
+            `<section><h2>${safe(p.name)}</h2><small>${safe(p.email)}</small><p style="font:600 28px ui-monospace,monospace;letter-spacing:.15em;margin:6px 0 0">${p.code}</p></section>`,
+        )
+        .join('') || '<p><b>Nobody has set up a second step yet.</b></p>'
+    }`,
+  );
+}
+
 export function mailPage(box: readonly Mail[], to: string | null) {
   const shown = box.filter((m) => !to || m.to === to).toReversed();
   const links = (text: string) =>
     safe(text).replaceAll(/https?:\/\/[^\s<]+/g, (link) => `<a href="${link}">${link}</a>`);
   return page(
     'Emails',
-    `<p>Nothing is really sent. Reload this page to see a new one.</p>${
+    `<p>Nothing is really sent. Reload this page to see a new one. <a href="/codes">Six-digit codes</a></p>${
       shown
         .map(
           (m) =>
