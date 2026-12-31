@@ -198,12 +198,7 @@ function Lines({ page, again, why }: Of) {
               Save the bands
             </Button>
             {!same && !busy && (
-              <Button
-                kind="plain"
-                onClick={() => {
-                  setMoved(undefined);
-                }}
-              >
+              <Button kind="plain" onClick={() => setMoved(undefined)}>
                 Put them back
               </Button>
             )}

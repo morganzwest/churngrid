@@ -86,7 +86,7 @@ test('a key is made, used, replaced and revoked', async ({ page }) => {
   await page.getByRole('button', { name: 'Revoke the old CRM nightly job' }).click();
   await looksRight(page);
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
-  await expect(page.getByText('CRM nightly job revoked')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('CRM nightly job revoked');
   await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
   expect((await first.ask()).status).toBe(401);
   expect((await second.ask()).status).toBe(200);

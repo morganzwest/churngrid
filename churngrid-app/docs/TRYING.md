@@ -123,7 +123,7 @@ Name it `Clients` and add it. A few seconds later its page shows the columns, co
 2. Switch a step of the recipe off, save it, and train version 2. Put it live: before you agree, it shows how both did in their tests. Then open version 1 and press "Go back to this version".
 3. In **Versions**, everything that was live is under "Going live", with who, when and why. Switch on "A second person has to approve each version", and ask to put version 2 live. It waits, and you cannot approve it yourself. Step 12 invites somebody who can.
 4. Press "Compare" at the top of **Versions**. It shows both tests next to each other, what each version relies on, and which step you switched off. Press "Score with both" to see who would move to another risk band. Nobody's score changes.
-5. Open **History**. "Behind the newest scores" leads from the scores back to the copies of the files. The model, the recipe, the data map and the copies open exactly as they were used.
+5. Open **History**. "Behind the newest scores" leads from the scores back to the copies of the files. The trained version, the recipe, the data map and the copies open exactly as they were used.
 6. Switch the approval off again. It asks for a code from your authenticator app, unless you gave one a moment ago, so that nobody at an open screen can do it.
 
 ## 9. See who to contact first

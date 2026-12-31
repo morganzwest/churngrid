@@ -90,13 +90,7 @@ export function WhatIf({ page, id, onWho }: { page: ScoreOnePage; id: string; on
         about={`Move a fact and watch the chance. This shows how the version reacts. It does not prove that changing the fact would change what happens.`}
         actions={
           <>
-            <Button
-              small
-              disabled={count === 0}
-              onClick={() => {
-                setMoved({});
-              }}
-            >
+            <Button small disabled={count === 0} onClick={() => setMoved({})}>
               Reset
             </Button>
             {other}
@@ -160,7 +154,7 @@ function Fact(props: {
       <Field label={move.label} hint={hint} error={problem}>
         <Dropdown
           options={options}
-          placeholder="Unknown"
+          placeholder="Not known"
           value={value === null ? '' : String(value)}
           onChange={(v) => onChange(move.kind === 'yes_no' ? v === 'true' : v)}
         />

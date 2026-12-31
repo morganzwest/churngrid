@@ -259,7 +259,7 @@ function NewColumns(props: {
         <Checkbox
           key={c.name}
           checked={chosen.includes(c.name)}
-          disabled={Boolean(props.why)}
+          why={props.why}
           onChange={(on) => onChange(on ? [...chosen, c.name] : chosen.filter((n) => n !== c.name))}
         >
           <strong className="wrap">{c.name}</strong>{' '}

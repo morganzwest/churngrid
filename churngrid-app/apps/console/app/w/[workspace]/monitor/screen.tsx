@@ -336,7 +336,7 @@ function Rules({ page: { rules, goal }, onSaved }: { page: MonitorPage; onSaved:
             />
           </Field>
         </div>
-        <Checkbox name="auto" value="yes" defaultChecked={rules.auto} disabled={Boolean(why)}>
+        <Checkbox name="auto" value="yes" defaultChecked={rules.auto} why={why}>
           Train the suggested version by itself, ready for a person to look at
         </Checkbox>
         <div className="row">

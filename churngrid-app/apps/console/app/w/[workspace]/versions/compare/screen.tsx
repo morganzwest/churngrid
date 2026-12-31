@@ -11,7 +11,7 @@ import { Moment } from '../../../../../lib/frame.tsx';
 import { useOf } from '../../../../../lib/goals.tsx';
 import { LiveButtons, Request, sameTest } from '../../../../../lib/going-live.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
-import { useLive } from '../../../../../lib/live.ts';
+import { useEnded, useLive } from '../../../../../lib/live.ts';
 import type { VersionPage as Setting } from '../../../../../lib/map.ts';
 import { METHODS, QUALITY, STAGES, type VersionPage, type VersionsPage } from '../../../../../lib/models.tsx';
 import { ClientLink } from '../../../../../lib/scores.tsx';
@@ -299,6 +299,7 @@ function Today({ a, b }: { a: VersionPage; b: VersionPage }) {
   const { page, problem, busy, doing } = useLive<Compared>(
     useOf()('versions/compare', { first: String(a.number), second: String(b.number) }),
   );
+  useEnded(Boolean(page?.working), !page?.problem && !page?.cancelled && 'The comparison is ready');
   const [refused, setRefused] = useState('');
   const others = page?.others ? 'Another comparison is under way. Wait until it has finished.' : undefined;
   // From here on the page says it itself

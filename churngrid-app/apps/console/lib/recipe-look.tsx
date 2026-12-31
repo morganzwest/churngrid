@@ -112,13 +112,13 @@ export function StepLook(props: {
         {found && <Effect {...props} shown={found} about={about} failed={problem !== ''} />}
         {outside === 'jev' && found && (
           <p className="muted small">
-            Unknown means that there is no note from that time, or no answer about it yet. Jev reads one note at a time
-            and can be wrong about any of them.
+            Not known means that there is no note from that time, or no answer about it yet. Jev reads one note at a
+            time and can be wrong about any of them.
           </p>
         )}
         {outside === 'companies' && found && (
           <p className="muted small">
-            Unknown means that there is no usable number, or that Companies House could not say. Charities and some
+            Not known means that there is no usable number, or that Companies House could not say. Charities and some
             others file their accounts elsewhere.
           </p>
         )}
@@ -177,7 +177,7 @@ function Effect(props: Parameters<typeof StepLook>[0] & What) {
             { title: 'Column', cell: (c) => <strong className="wrap">{c.name}</strong> },
             { title: 'Table', cell: (c) => <span className="wrap">{page.tables[c.table]}</span> },
             { title: 'Rows', number: true, cell: (c) => number(c.rows) },
-            { title: 'Unknown', number: true, cell: (c) => number(c.blank) },
+            { title: 'Not known', number: true, cell: (c) => number(c.blank) },
           ]}
         />
       )}

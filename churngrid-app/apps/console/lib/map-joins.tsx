@@ -89,12 +89,7 @@ function JoinRow({
   const set = (what: string) => (column: string) => change({ set: what, table: j.table, column: column || null });
   return (
     <li className="join">
-      <Toggle
-        hideLabel
-        checked={j.on}
-        disabled={Boolean(why)}
-        onChange={(on) => change({ set: 'join-on', table: j.table, on })}
-      >
+      <Toggle hideLabel checked={j.on} why={why} onChange={(on) => change({ set: 'join-on', table: j.table, on })}>
         Use {table.label}
       </Toggle>
       <div className="grow">

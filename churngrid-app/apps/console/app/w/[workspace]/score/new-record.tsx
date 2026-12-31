@@ -161,12 +161,7 @@ export function NewRecord(props: {
           >
             Score
           </Button>
-          <Button
-            why={something ? 'Clear what you entered first.' : undefined}
-            onClick={() => {
-              start(example(page));
-            }}
-          >
+          <Button why={something ? 'Clear what you entered first.' : undefined} onClick={() => start(example(page))}>
             Fill in an example
           </Button>
           <Button kind="plain" onClick={() => start({})}>

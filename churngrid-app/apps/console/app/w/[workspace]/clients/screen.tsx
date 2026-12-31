@@ -288,13 +288,7 @@ function Clients() {
         <div className="wizfoot">
           <span role="status">{many(picked.length, noun, nouns)} selected</span>
           <span className="row tight">
-            <Button
-              onClick={() => {
-                setPicked([]);
-              }}
-            >
-              Clear the selection
-            </Button>
+            <Button onClick={() => setPicked([])}>Clear the selection</Button>
             <Button
               kind="primary"
               icon={Tasks}
