@@ -139,6 +139,8 @@ def from_grid(rows: Rows, give: Give, position: Callable[[], int], heading_row: 
         rows = ((number, row) for number, row in rows if number >= heading_row)
     kept = ((number, row) for number, row in rows if any(row) and (row[0] or _filled(row)) and _filled(row))
     first = list(islice(kept, HEADING_WITHIN + 2))
+    if not first and heading_row:
+        raise RefusedError(f"There is nothing from row {heading_row} on", "Check which row the headings are on.")
     if not first:
         raise RefusedError(
             "This file is empty", "There are no rows to read. Export it again and check it has headings.", empty=True

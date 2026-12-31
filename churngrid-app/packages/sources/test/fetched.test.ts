@@ -360,4 +360,16 @@ describe('a link', () => {
     await their.s.sources.settle(who, answer(asked));
     expect(await settled(their.s, who, id)).toMatchObject({ status: 'ok', copy: 3, rows: 30 });
   });
+
+  it('keeps the row that somebody chose when the one above it has a few of the same names', async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => `C-${i + 1},Client ${i + 1},${100 + i},${20 + i},Active`);
+    const groups = ['Client,,Fees,,Status', 'Client ID,Client,Monthly,Setup,Status', ...rows].join('\n');
+    server.files.set(PATH, file(Buffer.from(groups)));
+    const first = await open();
+    expect(first.found?.tables[0]).toMatchObject({ heading_row: 1 });
+    await their.s.connections.again(who, first.id, { heading_row: 2 });
+    const { id } = await add(await looked(first.id));
+    await their.s.sources.reconnect(who, { id, connection: (await open()).id });
+    expect(await settled(their.s, who, id)).toMatchObject({ status: 'ok', rows: 30, change: null });
+  });
 });

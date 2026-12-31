@@ -205,6 +205,11 @@ def test_an_empty_cell_without_an_address_still_takes_its_place() -> None:
     ]
 
 
+def test_a_heading_row_after_the_end_is_not_an_empty_file() -> None:
+    with pytest.raises(RefusedError, match="nothing from row 500 on"):
+        Read(b"id,name\n1,a\n", choices={"heading_row": 500})
+
+
 def test_an_old_mac_workbook_counts_days_from_1904() -> None:
     styles = '<cellXfs><xf numFmtId="14"/></cellXfs>'
     body = sheet([["day", "n"], [43830, 1]]).replace('<c r="A2">', '<c r="A2" s="0">')

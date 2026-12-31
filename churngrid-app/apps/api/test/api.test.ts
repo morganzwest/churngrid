@@ -970,6 +970,7 @@ describe('secrets', () => {
     expect(sealed.map((s) => s.purpose).sort()).toEqual([
       'authenticator.key',
       'source.credential',
+      'source.credential',
       'webhook.address',
       'webhook.secret',
     ]);

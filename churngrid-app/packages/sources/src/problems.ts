@@ -242,7 +242,7 @@ const books = (name: string): Partial<Record<ConnectProblem, Refusal>> => ({
 const SHEET: Partial<Record<ConnectProblem, Refusal>> = {
   'sign-in-refused': {
     title: 'Google does not let ChurnGrid read this sheet',
-    text: 'The approval was taken back or has run out, or the sheet was deleted or is no longer shared with whoever approved it. If it was deleted, take it out of the bin in Google Drive first. If it is no longer shared, ask its owner to share it again. Then connect it again, and choose the same sheet.',
+    text: 'The approval was taken back or has run out, or the sheet was deleted or is no longer shared with whoever approved it. If it was deleted, take it out of the bin in Google Drive first. If it is no longer shared, ask its owner to share it again. Then connect it again, and choose the same sheet. If that does not help, its owner may not let others download it.',
   },
   'no-answer': { title: 'Google did not answer', text: 'Try again in a few minutes.' },
   'too-many-connections': { title: 'Google asks ChurnGrid to wait', text: 'Try again in a few minutes.' },

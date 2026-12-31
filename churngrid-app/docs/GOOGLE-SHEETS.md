@@ -31,16 +31,16 @@ In the [Google Cloud console](https://console.cloud.google.com):
 
 ## What Google does
 
-| Question          | Answer                                                                                                                                                                                                                                               |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Approval          | OAuth 2.0 at `accounts.google.com/o/oauth2/v2/auth`, and tokens from `oauth2.googleapis.com/token` ([OAuth 2.0][oauth])                                                                                                                              |
-| Permission        | `drive.file`, for files that the person chooses and no others ([permissions][scopes]). It allows changes too. Google has none that only reads chosen files, and the one that only reads opens everything in Drive. The dialog says so                |
-| Which sheet       | `trigger_onepick=true` shows Google's own file picker inside the sign-in, and `picked_file_ids` comes back with the code ([picker][picker]). ChurnGrid then asks what the file is, and takes only a Google sheet that is not in the bin              |
-| How long it lasts | An access token about an hour. A refresh token until nobody has used it for six months, somebody takes it back, or the same account has more than 100 for the app. Google gives no new one when it is used, so ChurnGrid keeps the first             |
-| The sheet         | `GET /drive/v3/files/{id}/export` as XLSX ([export][export]), up to 10 MB. A larger one is refused by Google, and ChurnGrid says what to do instead                                                                                                  |
-| Whether it stands | `GET /drive/v3/files/{id}` with its name, its type and whether it is in the bin. `supportsAllDrives=true` is needed for a sheet in a shared drive                                                                                                    |
-| Limits            | Quotas are per minute, and an export uses a small part of one ([limits][limits]). Google says "too many" with 403 as well as with 429. ChurnGrid tells the two kinds of 403 apart by the reason in the answer, and waits a minute                    |
-| Giving it back    | `POST oauth2.googleapis.com/revoke`. That ends everything the person has approved for the app, not only one sheet. So ChurnGrid keeps the ID of the account (`permissionId`) beside each connection, and ends an approval only with the last of them |
+| Question          | Answer                                                                                                                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Approval          | OAuth 2.0 at `accounts.google.com/o/oauth2/v2/auth`, and tokens from `oauth2.googleapis.com/token` ([OAuth 2.0][oauth])                                                                                                                                                        |
+| Permission        | `drive.file`, for files that the person chooses and no others ([permissions][scopes]). It allows changes too. Google has none that only reads chosen files, and the one that only reads opens everything in Drive. The dialog says so                                          |
+| Which sheet       | `trigger_onepick=true` shows Google's own file picker inside the sign-in, and `picked_file_ids` comes back with the code ([picker][picker]). ChurnGrid then asks what the file is, and takes only a Google sheet that is not in the bin                                        |
+| How long it lasts | An access token about an hour. A refresh token until nobody has used it for six months, somebody takes it back, or the same account has more than 100 for the app. Google gives no new one when it is used, so ChurnGrid keeps the first                                       |
+| The sheet         | `GET /drive/v3/files/{id}/export` as XLSX ([export][export]), up to 10 MB. A larger one is refused by Google, and ChurnGrid says what to do instead                                                                                                                            |
+| Whether it stands | `GET /drive/v3/files/{id}` with its name, its type and whether it is in the bin. `supportsAllDrives=true` is needed for a sheet in a shared drive                                                                                                                              |
+| Limits            | Quotas are per minute, and an export uses a small part of one ([limits][limits]). Google says "too many" with 403 as well as with 429. ChurnGrid tells the two kinds of 403 apart by the reason in the answer, and waits a minute. For a limit of a whole day it does not wait |
+| Giving it back    | `POST oauth2.googleapis.com/revoke`. That ends everything the person has approved for the app, not only one sheet. So ChurnGrid keeps the ID of the account (`permissionId`) beside each connection, and ends an approval only with the last of them                           |
 
 ## Still to be tried with a real account
 
@@ -52,7 +52,7 @@ In the [Google Cloud console](https://console.cloud.google.com):
 6. Put the sheet in the bin. Then take it back out, and stop sharing it with the person who approved. Does ChurnGrid notice both within a day?
 7. What does Google answer for a sheet above 10 MB? ChurnGrid expects 403 with the reason `exportSizeLimitExceeded`. And does one just below that arrive within two minutes, which is how long ChurnGrid waits?
 8. Copy a sheet with dates, percentages, amounts in pounds, formulas, merged cells, a filter and a hidden tab, and compare 20 rows.
-9. Connect a sheet that is in a shared drive, and copy it.
+9. Connect a sheet that is in a shared drive, and copy it. Then one whose owner does not let others download it. What does Google answer? ChurnGrid takes it for an approval that has ended, and says that this may be the reason.
 10. Does an account that belongs to a company let its people approve ChurnGrid? Its administrator can forbid that, and then what does the person see?
 
 # Links to a file

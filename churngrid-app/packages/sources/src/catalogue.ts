@@ -476,15 +476,17 @@ export class Sources {
       // It may be another database, where the last copy says nothing about what has changed
       await tx.update(sourceTables).set({ synced: null }).where(eq(sourceTables.sourceId, form.id));
       // What somebody corrected in the first preview goes on (FR-177). The rows above the headings may have gone, though,
-      // and then the columns were found without that. With the wrong row, hardly any has the name of one of them
+      // and then most columns are found without that. Above the right row there may be one with a few of the same names
       if (old && isFetched(old.kind)) {
         const shape = await shapeOf(tx, form.id);
         const found = tables.every((t) => {
           const now = next.found.tables.find((f) => f.name === t.name)?.columns ?? [];
-          return shape.tables[t.id]?.some((c) => c.keep && now.some((n) => n.name === (c.called ?? c.name)));
+          const copied = shape.tables[t.id]?.filter((c) => c.keep) ?? [];
+          const same = copied.filter((c) => now.some((n) => n.name === (c.called ?? c.name)));
+          return same.length * 2 > copied.length;
         });
         const { encoding } = old.choices;
-        const clear = next.found.encoding === 'utf-8' && !next.found.unread;
+        const clear = next.found.encoding !== 'windows-1252' && !next.found.unread;
         const choices = !found ? old.choices : encoding && !clear ? { encoding } : {};
         await tx.update(connections).set({ choices }).where(eq(connections.id, form.connection));
       }

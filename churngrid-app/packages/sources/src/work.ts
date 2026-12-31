@@ -148,12 +148,12 @@ const UNREADABLE: Refusal = {
   title: 'This file could not be read',
   text: 'It may be damaged. Export it again and try once more.',
 };
-/** Signs in to somebody's own database and says which tables there are. */
 /** Somebody who only changed how a file is read goes back to what they had. Its first look is still there. */
 const notSeen = ({ before }: Work['refs'], problem: Connection['problem']) =>
   before
     ? { status: 'ready' as const, choices: before as FileChoices, problem }
     : { status: 'refused' as const, problem };
+/** Signs in to somebody's own database, or fetches what they gave, and says which tables there are. */
 const connect = (o: Parts): Handler => ({
   async run(work) {
     const { tenant, refs } = work;
