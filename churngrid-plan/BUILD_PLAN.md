@@ -120,6 +120,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D25 | Email and PDF | Email shows IDs instead of names if the workspace chooses. A finished report never changes | Both are outside ChurnGrid once sent, so they hold as little as is useful |
 | D26 | One set of controls | Every button, dropdown, toggle, date and slider is ChurnGrid's own, from one package (4.5) | No screen uses the browser's own dropdown or date picker |
 | D27 | New clients from another system | What was sent about a client that no copy has stays until a copy has them, and later values add to it (13.1) | They would be gone with the next copy otherwise, although nothing else knows of them. For known clients the source still has the last word |
+| D28 | Which IDs mean an erased record | A person says so for every ID that is nearly the same, and ChurnGrid never guesses. Any other way to write it that comes later is kept out, and an Admin can let one in (FR-175, FR-176) | Two IDs that differ only in a zero or a capital can be one client or two, and nothing in the data says which. Erasing the wrong one cannot be undone |
 
 ### 2.2 Why a TypeScript front and a Python engine
 
@@ -663,7 +664,7 @@ A version can be good on the whole and poor for a part: one sector, new clients,
 
 ### 9.6 Data health
 
-- **FR-148** Data health lists what is wrong with the data this question uses: a source that has stopped or is late, a table with nothing new for 45 days, rows matched to no client, blank or unreadable values, and repeated clients. The most useful fix comes first, by how much the live version leans on the facts affected and how many clients they affect. Each problem has one button that goes to where it is fixed, and a list of the clients concerned. Before there is a version, the order uses how many facts depend on it, and says so. It also suggests kinds of data not yet connected, without promising what they would add.
+- **FR-148** Data health lists what is wrong with the data this question uses: a source that has stopped or is late, a table with nothing new for 45 days, rows matched to no client, blank or unreadable values, repeated clients, and rows that were left out because their ID is nearly that of an erased record (FR-176). The most useful fix comes first, by how much the live version leans on the facts affected and how many clients they affect. Each problem has one button that goes to where it is fixed, and a list of the clients concerned. Before there is a version, the order uses how many facts depend on it, and says so. It also suggests kinds of data not yet connected, without promising what they would add.
 
 ### 9.7 The digest and the report
 
@@ -730,7 +731,7 @@ A version is in one of four stages.
 - **FR-111** Reading matters too: opening a client's record, exporting data and copying the audit trail are recorded. So is every refused attempt.
 - **FR-112** An entry never holds personal details beyond the actor and a record's ID. When entries reach the end of their retention, the oldest are removed and a signed marker with the fingerprint of the last one keeps the rest checkable. No entry goes before it is 12 months old, and none of a trail that does not fit, because that is evidence. The trail says so instead. The trail of an organisation is kept for 84 months, because the setting belongs to a workspace.
 
-Entry types: `signin.ok`, `signin.failed`, `password.changed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.failed`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `digest.*`, `report.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `audit.copied`, `audit.checked`, `access.denied`.
+Entry types: `signin.ok`, `signin.failed`, `password.changed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.failed`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `digest.*`, `report.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `privacy.let_in`, `audit.copied`, `audit.checked`, `access.denied`.
 
 ---
 
@@ -908,8 +909,8 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `approval_trips` | Somebody on their way to approve ChurnGrid in an accounting system, for half an hour. The approval itself is a row of `connections`: company, sealed tokens, when it is looked at next |
 | `outside_services`, `jev_answers`, `jev_spend`, `company_answers` | Jev and Companies House: sealed key, limit, spend and kept answers |
 | `ledger_entries`, `ledger_heads` | The audit chains |
-| `record_requests` | Requests to export or erase a record. Whom it was about is there until it is done, then only a reference and counts |
-| `suppressed_ids` | Keyed hashes of IDs that must not come back |
+| `record_requests` | Requests to export or erase a record. Whom it was about, and which IDs somebody said mean it, are there until it is done, then only a reference and counts |
+| `suppressed_ids` | Keyed hashes of IDs that must not come back, and of those that look like one and are somebody else |
 | `privacy_rules`, `ledger_starts`, `old_copies` | How long things are kept, where a shortened audit chain begins, and files that still have to go |
 | `notifications`, `idempotency_keys`, `jobs` | Housekeeping |
 | `programs` | What the worker and the backups last said about themselves: release, when, and for the backups how they went. Not a tenant table, and it says nothing about any organisation |
@@ -1256,7 +1257,7 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 - **FR-153** **Erasure.** Only an Owner or Admin can ask, after proving again who they are (FR-18). ChurnGrid finds the record by its ID or its exact name, also when only another system has sent it, looks through everything and says what will be erased, what stays, and what is left for the person to do in other systems. Then someone types the ID to confirm, and ChurnGrid:
   1. removes the record and its related rows, including rows matched by tidied ID or approved name, from every copy, writing new files and new fingerprints, and marking those copies "1 record erased". Copies taken before the names were approved are included;
   2. removes it from every dataset and finished report (FR-161), and deletes its scores, single scores, actions with their notes, what monitoring found last, its links by name in every map version, kept Jev answers and lookups, the last comparison of two versions, kept answers to HubSpot, and what other systems sent about it. Files and batches of the last week that it was in go whole, and so do files that somebody is adding at that moment and connections that are not saved yet. Its name is taken out of merged spellings in every recipe version and out of notes that people wrote;
-  3. adds a keyed hash of its ID to a blocked list, so that neither the next sync nor another system brings it back. When another system sent a new record to this table by an ID written in another way than the source has it, both are erased and blocked, unless the source has had two that differ only in that. An ID that is neither in the source nor was sent never stands for one that is: only what is kept here under that very ID goes, such as single scores, and no rows of other tables. Of a record that no source has had, every way to write the ID is erased and blocked, also in joined tables. The IDs are shown before anyone confirms, and no other is taken, except for a record that no source has had. Afterwards another system cannot send the record by any way to write its ID. If a source had the record, a copy can still have such a row, and a score for a whole record under such an ID is still given, because a source may tell two records apart by it. All this is done before anything goes;
+  3. adds a keyed hash of each of its IDs to a blocked list, so that neither the next sync nor another system brings it back, and does so before anything goes (FR-176);
   4. lists the versions that learned from it;
   5. records the request with a reference and counts, and no name.
 
@@ -1266,15 +1267,24 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 
   The order matters: the blocked list first, then what versions learned from, scores, runs and other files, then the copies, each table after those that were found by way of it, with its links by name. So a try that begins again still finds everything that is left. A copy that was half made begins again.
 
-  Apart from what was sent in this way, an ID counts exactly as it is written, so 00123 is not the record 123. The page says so before anyone confirms.
-
   When a name belongs to several records, the page lists their IDs, and somebody has to choose one.
 
-  Afterwards, scoring the same ID is refused with the words that it was erased here. That tells whoever may score here that there was an erasure, and is meant to: otherwise the record would come back by hand.
+  Afterwards, scoring the same ID, or one that is kept out because it is nearly the same, is refused with the words that it was erased here. That tells whoever may score here that there was an erasure, and is meant to: otherwise the record would come back by hand.
 
   It runs alone in its workspace, usually takes minutes and finishes within 24 hours, well inside the usual limit of one month. Nobody can stop it half way. If it does not finish, the page says why and it can be tried again, which carries on safely.
 
   Every table, column and kind of file has a written rule for what erasing does there. A test fails when a new one has none.
+
+- **FR-175** **Which IDs mean the record.** An ID can be written in several ways, such as 00123 and 123, and a source can also tell two records apart by nothing else. ChurnGrid does not guess which it is. Before it says or copies anything (FR-152, FR-153), the search lists every ID that differs from the one asked for only in capitals, leading zeros, spaces and punctuation (FR-114), wherever it still is: in copies, scoring runs, what another system sent, single scores, files and batches, actions, answers to HubSpot, what versions learned from, and monthly reports. Each comes with its name, where it is, and from when to when. For each of them somebody has to say whether it is the same record or somebody else, and nothing is chosen for them.
+  - What is exported, erased and blocked exactly as it is written is the ID that was asked for and those that were called the same, and no other.
+  - Rows of other tables that write the ID in yet another way go with it as long as no ID was called somebody else. Otherwise nobody can say whose they are, so they stay, and the page says so.
+  - An ID that was only used to score something by hand has no rows in other tables while another one like it is a record. They count as that one's.
+  - When the ID that was asked for is nowhere, the search ends and names those that are.
+  - Right before an erasure blocks anything, it looks again. If there is an ID that nobody has decided about, it stops, changes nothing, says so, and somebody has to search again. It never counts as done.
+- **FR-176** **What comes back.** The IDs that were erased never come back, from any copy or other system. An ID that is only written in another way is kept out too, because it is most likely the same record:
+  - those that somebody called somebody else, and any other that was in the copies beside the erased one, are written down with the block, as keyed hashes, and are never kept out by it;
+  - for any other, its rows are left out of each copy, another system is refused, and so is a score. Data health says how many rows of which table were left out (FR-148). ChurnGrid cannot say which IDs, because it only knows hashes, and it does not keep a list, which would hold the person's data again;
+  - an Owner or an Admin can let one in under Privacy, after proving again who they are (FR-18), by typing the ID exactly as the source writes it. It counts at once for other systems and scores, and for the source from its next copy, which then reads every row again. The IDs that were erased can never be let in. The audit trail says that one was let in and into which table, not which one.
 
 - **FR-154** **What erasure means for a trained model.** A version holds patterns, not rows: split points, weights and totals over at least 12 rows, and category names only where 10 or more records share them. It is unlikely that anyone could be picked out. ChurnGrid still does not rely on that argument alone:
   - each affected version is marked, with a date 30 days ahead;
