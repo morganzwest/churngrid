@@ -1,5 +1,5 @@
 // Runs the checks side by side and prints only what failed. `--fast` leaves out the ones that need Docker or the network.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { globSync, mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { delimiter, dirname, resolve } from 'node:path';
@@ -106,12 +106,18 @@ if (!fast && left.length > 0) {
   console.error(`No check runs the tests of ${left.join(', ')}. Add them to scripts/check.mjs.`);
   process.exit(1);
 }
-if (!fast) checks['Known faults in packages'] = ['pnpm', 'audit', '--audit-level', 'moderate'];
+if (!fast) {
+  checks['Known faults in packages'] = ['pnpm', 'audit', '--audit-level', 'moderate'];
+  checks['Known faults in Python packages'] = ['node', 'scripts/python-faults.mjs'];
+}
 const missing = fast ? undefined : readyServices();
 if (missing) {
   console.error(missing);
   process.exit(1);
 }
+// Before the tests, which have limits of their own
+if (!fast && spawnSync(process.execPath, ['packages/testing/src/images.ts'], { stdio: 'inherit' }).status !== 0)
+  process.exit(1);
 
 const env = { ...process.env, NO_COLOR: '1', CHURNGRID_TURN: 'taken' };
 const path = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';

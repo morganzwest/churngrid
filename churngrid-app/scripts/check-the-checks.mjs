@@ -49,6 +49,13 @@ const faults = [
     'SEC-30',
   ],
   [
+    'A Python package with a known fault',
+    'python/planted/uv.lock',
+    'version = 1\n\n[[package]]\nname = "jinja2"\nversion = "2.4.1"\nsource = { registry = "https://pypi.org/simple" }\n',
+    'node scripts/python-faults.mjs',
+    'jinja2 2.4.1',
+  ],
+  [
     'A contract changed without generating',
     'packages/contract/generated/contract.schema.json',
     null,
@@ -61,9 +68,10 @@ const pathName = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PA
 env[pathName] = `${resolve('node_modules/.bin')}${delimiter}${env[pathName]}`;
 let missed = 0;
 for (const [name, path, text, command, sign] of faults) {
+  let made;
   const original = text === null ? spawnSync('git', ['show', `:${path}`], { encoding: 'utf8' }).stdout : null;
   try {
-    mkdirSync(dirname(path), { recursive: true });
+    made = mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text ?? '{}\n');
     const result = spawnSync(command, { shell: true, encoding: 'utf8', env });
     const caught = result.status !== 0 && `${result.stdout}${result.stderr}`.includes(sign);
@@ -72,6 +80,7 @@ for (const [name, path, text, command, sign] of faults) {
   } finally {
     if (original === null) rmSync(path, { force: true });
     else writeFileSync(path, original);
+    if (made) rmSync(made, { recursive: true, force: true });
   }
 }
 process.exit(missed ? 1 : 0);

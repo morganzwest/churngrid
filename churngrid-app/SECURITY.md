@@ -24,7 +24,6 @@ Only the newest state of the branch `main`. There are no numbered releases yet.
 - **No outside review of data protection.** The same page has what an adviser needs.
 - **Real providers.** Company sign-on, the staff directory, HubSpot, the accounting systems and the key services of Amazon, Google and Microsoft were tried with stand-ins, not with the real ones.
 - **Signed images and a list of what is in them.** Nothing is published yet, so each machine builds its own.
-- **Known faults in Python packages.** The checks look for known faults in the JavaScript packages only.
 
 [The threat model](docs/THREAT_MODEL.md#not-proved-here) ends with the controls that no test shows.
 
@@ -57,7 +56,7 @@ Each of these has tests. [The threat model](docs/THREAT_MODEL.md) lists 24 threa
 
 **The code**
 
-- The checks look for secrets, personal details and known faults in JavaScript packages. No protection depends on the code being hidden.
+- The checks look for secrets, personal details and known faults in the packages that ChurnGrid uses, for JavaScript and for Python. No protection depends on the code being hidden.
 
 ## What goes out
 
