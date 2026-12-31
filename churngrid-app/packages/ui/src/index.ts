@@ -13,10 +13,11 @@ export { Checkbox, Choice, SearchBox, Segmented, Slider, TextArea, TextField, To
 export { Dialog, Menu, type MenuItem } from './overlay.tsx';
 export { Pick } from './pick.tsx';
 export type { Option } from './search.ts';
-export { Logo, type Place, Shell, Switcher, THEME_SCRIPT, type Theme, ThemeButton, useTheme } from './shell.tsx';
+export { Logo, type Place, Shell, Switcher, type Theme, ThemeButton, useTheme } from './shell.tsx';
 export { type Heat, Ramp, type Square, Squares } from './squares.tsx';
 export { Suggest } from './suggest.tsx';
 export { Badge, Card, Empty, Figures, Flow, Head, KeyValues, Message, Progress, Strip, type Tone } from './surface.tsx';
 export { type Column, Pager, type Sorting, Table } from './table.tsx';
 export { Tabs } from './tabs.tsx';
+export { THEME_SCRIPT } from './theme-script.ts';
 export { Toasts, useToast } from './toast.tsx';
