@@ -196,6 +196,8 @@ One word for each thing, in the console, the API, the code and this plan.
 | **Likely range** | The two values the truth should fall between: 8 times in 10 for a forecast, 19 times in 20 for "Did it work?". The page says which | `low`, `high` |
 | **Digest** | The weekly email that lists one manager's own riskiest clients | `digest` |
 | **Report** | A frozen summary of one month, for people who do not use ChurnGrid | `report` |
+| **Installation** | One running ChurnGrid, with its own database, files and backups. Many organisations can share one | `installation` |
+| **Release** | A numbered state of ChurnGrid itself, such as v1.4.0. Never called a version, which is a trained model | `release` |
 
 Avoid in the console: feature, inference, endpoint, artefact, AUC, precision, recall, hyperparameter. The Technical detail tab on a version may use the statistical names, each beside its plain meaning.
 
@@ -234,6 +236,7 @@ The prototype is the reference for layout, wording and behaviour. A screen is fi
 | Manage | HubSpot | `hubspot` | Connect, match record types to questions, try the workflow action |
 | | Developers | `developers` | API keys, Guide, Try it, Webhooks |
 | | Settings | `settings` | Question and bands, Workspace, Team, Sign-on and SCIM, Connections, Privacy |
+| | Installation | `installation` | See whether every part works, when the last backup was made and which release runs. Only in the organisation that runs the installation (FR-177) |
 | | Your account | `account` | Second step, recovery codes, passkeys, trusted devices, sessions, which emails to get |
 
 Everywhere: the workspace and question switchers, Find (Ctrl K), notifications, light and dark, your menu. Find also opens **Components**, the page in 4.5. The product has it in development builds only.
@@ -352,6 +355,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 | `privacy` | Export and erase a person or a record | ✓ | ✓ | – | – | – |
 | `workspace` | Create workspaces | ✓ | ✓ | – | – | – |
 | `destroy` | Delete a workspace or a question | ✓ | – | – | – | – |
+| `installation` | See how the installation is doing | ✓ | – | – | – | – |
 
 - **FR-10** Only an Owner can make or remove another Owner. The last Owner cannot leave, be removed, suspended or given another role.
 - **FR-11** Invitations last 7 days, work once and are tied to the invited address.
@@ -908,6 +912,7 @@ Every tenant table has `org_id`, and `workspace_id` where it belongs to a worksp
 | `suppressed_ids` | Keyed hashes of IDs that must not come back |
 | `privacy_rules`, `ledger_starts`, `old_copies` | How long things are kept, where a shortened audit chain begins, and files that still have to go |
 | `notifications`, `idempotency_keys`, `jobs` | Housekeeping |
+| `programs` | What the worker and the backups last said about themselves: release, when, and for the backups how they went. Not a tenant table, and it says nothing about any organisation |
 
 Rules in the database, not only in code:
 
@@ -1295,12 +1300,28 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
 | **NFR-8** | At most 5 minutes of data lost and 2 hours to recover | Restore drill each month |
 | **NFR-9** | WCAG 2.2 AA in light and dark, 360 px to 1920 px | axe and hand checks |
 | **NFR-10** | Same input, same version, same answer to 4 decimal places (what the API returns), on screen, by API, in a run and from HubSpot | Shared test set |
+| **NFR-11** | From a Linux machine with Docker to a first sign-in: under 10 minutes, without reading code | The test of an installation, and somebody who has not seen it |
 
 These are targets to be proved, not results.
 
 ### 15.3 Running it
 
-- **Installing.** One compose file for a single machine, with the same images for larger installations. A first command makes every key and password, and never replaces them. The database roles are made when it starts, and it refuses to start with a default or easy secret. A second command makes the first Owner and prints the link where they choose a password, because email may not work yet. It works until the first person has come in.
+- **Installing.** One compose file for a single machine, with the same images for larger installations. Every key and password is made for the installation and never replaced. The database roles are made when it starts, and it refuses to start with a default or easy secret.
+- **FR-175** **One command installs it.** `./churngrid install`, on a Linux machine that has Docker and git:
+  1. **Looks at the machine** and names everything that is missing at once, each with what to do: Docker, whether this person may use it, Compose, the engine beside the app, memory, disk, ports 80 and 443, and the clock, because a six-digit code depends on it. What is only short is a warning. What cannot work stops it before anything is made.
+  2. **Asks two questions**: the address, and the folder for the backups. It asks again until an answer can be used, makes the folder, and tries whether the backups can write there. It says so when the folder is on the same disk as the data.
+  3. **Makes every secret**, and waits until the person has said that a copy is in a safe place. It never makes new secrets beside a database that is already there, because they would open nothing.
+  4. **Builds, starts and checks** each part, and says which one did not start and where to look.
+  5. **Makes the first Owner** and prints the link where they choose a password, because email may not work yet. That works until the first person has come in.
+
+  Given again after any failure, it goes on where it stopped. A further command, `./churngrid email`, asks about the mail server, writes the settings and says whether the server takes the sign-in.
+- **FR-176** **Moving to a new release.** A release is a tag that both repositories have. `./churngrid update` goes to the next one, and says how many more there are, because going back is only promised over one release (Upgrades, below).
+  1. It stops before it changes anything when the backups are not healthy, the disk is nearly full, or somebody has changed files of ChurnGrid.
+  2. It builds the new release while the old one goes on working.
+  3. It waits for a backup that was made after it began, and says which moment that is.
+  4. It changes the database, all or nothing, then replaces the programs, and checks that every part works, and that the worker and the backups run the new release.
+  5. **When any step fails it goes back by itself** to the programs from before, which are still on the machine, and says what failed, that nothing was lost, and what to do. Changes to the database stay, because the release before works with them. `./churngrid back` does the same by hand, once, for a fault that is found later.
+- **FR-177** **Installation** is a page for the Owners of the organisation that runs the installation, which is the one that was made first. Others that share the installation are its customers. They neither see the page nor get an answer. It says whether each part works and what to do about one that does not, when the last backup was made, how far one can go back, how the last drill went, how much room is left, and which release runs since when. It changes nothing: ChurnGrid has no power over the machine it runs on, and it asks nobody outside whether there is a new release.
 - **Behind a firm's own proxy.** A setting names the trusted proxies, and is off unless set. The visitor's address is believed only from those.
 - **Backups.** Every two minutes ChurnGrid marks a moment and copies everything up to there to a folder on another disk: the database's log, encrypted with a key of its own, and each new file as it is. The whole database is copied once a day. A deleted file stays in the backups until they expire. The wrapping key is never among them. Going back leads to one of those moments, so the database and the files always fit together. Each round checks that the way there is complete, and if not a new full copy begins at once. A folder belongs to one installation, and what others write into it is not believed. A restore drill runs each month by itself, builds the database on the side, compares the audit trails with their fingerprints and writes down the result.
 - **Seeing what is happening.** OpenTelemetry for traces, measures and logs. Alerts on: failed logins rising, audit chain mismatch, bundle fingerprint mismatch, refused addresses, queue age, scoring speed, sync failures, backup age.
@@ -1998,6 +2019,12 @@ Goal: an independent security test and a data protection review, with findings f
 Accept: nothing high or critical left open.
 Deps: T10.1.
 
+**T10.6 · Easier to run yourself · L**
+Goal: FR-175 to FR-177.
+Accept: the test of an installation goes from an empty Linux machine to a first sign-in within NFR-11, moves to a new release, and goes back by itself from one with a broken migration and from one that does not start.
+Tests: each step and each failure with a stand-in for Docker, and the whole of it in a throwaway machine.
+Deps: T10.3.
+
 ---
 
 ## 19. Milestones, risks and release gate
@@ -2040,7 +2067,7 @@ Version 1 is ready when all of these are true:
 - [ ] Every task is done to 16.2, and every rule here has a test that names it.
 - [ ] The isolation suite, the permission matrix and all 24 threat tests pass.
 - [ ] No fact can see its own future, shown by the property tests for every kind of step.
-- [ ] NFR-1 to NFR-10 are measured, and any miss is written down and accepted.
+- [ ] NFR-1 to NFR-11 are measured, and any miss is written down and accepted.
 - [ ] The outside security and data protection reviews have nothing serious open.
 - [ ] A restore from backup has been done by someone following the runbook.
 - [ ] A new person has gone from sign-up to a live score without help.

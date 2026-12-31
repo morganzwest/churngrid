@@ -14,7 +14,8 @@ const PERMS = {
   audit: ['Read and export the audit trail', 'Owner,Admin,Analyst'],
   privacy: ['Export and erase a person or a record', 'Owner,Admin'],
   workspace: ['Create workspaces', 'Owner,Admin'],
-  destroy: ['Delete a workspace or a question', 'Owner']
+  destroy: ['Delete a workspace or a question', 'Owner'],
+  installation: ['See how the installation is doing', 'Owner']
 };
 const PEOPLE = {
   alex: { id: 'alex', name: 'Alex Marlow', email: 'alex@northfold.example' },
@@ -34,6 +35,9 @@ const U = { tab: {}, sort: {}, page: {}, q: {}, form: {}, err: {}, dialog: null,
 const W = () => S.ws.find(w => w.id === S.current), org = (w = W()) => w && S.orgs.find(o => o.id === w.org), me = () => S.user && PEOPLE[S.user] || (S.orgs.flatMap(o => o.members).find(m => m.id === S.user)) || { name: 'Someone' };
 const roleIn = o => o ? (o.members.find(m => m.id === S.user && m.status !== 'Suspended') || {}).role : null, roleName = () => roleIn(org()) || 'Viewer';
 const can = p => PERMS[p][1].split(',').includes(roleName());
+/* The organisation that was made first runs the installation. The others on it are its customers (FR-177) */
+const runsIt = () => org() === S.orgs[0];
+const shown = page => page === 'audit' ? can('audit') : page !== 'installation' || runsIt();
 /* Which permission each action needs. Anything not listed is open to every signed-in member. */
 const NEEDS = {};
 const need = (p, ...acts) => acts.forEach(a => NEEDS[a] = p);
