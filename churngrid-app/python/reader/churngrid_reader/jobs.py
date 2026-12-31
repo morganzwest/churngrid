@@ -173,4 +173,4 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
         case "erase":
             return EraseResult.model_validate(erase(EraseRequest.model_validate(body), report)).model_dump()
         case _:
-            raise CannotDoError("The reader does not know how to do this.")
+            raise CannotDoError("ChurnGrid is being updated. Try again in a few minutes.")

@@ -400,7 +400,7 @@ export class Sources {
       if (source.kind === 'file' && !file) {
         const problem = {
           title: 'The change is settled',
-          text: 'The file itself is no longer here. Add it once more.',
+          text: 'The file itself is no longer here. Press “Replace the file” and choose it once more.',
         };
         await tx.update(sources).set({ status: 'failed', changed: null, problem }).where(eq(sources.id, form.id));
         return;

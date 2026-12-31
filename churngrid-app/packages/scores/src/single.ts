@@ -645,7 +645,8 @@ export function sentOne(
   });
   const told = rows.flatMap(({ table, rows }) => (rows ? [{ table, rows }] : []));
   if (own.length > 200) errors.push({ field: map.id, message: 'An ID has at most 200 characters.' });
-  if (cut(own, 200) !== own.slice(0, 200)) errors.push({ field: map.id, message: 'No ID holds such a character.' });
+  if (cut(own, 200) !== own.slice(0, 200))
+    errors.push({ field: map.id, message: 'This ID holds a character that cannot be kept. Leave it out.' });
   if (errors.length > 0) throw new Fault('the-record-has-problems', PUT_RIGHT, { errors: errors.slice(0, 50) });
   return {
     day: dayOf(new Date()),

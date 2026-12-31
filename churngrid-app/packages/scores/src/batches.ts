@@ -702,7 +702,7 @@ export const scoreTogether = (o: WithEngine): Handler => {
         save: async (tx) => {
           await append(tx, tenant, {
             type: 'scores.file',
-            text: `${result.scored.toLocaleString('en-GB')} of ${records.toLocaleString('en-GB')} records scored with version ${model.number}, and not kept`,
+            text: `${result.scored.toLocaleString('en-GB')} of ${records.toLocaleString('en-GB')} ${records === 1 ? 'record' : 'records'} scored with version ${model.number}, and not kept`,
             goal: asked.id,
             ref: id,
             detail: { version: model.number, results: result.results.fingerprint },

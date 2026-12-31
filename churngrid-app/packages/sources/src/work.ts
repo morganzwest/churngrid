@@ -590,7 +590,7 @@ async function load(o: Parts, tenant: Workspace, id: string, refs: Work['refs'])
 async function origin(tx: Tx, source: typeof sources.$inferSelect, uploadId: string) {
   if (source.kind === 'file') {
     const [upload] = await tx.select().from(uploads).where(eq(uploads.id, uploadId));
-    if (!upload) throw new CannotDo('The file is no longer here. Add it again.');
+    if (!upload) throw new CannotDo('The file is no longer here. Press “Replace the file” and choose it again.');
     return { upload, connection: undefined };
   }
   const [connection] = await tx
@@ -838,5 +838,5 @@ export async function forgetLooks(o: Tidying, tenant: Workspace): Promise<void> 
 }
 const LOOK_AGAIN: Refusal = {
   title: 'Look for the change again',
-  text: 'What had changed in this source was forgotten, because a record was erased. Sync it, or add the file again.',
+  text: 'What had changed in this source was forgotten, because a record was erased. Press “Sync now”, or “Replace the file” if it came from a file.',
 };

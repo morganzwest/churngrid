@@ -92,8 +92,10 @@ it('takes a record with its rows, or says what is wrong with it', () => {
   ]);
   expect(wrong('{"record":{"Client ID":"N-1","Se\\u0000ats":1}}')?.[0]?.message).toContain('name of a column holds');
   expect(wrong({ record: { 'Client ID': 'N-1', Note: '\\ud83d 🙂' } })).toBeUndefined();
-  expect(wrong([])).toHaveLength(1);
-  expect(wrong({ id: 'N-1' })?.length).toBeGreaterThan(0);
+  expect(wrong([])).toEqual([{ field: null, message: 'Send an object with a record.' }]);
+  expect(wrong({ record: { 'Client ID': 'N-1' }, name: 'Bay' })).toEqual([
+    { field: null, message: 'Send only record and related.' },
+  ]);
 });
 
 const plan = (name: string, called?: string) => ({

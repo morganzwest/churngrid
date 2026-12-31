@@ -184,7 +184,7 @@ export function accounting(kind: BooksKind, open: () => Promise<StandIn>): void 
       Object.assign(there, { allows: 1, pause: 30_000 });
       const page = await their.sync(id);
       expect(page).toMatchObject({ status: 'failed', ended: false, copy: 1 });
-      expect(page.problem?.title).toBe(`${name} takes no more questions for now`);
+      expect(page.problem?.title).toBe(`${name} is not taking any more requests for now`);
       // It is tried again tomorrow
       expect(page.dueAt).not.toBeNull();
     });

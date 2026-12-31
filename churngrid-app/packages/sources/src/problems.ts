@@ -92,7 +92,7 @@ export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
   'not-connected': {
     field: 'host',
     title: 'HubSpot is not connected',
-    text: 'This workspace is no longer connected to the HubSpot account that is read here. An Owner or an Admin can connect it again on the HubSpot page. Then try again. If you use another account now, add HubSpot as a new source.',
+    text: 'This workspace is no longer connected to the HubSpot account that is read here. An Owner or Admin can connect it again on the HubSpot page. Then try again. If you use another account now, add HubSpot as a new source.',
   },
   'broken-off': {
     field: 'host',
@@ -166,7 +166,7 @@ const ROLE: typeof FILES = {
   'certificate-refused': {
     field: 'region',
     title: 'The certificate of Amazon is not trusted',
-    text: 'Something between ChurnGrid and Amazon may be answering in its place. Ask whoever runs this installation.',
+    text: 'Something between ChurnGrid and Amazon may be answering in its place. Ask whoever runs ChurnGrid for you.',
   },
   'too-many-connections': {
     field: 'region',
@@ -199,17 +199,17 @@ const HUBSPOT: typeof FILES = {
   'certificate-refused': {
     field: 'host',
     title: 'The certificate of HubSpot is not trusted',
-    text: 'Something between ChurnGrid and HubSpot may be answering in its place. Ask whoever runs this installation.',
+    text: 'Something between ChurnGrid and HubSpot may be answering in its place. Ask whoever runs ChurnGrid for you.',
   },
   'may-not-read': {
     field: 'host',
     title: 'HubSpot does not let ChurnGrid read this',
-    text: 'Its permissions there have changed. An Owner or an Admin can disconnect HubSpot on the HubSpot page, and connect it again.',
+    text: 'Its permissions there have changed. An Owner or Admin can disconnect HubSpot on the HubSpot page, and connect it again.',
   },
   'nothing-readable': {
     field: 'host',
     title: 'HubSpot does not let ChurnGrid read any records',
-    text: 'Its permissions there have changed. An Owner or an Admin can disconnect HubSpot on the HubSpot page, and connect it again.',
+    text: 'Its permissions there have changed. An Owner or Admin can disconnect HubSpot on the HubSpot page, and connect it again.',
   },
 };
 /** And in an accounting system, where there is no form at all. */
@@ -220,7 +220,7 @@ const books = (name: string): Partial<Record<ConnectProblem, Refusal>> => ({
   },
   'no-answer': { title: `${name} did not answer`, text: 'Try again in a few minutes.' },
   'too-many-connections': {
-    title: `${name} takes no more questions for now`,
+    title: `${name} is not taking any more requests for now`,
     text: 'It limits how often ChurnGrid may ask. Try again in an hour. If it still says this, wait until tomorrow.',
   },
   'nothing-readable': {

@@ -127,7 +127,9 @@ it('refuses what cannot be right, with a message for each field (FR-81)', async 
     'Client ID': 'An ID has at most 200 characters.',
   });
   for (const id of ['NEW\0', 'NEW\ud800'])
-    expect(await refused(send({ 'Client ID': id }))).toEqual({ 'Client ID': 'No ID holds such a character.' });
+    expect(await refused(send({ 'Client ID': id }))).toEqual({
+      'Client ID': 'This ID holds a character that cannot be kept. Leave it out.',
+    });
   // It has become the ID of somebody else before anybody can read it
   // biome-ignore lint/correctness/noPrecisionLoss: that is what this is about
   expect(await refused(send({ 'Client ID': 9007199254740993 }))).toEqual({

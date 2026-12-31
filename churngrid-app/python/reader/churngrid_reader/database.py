@@ -92,7 +92,10 @@ def _compare(db: Connector, asked: TableCompareRequest, report: Report) -> dict[
     new = [column.shown for column in table.columns if column.shown not in known and not column.spare][: max(0, room)]
     columns = [column for column in table.columns if known.get(column.shown) or column.shown in new]
     if not columns:
-        raise RefusedError("The table is empty of columns", "None of the columns that were copied is there any more.")
+        raise RefusedError(
+            "None of the copied columns is left",
+            "They were removed or renamed. Add this table again as a new source.",
+        )
     made, notes = Comparing(asked.plan, asked.model_dump(include={"key"})["key"], asked.last), Notes()
 
     def add(batch: pa.RecordBatch) -> None:

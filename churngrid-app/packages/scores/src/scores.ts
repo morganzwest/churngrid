@@ -410,7 +410,7 @@ export class Scores {
           // They come with the newest first
           const found = await read(kept, RELATED + 1);
           return {
-            name: names.get(kept.table) ?? 'A table that is gone',
+            name: names.get(kept.table) ?? 'A table that has gone',
             columns: kept.columns,
             rows: found.slice(0, RELATED).map((row) => kept.columns.map((_, i) => row[`c${i}`] ?? null)),
             more: found.length > RELATED,
@@ -476,7 +476,7 @@ export class Scores {
         tables: await Promise.all(
           others.map(async (kept) => ({
             table: kept.table,
-            name: names.get(kept.table) ?? 'A table that is gone',
+            name: names.get(kept.table) ?? 'A table that has gone',
             columns: kept.columns,
             ...(await read(kept, Math.min(EVENTS, Math.ceil(ALL_EVENTS / others.length)))),
           })),

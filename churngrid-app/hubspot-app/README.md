@@ -10,6 +10,6 @@ You need a HubSpot account that may make apps, and HubSpot's own command line to
 4. The file says `private`, so only accounts on a list of yours can add the app. Put the accounts on that list in HubSpot.
 5. Give the ID and the secret to ChurnGrid as `CHURNGRID_HUBSPOT_ID` and `CHURNGRID_HUBSPOT_SECRET`, two more of the settings that `infra/compose.yml` reads, and start it again.
 
-Then an Owner or an Admin can open HubSpot in a workspace and press "Connect HubSpot".
+Then an Owner or Admin can open HubSpot in a workspace and press "Connect HubSpot".
 
 The permissions in the file have to be the same as those that ChurnGrid asks for, or HubSpot refuses. A test compares them.
