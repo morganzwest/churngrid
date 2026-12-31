@@ -121,6 +121,7 @@ The earlier product looked very accurate because it was partly marking its own h
 | D26 | One set of controls | Every button, dropdown, toggle, date and slider is ChurnGrid's own, from one package (4.5) | No screen uses the browser's own dropdown or date picker |
 | D27 | New clients from another system | What was sent about a client that no copy has stays until a copy has them, and later values add to it (13.1) | They would be gone with the next copy otherwise, although nothing else knows of them. For known clients the source still has the last word |
 | D28 | Which IDs mean an erased record | A person says so for every ID that is nearly the same, and ChurnGrid never guesses. Any other way to write it that comes later is kept out, and an Admin can let one in (FR-175, FR-176) | Two IDs that differ only in a zero or a capital can be one client or two, and nothing in the data says which. Erasing the wrong one cannot be undone |
+| D29 | A version that nobody could test | It can go live, once whoever does it confirms that (FR-183) | A small business may never have enough clients who left in its test. Every score says so until a judged version is live |
 
 ### 2.2 Why a TypeScript front and a Python engine
 
@@ -186,6 +187,7 @@ One word for each thing, in the console, the API, the code and this plan.
 | **Reference date** | The day a fact is worked out as of. Nothing on or after it is used | `as_of` |
 | **Dataset** | A frozen copy of the exact rows a version learned from | `dataset` |
 | **Version** | A trained model. It never changes once made | `model_version` |
+| **Untested** | Said of a version whose quality reads "Too few to judge". Its scores may be right, but nobody can say how good they are | `tested = false` |
 | **Live** | The one version that answers new scores for a question | `stage = live` |
 | **Score** | The chance of the outcome for one record, with its reasons | `score` |
 | **Scoring run** | Scoring every active record at once | `run` |
@@ -561,7 +563,7 @@ Every stop says what is missing and offers the next move: *Add a source*, or *Le
 
 ### 8.2 Testing honestly
 
-- **FR-69** With dated outcomes, the test is on the latest quarter of the reference dates (at least three, and more if needed to reach 25 "yes" outcomes, never over half). Training stops a full prediction window earlier. Rows in the gap are used for neither, because their outcomes overlap the test period. Without dates, a quarter of records is held back at random, by record. At least 10 different records with a "yes" must be in the test, otherwise the quality reads "Too few to judge". The same record on several dates counts once. With dates but fewer than six of them, the test is at random too, and the page says which of the two it was.
+- **FR-69** With dated outcomes, the test is on the latest quarter of the reference dates (at least three, and more if needed to reach 25 "yes" outcomes, never over half). Training stops a full prediction window earlier. Rows in the gap are used for neither, because their outcomes overlap the test period. Without dates, a quarter of records is held back at random, by record. At least 10 different records with a "yes" must be in the test, otherwise the quality reads "Too few to judge", and such a version can only go live as FR-183 says. The same record on several dates counts once. With dates but fewer than six of them, the test is at random too, and the page says which of the two it was.
 - **FR-70** Chosen methods are compared on the same split: gradient boosted trees, random forest and logistic regression. The winner is the one that ranks true "yes" cases highest (average precision). The others stay visible with their results.
 - **FR-71** Rare outcomes are weighted by the square root of the ratio of "no" to "yes", up to 12. No rows are copied, removed or invented.
 - **FR-72** Chances are calibrated, so that of the records given 30%, about 30 in 100 do leave. This uses three passes over the training months. In each pass a record's rows are all on the same side.
@@ -592,7 +594,7 @@ A version can be good on the whole and poor for a part: one sector, new clients,
 | Is it as good for everyone? The one or two groups for which it is not, and all groups behind a control | – |
 | At a chosen risk line: how many flagged, how many right, how many missed | Counts for the split and the gap |
 
-- **FR-75** Quality words: **Good** from 80 in 100, **Useful** from 68, **Weak** from 58, otherwise **No better than guessing**. The number is the share of pairs ranked correctly. It also reads "No better than guessing" when luck alone would rank as well one time in 100, counting each record once. The numbers on this page count a record once for each test month, and the page says how many different records those are. A version that is "No better than guessing" can be kept but not put live.
+- **FR-75** Quality words: **Good** from 80 in 100, **Useful** from 68, **Weak** from 58, otherwise **No better than guessing**. The number is the share of pairs ranked correctly. It also reads "No better than guessing" when luck alone would rank as well one time in 100, counting each record once. The numbers on this page count a record once for each test month, and the page says how many different records those are. A version that is "No better than guessing" can be kept but not put live. One that is "Too few to judge" can (FR-183): the first was tested and is of no use, and of the second nobody knows.
 - **FR-76** Training runs in the background, shows which method and pass it is on, can be cancelled, and tells the person when it finishes. A cancelled run leaves nothing behind but an audit entry.
 - **FR-77** The same dataset, settings and seed give the same model fingerprint on the same engine version. CI checks it.
 
@@ -729,6 +731,12 @@ A version is in one of four stages.
 - **FR-105** The switch is a single database change, so every new score uses either the old version or the new one, never a mix. By default everyone is scored again straight away.
 - **FR-106** Rolling back is the same action on a version that "Was live": reason, audit entry, and approval if switched on. It takes effect at once because the old bundle, map and recipe are all kept.
 - **FR-107** Old scores keep the version that made them. They are never recalculated.
+- **FR-183** **A version that nobody could test.** One that reads "Too few to judge" can go live, with a clear warning.
+  - Whoever puts it live, or goes back to it, confirms in a box of its own, beside the written reason, that nobody could test it. Without that it is refused, whatever sends the request. The audit entry says that it was confirmed.
+  - With second approval on, the second person is told as well: in short in the notification and its email, and in full where they approve.
+  - Wherever somebody may act on a score without having seen the page of the version, one sentence says so: "Version 3 is untested: too few clients that left were in its test to say how good its scores are." It is the same everywhere, in the words of the question, once on a page and not on each row. These places are Overview, Clients, one client, Score one, a scoring run, a scored file, Revenue forecast, the weekly digest and the monthly report. It is calm, because the version is untested and not wrong.
+  - Other systems get a field: `model_tested` in the public API and in webhooks, a column of the same name in every CSV, and `churngrid_model_tested` in HubSpot.
+  - It goes by the version that made the scores that are shown. So it ends by itself once a judged version is live and has scored everyone, and older scores keep it.
 
 ### 10.3 Audit trail
 
@@ -995,6 +1003,7 @@ The answer has the same shape either way:
   "record_id": "C-1002",
   "at": "2026-12-28T09:12:03.518Z",
   "model_version": 2,
+  "model_tested": true,
   "recipe_version": 2,
   "data_up_to": "2026-12-26",
   "probability": 0.0377,
@@ -1034,7 +1043,7 @@ A new record stays until a copy has it. Whatever is sent about it before that ad
 
 The latest score of a record has this shape too. When it comes from a scoring run, `run_id` names the run, `score_id` is null and `took_ms` is left out. Values that somebody sent about a record are scored and kept, but they only count as its latest score while ChurnGrid knows nothing else about it.
 
-- **FR-120** The five strongest reasons are sent. `?reasons=all` sends every one, and together with `starting_point` they add up to `probability`, but for rounding. `chances` holds the chance within each window the version learned, and is left out if it learned none.
+- **FR-120** The five strongest reasons are sent. `?reasons=all` sends every one, and together with `starting_point` they add up to `probability`, but for rounding. `chances` holds the chance within each window the version learned, and is left out if it learned none. `model_tested` is false when nobody could test the version (FR-183).
 - **FR-121** An `Idempotency-Key` makes a retry safe for 24 hours: the same key and request give the same answer, and the same key with a different request gives 409.
 - **FR-122** Lists use a cursor and return at most 200 at a time.
 - **FR-123** Everything within `/v1` only gains fields. A breaking change gets a new version, and the old one runs for 12 months.
@@ -1096,7 +1105,7 @@ A webhook has one address and any of these events. A workspace can have 20.
 - **FR-131** Every request is checked before anything is read, and compared in constant time. HubSpot signs workflow actions with version 2 of its signature: the app's secret, method, address and body. That holds no time, so a copied request is stopped by FR-136. When a request carries version 3, which does hold the time, that one is checked and it may be no older than 5 minutes. A failure answers 401 before anything is looked up. It is counted in the installation's log and not in a customer's trail, because anybody can send one that names any account.
 - **FR-132** The HubSpot account in the signed request decides the workspace, and nothing else in it can choose another. An account is connected to one workspace at a time, and the question must be one of that workspace.
 - **FR-133** The mapping names the HubSpot property that holds the record's ID in ChurnGrid. If the question's data comes from HubSpot, that is the record ID and every mapped property is read fresh. If it comes from elsewhere, the ID is read from HubSpot and the rest comes from the connected sources.
-- **FR-134** The action answers with `churngrid_chance`, `churngrid_risk`, `churngrid_main_reason`, `churngrid_value_at_risk`, `churngrid_model_version` and `churngrid_score_id`. If allowed, the same values are saved on the record, in properties ChurnGrid creates. It never writes to any other property.
+- **FR-134** The action answers with `churngrid_chance`, `churngrid_risk`, `churngrid_main_reason`, `churngrid_value_at_risk`, `churngrid_model_version`, `churngrid_model_tested` and `churngrid_score_id`. If allowed, the same values are saved on the record, in properties ChurnGrid creates. It never writes to any other property.
 - **FR-135** If the answer is ready within 2 seconds it is given straight away. If not, ChurnGrid replies that the action is waiting, with an expiry of one hour, and finishes it through HubSpot's callback. The workflow is never left waiting for ever.
 - **FR-136** A repeat of the same callback ID gives the same answer without scoring again, for four days: HubSpot tries again for three. After that a repeat is refused. The callback ID is taken before scoring starts, and is kept.
 - **FR-137** A record that cannot be scored (no live version, not found, invalid fields) lets the workflow carry on, with `churngrid_risk` empty and the reason in ChurnGrid's log.
@@ -1104,7 +1113,7 @@ A webhook has one address and any of these events. A workspace can have 20.
 
 **HubSpot as a source.** Companies, contacts, deals and tickets are copied like the tables of a database (6.1), through the connection that the workspace has already. Contacts, deals and tickets say which company they belong to. Only an Owner or Admin can connect HubSpot, but whoever may add sources can then copy its records, and the page says so before it is connected. HubSpot has no permission that only reads and still lets the app keep properties of its own. So the access that the reader is lent could also change records. It ends after 30 minutes, and the guard lets it go to HubSpot only.
 
-The action's definition, as in the prototype. An app has one for every account, so it names all four record types. Shortened here to two of the six answers:
+The action's definition, as in the prototype. An app has one for every account, so it names all four record types. Shortened here to two of the seven answers:
 
 ```json
 {
@@ -1849,7 +1858,7 @@ Tests: repeated simulation of both kinds, counts by hand. Deps: T4.5.
 ### Phase 5: Live scores
 
 **T5.1 · Going live and going back · M**
-Goal: stages, reasons, second approval, rollback (17.9, FR-103 to FR-107).
+Goal: stages, reasons, second approval, rollback (17.9, FR-103 to FR-107), and a version that nobody could test (FR-183).
 Accept: two people pressing at once leave one live version. Nobody approves their own request.
 Tests: concurrency, every stage change. Deps: T4.5.
 
