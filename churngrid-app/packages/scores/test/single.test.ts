@@ -265,6 +265,7 @@ it('tells other systems once that a record became high risk', async () => {
         band: 'high',
         probability: Number(second.chance.toFixed(4)),
         model_version: 1,
+        model_tested: true,
       },
     },
   ]);

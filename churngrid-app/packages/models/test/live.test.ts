@@ -68,6 +68,7 @@ it('puts a version live with a reason, replaces it, and goes back', async () => 
   // Other systems are told each time
   const calls = await t.db.withTenant(f.me, (tx) => tx.select().from(webhookCalls));
   expect(calls.map((c) => JSON.parse(c.body ?? '').data.model_version).sort()).toEqual([1, 1, 2]);
+  expect(calls.map((c) => JSON.parse(c.body ?? '').data.model_tested)).toEqual([true, true, true]);
   // The reason may hold a name, so the trail does not repeat it
   const trail = await f.trail();
   expect(trail.filter((text) => text.startsWith('Version 1 is live'))).toEqual([
@@ -75,6 +76,43 @@ it('puts a version live with a reason, replaces it, and goes back', async () => 
     'Version 1 is live, with a written reason',
   ]);
   expect(trail.join()).not.toContain('new clients');
+});
+
+it('puts one live that nobody could test only once that is confirmed, and says so in the trail (FR-183)', async () => {
+  const f = await firm();
+  const notifications = new Notifications(t);
+  const decides = await makeMember(t, f.me.orgId, 'owner');
+  const boss: Workspace = { ...f.me, actor: { ...f.me.actor, id: decides } };
+  await f.add('too_few');
+  await f.add('good');
+  const form = { ...f.form(1), reason: REASON };
+  // Both at once, so that nobody has to press twice to hear of the second
+  await expect(goingLive.put(f.me, { ...form, reason: 'Yes' })).rejects.toMatchObject({
+    errors: [{ field: 'reason' }, { field: 'untested', message: 'Tick this to confirm it.' }],
+  });
+  await expect(goingLive.put(f.me, { ...form, untested: false })).rejects.toMatchObject({
+    errors: [{ field: 'untested' }],
+  });
+  expect(await f.stages()).toEqual(['candidate', 'candidate']);
+  expect(await goingLive.put(f.me, { ...form, untested: true })).toEqual({ live: true });
+  await goingLive.put(f.me, { ...f.form(2, 1), reason: REASON });
+
+  // Going back to it is no different, and the second person hears of it before they look
+  await goingLive.needApproval(f.me, { on: true });
+  expect(await fault(goingLive.put(f.me, { ...f.form(1, 2), reason: REASON }))).toBeDefined();
+  expect(await goingLive.put(f.me, { ...f.form(1, 2), reason: REASON, untested: true })).toEqual({ live: false });
+  const [note] = (await notifications.list(boss, 'owner')).notes;
+  expect(note).toMatchObject({ kind: 'model.asked.untested', about: '1', read: false });
+  await goingLive.approve(boss, f.form(1, 2));
+  expect((await notifications.list(boss, 'owner')).notes[0]).toMatchObject({ read: true });
+  const confirmed = 'Nobody could test it, and that was confirmed';
+  expect((await f.trail()).filter((text) => /version [12]( is live|$|\. )/i.test(text))).toEqual([
+    `Version 1 is live again, with a written reason. ${confirmed}`,
+    'Approved version 1',
+    `Approval asked for version 1. ${confirmed}`,
+    'Version 2 is live, with a written reason',
+    `Version 1 is live, with a written reason. ${confirmed}`,
+  ]);
 });
 
 it('leaves one version live when two people press at once', async () => {

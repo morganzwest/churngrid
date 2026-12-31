@@ -3,7 +3,7 @@ import { dialog, slow } from './sources.ts';
 import { expect, looksRight, type Page } from './test.ts';
 
 /** Answers with something else than the API said, for what only months of use would bring. */
-const instead = (page: Page, path: string, change: (said: never) => object) =>
+export const instead = (page: Page, path: string, change: (said: never) => object) =>
   page.route(
     ({ pathname }) => pathname.startsWith('/api/') && pathname.endsWith(path),
     async (route) => {

@@ -20,9 +20,9 @@ const FACTS = [
 const HIGH = 0.25;
 
 /** Two runs of one version, a day apart. The first `newly` of the second were not at high risk in the first. */
-export async function twoRuns(db: Db, { records = 5, high = 3, newly = 2 } = {}) {
+export async function twoRuns(db: Db, { records = 5, high = 3, newly = 2, quality = 'good' } = {}) {
   const { who, ours, add, move } = await question(db);
-  const versionId = await add('good');
+  const versionId = await add(quality);
   await move(versionId, 'live');
   const made = [];
   for (const day of ['2026-12-27', '2026-12-28']) {
@@ -65,7 +65,7 @@ export async function twoRuns(db: Db, { records = 5, high = 3, newly = 2 } = {})
 /** One answer that no engine gave. */
 export const ONE: OneScore = {
   ...{ id: 'scr_01JG0V7Q5M8X2B4D6F8H0K2M4P', run: null, at: new Date('2026-12-28T09:12:03.518Z') },
-  ...{ record: 'C-1002', name: 'Client 2 Ltd', version: 1, recipe: 1, day: '2026-12-28', horizon: 90 },
+  ...{ record: 'C-1002', name: 'Client 2 Ltd', version: 1, tested: true, recipe: 1, day: '2026-12-28', horizon: 90 },
   ...{ chance: 0.43216, band: 'high', starting_point: 0.05, value: 518.4, took_ms: 26, warnings: [] },
   chances: [{ days: 90, chance: 0.43216 }],
   reasons: Array.from({ length: 7 }, (_, n) => ({

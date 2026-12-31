@@ -70,7 +70,7 @@ async function scored(rows: Row[], { day = today, later = 0, who = harbour, ques
   });
 }
 /** A question with a version that is live. */
-async function question(who: Workspace) {
+async function question(who: Workspace, quality = 'good') {
   const inside = { orgId: who.orgId, workspaceId: who.workspaceId };
   return t.db.withTenant(who, async (tx) => {
     const goalId = await firstQuestion(tx, who);
@@ -80,7 +80,8 @@ async function question(who: Workspace) {
       ...{ copies: {} as never, result: {} as never },
     });
     await tx.insert(schema.modelVersions).values({
-      ...{ id, ...inside, goalId, datasetId: dataset, number: 1, note: '', result: {} as never, person: 'system' },
+      ...{ id, ...inside, goalId, datasetId: dataset, number: 1, note: '', person: 'system' },
+      result: { methods: [{ quality }] },
     });
     return { goalId, version: id };
   });
@@ -148,6 +149,16 @@ describe('who gets one', () => {
     await again();
     await send();
     expect(box).toHaveLength(2);
+  });
+  it('hears that nobody could test the version that made the scores (FR-183)', async () => {
+    harbour = await makeTenant(t.db);
+    ({ goalId: goal, version } = await question(harbour, 'too_few'));
+    await member('Priya Nair');
+    await scored(ROWS);
+    await on();
+    await due();
+    await send();
+    expect(box.map((m) => m.text.split('Version 1 is untested: ').length)).toEqual([2]);
   });
   it('is everybody once, also when two workers begin at the same moment', async () => {
     await scored(ROWS);

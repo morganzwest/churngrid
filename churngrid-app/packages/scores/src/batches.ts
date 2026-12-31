@@ -4,6 +4,7 @@ import {
   Fault,
   type FileProfile,
   idOf,
+  isTested,
   MOST_SENT,
   newId,
   type PublicAnswer,
@@ -78,6 +79,8 @@ const Refs = z.object({ batch: idOf('batch') });
 /** What is said about all of them once they are scored. It is kept with the batch, so it is small. */
 interface Ended {
   version: number;
+  /** False when nobody could test that version (FR-183). */
+  tested: boolean;
   day: string;
   high: number;
   medium: number;
@@ -428,6 +431,7 @@ function aboutIt(found: Found): PublicAnswer<'POST /goals/{goal}/batches'> {
     records: records ?? 0,
     ...(result && {
       model_version: result.version,
+      model_tested: result.tested,
       scored: result.scored,
       high: result.risky,
     }),
@@ -684,6 +688,7 @@ export const scoreTogether = (o: WithEngine): Handler => {
       work.progress(90, 'Writing the list');
       const ended: Ended = {
         version: model.number,
+        tested: isTested(model.result),
         day,
         ...bands,
         months: asked.question.value_months,
@@ -824,10 +829,11 @@ async function companiesOf(o: Pick<WithEngine, 'db' | 'store'>, tenant: Workspac
 
 // The mark at the start tells Excel that the letters are UTF-8
 const HEAD =
-  '\ufeffrow,record_id,name,probability,band,value_at_risk,main_reasons_in_points,model_version,worked_out_as_of,to_know,not_scored_because';
+  '\ufeffrow,record_id,name,probability,band,value_at_risk,main_reasons_in_points,model_version,model_tested,worked_out_as_of,to_know,not_scored_because';
 /** All of them for a spreadsheet, a few thousand at a time. What is said about all is counted on the way. */
 export async function* asCsv(all: AsyncIterable<Row[]>, ended: Ended): AsyncGenerator<Buffer> {
   yield Buffer.from(HEAD);
+  const which = [ended.version, ended.tested ? 'yes' : 'no', ended.day];
   for await (const rows of all) {
     const lines = rows.map((given) => {
       const { row, id, name, problems, score, warnings } = answerIn(ended, given);
@@ -836,7 +842,7 @@ export async function* asCsv(all: AsyncIterable<Row[]>, ended: Ended): AsyncGene
       const own = [row, cell(id ?? ''), cell(name ?? '')];
       if (!score) {
         if (ended.wrong.length < SHOWN) ended.wrong.push({ row, id, problems });
-        return [...own, '', '', '', '', ended.version, ended.day, '', told(problems)].join(',');
+        return [...own, '', '', '', '', ...which, '', told(problems)].join(',');
       }
       const { chance, band, value } = score;
       const reasons = shortReasons(reasonsIn(ended.facts, given)).map((r) => reason(ended.facts, r));
@@ -846,7 +852,6 @@ export async function* asCsv(all: AsyncIterable<Row[]>, ended: Ended): AsyncGene
         ended.riskiest.sort((a, b) => b.chance - a.chance).splice(SHOWN);
       }
       const amount = value?.toFixed(2) ?? '';
-      const which = [ended.version, ended.day];
       return [...own, chance.toFixed(4), band, amount, cell(inWords(reasons)), ...which, told(warnings), ''].join(',');
     });
     yield Buffer.from(`\r\n${lines.join('\r\n')}`);

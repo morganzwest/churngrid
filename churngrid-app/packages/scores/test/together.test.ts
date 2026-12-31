@@ -158,6 +158,7 @@ it('writes a list that a spreadsheet can open safely, and counts on the way', as
       day: '2026-12-28',
       high: 0.25,
       medium: 0.1,
+      tested: false,
       months: 12,
       scored: 3,
       risky: 0,
@@ -178,10 +179,10 @@ it('writes a list that a spreadsheet can open safely, and counts on the way', as
   let text = '';
   for await (const piece of asCsv(all as Parameters<typeof asCsv>[0], ended)) text += piece;
   expect(text.split('\r\n').slice(1)).toEqual([
-    `1,N-1,"'=HYPERLINK(""http://bad.example"")",0.3000,high,360.00,Support plan: None (+12.3),2,2026-12-28,Seats: Enter a number.,`,
-    '2,N-2,"Quayside, Joinery",0.0500,low,60.00,Support plan: @SUM(1) (+12.3),2,2026-12-28,,',
-    `3,'+44,,,,,,2,2026-12-28,,Seats: Enter a number.`,
-    '4,N-4,Fern Ltd,0.9000,high,1080.00,Support plan: None (+12.3),2,2026-12-28,,',
+    `1,N-1,"'=HYPERLINK(""http://bad.example"")",0.3000,high,360.00,Support plan: None (+12.3),2,no,2026-12-28,Seats: Enter a number.,`,
+    '2,N-2,"Quayside, Joinery",0.0500,low,60.00,Support plan: @SUM(1) (+12.3),2,no,2026-12-28,,',
+    `3,'+44,,,,,,2,no,2026-12-28,,Seats: Enter a number.`,
+    '4,N-4,Fern Ltd,0.9000,high,1080.00,Support plan: None (+12.3),2,no,2026-12-28,,',
   ]);
   expect(ended.risky).toBe(2);
   expect(ended.riskiest.map((r) => r.row)).toEqual([4, 1, 2]);

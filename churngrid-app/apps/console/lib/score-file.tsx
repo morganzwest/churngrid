@@ -10,7 +10,7 @@ import { useOf } from './goals.tsx';
 import { useHere } from './here.tsx';
 import { useLive } from './live.ts';
 import { useQuestion } from './question.tsx';
-import { type Band, mainReasons, type Reason, Risk, type RunsPage } from './scores.tsx';
+import { type Band, mainReasons, type Reason, Risk, type RunsPage, Untested } from './scores.tsx';
 import { many, number } from './sources.ts';
 import { day, moment } from './time.ts';
 
@@ -30,6 +30,7 @@ interface Scored {
 interface ScoredPage extends Scored {
   result: null | {
     version: number;
+    tested: boolean;
     high: number;
     medium: number;
     scored: number;
@@ -279,6 +280,7 @@ function OneFile(props: { id: string; goal: Goal; onAnother: () => void; onClose
           )}
           {result && page && <Summary page={page} result={result} />}
         </div>
+        {result && result.scored > 0 && <Untested by={result} question={goal.question} />}
         {page?.problem && (
           <Message tone="bad" title="Nothing was scored.">
             {page.problem}

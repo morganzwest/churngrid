@@ -141,6 +141,7 @@ describe('one score', () => {
     record_id: 'C-1002',
     at: '2026-12-28T09:12:03.518Z',
     model_version: 1,
+    model_tested: true,
     recipe_version: 1,
     data_up_to: '2026-12-28',
     probability: 0.4322,
@@ -338,6 +339,18 @@ describe('runs and their scores', () => {
     const two = await read(`clients-who-may-leave/runs?limit=1&cursor=${one.body.next_cursor}`);
     expect(two.body).toEqual({ runs: all.body.runs.slice(1), next_cursor: null });
   });
+  it('say when nobody could test the version that made them (FR-183)', async () => {
+    const made = await twoRuns(t.db, { quality: 'too_few' });
+    const read = await reading(made);
+    expect((await read(`${made.goal}/runs`)).body.runs).toMatchObject([
+      { model_tested: false },
+      { model_tested: false },
+    ]);
+    expect((await read(`${made.goal}/runs/latest/scores`)).body).toMatchObject({
+      model_version: 1,
+      model_tested: false,
+    });
+  });
   it('say who became high risk, without a name, and that they were read is written down', async () => {
     const made = await twoRuns(t.db);
     const read = await reading(made);
@@ -345,6 +358,7 @@ describe('runs and their scores', () => {
     expect(body).toEqual({
       run_id: made.last,
       model_version: 1,
+      model_tested: true,
       scores: ['C-0', 'C-1'].map((record_id, n) => ({
         record_id,
         probability: 0.4322,

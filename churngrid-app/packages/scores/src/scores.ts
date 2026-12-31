@@ -7,7 +7,7 @@ import {
   type Tested,
   type Value,
 } from '@churngrid/contract';
-import { and, asc, type Db, desc, eq, gte, isNull, lt, schema, sql, type Tx } from '@churngrid/db';
+import { and, asc, type Db, desc, eq, gte, isNull, lt, schema, sql, type Tx, versionTested } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { newest } from '@churngrid/maps';
 import { dayOf } from '@churngrid/recipes';
@@ -59,6 +59,8 @@ export interface RunRow {
   copied: string;
   horizon: number;
   version: number;
+  /** False when nobody could test that version (FR-183). */
+  tested: boolean;
   why: string;
   person: string;
   records: number;
@@ -335,7 +337,7 @@ export class Scores {
         starting_point: run.startingPoint,
         chances: run.windows.map((days) => ({ days, chance: Number(now[`within_${days}`]) })),
       },
-      by: headOf({ ...run, version: last.version }),
+      by: headOf({ ...run, version: last.version, tested: last.tested }),
       changed:
         earlier && same
           ? {
@@ -514,15 +516,15 @@ export class Scores {
   }
   async run(tenant: Workspace, form: { run: string }): Promise<{ run: RunRow; first: ScoreRow[] }> {
     return this.#db.withTenant(tenant, async (tx) => {
-      const { run, version } = await runOf(tx, form.run);
+      const { run, ...by } = await runOf(tx, form.run);
       const first = await tx.select().from(scores).where(of(run)).orderBy(asc(scores.rank)).limit(8);
-      return { run: headOf({ ...run, version }), first: first.map((s) => rowOf(s, run.facts, run)) };
+      return { run: headOf({ ...run, ...by }), first: first.map((s) => rowOf(s, run.facts, run)) };
     });
   }
   /** As text for a spreadsheet. It is written down, because the names leave ChurnGrid with it. */
   async copy(tenant: Workspace, form: { run: string }): Promise<{ csv: string; rows: number; all: number }> {
     return this.#db.withTenant(tenant, async (tx) => {
-      const { run, version } = await runOf(tx, form.run);
+      const { run, version, tested } = await runOf(tx, form.run);
       const rows = await tx.select().from(scores).where(of(run)).orderBy(asc(scores.rank)).limit(COPIED);
       await append(tx, tenant, {
         type: 'scores.copied',
@@ -540,12 +542,13 @@ export class Scores {
           s.value?.toFixed(2) ?? '',
           cell(inWords(s.reasons.map((r) => reason(run.facts, r)))),
           version,
+          tested ? 'yes' : 'no',
           run.day,
           run.copied,
         ].join(','),
       );
       const head =
-        'record_id,name,probability,band,value_at_risk,main_reasons_in_points,model_version,worked_out_as_of,copied_on';
+        'record_id,name,probability,band,value_at_risk,main_reasons_in_points,model_version,model_tested,worked_out_as_of,copied_on';
       return { csv: [head, ...lines].join('\r\n'), rows: rows.length, all: run.records };
     });
   }
@@ -673,14 +676,17 @@ const HEAD = {
   value: runs.value,
   unvalued: runs.unvalued,
   version: modelVersions.number,
+  tested: versionTested,
 };
-const headOf = (run: Pick<Run, Exclude<keyof typeof HEAD, 'version'>> & { version: number }): RunRow => ({
+type By = Pick<RunRow, 'version' | 'tested'>;
+const headOf = (run: Pick<Run, Exclude<keyof typeof HEAD, keyof By>> & By): RunRow => ({
   id: run.id,
   at: run.at,
   day: run.day,
   copied: run.copied,
   horizon: run.horizon,
   version: run.version,
+  tested: run.tested,
   why: WHY[run.why],
   person: run.person,
   records: run.records,
@@ -704,9 +710,9 @@ const rowOf = (s: Score, facts: Fact[], bands: Bands): ScoreRow => ({
   reasons: s.reasons.map((r) => reason(facts, r)),
 });
 
-async function runOf(tx: Tx, id: string): Promise<{ run: Run; version: number }> {
+async function runOf(tx: Tx, id: string): Promise<{ run: Run } & By> {
   const [found] = await tx
-    .select({ run: runs, version: modelVersions.number })
+    .select({ run: runs, version: modelVersions.number, tested: versionTested })
     .from(runs)
     .innerJoin(modelVersions, eq(modelVersions.id, runs.versionId))
     .where(eq(runs.id, id));

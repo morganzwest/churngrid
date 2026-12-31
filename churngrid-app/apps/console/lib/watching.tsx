@@ -15,7 +15,7 @@ import { useHere } from './inside.tsx';
 
 /** What the API says about looking back and ahead. Times arrive as text. */
 export interface Look<T> {
-  said: { day: string; version: number; result: T } | null;
+  said: { day: string; version: number; tested: boolean; result: T } | null;
   working: boolean;
   scoring: boolean;
   problem: string | null;

@@ -17,6 +17,7 @@ export const november = (change: Partial<ReportData> = {}): ReportData => ({
   changed: null,
   names: true,
   run: { day: '2026-11-28', version: 4, horizon: 90, records: 118, high: 12, value: 84_300, unvalued: 0 },
+  untested: [],
   bands: { high: 0.3, medium: 0.1 },
   earlier: { day: '2026-10-31', high: 10 },
   flow: {

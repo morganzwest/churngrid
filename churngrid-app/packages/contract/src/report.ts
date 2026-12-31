@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Day } from './engine.ts';
 import { percent, pounds, short, sure } from './figures.ts';
 import { ImpactResult, MonthResult } from './model.ts';
-import { capital, HORIZONS, pastAlone, pastOfOne, Question } from './settings.ts';
+import { capital, HORIZONS, pastAlone, pastOfOne, Question, untested } from './settings.ts';
 
 const count = z.int().min(0);
 const amount = z.number().min(0);
@@ -40,6 +40,8 @@ export const ReportData = z.strictObject({
     /** How many are not in the value, because nothing says what they pay. */
     unvalued: count,
   }),
+  /** Which of the versions behind the scores and the forecast nobody could test. Older reports do not say. */
+  untested: z.array(count).default([]),
   /** Where high and medium risk began in that run. */
   bands: z.strictObject({ high: chance, medium: chance }),
   /**
@@ -237,6 +239,7 @@ export function reportWords(data: ReportData): ReportWords {
           : `No ${nouns} ${gone} in ${inMonth}.`,
       ...(contact && ofContact[contact.answer] ? [ofContact[contact.answer]] : []),
       ...(expected ?? []),
+      ...data.untested.map((version) => untested(version, question)),
     ],
     figures: [
       {

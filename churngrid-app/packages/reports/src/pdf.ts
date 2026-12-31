@@ -225,12 +225,14 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
     paragraph(`${about} ${range}${scale}`, { size: 9, color: GREY }, { after: 8 });
     if (either) boxes(either);
     else {
+      // Lower where the summary is longer, so that the page still holds the table beneath it
+      const height = 140 - 22 * data.untested.length;
       const options: How = {
         alt: `A chart of the monthly revenue to expect. ${rows.map(([when, much, likely]) => `${when}: ${much}${likely && `, likely ${likely}`}.`).join(' ')}`,
-        bbox: [LEFT, y, LEFT + width, y + 160],
+        bbox: [LEFT, y, LEFT + width, y + height + 20],
       };
-      root.add(doc.struct('Figure', options as object, () => chart(doc, forecast, { x: LEFT, y, width })));
-      y += 172;
+      root.add(doc.struct('Figure', options as object, () => chart(doc, forecast, { x: LEFT, y, width, height })));
+      y += height + 32;
     }
   }
 
@@ -352,8 +354,12 @@ function scaleOf(months: Months) {
 }
 
 /** What to expect as a line, with the likely range around it. */
-function chart(doc: PDFKit.PDFDocument, { day, months }: Forecast, at: { x: number; y: number; width: number }): void {
-  const height = 140;
+function chart(
+  doc: PDFKit.PDFDocument,
+  { day, months }: Forecast,
+  at: { x: number; y: number; width: number; height: number },
+) {
+  const { height } = at;
   const [x0, x1] = [at.x + 46, at.x + at.width - 4];
   const { low, high, step } = scaleOf(months);
   const X = (i: number) => x0 + (i / (months.length - 1)) * (x1 - x0);

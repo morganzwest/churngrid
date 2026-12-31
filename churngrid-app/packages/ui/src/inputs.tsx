@@ -1,5 +1,5 @@
 'use client';
-import { type ComponentPropsWithRef, type CSSProperties, type ReactNode, useRef } from 'react';
+import { type ComponentPropsWithRef, type CSSProperties, type ReactNode, useId, useRef } from 'react';
 import { useField } from './field.tsx';
 import { Search, X } from './icons.tsx';
 import { useToast } from './toast.tsx';
@@ -110,12 +110,21 @@ export function Toggle(props: Omit<OnOff, 'name' | 'value'> & { hideLabel?: bool
 }
 
 /** Several choices, or agreeing. Waits for the form to be saved. */
-export function Checkbox(props: OnOff & { hideLabel?: boolean }) {
+export function Checkbox(props: OnOff & { hideLabel?: boolean; error?: string | undefined }) {
+  const id = useId();
+  const wrong = props.error ? { 'aria-invalid': true, 'aria-describedby': id } : {};
   return (
-    <label className="check">
-      <input type="checkbox" name={props.name} value={props.value} {...useTick(props)} />
-      <span className={props.hideLabel ? 'sr' : undefined}>{props.children}</span>
-    </label>
+    <>
+      <label className="check">
+        <input type="checkbox" name={props.name} value={props.value} {...useTick(props)} {...wrong} />
+        <span className={props.hideLabel ? 'sr' : undefined}>{props.children}</span>
+      </label>
+      {props.error && (
+        <p className="err" id={id} role="alert">
+          {props.error}
+        </p>
+      )}
+    </>
   );
 }
 

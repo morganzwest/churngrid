@@ -9,7 +9,7 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
-import { type OneScore, Risk, type ScoreOnePage } from '../../../../lib/scores.tsx';
+import { type OneScore, Risk, type ScoreOnePage, Untested } from '../../../../lib/scores.tsx';
 import { moment } from '../../../../lib/time.ts';
 import { Answer } from './answer.tsx';
 import { Existing } from './existing.tsx';
@@ -66,6 +66,8 @@ function Score() {
     setAnswers((all) => ({ ...all, [what]: answer }));
     read();
   };
+  // An answer that is still here may be from the version before
+  const by = [answers.existing, answers.new].find((a) => a && !a.tested) ?? { version: live, tested: page.tested };
   return (
     <>
       <Head title={title}>
@@ -73,6 +75,7 @@ function Score() {
         does for everyone.
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
+      <Untested by={by} question={goal.question} />
       <Tabs
         label={title}
         value={['new', 'whatif'].includes(tab) ? tab : 'existing'}

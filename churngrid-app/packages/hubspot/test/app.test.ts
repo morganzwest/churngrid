@@ -17,9 +17,15 @@ test('the workflow action names every record type, every answer and our two addr
   const [question] = action.inputFields;
   expect(question.typeDefinition.optionsUrl).toBe('https://churngrid.example/api/hubspot/questions');
   expect(action.objectTypes.toSorted()).toEqual(HUBSPOT_KINDS.map((k) => HUBSPOT_RECORDS[k].type).toSorted());
-  const outputs = action.outputFields.map((o: { typeDefinition: { name: string; type: string } }) => [
-    o.typeDefinition.name,
-    { type: o.typeDefinition.type, label: action.labels.en.outputFieldLabels[o.typeDefinition.name] },
+  const labels = action.labels.en.outputFieldLabels;
+  type Output = { name: string; type: string; options?: { value: string; label: string }[] };
+  const outputs = action.outputFields.map(({ typeDefinition: o }: { typeDefinition: Output }) => [
+    o.name,
+    { type: o.type, label: labels[o.name], ...(o.options && { options: o.options.map(({ label }) => label) }) },
   ]);
   expect(Object.fromEntries(outputs)).toEqual(HUBSPOT_ANSWERS);
+  for (const { value, label } of action.outputFields.flatMap(
+    (o: { typeDefinition: Output }) => o.typeDefinition.options ?? [],
+  ))
+    expect(value).toBe(label.toLowerCase());
 });

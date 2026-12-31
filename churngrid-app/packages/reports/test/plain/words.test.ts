@@ -16,6 +16,14 @@ it('says the month in a few sentences', () => {
   expect(month).toContainEqual(['Monthly revenue', '£96,000', '£95,200', '−£800']);
 });
 
+it('says which versions nobody could test, and reads a report from before that was in it', () => {
+  const said = (version: number) =>
+    `Version ${version} is untested: too few clients that left were in its test to say how good its scores are.`;
+  expect(reportWords(november({ untested: [4, 5] })).summary.slice(-2)).toEqual([said(4), said(5)]);
+  const { untested: _, ...old } = november();
+  expect(ReportData.parse(old).untested).toEqual([]);
+});
+
 it('leaves out what nobody knows', () => {
   const none = { records: 5, money: null };
   const { summary, figures, month, notes, forecast, top } = reportWords(

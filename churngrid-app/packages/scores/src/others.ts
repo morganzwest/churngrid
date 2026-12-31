@@ -12,6 +12,7 @@ export function forOthers(one: OneScore, reasons: 'top' | 'all'): PublicAnswer<'
     record_id: one.record,
     at: one.at.toISOString(),
     model_version: one.version,
+    model_tested: one.tested,
     recipe_version: one.recipe,
     data_up_to: one.day,
     probability: rounded(one.chance, 4),

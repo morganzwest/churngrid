@@ -1,4 +1,4 @@
-import type { HubSpotScore } from '@churngrid/contract';
+import { type HubSpotScore, isTested, type TrainResult } from '@churngrid/contract';
 import { and, type Db, desc, eq, schema } from '@churngrid/db';
 import { goal, live } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
@@ -46,6 +46,7 @@ export async function lastScore(
       reason: (main && run.facts[main[0]]?.label) ?? null,
       value: found.value,
       version: version.number,
+      tested: isTested(version.result as TrainResult),
     };
   });
 }

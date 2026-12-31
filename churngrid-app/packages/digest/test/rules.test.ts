@@ -94,6 +94,8 @@ const letter = (more: Partial<Letter> = {}) =>
       day: '2026-06-15',
       before: '2026-06-08',
       horizon: 90,
+      version: 3,
+      tested: true,
       rows: [row()],
       found: 3,
       value: 9000,
@@ -131,6 +133,13 @@ https://churngrid.example/account#emails
 ChurnGrid
 `,
     });
+  });
+  it('says once that nobody could test the version, whether anybody is at risk or not (FR-183)', () => {
+    const said =
+      'Scored on 15 June 2026.\n\nVersion 3 is untested: too few clients that left were in its test to say how good its scores are.\n\n';
+    for (const more of [{}, { rows: [], found: 0, value: null }])
+      expect(letter({ ...more, tested: false }).text.split(said)).toHaveLength(2);
+    expect(letter().text).not.toContain('untested');
   });
   it('compares only with what there was a week ago', () => {
     expect(letter({ before: null }).text).not.toMatch(/Up|Down|change since/);
@@ -188,7 +197,7 @@ describe('text out of somebody’s data', () => {
   ];
   it.each(hostile)('has no line, no link and no hidden sign of its own: %j', (name) => {
     const { subject, text } = letter({
-      ...{ to: name, managers: [name], workspace: name, found: 1 },
+      ...{ to: name, managers: [name], workspace: name, found: 1, tested: false },
       rows: [
         row({ name, reasons: [{ ...(row().reasons[0] as Listed['reasons'][number]), label: name, value: name }] }),
       ],
@@ -200,7 +209,7 @@ describe('text out of somebody’s data', () => {
     });
     expect(subject).toMatch(/^[^\r\n\u2028\u2029]*$/);
     // As many lines as with any other name
-    const usual = letter({ found: 1, rows: [row({ reasons: row().reasons.slice(0, 1) })] }).text;
+    const usual = letter({ found: 1, tested: false, rows: [row({ reasons: row().reasons.slice(0, 1) })] }).text;
     expect(text.split(/\r\n|[\n\r\u2028\u2029]/)).toHaveLength(usual.split('\n').length);
     // What a mail program makes a link of, by itself or in the middle of a word
     const others = text.replaceAll(/https:\/\/churngrid\.example\/\S*/g, '');

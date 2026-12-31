@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   Dialog,
   Empty,
   Field,
@@ -19,6 +20,7 @@ import { useAgain } from './again.tsx';
 import { ask, Refused, useForm, valuesOf } from './ask.ts';
 import { useHere } from './inside.tsx';
 import type { Change, VersionPage } from './models.tsx';
+import { Untested } from './scores.tsx';
 import { number } from './sources.ts';
 import { ago, moment } from './time.ts';
 
@@ -100,6 +102,7 @@ function Decide(props: { page: VersionPage; asking: Asking; close: () => void; r
   const [{ live, stage, approval }] = useState(page);
   const { question } = page.goal;
   const back = stage === 'retired';
+  const tested = page.quality !== 'too_few';
   const left = (tenth: VersionPage['tenth']) =>
     `${number(tenth.found)} of ${number(tenth.rows)} really ${question.past}`;
   const words = {
@@ -122,15 +125,15 @@ function Decide(props: { page: VersionPage; asking: Asking; close: () => void; r
     },
   }[asking];
   const send = async () => {
-    const { reason } = valuesOf(ref.current);
+    const { reason, untested } = valuesOf(ref.current);
     try {
-      await decide(reason);
+      await decide(reason, untested !== undefined);
     } finally {
       // Also when it is refused, because then somebody else has changed something
       await read();
     }
   };
-  const decide = async (reason: string | undefined) => {
+  const decide = async (reason: string | undefined, untested: boolean) => {
     const said = await ask<{ live?: boolean }>(
       `${at}/versions/${asking}`,
       {
@@ -138,7 +141,7 @@ function Decide(props: { page: VersionPage; asking: Asking; close: () => void; r
         number: page.number,
         ...(asking === 'refuse' ? {} : { seen: live?.number ?? null }),
         ...(asking === 'approve' ? {} : { reason }),
-        ...(asking === 'live' ? { approval } : {}),
+        ...(asking === 'live' ? { approval, untested } : {}),
       },
       me.token,
     );
@@ -190,7 +193,8 @@ function Decide(props: { page: VersionPage; asking: Asking; close: () => void; r
                 The two were tested on different rows, so the counts are a guide and not a race.
               </p>
             )}
-            {page.low_confidence && <Message tone="warn">This version is marked “Low confidence”.</Message>}
+            {tested && page.low_confidence && <Message tone="warn">This version is marked “Low confidence”.</Message>}
+            <Untested by={{ version: page.number, tested }} question={question} />
           </>
         )}
         {asking !== 'approve' && (
@@ -207,6 +211,11 @@ function Decide(props: { page: VersionPage; asking: Asking; close: () => void; r
               }
             />
           </Field>
+        )}
+        {asking === 'live' && !tested && (
+          <Checkbox name="untested" error={faults.untested}>
+            I know that nobody could test this version. Every score will say so until a tested version is live
+          </Checkbox>
         )}
       </form>
     </Dialog>

@@ -38,7 +38,7 @@ it('scores everyone when a version goes live, and shows who to contact first and
   const { who, page } = made;
   expect(page).toMatchObject({ live: 1, working: false, before: null, renewals: null, scoring: { problem: null } });
   const { run } = page;
-  expect(run).toMatchObject({ version: 1, why: 'A version going live', person: who.actor.id });
+  expect(run).toMatchObject({ version: 1, tested: true, why: 'A version going live', person: who.actor.id });
   expect(page.squares).toHaveLength(run?.records ?? 0);
   expect(page.squares.filter((s) => s.band === 'high')).toHaveLength(run?.high ?? 0);
   expect(page.first).toHaveLength(7);
@@ -69,6 +69,7 @@ it('gives one record the score of the last run, or says why it has none', async 
     reason: first.reasons.find((r) => r.points > 0)?.label ?? null,
     value: first.value,
     version: 1,
+    tested: true,
   });
   expect(await one('nobody')).toMatchObject({ problem: expect.stringMatching(/^No client with this ID/) });
   const other = await somebody(a.s.t.db);
@@ -269,7 +270,7 @@ it('tells in one call how many became high risk, and where to ask who they are',
   const list = `${ADDRESS}/v1/goals/${goal}/runs/${page.run?.id}/scores?became_high=true`;
   expect(high).toMatchObject({
     type: 'score.high',
-    data: { run_id: page.run?.id, became_high: 3, model_version: 1, list },
+    data: { run_id: page.run?.id, became_high: 3, model_version: 1, model_tested: true, list },
   });
   expect(finished?.type).toBe('run.finished');
   const { scores: newly } = await new Lists(a.s.t).scores(who, { goal, run: 'latest', became_high: 'true', limit: 50 });

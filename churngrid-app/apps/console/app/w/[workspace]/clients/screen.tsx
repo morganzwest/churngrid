@@ -33,6 +33,7 @@ import {
   NobodyActive,
   Risk,
   ScoringNow,
+  Untested,
 } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 import { ago, day } from '../../../../lib/time.ts';
@@ -134,6 +135,7 @@ function Clients() {
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
       <ScoringNow {...{ page, doing }} />
+      {run.records > 0 && <Untested by={run} question={goal.question} />}
       {run.records === 0 ? (
         <NobodyActive page={page} />
       ) : (

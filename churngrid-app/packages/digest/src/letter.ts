@@ -1,4 +1,12 @@
-import { type Bands, chanceOf, type DigestSettings, factValue, pounds, type Question } from '@churngrid/contract';
+import {
+  type Bands,
+  chanceOf,
+  type DigestSettings,
+  factValue,
+  pounds,
+  type Question,
+  untested,
+} from '@churngrid/contract';
 import type { Band, Reason } from '@churngrid/scores';
 import { same } from './people.ts';
 
@@ -25,6 +33,9 @@ export interface Letter {
   day: string;
   before: string | null;
   horizon: number;
+  /** The version that made the scores, and whether anybody could test it (FR-183). */
+  version: number;
+  tested: boolean;
   rows: Listed[];
   /** How many there are in all, with what they put at risk, and for how many nobody knows that. */
   found: number;
@@ -73,7 +84,9 @@ export function write(o: Letter): { subject: string; text: string } {
   const whose = theirs ? `the ${nouns} of ${managers}` : `your ${nouns}`;
   const about = `ChurnGrid works out from the data of ${plain(o.workspace)} which ${nouns} may ${plain(question.will)}.`;
   const parts = [`Hello ${plain(o.to)},`];
-  if (found === 0) parts.push(`${about} None of ${whose} are ${BANDS[settings.band]}. Scored on ${day(o.day)}.`);
+  const caution = o.tested ? [] : [untested(o.version, { nouns, past: plain(question.past) })];
+  if (found === 0)
+    parts.push(`${about} None of ${whose} are ${BANDS[settings.band]}. Scored on ${day(o.day)}.`, ...caution);
   else {
     const start = rows.length > 1 ? 'Start with the first one below.' : '';
     parts.push(
@@ -93,7 +106,7 @@ export function write(o: Letter): { subject: string; text: string } {
         : `${found === 1 ? 'It puts' : 'Together they put'} ${pounds(value)} at risk: the chance to ${plain(question.will)}, times what ${
             found === 1 ? 'the' : 'each'
           } contract is worth. ${unvalued > 0 ? `For ${some(unvalued)} that is not known. ` : ''}`;
-    parts.push(`${worth}Scored on ${day(o.day)}.`);
+    parts.push(`${worth}Scored on ${day(o.day)}.`, ...caution);
     parts.push(...rows.map((row, i) => entry(o, row, `${i + 1}. `)));
     if (rows.length < found)
       parts.push(

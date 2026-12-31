@@ -35,6 +35,17 @@
       { "typeDefinition": { "name": "churngrid_main_reason", "type": "string", "fieldType": "text" } },
       { "typeDefinition": { "name": "churngrid_value_at_risk", "type": "number", "fieldType": "number" } },
       { "typeDefinition": { "name": "churngrid_model_version", "type": "number", "fieldType": "number" } },
+      {
+        "typeDefinition": {
+          "name": "churngrid_model_tested",
+          "type": "enumeration",
+          "fieldType": "select",
+          "options": [
+            { "value": "yes", "label": "Yes", "displayOrder": 0 },
+            { "value": "no", "label": "No", "displayOrder": 1 }
+          ]
+        }
+      },
       { "typeDefinition": { "name": "churngrid_score_id", "type": "string", "fieldType": "text" } }
     ],
     "labels": {
@@ -50,6 +61,7 @@
           "churngrid_main_reason": "Main reason",
           "churngrid_value_at_risk": "Value at risk, in pounds",
           "churngrid_model_version": "Version",
+          "churngrid_model_tested": "Version is tested",
           "churngrid_score_id": "Score ID"
         }
       }

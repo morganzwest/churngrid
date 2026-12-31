@@ -75,7 +75,8 @@ it('scores each as it would be scored by itself, and says what is wrong with the
   expect(sent.status).toMatch(/^(waiting|running)$/);
   await ended(sent.batch_id);
   const all = await read(sent.batch_id);
-  expect(all).toMatchObject({ status: 'done', records: 5, scored: 2, model_version: 1, next_cursor: null });
+  expect(all).toMatchObject({ status: 'done', records: 5, scored: 2, model_version: 1, model_tested: true });
+  expect(all.next_cursor).toBeNull();
   expect(all.results.map(({ row, record_id, problems }) => [row, record_id, problems?.[0]])).toEqual([
     [1, 'NEW-1', undefined],
     [2, 'NEW-3', { field: 'Seats', message: 'Enter a number.' }],

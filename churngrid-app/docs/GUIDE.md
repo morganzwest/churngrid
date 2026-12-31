@@ -91,7 +91,7 @@ This needs an Analyst, an Admin or an Owner. A new question opens a setup guide 
 6. **Train.** With a firm of some 600 clients it takes about half a minute.
 7. **Result.** Read **How good is it?** before anything else.
 
-Then decide. Compare what it found with what you would find by chance and by a simple rule. If you would act on it, press **Put live** and write why. Everyone is scored at once. If a newer version turns out worse, open the old one and press **Go back to this version**.
+Then decide. Compare what it found with what you would find by chance and by a simple rule. If you would act on it, press **Put live** and write why. Everyone is scored at once. If a version says **Too few to judge**, nobody could test it. You can still put it live, but you confirm that first, and its scores say so everywhere. If a newer version turns out worse, open the old one and press **Go back to this version**.
 
 A version that is no better than guessing cannot go live. Most often this means that what makes your clients leave is not in the data yet.
 

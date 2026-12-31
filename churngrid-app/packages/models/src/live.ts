@@ -1,5 +1,5 @@
 import { Fault, newId } from '@churngrid/contract';
-import { and, type Db, desc, eq, schema, sql, type Tx } from '@churngrid/db';
+import { and, type Db, desc, eq, schema, sql, type Tx, versionTested } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { over, tell } from '@churngrid/notifications';
 import { goal } from '@churngrid/settings';
@@ -49,11 +49,20 @@ export class GoingLive {
 
   /**
    * Gives whether it is live, or waits for somebody else. An old version goes live again in the same way (FR-106).
-   * `approval` is whether the person was told that somebody else has to approve it.
+   * `approval` is whether the person was told that somebody else has to approve it, and `untested` whether they
+   * confirmed that nobody could test this version (FR-183).
    */
-  async put(tenant: Workspace, form: Asked & { approval: boolean; reason: string }): Promise<{ live: boolean }> {
+  async put(
+    tenant: Workspace,
+    form: Asked & { approval: boolean; reason: string; untested?: boolean },
+  ): Promise<{ live: boolean }> {
     return this.#turn(tenant, form, async (tx, goalId, version) => {
-      const reason = written(form.reason, 8, 'Write a short reason, at least a few words.');
+      const reason = written(
+        form.reason,
+        8,
+        'Write a short reason, at least a few words.',
+        version.tested || form.untested ? [] : [{ field: 'untested', message: 'Tick this to confirm it.' }],
+      );
       await sameLive(tx, goalId, form.seen);
       if (version.stage === 'live') throw new Fault('not-allowed', 'This version is live already.');
       if (version.stage === 'waiting') throw new Fault('not-allowed', 'This version is waiting for approval already.');
@@ -80,8 +89,9 @@ export class GoingLive {
       });
       if (waits) {
         await setStage(tx, version.id, 'waiting');
-        await tell(tx, tenant, { kind: 'model.asked', ref: version.id, goal: goalId, person: tenant.actor.id });
-        await say(tx, tenant, goalId, version.number, 'model.requested', 'Approval asked for');
+        const kind = version.tested ? 'model.asked' : 'model.asked.untested';
+        await tell(tx, tenant, { kind, ref: version.id, goal: goalId, person: tenant.actor.id });
+        await say(tx, tenant, goalId, version.number, 'model.requested', 'Approval asked for', confirmed(version));
       } else await this.#switch(tx, tenant, goalId, version, version.stage);
       return { live: !waits };
     });
@@ -144,7 +154,8 @@ export class GoingLive {
   }
 
   /** In one transaction, so that every score uses either the old version or the new one (FR-105). */
-  async #switch(tx: Tx, tenant: Workspace, goalId: string, { id, number }: { id: string; number: number }, was: Was) {
+  async #switch(tx: Tx, tenant: Workspace, goalId: string, version: Version, was: Was) {
+    const { id, number, tested } = version;
     const [before] = await tx
       .update(modelVersions)
       .set({ stage: 'retired' })
@@ -154,12 +165,12 @@ export class GoingLive {
     await append(tx, tenant, {
       type: 'model.live',
       // The reason itself may name a client, so it stays with the version (FR-112)
-      text: `Version ${number} is live${was === 'retired' ? ' again' : ''}, with a written reason`,
+      text: `Version ${number} is live${was === 'retired' ? ' again' : ''}, with a written reason${confirmed(version)}`,
       goal: goalId,
       ref: `Version ${number}`,
       detail: { before: before?.number ?? null, after: number },
     });
-    await emit(tx, tenant, { type: 'model.live', goal: goalId, data: { model_version: number } });
+    await emit(tx, tenant, { type: 'model.live', goal: goalId, data: { model_version: number, model_tested: tested } });
     await this.#live(tx, tenant, { goal: goalId, version: id });
   }
   /** Two people who press at once take turns, and the second sees what the first has done. */
@@ -178,6 +189,7 @@ export class GoingLive {
           stage: modelVersions.stage,
           replaceBy: modelVersions.replaceBy,
           quality: sql<string>`${modelVersions.result} #>> '{methods,0,quality}'`,
+          tested: versionTested,
         })
         .from(modelVersions)
         .where(and(eq(modelVersions.goalId, id), eq(modelVersions.number, form.number)));
@@ -186,7 +198,12 @@ export class GoingLive {
     });
   }
 }
-type Version = Pick<typeof modelVersions.$inferSelect, 'id' | 'number' | 'stage' | 'replaceBy'> & { quality: string };
+type Version = Pick<typeof modelVersions.$inferSelect, 'id' | 'number' | 'stage' | 'replaceBy'> & {
+  quality: string;
+  tested: boolean;
+};
+/** For the audit trail (FR-183). */
+const confirmed = ({ tested }: Version) => (tested ? '' : '. Nobody could test it, and that was confirmed');
 /** It learned from a record that was erased, and the time to replace it is over (FR-154). */
 function notOver({ replaceBy }: Version): void {
   if (replaceBy && replaceBy <= new Date())
@@ -271,16 +288,16 @@ const say = (
   number: number,
   type: 'model.requested' | 'model.approved' | 'model.refused' | 'model.withdrawn',
   what: string,
-) => append(tx, tenant, { type, text: `${what} version ${number}`, goal: goalId, ref: `Version ${number}` });
+  more = '',
+) => append(tx, tenant, { type, text: `${what} version ${number}${more}`, goal: goalId, ref: `Version ${number}` });
 
-function written(given: string, least: number, short: string): string {
+/** Beside `others`, so that everything that needs changing is said at once. */
+function written(given: string, least: number, short: string, others: { field: string; message: string }[] = []) {
   const reason = given.trim();
   // As the database counts, for which an emoji is one and not two
   const { length } = [...reason];
   const message = length < least ? short : length > 400 ? 'Use at most 400 characters.' : null;
-  if (message)
-    throw new Fault('the-form-has-problems', 'Some of this needs changing.', {
-      errors: [{ field: 'reason', message }],
-    });
+  const errors = [...(message ? [{ field: 'reason', message }] : []), ...others];
+  if (errors.length > 0) throw new Fault('the-form-has-problems', 'Some of this needs changing.', { errors });
   return reason;
 }

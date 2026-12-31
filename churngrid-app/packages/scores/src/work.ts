@@ -1,4 +1,4 @@
-import { type Bands, type Fact, Fault, idOf, newId, type Value } from '@churngrid/contract';
+import { type Bands, type Fact, Fault, idOf, isTested, newId, type TrainResult, type Value } from '@churngrid/contract';
 import { and, type Db, desc, eq, inArray, isNotNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { hold } from '@churngrid/models';
@@ -225,6 +225,7 @@ export const score = (o: WithAddress, ran: AfterRun): Handler => {
                 run_id: run.id,
                 became_high: newly,
                 model_version: model.number,
+                model_tested: isTested(model.result as TrainResult),
                 list: new URL(`/v1/goals/${refs.goal}/runs/${run.id}/scores?became_high=true`, o.address).href,
               },
             });
@@ -232,7 +233,10 @@ export const score = (o: WithAddress, ran: AfterRun): Handler => {
           await emit(tx, tenant, {
             type: 'run.finished',
             goal: refs.goal,
-            data: { run_id: run.id, records: run.records, high: run.highRecords, model_version: model.number },
+            data: {
+              ...{ run_id: run.id, records: run.records, high: run.highRecords, model_version: model.number },
+              model_tested: isTested(model.result as TrainResult),
+            },
           });
           await append(tx, tenant, {
             type: 'scores.run',

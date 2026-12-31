@@ -10,6 +10,7 @@ import {
   percent,
   type Question,
   type Tested,
+  untested,
   type Value,
   whoCan,
 } from '@churngrid/contract';
@@ -64,6 +65,8 @@ export interface RunRow {
   copied: string;
   horizon: number;
   version: number;
+  /** False when nobody could test that version. */
+  tested: boolean;
   why: string;
   person: string;
   records: number;
@@ -140,6 +143,7 @@ export interface OneScore
   record: string | null;
   name: string | null;
   version: number;
+  tested: boolean;
   day: string;
   horizon: number;
   warnings: { field: string | null; message: string }[];
@@ -155,6 +159,8 @@ export interface SentColumn {
 export interface ScoreOnePage {
   goal: { id: string; question: Question };
   live: number | null;
+  /** Whether anybody could test the version that is live. */
+  tested: boolean;
   bands: Bands;
   horizon: number;
   /** The column with the ID. */
@@ -174,6 +180,9 @@ export interface Move extends Pick<Fact, 'label' | 'kind' | 'unit'>, Pick<SentCo
   fact: string;
 }
 
+/** Beside scores of a version that nobody could test (FR-183). Once on a page, and not on each row. */
+export const Untested = ({ by, question }: { by: Pick<RunRow, 'version' | 'tested'>; question: Question }) =>
+  by.tested ? null : <Message tone="warn">{untested(by.version, question)}</Message>;
 export function BandBadge({ band }: { band: Band }) {
   const [tone, icon] = LOOKS[band];
   return (

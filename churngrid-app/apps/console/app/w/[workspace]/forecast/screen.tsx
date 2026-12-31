@@ -8,7 +8,7 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useEnded, useLive } from '../../../../lib/live.ts';
-import { ClientLink } from '../../../../lib/scores.tsx';
+import { ClientLink, Untested } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 import { day, shortDay } from '../../../../lib/time.ts';
 import { type Forecast, type ForecastPage, LookState, NoVersion } from '../../../../lib/watching.tsx';
@@ -46,7 +46,10 @@ export function Screen() {
         (said.result.missing ? (
           <Missing {...{ question }} what={said.result.missing} version={said.version} />
         ) : (
-          <Found {...{ question, tested, months }} from={said.day} result={said.result} />
+          <>
+            <Untested by={said} question={question} />
+            <Found {...{ question, tested, months }} from={said.day} result={said.result} />
+          </>
         ))}
     </>
   );

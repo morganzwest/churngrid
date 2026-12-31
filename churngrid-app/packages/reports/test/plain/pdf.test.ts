@@ -41,7 +41,7 @@ it('stays two pages long with full lists, long words and letters that the font l
     ...{ day: '2026-12-01', answer: 'more_leaving' as const, contacts: 60, contacted: 0.3, similar: 0.2 },
     ...{ difference: -0.1, low: -0.2, high: -0.01, money: 900 },
   };
-  const full = november({ top, left, contact });
+  const full = november({ top, left, contact, untested: [12, 13] });
   const { pages, text, loose } = await readPdf(await reportPdf(full, of));
   expect([pages, loose]).toEqual([2, []]);
   // Two forecasts are more words than one, and stand in the place of the chart

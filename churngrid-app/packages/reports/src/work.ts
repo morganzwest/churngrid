@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { idOf, Month, MonthResult, monthName, newId, REPORT_LISTED, ReportData, reportName } from '@churngrid/contract';
-import { and, type Db, desc, eq, gte, inArray, lt, schema, sql, type Tx } from '@churngrid/db';
+import { and, type Db, desc, eq, gte, inArray, lt, schema, sql, type Tx, versionTested } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { tell } from '@churngrid/notifications';
 import { CannotDo, enqueue, type Handler } from '@churngrid/queue';
@@ -77,12 +77,12 @@ export async function clear(o: Pick<WithEngine, 'store'>, tenant: Workspace, rep
 /** Every run of a question, the newest first. */
 export const runsOf = (tx: Tx, goalId: string) =>
   tx
-    .select({ run: runs, version: modelVersions.number })
+    .select({ run: runs, version: modelVersions.number, tested: versionTested })
     .from(runs)
     .innerJoin(modelVersions, eq(modelVersions.id, runs.versionId))
     .where(eq(runs.goalId, goalId))
     .orderBy(desc(runs.day), desc(runs.at), desc(runs.id))
-    .then((rows) => rows.map(({ run, version }) => ({ ...run, version })));
+    .then((rows) => rows.map(({ run, ...by }) => ({ ...run, ...by })));
 
 export const make = (o: WithEngine): Handler => ({
   async run(work) {
@@ -170,12 +170,14 @@ export const make = (o: WithEngine): Handler => ({
       };
     });
     const large = forecast?.result.large;
+    const shown = forecast?.result.missing === null ? [run, forecast] : [run];
     const data: ReportData = {
       ...{ month, workspace: found.workspace, question, made: dayOf(new Date()), changed: null, names },
       run: {
         ...{ day: run.day, version: run.version, horizon: run.horizon as ReportData['run']['horizon'] },
         ...{ records: run.records, high: run.highRecords, value: run.value, unvalued: run.unvalued },
       },
+      untested: [...new Set(shown.filter((by) => !by.tested).map((by) => by.version))],
       bands: { high: run.high, medium: run.medium },
       earlier: found.earlier ?? null,
       flow,

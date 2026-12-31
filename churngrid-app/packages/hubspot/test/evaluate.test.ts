@@ -28,6 +28,7 @@ const SCORE: HubSpotScore = {
   reason: 'Months left: 1',
   value: 4100.4,
   version: 3,
+  tested: false,
 };
 let t: TestDatabase;
 let guard: Awaited<ReturnType<typeof startGuard>>;
@@ -107,6 +108,7 @@ const ANSWER = {
     churngrid_main_reason: 'Months left: 1',
     churngrid_value_at_risk: 4100,
     churngrid_model_version: 3,
+    churngrid_model_tested: 'no',
     churngrid_score_id: 'run_1',
     hs_execution_state: 'SUCCESS',
   },

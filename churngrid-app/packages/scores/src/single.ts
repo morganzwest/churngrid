@@ -4,6 +4,7 @@ import {
   type DataMap,
   type Fact,
   Fault,
+  isTested,
   newId,
   type OneRecord,
   type Recipe,
@@ -18,7 +19,7 @@ import {
   type Value,
   type Warning,
 } from '@churngrid/contract';
-import { and, desc, eq, isNotNull, schema, sql, type Tx } from '@churngrid/db';
+import { and, desc, eq, isNotNull, schema, sql, type Tx, versionTested } from '@churngrid/db';
 import { Busy, Refused } from '@churngrid/egress';
 import { companyFacts, companyNumber, noteFacts, tidy } from '@churngrid/enrich';
 import { append } from '@churngrid/ledger';
@@ -69,6 +70,8 @@ export interface OneScore {
   record: string | null;
   name: string | null;
   version: number;
+  /** False when nobody could test that version (FR-183). */
+  tested: boolean;
   recipe: number;
   /** The day that the data goes up to. */
   day: string;
@@ -97,6 +100,8 @@ export interface SentColumn {
 export interface ScoreOnePage {
   goal: Goal;
   live: number | null;
+  /** False when nobody could test the version that is live (FR-183). */
+  tested: boolean;
   bands: Bands;
   horizon: number;
   id: string;
@@ -138,13 +143,17 @@ export class SingleScores {
     return this.#o.db.withTenant(tenant, async (tx) => {
       const question = await goal(tx, goalId);
       const bands = await bandsOf(tx, question.id);
-      const nothing = { goal: question, bands, live: null, horizon: question.question.horizon, id: '' };
+      const nothing = {
+        ...{ goal: question, bands, live: null, tested: true },
+        ...{ horizon: question.question.horizon, id: '' },
+      };
       const recent = await recentOf(tx, question.id, bands);
       const found = await liveVersion(tx, question.id);
       if (!found) return { ...nothing, columns: [], tables: [], moves: [], recent };
       const { map: saved, recipe, horizon } = await settingsOf(tx, question.id, found.dataset);
       const { map } = saved.body;
-      const { facts } = found.version.result as TrainResult;
+      const result = found.version.result as TrainResult;
+      const { facts } = result;
       const { tables: shapes } = await sentWith(tx, map);
       const asForm = (table: string, wanted: Set<string | null>): SentColumn[] =>
         (shapes.find((s) => s.table === table)?.columns ?? [])
@@ -156,6 +165,7 @@ export class SingleScores {
       return {
         ...nothing,
         live: found.version.number,
+        tested: isTested(result),
         horizon,
         id: map.id,
         columns: asForm(map.main, new Set([map.id, map.name, ...lookedAt(map, recipe)])),
@@ -273,6 +283,7 @@ export class SingleScores {
       record: asked.sent ? text(map.id) : one.record_id,
       name: text(map.name),
       version: model.number,
+      tested: isTested(model.result),
       recipe: now.recipeNumber,
       day,
       horizon: now.horizon,
@@ -323,7 +334,10 @@ export class SingleScores {
       }
       if (single || !last) return { single };
       const [run] = await tx
-        .select({ run: runs, version: modelVersions.number, recipe: datasets.recipeNumber })
+        .select({
+          ...{ run: runs, version: modelVersions.number, tested: versionTested },
+          recipe: datasets.recipeNumber,
+        })
         .from(runs)
         .innerJoin(modelVersions, eq(modelVersions.id, runs.versionId))
         .innerJoin(datasets, eq(datasets.id, modelVersions.datasetId))
@@ -338,9 +352,9 @@ export class SingleScores {
     if (written) this.#looked.done(written);
     if ('single' in found) {
       if (!found.single) throw new Error('It is one of the two');
-      return { ...(found.single.answer as OneScore), at: found.single.at };
+      return answered(found.single);
     }
-    const { run, score, version, recipe, months } = found;
+    const { run, score, version, tested, recipe, months } = found;
     const [row] = await this.#copies.ofRun(tenant, { run: run.id }, form.id);
     if (!row) throw new Error('A score without its reasons');
     return {
@@ -350,6 +364,7 @@ export class SingleScores {
       record: form.id,
       name: score.name,
       version,
+      tested,
       recipe,
       day: run.copied,
       horizon: run.horizon,
@@ -683,14 +698,21 @@ function said(answer: ScoreResult, { model, bands }: { model: { result: TrainRes
   };
 }
 
+/** Whether its version was tested comes from there, because answers of long ago do not say it. */
+const KEPT = { at: singleScores.at, answer: singleScores.answer, tested: versionTested };
+const answered = ({ at, answer, tested }: { at: Date; answer: unknown; tested: boolean }): OneScore => ({
+  ...(answer as OneScore),
+  ...{ at, tested },
+});
 /**
  * The last answer about a record: one of its own, or the one of a run if that is newer. `sent` takes those too that are
  * about values that somebody sent. Whoever may only ask for scores could make them say anything about a real client.
  */
 async function lastOf(tx: Tx, goalId: string, record: string, sent: boolean) {
   const [single] = await tx
-    .select({ at: singleScores.at, chance: singleScores.chance, answer: singleScores.answer })
+    .select({ ...KEPT, chance: singleScores.chance })
     .from(singleScores)
+    .innerJoin(modelVersions, eq(modelVersions.id, singleScores.versionId))
     .where(
       and(
         eq(singleScores.goalId, goalId),
@@ -712,11 +734,12 @@ async function lastOf(tx: Tx, goalId: string, record: string, sent: boolean) {
 /** One that was kept, as it was answered. */
 async function keptAs(tx: Tx, id: string): Promise<OneScore> {
   const [found] = await tx
-    .select({ at: singleScores.at, answer: singleScores.answer })
+    .select(KEPT)
     .from(singleScores)
+    .innerJoin(modelVersions, eq(modelVersions.id, singleScores.versionId))
     .where(and(eq(singleScores.id, id), sql`${singleScores.at} > now() - interval '25 hours'`));
   if (!found) throw new Error('An answer that was not kept');
-  return { ...(found.answer as OneScore), at: found.at };
+  return answered(found);
 }
 
 /** Gives when it was kept. */
@@ -768,6 +791,7 @@ async function keep(tx: Tx, tenant: Workspace, state: State, answer: OneScore, s
         band: 'high',
         main_reason: reasons.find((r) => r.points > 0)?.label ?? '',
         model_version: model.number,
+        model_tested: answer.tested,
       },
     });
   return kept.at;

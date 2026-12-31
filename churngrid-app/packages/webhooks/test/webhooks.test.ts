@@ -113,7 +113,7 @@ describe('a call', () => {
     await add();
     await t.db
       .withTenant(harbour, async (tx) => {
-        await emit(tx, harbour, { type: 'model.live', goal: 'x', data: { model_version: 1 } });
+        await emit(tx, harbour, { type: 'model.live', goal: 'x', data: { model_version: 1, model_tested: true } });
         await emit(tx, harbour, { type: 'source.drift', goal: null, data: { source_id: 'src_1', source: 'x' } });
         throw new Error('undone');
       })

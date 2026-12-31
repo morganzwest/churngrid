@@ -39,11 +39,6 @@ const Properties = z.object({
 });
 export type Property = z.infer<typeof Properties>['results'][number];
 const OneRecord = z.object({ properties: z.record(z.string(), z.string().nullable()) });
-const RISKS = ['High', 'Medium', 'Low'].map((label, displayOrder) => ({
-  label,
-  value: label.toLowerCase(),
-  displayOrder,
-}));
 
 /** The app that whoever runs ChurnGrid has made at HubSpot. */
 export interface App {
@@ -104,7 +99,7 @@ export class HubSpotApi {
         if (!(error instanceof HubSpotError && error.problem === 'there')) throw error;
       });
     await make(`${path}/groups`, { name: 'churngrid', label: 'ChurnGrid' });
-    for (const [name, { type, label }] of Object.entries(wanted))
+    for (const [name, { type, label, ...given }] of Object.entries(wanted))
       await make(path, {
         name,
         // Beside the properties of others, so it says whose it is
@@ -112,7 +107,9 @@ export class HubSpotApi {
         groupName: 'churngrid',
         type,
         fieldType: { number: 'number', enumeration: 'select', string: 'text' }[type],
-        ...(type === 'enumeration' && { options: RISKS }),
+        ...('options' in given && {
+          options: given.options.map((label, displayOrder) => ({ label, value: label.toLowerCase(), displayOrder })),
+        }),
       });
   }
   /** Tells a workflow that was told to wait what it waited for. */

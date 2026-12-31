@@ -122,7 +122,10 @@ export const models: Record<string, Route<unknown>> = {
   ),
   'POST /versions/live': route(
     'promote',
-    z.strictObject({ ...goal, ...number, ...seen, approval: z.boolean(), reason: z.string().max(2000) }),
+    z.strictObject({
+      ...{ ...goal, ...number, ...seen, approval: z.boolean(), reason: z.string().max(2000) },
+      untested: z.boolean().default(false),
+    }),
     ({ goingLive }, place, form) => goingLive.put(inside(place), form),
   ),
   'POST /versions/approve': route(

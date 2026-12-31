@@ -7,7 +7,7 @@ import { privacy } from './privacy.ts';
 import { reports } from './reports.ts';
 import { dialog, slow, started, title } from './sources.ts';
 import { expect, looksRight, type Page, test } from './test.ts';
-import { watching } from './watching.ts';
+import { instead, watching } from './watching.ts';
 
 test.use({ expected: [/status of (404|409|422)/], actionTimeout: 15_000 });
 test.setTimeout(420_000);
@@ -147,9 +147,39 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await scoreOne(page);
   await actions(page, base);
   await watching(page, base);
+  await untested(page, base);
   await reports(page, base);
   await privacy(page, base);
 });
+
+/** The same pages as if nobody could test the version that is live. Each says so once (FR-183). */
+async function untested(page: Page, base: string) {
+  const words = 'Version 1 is untested: too few clients that left were in its test to say how good its scores are.';
+  const without = (said: never) => JSON.parse(JSON.stringify(said).replaceAll('"tested":true', '"tested":false'));
+  for (const place of ['overview', 'score', 'forecast', 'clients']) {
+    await instead(page, `/${place}`, without);
+    await page.goto(`${base}/${place}`);
+    await expect(main(page).getByText(words)).toHaveCount(1);
+    await looksRight(page);
+  }
+  await instead(page, '/clients/one', without);
+  await main(page)
+    .getByRole('link', { name: /^Client \d+ Ltd$/ })
+    .first()
+    .click();
+  await expect(title(page)).not.toHaveText('Clients');
+  await expect(main(page).getByText(words)).toHaveCount(1);
+  await looksRight(page);
+  await instead(page, '/runs', without);
+  await page.goto(`${base}/runs`);
+  await main(page)
+    .getByRole('button', { name: /20\d\d at \d\d:\d\d$/ })
+    .first()
+    .click();
+  await expect(dialog(page).getByText(words)).toHaveCount(1);
+  await looksRight(page);
+  await page.unrouteAll();
+}
 
 /** Rows that are in no source, one of them with a problem, and what is left once they are deleted. */
 async function scoreFile(page: Page) {

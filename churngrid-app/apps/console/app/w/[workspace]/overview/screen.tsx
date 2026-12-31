@@ -25,6 +25,7 @@ import {
   type OverviewPage,
   ScoreEveryone,
   ScoringNow,
+  Untested,
   useClientLink,
 } from '../../../../lib/scores.tsx';
 import { STEPS } from '../../../../lib/setup.tsx';
@@ -85,6 +86,7 @@ export function Screen() {
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
       <ScoringNow {...{ page, doing }} />
+      {run.records > 0 && <Untested by={run} question={question} />}
       {run.records === 0 ? (
         <NobodyActive page={page} />
       ) : (

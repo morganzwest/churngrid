@@ -1,11 +1,11 @@
 import { type Bands, type DigestSettings, FIRST_DIGEST } from '@churngrid/contract';
-import { and, desc, eq, gte, inArray, lte, schema, sql, type Tx } from '@churngrid/db';
+import { and, desc, eq, gte, inArray, lte, schema, sql, type Tx, versionTested } from '@churngrid/db';
 import { bandOf, reason } from '@churngrid/scores';
 import { type Goal, live } from '@churngrid/settings';
 import { type Letter, write } from './letter.ts';
 import { type Match, matched, type Person, same } from './people.ts';
 
-const { digestPeople, digests, runs, scores, workspaces } = schema;
+const { digestPeople, digests, modelVersions, runs, scores, workspaces } = schema;
 type Run = typeof runs.$inferSelect;
 
 export interface Round {
@@ -13,8 +13,8 @@ export interface Round {
   settings: DigestSettings;
   nextAt: Date | null;
   bands: Bands;
-  /** The newest scores. Null as long as nobody was scored. */
-  run: Run | null;
+  /** The newest scores, and the version that made them. Null as long as nobody was scored. */
+  run: (Run & Pick<Letter, 'version' | 'tested'>) | null;
   /** Everybody whom the data names as looking after somebody, with how many of theirs the email is about. */
   managers: (Match & { manager: string; found: number })[];
 }
@@ -25,8 +25,15 @@ export async function roundOf(tx: Tx, goal: Goal, members: Person[]): Promise<Ro
   const settings = saved ? { ...pick(saved), on: saved.nextAt !== null } : FIRST_DIGEST;
   const bands = (await live(tx, goal.id, 'bands'))?.body;
   if (!bands) throw new Error('A question without bands');
-  const [run] = await tx.select().from(runs).where(eq(runs.goalId, goal.id)).orderBy(desc(runs.at)).limit(1);
-  const round = { goal, settings, nextAt: saved?.nextAt ?? null, bands, run: run ?? null };
+  const [last] = await tx
+    .select({ run: runs, version: modelVersions.number, tested: versionTested })
+    .from(runs)
+    .innerJoin(modelVersions, eq(modelVersions.id, runs.versionId))
+    .where(eq(runs.goalId, goal.id))
+    .orderBy(desc(runs.at))
+    .limit(1);
+  const run = last ? { ...last.run, version: last.version, tested: last.tested } : null;
+  const round = { goal, settings, nextAt: saved?.nextAt ?? null, bands, run };
   if (!run) return { ...round, managers: [] };
   const from = edge(settings, bands);
   const all = await tx
@@ -114,6 +121,7 @@ export async function letterOf(
     ...o,
     ...{ workspace: workspace?.name ?? '', question: goal.question, settings, bands },
     ...{ day: run.day, before: before?.day ?? null, horizon: run.horizon, found },
+    ...{ version: run.version, tested: run.tested },
     ...{ value: all?.value ?? null, unvalued: all?.unvalued ?? 0 },
     rows: rows.map((r) => ({
       ...{ id: r.recordId, name: r.name ?? r.recordId, chance: r.chance, value: r.value },

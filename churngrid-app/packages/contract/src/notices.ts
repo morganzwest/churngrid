@@ -103,6 +103,18 @@ export const NOTICES = {
     ],
     page: (_, about) => `versions/${about}`,
   },
+  'model.asked.untested': {
+    group: 'versions',
+    needs: 'promote',
+    lasts: true,
+    title: (about) => `Version ${about} needs approval`,
+    text: (by) => `Asked by ${by}. Nobody could test this version. Look at it, then approve or refuse it.`,
+    email: [
+      'A version needs approval',
+      'Somebody asked to put it live. Nobody could test this version. Look at it, then approve or refuse it.',
+    ],
+    page: (_, about) => `versions/${about}`,
+  },
   'model.approved': {
     group: 'versions',
     needs: 'promote',

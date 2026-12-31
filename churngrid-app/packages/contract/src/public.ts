@@ -39,6 +39,9 @@ const RECORD = z
   .max(200, 'An ID has at most 200 characters.')
   // The database takes neither
   .refine((id) => !unkept(id), 'This ID holds a character that cannot be kept. Leave it out.');
+const tested = z
+  .boolean()
+  .describe('False when too few records were in the test of this version to say how good its scores are');
 const said = z.array(z.strictObject({ field: z.string().nullable(), message: z.string() }));
 /** One score, whoever asks and however. */
 const score = z.strictObject({
@@ -47,6 +50,7 @@ const score = z.strictObject({
   record_id: z.string().nullable().describe('Null for a record that was sent without an ID'),
   at: z.iso.datetime(),
   model_version: z.int(),
+  model_tested: tested,
   recipe_version: z.int(),
   data_up_to: day,
   probability: z.number(),
@@ -69,6 +73,7 @@ const SCORE = {
   record_id: 'C-1002',
   at: '2026-12-28T09:12:03.518Z',
   model_version: 2,
+  model_tested: true,
   recipe_version: 2,
   data_up_to: '2026-12-28',
   probability: 0.4312,
@@ -96,7 +101,8 @@ const batch = {
   at: z.iso.datetime(),
   delete_at: z.iso.datetime().describe('When the records and their scores are deleted'),
   records: z.int().describe('How many were sent'),
-  model_version: z.int().optional().describe('Left out until it is done, as are the next two'),
+  model_version: z.int().optional().describe('Left out until it is done, as are the next three'),
+  model_tested: tested.optional(),
   scored: z.int().optional().describe('The others have problems, and each says which'),
   high: z.int().optional().describe('How many are at high risk'),
   problem: z.string().optional().describe('Why it failed'),
@@ -236,7 +242,7 @@ export const PUBLIC_CALLS = {
     example: {
       ...BATCH,
       status: 'done',
-      ...{ model_version: 2, scored: 1, high: 1 },
+      ...{ model_version: 2, model_tested: true, scored: 1, high: 1 },
       results: [
         {
           ...{ row: 1, record_id: 'NEW-1', probability: 0.4312, band: 'high', starting_point: 0.0567 },
@@ -261,6 +267,7 @@ export const PUBLIC_CALLS = {
           as_of: day.describe('The day that the facts were worked out for'),
           data_up_to: day.describe('When the main table was copied last'),
           model_version: z.int(),
+          model_tested: tested,
           records: z.int(),
           high: z.int(),
           medium: z.int(),
@@ -277,6 +284,7 @@ export const PUBLIC_CALLS = {
           as_of: '2026-12-28',
           data_up_to: '2026-12-28',
           model_version: 2,
+          model_tested: true,
           records: 620,
           high: 31,
           medium: 74,
@@ -307,6 +315,7 @@ export const PUBLIC_CALLS = {
     answer: z.strictObject({
       run_id: z.string(),
       model_version: z.int(),
+      model_tested: tested,
       scores: z.array(
         z.strictObject({
           record_id: z.string(),
@@ -321,6 +330,7 @@ export const PUBLIC_CALLS = {
     example: {
       run_id: RUN,
       model_version: 2,
+      model_tested: true,
       scores: [
         {
           record_id: 'C-1002',

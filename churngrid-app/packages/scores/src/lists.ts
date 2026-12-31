@@ -1,5 +1,5 @@
 import { Fault, type PublicAnswer, type Tested } from '@churngrid/contract';
-import { and, asc, type Db, desc, eq, gt, lt, schema, sql } from '@churngrid/db';
+import { and, asc, type Db, desc, eq, gt, lt, schema, sql, versionTested } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { goalCalled } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
@@ -31,6 +31,7 @@ export class Lists {
           day: runs.day,
           copied: runs.copied,
           version: modelVersions.number,
+          tested: versionTested,
           records: runs.records,
           high: runs.highRecords,
           medium: runs.mediumRecords,
@@ -55,6 +56,7 @@ export class Lists {
           as_of: run.day,
           data_up_to: run.copied,
           model_version: run.version,
+          model_tested: run.tested,
           records: run.records,
           high: run.high,
           medium: run.medium,
@@ -122,6 +124,7 @@ export class Lists {
           id: runs.id,
           at: runs.at,
           version: modelVersions.number,
+          tested: versionTested,
           records: runs.records,
           high: runs.high,
           medium: runs.medium,
@@ -161,6 +164,7 @@ export class Lists {
       return {
         run_id: run.id,
         model_version: run.version,
+        model_tested: run.tested,
         scores: shown.map((s) => ({
           record_id: s.recordId,
           probability: rounded(s.chance, 4),

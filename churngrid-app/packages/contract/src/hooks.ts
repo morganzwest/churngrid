@@ -14,6 +14,7 @@ export const WEBHOOK_EVENTS = {
         run_id: RUN,
         became_high: 12,
         model_version: 2,
+        model_tested: true,
         list: `https://churngrid.example/v1/goals/${GOAL}/runs/${RUN}/scores?became_high=true`,
       },
     },
@@ -27,6 +28,7 @@ export const WEBHOOK_EVENTS = {
         band: 'high',
         main_reason: 'Months to renewal',
         model_version: 2,
+        model_tested: true,
       },
     },
   },
@@ -34,10 +36,13 @@ export const WEBHOOK_EVENTS = {
     when: 'A scoring run finishes',
     example: {
       goal: GOAL,
-      data: { run_id: RUN, records: 620, high: 31, model_version: 2 },
+      data: { run_id: RUN, records: 620, high: 31, model_version: 2, model_tested: true },
     },
   },
-  'model.live': { when: 'A version goes live', example: { goal: GOAL, data: { model_version: 2 } } },
+  'model.live': {
+    when: 'A version goes live',
+    example: { goal: GOAL, data: { model_version: 2, model_tested: true } },
+  },
   'source.drift': {
     when: 'A source changes shape',
     example: { goal: null, data: { source_id: 'src_01JG0V7Q5M8X2B4D6F8H0K2M4P', source: 'Clients' } },
@@ -58,7 +63,7 @@ export const CALL_PROBLEMS: Readonly<Record<string, string>> = {
   'answer-too-large': 'Its answer was over 256 KB. An empty answer is enough.',
 };
 export type WebhookEvent = keyof typeof WEBHOOK_EVENTS;
-type Plain<T> = { [K in keyof T]: T[K] extends number ? number : string };
+type Plain<T> = { [K in keyof T]: T[K] extends number ? number : T[K] extends boolean ? boolean : string };
 /** What belongs under `data` for each kind. */
 export type WebhookData<E extends WebhookEvent> =
   Plain<(typeof WEBHOOK_EVENTS)[E]['example']['data']> | (E extends 'score.high' ? OfOne : never);

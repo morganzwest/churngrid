@@ -1,5 +1,5 @@
 'use client';
-import { pounds } from '@churngrid/contract';
+import { capital, pounds, type Question } from '@churngrid/contract';
 import {
   Button,
   Card,
@@ -33,6 +33,7 @@ import {
   ScoreEveryone,
   type ScoreRow,
   ScoringNow,
+  Untested,
 } from '../../../../lib/scores.tsx';
 import { number } from '../../../../lib/sources.ts';
 import { day, moment } from '../../../../lib/time.ts';
@@ -99,13 +100,13 @@ export function Screen() {
         )}
       </Card>
       {files.card}
-      <OneRun run={open} noun={goal.question.noun} onClose={() => setOpen(undefined)} />
+      <OneRun run={open} question={goal.question} onClose={() => setOpen(undefined)} />
     </>
   );
 }
 const startedBy = (r: RunRow) => (r.why === 'By hand' ? r.person : r.why);
 
-function OneRun({ run, noun, onClose }: { run: RunRow | undefined; noun: string; onClose: () => void }) {
+function OneRun({ run, question, onClose }: { run: RunRow | undefined; question: Question; onClose: () => void }) {
   const { me, to } = useHere();
   const at = useAt();
   const say = useToast();
@@ -169,6 +170,7 @@ function OneRun({ run, noun, onClose }: { run: RunRow | undefined; noun: string;
     >
       {run && (
         <div className="stack">
+          <Untested by={run} question={question} />
           <KeyValues
             items={[
               ['Version', String(run.version)],
@@ -193,7 +195,7 @@ function OneRun({ run, noun, onClose }: { run: RunRow | undefined; noun: string;
                 rowKey={(c) => c.id}
                 columns={[
                   {
-                    title: noun.charAt(0).toUpperCase() + noun.slice(1),
+                    title: capital(question.noun),
                     cell: (c) => <ClientLink id={c.id}>{c.name}</ClientLink>,
                   },
                   { title: 'Chance', cell: (c) => <Risk chance={c.chance} band={c.band} bands={run.bands} /> },

@@ -20,3 +20,4 @@ export { migrate, prepareRoles } from './migrate.ts';
 export type { ShortReason } from './schema.ts';
 export * as schema from './schema.ts';
 export { connect, type Db, enterWorkspace, type Tenant, type Tx } from './tenant.ts';
+export { versionTested } from './tested.ts';

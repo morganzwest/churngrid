@@ -8,7 +8,20 @@ import {
   type Policy,
   type TrainResult,
 } from '@churngrid/contract';
-import { and, asc, type Db, desc, eq, gt, inArray, isNotNull, schema, sql, type Tx } from '@churngrid/db';
+import {
+  and,
+  asc,
+  type Db,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  schema,
+  sql,
+  type Tx,
+  versionTested,
+} from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { dayOf } from '@churngrid/recipes';
 import { lastJob as lastScoring } from '@churngrid/scores';
@@ -23,7 +36,7 @@ const PAGE = 15;
 /** What a look has said, and whether another one is on its way. */
 export interface Look<T> {
   /** Null until the first one has ended. */
-  said: { day: string; version: number; result: T } | null;
+  said: { day: string; version: number; tested: boolean; result: T } | null;
   working: boolean;
   /** Everybody is being scored by a version of which nothing is known here yet. What it says follows by itself. */
   scoring: boolean;
@@ -279,6 +292,7 @@ async function lookOf<T>(tx: Tx, goalId: string, look: LookKind): Promise<Look<T
       day: watches.day,
       stage: modelVersions.stage,
       version: modelVersions.number,
+      tested: versionTested,
       // Read by itself, a page at a time
       result: sql<T>`${watches.result} - 'compared'`,
     })

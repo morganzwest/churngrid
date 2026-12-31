@@ -3,6 +3,7 @@ import { workbook } from './files.ts';
 import { choose, main, save } from './firm.ts';
 import { dialog, slow, started, title } from './sources.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
+import { instead } from './watching.ts';
 
 test.use({ expected: [/status of (404|409|422)/] });
 test.use({ actionTimeout: 15_000 });
@@ -96,6 +97,7 @@ test('data is checked, a version is trained, told about on another page and look
     await looksRight(page);
   }
   await groupsStandOut(page);
+  await untestedIsConfirmed(page);
   // Going live needs a reason, and says what it replaces
   await page.getByRole('button', { name: 'Put live' }).click();
   await expect(dialog(page).getByText('Nothing. No version is live yet')).toBeVisible();
@@ -155,6 +157,33 @@ test('data is checked, a version is trained, told about on another page and look
   await page.goto(`${base}/versions/9`);
   await expect(page.getByText('There is no such version here.')).toBeVisible();
 });
+
+/** The same page as if nobody could test this version. Going live asks to confirm it, beside the reason (FR-183). */
+async function untestedIsConfirmed(page: Page): Promise<void> {
+  await instead(page, '/versions/one', (said: object) => ({ ...said, quality: 'too_few' }));
+  const sent: { untested: boolean }[] = [];
+  const errors = [{ field: 'untested', message: 'Tick this to confirm it.' }];
+  await page.route('**/versions/live', (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 422, json: { status: 422, detail: 'Some of this needs changing.', errors } });
+  });
+  await page.reload();
+  await expect(page.getByText('Too few to judge.')).toBeVisible();
+  await page.getByRole('button', { name: 'Put live' }).click();
+  await expect(dialog(page).getByText(/^Version 1 is untested: too few clients that left/)).toBeVisible();
+  const box = dialog(page).getByRole('checkbox', { name: /^I know that nobody could test this version/ });
+  await dialog(page).getByLabel('Why').fill('A first look until more of them have left');
+  const button = dialog(page).getByRole('button', { name: 'Put live' });
+  await button.click();
+  await expect(dialog(page).getByText('Tick this to confirm it.')).toBeVisible();
+  await expect(box).toBeFocused();
+  await looksRight(page);
+  await box.check();
+  await button.click();
+  await expect.poll(() => sent.map((s) => s.untested)).toEqual([false, true]);
+  await page.unrouteAll();
+  await page.reload();
+}
 
 /** The same page as if the engine had found groups. No clients this few would have one for certain. */
 async function groupsStandOut(page: Page): Promise<void> {

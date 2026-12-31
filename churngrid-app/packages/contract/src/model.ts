@@ -197,6 +197,8 @@ export const TrainResult = z
   })
   .meta({ id: 'TrainResult' });
 export type TrainResult = z.infer<typeof TrainResult>;
+/** Whether its test says anything. With "too few to judge" nobody could test it, and every score says so (FR-183). */
+export const isTested = ({ methods }: Pick<TrainResult, 'methods'>): boolean => methods[0]?.quality !== 'too_few';
 
 /** A table as it is, with none of its rows. */
 export const TableShape = z
