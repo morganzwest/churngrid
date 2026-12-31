@@ -279,8 +279,8 @@ function OneFile(props: { id: string; goal: Goal; onAnother: () => void; onClose
             </Message>
           )}
           {result && page && <Summary page={page} result={result} />}
+          {result && result.scored > 0 && <Untested by={[result]} question={goal.question} />}
         </div>
-        {result && result.scored > 0 && <Untested by={result} question={goal.question} />}
         {page?.problem && (
           <Message tone="bad" title="Nothing was scored.">
             {page.problem}

@@ -111,7 +111,7 @@ function Client() {
           is not in the source any more. This is the last score, from {moment(by.at)}.
         </Message>
       )}
-      <Untested by={by} question={question} />
+      <Untested by={[by]} question={question} />
       <Figures
         items={[
           {

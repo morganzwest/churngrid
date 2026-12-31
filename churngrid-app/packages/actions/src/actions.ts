@@ -10,7 +10,21 @@ import {
   newId,
   ROLES,
 } from '@churngrid/contract';
-import { and, asc, type Db, desc, eq, inArray, lt, ne, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import {
+  and,
+  asc,
+  type Db,
+  desc,
+  eq,
+  inArray,
+  lt,
+  ne,
+  schema,
+  sql,
+  type Tenant,
+  type Tx,
+  versionTested,
+} from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { dayOf } from '@churngrid/recipes';
 import { type Goal, goal, live } from '@churngrid/settings';
@@ -41,6 +55,8 @@ export interface ActionRow {
   /** By the score that it was made for. The version may be gone. */
   chance: number;
   version: number | null;
+  /** False when nobody could test that version (FR-183). */
+  tested: boolean;
 }
 export const SHOWN = ['open', 'done', 'all'] as const;
 export interface ActionsPage {
@@ -107,6 +123,7 @@ export class Actions {
         .select({
           action: actions,
           version: modelVersions.number,
+          tested: versionTested,
           name: sql<string | null>`(select s.name from ${scores} s
             where s.goal_id = ${actions.goalId} and s.record_id = ${actions.recordId} order by s.at desc limit 1)`,
         })
@@ -128,7 +145,7 @@ export class Actions {
         goal: asked,
         bands: bands.body,
         scored: Boolean(scored),
-        actions: rows.map(({ action: a, version, name }) => ({
+        actions: rows.map(({ action: a, version, tested, name }) => ({
           id: a.id,
           record: a.recordId,
           name: name ?? a.recordId,
@@ -143,6 +160,7 @@ export class Actions {
           changes: a.changes,
           chance: a.chance,
           version,
+          tested,
         })),
         found: await tx.$count(actions, where),
         size: PAGE,

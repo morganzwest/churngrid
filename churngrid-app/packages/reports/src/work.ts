@@ -170,14 +170,14 @@ export const make = (o: WithEngine): Handler => ({
       };
     });
     const large = forecast?.result.large;
-    const shown = forecast?.result.missing === null ? [run, forecast] : [run];
+    const shown = [run, ...given.values(), ...(forecast?.result.missing === null ? [forecast] : [])];
     const data: ReportData = {
       ...{ month, workspace: found.workspace, question, made: dayOf(new Date()), changed: null, names },
       run: {
         ...{ day: run.day, version: run.version, horizon: run.horizon as ReportData['run']['horizon'] },
         ...{ records: run.records, high: run.highRecords, value: run.value, unvalued: run.unvalued },
       },
-      untested: [...new Set(shown.filter((by) => !by.tested).map((by) => by.version))],
+      untested: [...new Set(shown.filter((by) => !by.tested).map((by) => by.version))].sort((a, b) => a - b),
       bands: { high: run.high, medium: run.medium },
       earlier: found.earlier ?? null,
       flow,
@@ -236,14 +236,17 @@ export const make = (o: WithEngine): Handler => ({
 });
 
 type Who = MonthResult['who'];
-/** The last chance that each of them got before the day on which they left, with the bands of that run. */
+type Last = { id: string; chance: number; high: number; medium: number; version: number; tested: boolean };
+/** The last chance that each of them got before the day on which they left, with the bands and the version of that run. */
 async function lastScores(tx: Tx, goalId: string, who: Who) {
-  const rows = await tx.execute<{ id: string; chance: number; high: number; medium: number }>(sql`
-    select w.id, s.chance, s.high, s.medium
+  const rows = await tx.execute<Last>(sql`
+    select w.id, s.*
       from jsonb_to_recordset(${JSON.stringify(who.map((w) => ({ id: w.record_id, day: w.day })))}::jsonb)
            as w(id text, day text)
      cross join lateral (
-       select s.chance, r.high, r.medium from ${scores} s join ${runs} r on r.id = s.run_id and r.goal_id = s.goal_id
+       select s.chance, r.high, r.medium, ${modelVersions.number} as version, ${versionTested} as tested
+         from ${scores} s join ${runs} r on r.id = s.run_id and r.goal_id = s.goal_id
+         join ${modelVersions} on ${modelVersions.id} = r.version_id
         where s.goal_id = ${goalId} and s.record_id = w.id and r.day < w.day
         order by r.day desc, s.at desc limit 1) s`);
   return new Map(rows.map(({ id, ...score }) => [id, score]));

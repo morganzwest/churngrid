@@ -48,5 +48,5 @@ export interface HubSpotScore {
   value: number | null;
   version: number;
   /** False when nobody could test that version (FR-183). */
-  tested: boolean;
+  tested?: boolean;
 }

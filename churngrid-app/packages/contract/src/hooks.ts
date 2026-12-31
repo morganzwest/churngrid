@@ -49,7 +49,7 @@ export const WEBHOOK_EVENTS = {
   },
   'model.suggested': {
     when: 'A version that ChurnGrid suggests is trained',
-    example: { goal: GOAL, data: { model_version: 3 } },
+    example: { goal: GOAL, data: { model_version: 3, model_tested: true } },
   },
 } as const;
 /** What may be wrong at an address that is called, in words. Anything else that goes wrong is our own fault. */

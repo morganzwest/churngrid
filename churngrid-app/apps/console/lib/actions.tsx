@@ -62,6 +62,7 @@ export interface ActionRow {
   changes: number;
   chance: number;
   version: number | null;
+  tested: boolean;
 }
 export interface ActionsPage {
   goal: { id: string; question: Question };

@@ -84,7 +84,7 @@ export function write(o: Letter): { subject: string; text: string } {
   const whose = theirs ? `the ${nouns} of ${managers}` : `your ${nouns}`;
   const about = `ChurnGrid works out from the data of ${plain(o.workspace)} which ${nouns} may ${plain(question.will)}.`;
   const parts = [`Hello ${plain(o.to)},`];
-  const caution = o.tested ? [] : [untested(o.version, { nouns, past: plain(question.past) })];
+  const caution = o.tested ? [] : [untested([o.version], { nouns, past: plain(question.past) })];
   if (found === 0)
     parts.push(`${about} None of ${whose} are ${BANDS[settings.band]}. Scored on ${day(o.day)}.`, ...caution);
   else {

@@ -180,9 +180,19 @@ export interface Move extends Pick<Fact, 'label' | 'kind' | 'unit'>, Pick<SentCo
   fact: string;
 }
 
-/** Beside scores of a version that nobody could test (FR-183). Once on a page, and not on each row. */
-export const Untested = ({ by, question }: { by: Pick<RunRow, 'version' | 'tested'>; question: Question }) =>
-  by.tested ? null : <Message tone="warn">{untested(by.version, question)}</Message>;
+/** Beside scores of versions that nobody could test (FR-183). Once on a page, and not on each row. */
+export function Untested(props: { by: { version: number | null; tested: boolean }[]; question: Question }) {
+  const which = new Set(props.by.flatMap((b) => (b.tested || b.version === null ? [] : [b.version])));
+  if (which.size === 0) return null;
+  return (
+    <Message tone="warn">
+      {untested(
+        [...which].sort((a, b) => a - b),
+        props.question,
+      )}
+    </Message>
+  );
+}
 export function BandBadge({ band }: { band: Band }) {
   const [tone, icon] = LOOKS[band];
   return (

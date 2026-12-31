@@ -93,6 +93,7 @@ describe('an action', () => {
           name: 'Alderfield Joiners Ltd',
           chance: 0.6,
           version: 1,
+          tested: true,
           person: marta,
           note: 'Bring the service lead.',
           status: 'todo',

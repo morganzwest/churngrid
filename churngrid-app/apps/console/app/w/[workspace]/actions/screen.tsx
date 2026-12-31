@@ -10,6 +10,7 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
+import { Untested } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 
 const DAYS = { open: 'Due', done: 'Done', all: 'Due or done' } as const;
@@ -71,6 +72,7 @@ function Everything() {
         <Link href={to('impact')}>Did it work?</Link>
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
+      <Untested by={page.actions} question={goal.question} />
       <Strip
         items={[
           { name: 'open', value: number(all.open) },

@@ -226,7 +226,7 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
     if (either) boxes(either);
     else {
       // Lower where the summary is longer, so that the page still holds the table beneath it
-      const height = 140 - 22 * data.untested.length;
+      const height = data.untested.length > 0 ? 100 : 140;
       const options: How = {
         alt: `A chart of the monthly revenue to expect. ${rows.map(([when, much, likely]) => `${when}: ${much}${likely && `, likely ${likely}`}.`).join(' ')}`,
         bbox: [LEFT, y, LEFT + width, y + height + 20],

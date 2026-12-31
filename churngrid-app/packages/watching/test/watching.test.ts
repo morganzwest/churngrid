@@ -177,7 +177,7 @@ it('suggests a new version by the rules, trains it if it may, and never puts it 
     actor: { kind: 'system', id: 'system', route: 'Schedule', address: null },
   });
   const told = await inside(who, (tx) => tx.select({ body: webhookCalls.body }).from(webhookCalls));
-  expect(told.map((t) => JSON.parse(t.body ?? '').data)).toEqual([{ model_version: 2 }]);
+  expect(told.map((t) => JSON.parse(t.body ?? '').data)).toEqual([{ model_version: 2, model_tested: true }]);
   // Whoever can look at it hears of it, because nobody asked for it
   const notices = await inside(who, (tx) =>
     tx.select().from(notifications).where(eq(notifications.kind, 'model.ready')),

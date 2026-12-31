@@ -40,7 +40,7 @@ export const ReportData = z.strictObject({
     /** How many are not in the value, because nothing says what they pay. */
     unvalued: count,
   }),
-  /** Which of the versions behind the scores and the forecast nobody could test. Older reports do not say. */
+  /** Which of the versions behind the chances and the forecast nobody could test. Older reports do not say. */
   untested: z.array(count).default([]),
   /** Where high and medium risk began in that run. */
   bands: z.strictObject({ high: chance, medium: chance }),
@@ -239,7 +239,7 @@ export function reportWords(data: ReportData): ReportWords {
           : `No ${nouns} ${gone} in ${inMonth}.`,
       ...(contact && ofContact[contact.answer] ? [ofContact[contact.answer]] : []),
       ...(expected ?? []),
-      ...data.untested.map((version) => untested(version, question)),
+      ...(data.untested.length > 0 ? [untested(data.untested, question)] : []),
     ],
     figures: [
       {

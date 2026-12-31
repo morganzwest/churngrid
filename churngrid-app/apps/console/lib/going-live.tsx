@@ -194,7 +194,7 @@ function Decide(props: { page: VersionPage; asking: Asking; close: () => void; r
               </p>
             )}
             {tested && page.low_confidence && <Message tone="warn">This version is marked “Low confidence”.</Message>}
-            <Untested by={{ version: page.number, tested }} question={question} />
+            <Untested by={[{ version: page.number, tested }]} question={question} />
           </>
         )}
         {asking !== 'approve' && (
@@ -213,9 +213,12 @@ function Decide(props: { page: VersionPage; asking: Asking; close: () => void; r
           </Field>
         )}
         {asking === 'live' && !tested && (
-          <Checkbox name="untested" error={faults.untested}>
-            I know that nobody could test this version. Every score will say so until a tested version is live
-          </Checkbox>
+          // Together, so that going to a fault has its words in sight too
+          <div className="f">
+            <Checkbox name="untested" error={faults.untested}>
+              I know that nobody could test this version, and that its scores will say so
+            </Checkbox>
+          </div>
         )}
       </form>
     </Dialog>

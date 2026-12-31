@@ -99,7 +99,7 @@ it('puts one live that nobody could test only once that is confirmed, and says s
 
   // Going back to it is no different, and the second person hears of it before they look
   await goingLive.needApproval(f.me, { on: true });
-  expect(await fault(goingLive.put(f.me, { ...f.form(1, 2), reason: REASON }))).toBeDefined();
+  expect(await fault(goingLive.put(f.me, { ...f.form(1, 2), reason: REASON }))).toBe('Tick this to confirm it.');
   expect(await goingLive.put(f.me, { ...f.form(1, 2), reason: REASON, untested: true })).toEqual({ live: false });
   const [note] = (await notifications.list(boss, 'owner')).notes;
   expect(note).toMatchObject({ kind: 'model.asked.untested', about: '1', read: false });

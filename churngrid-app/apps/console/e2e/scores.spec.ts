@@ -156,7 +156,7 @@ test('everyone is scored when a version goes live, and people see who, why and s
 async function untested(page: Page, base: string) {
   const words = 'Version 1 is untested: too few clients that left were in its test to say how good its scores are.';
   const without = (said: never) => JSON.parse(JSON.stringify(said).replaceAll('"tested":true', '"tested":false'));
-  for (const place of ['overview', 'score', 'forecast', 'clients']) {
+  for (const place of ['overview', 'score', 'forecast', 'actions', 'clients']) {
     await instead(page, `/${place}`, without);
     await page.goto(`${base}/${place}`);
     await expect(main(page).getByText(words)).toHaveCount(1);

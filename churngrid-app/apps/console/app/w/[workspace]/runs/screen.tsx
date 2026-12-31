@@ -170,7 +170,7 @@ function OneRun({ run, question, onClose }: { run: RunRow | undefined; question:
     >
       {run && (
         <div className="stack">
-          <Untested by={run} question={question} />
+          <Untested by={[run]} question={question} />
           <KeyValues
             items={[
               ['Version', String(run.version)],

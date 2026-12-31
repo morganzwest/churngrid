@@ -15,7 +15,7 @@ import {
   SentRecord,
   type Warning,
 } from '@churngrid/contract';
-import { and, type Db, desc, eq, gt, isNotNull, isNull, lte, schema, sql, type Tx } from '@churngrid/db';
+import { and, type Db, desc, eq, gt, isNotNull, isNull, lte, schema, sql, type Tx, versionTested } from '@churngrid/db';
 import { companyFacts, companyNumber, noteFacts, tidy } from '@churngrid/enrich';
 import { append } from '@churngrid/ledger';
 import { newest } from '@churngrid/maps';
@@ -56,7 +56,7 @@ import {
 } from './words.ts';
 import { notStopped } from './work.ts';
 
-const { batches, jobs } = schema;
+const { batches, jobs, modelVersions } = schema;
 type Batch = typeof batches.$inferSelect;
 type File = Extract<Item, { kind: 'batch' }>['file'];
 export const TOGETHER = 'batch';
@@ -268,7 +268,7 @@ export class Batches {
       const { result } = found.batch;
       if (!result) return { ...row, working: isOpen(row), result: null };
       const { facts: _, windows: _w, starting_point: _s, months: _m, ...shown } = result as Ended;
-      return { ...row, working: false, result: shown };
+      return { ...row, working: false, result: { ...shown, tested: found.tested } };
     });
   }
 
@@ -400,9 +400,17 @@ export async function forget(
 
 const some = (tx: Tx, which: ReturnType<typeof and>) =>
   tx
-    .select({ batch: batches, status: jobs.status, progress: jobs.progress })
+    .select({ batch: batches, status: jobs.status, progress: jobs.progress, tested: versionTested })
     .from(batches)
     .innerJoin(jobs, eq(jobs.id, batches.jobId))
+    // Results that were kept before an update may not say whether their version was tested
+    .leftJoin(
+      modelVersions,
+      and(
+        eq(modelVersions.goalId, batches.goalId),
+        sql`${modelVersions.number} = (${batches.result} ->> 'version')::integer`,
+      ),
+    )
     .where(and(which, gt(batches.until, sql`now()`)))
     .orderBy(desc(batches.at), desc(batches.id))
     .$dynamic();
@@ -431,7 +439,7 @@ function aboutIt(found: Found): PublicAnswer<'POST /goals/{goal}/batches'> {
     records: records ?? 0,
     ...(result && {
       model_version: result.version,
-      model_tested: result.tested,
+      model_tested: found.tested,
       scored: result.scored,
       high: result.risky,
     }),

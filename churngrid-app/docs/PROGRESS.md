@@ -215,7 +215,7 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **Two parts of the version page are not there yet:** how one fact changes the score, and a test with and without the facts whose past values are not known. Those facts are marked with the day from which they are known.
 - **Nobody is without a second person by accident:** switching it off asks for a code or a passkey, as other risky changes do.
 - **The reason for going live is kept with the version, not in the audit trail,** because somebody may name a client in it (FR-112). The entry says who, when and which version.
-- **"Too few to judge" goes by the version that made the scores,** and is read from its test each time, so nobody can switch the sentence off. Two versions in one monthly report can give two sentences.
+- **"Too few to judge" goes by the version that made the scores,** and is read from its test each time, so nobody can switch the sentence off. Where several versions are meant, as in a monthly report or on Actions, one sentence names them all.
 - **`churngrid_model_tested` reaches HubSpot in two ways.** The property is made by itself the next time an answer is saved. For the action, the app in `hubspot-app/` has to be uploaded again.
 - **Whether a second person has to approve is set on the Versions page,** until there is a page of settings.
 - **Whoever puts a version live says which one they saw it replace.** If another went live in the meantime they are told, and look again.

@@ -69,7 +69,8 @@ const fieldsOf = (s: HubSpotScore) => ({
   churngrid_main_reason: s.reason ?? '',
   churngrid_value_at_risk: s.value === null ? '' : Math.round(s.value),
   churngrid_model_version: s.version,
-  churngrid_model_tested: s.tested ? 'yes' : 'no',
+  // Answers that were kept before an update may not say
+  ...(s.tested === undefined ? {} : { churngrid_model_tested: s.tested ? 'yes' : 'no' }),
   churngrid_score_id: s.id,
 });
 /** The workflow goes on in every case. Without a score, `churngrid_risk` is empty (FR-137). */

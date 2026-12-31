@@ -135,7 +135,7 @@ function Clients() {
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
       <ScoringNow {...{ page, doing }} />
-      {run.records > 0 && <Untested by={run} question={goal.question} />}
+      {run.records > 0 && <Untested by={[run]} question={goal.question} />}
       {run.records === 0 ? (
         <NobodyActive page={page} />
       ) : (

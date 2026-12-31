@@ -66,8 +66,7 @@ function Score() {
     setAnswers((all) => ({ ...all, [what]: answer }));
     read();
   };
-  // An answer that is still here may be from the version before
-  const by = [answers.existing, answers.new].find((a) => a && !a.tested) ?? { version: live, tested: page.tested };
+  const answer = tab === 'new' ? answers.new : tab === 'whatif' ? undefined : answers.existing;
   return (
     <>
       <Head title={title}>
@@ -75,7 +74,8 @@ function Score() {
         does for everyone.
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
-      <Untested by={by} question={goal.question} />
+      {/* An answer that is still here may be from the version before */}
+      <Untested by={[{ version: live, tested: page.tested }, ...(answer ? [answer] : [])]} question={goal.question} />
       <Tabs
         label={title}
         value={['new', 'whatif'].includes(tab) ? tab : 'existing'}

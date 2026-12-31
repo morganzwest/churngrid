@@ -47,7 +47,7 @@ export function Screen() {
           <Missing {...{ question }} what={said.result.missing} version={said.version} />
         ) : (
           <>
-            <Untested by={said} question={question} />
+            <Untested by={[said]} question={question} />
             <Found {...{ question, tested, months }} from={said.day} result={said.result} />
           </>
         ))}

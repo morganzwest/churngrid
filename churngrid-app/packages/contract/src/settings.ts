@@ -99,8 +99,13 @@ export const pastOfOne = (past: string): string => past.replace(/^were /, 'was '
 /** The same as a heading or a choice: "Left", "Lost". */
 export const pastAlone = (past: string): string => capital(past.replace(/^(were|was) /, ''));
 /** Beside scores of a version that nobody could test (FR-183). The same everywhere, and calm: it is untested, not wrong. */
-export const untested = (version: number, { nouns, past }: Pick<Question, 'nouns' | 'past'>): string =>
-  `Version ${version} is untested: too few ${nouns} that ${past} were in its test to say how good its scores are.`;
+export function untested(versions: number[], { nouns, past }: Pick<Question, 'nouns' | 'past'>): string {
+  const [which, its, test] =
+    versions.length === 1
+      ? [`Version ${versions[0]} is`, 'its', 'test']
+      : [`Versions ${new Intl.ListFormat('en-GB').format(versions.map(String))} are`, 'their', 'tests'];
+  return `${which} untested: too few ${nouns} that ${past} were in ${its} ${test} to say how good ${its} scores are.`;
+}
 /** What it asks, in one sentence. */
 export const asks = ({ nouns, will, horizon }: Question): string =>
   `Which ${nouns} are likely to ${will} in the next ${horizon} days?`;

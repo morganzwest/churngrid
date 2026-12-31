@@ -1,6 +1,6 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import { contactsOf } from '@churngrid/actions';
-import { Checked, DatasetResult, Fingerprint, idOf, Method, TrainResult } from '@churngrid/contract';
+import { Checked, DatasetResult, Fingerprint, idOf, isTested, Method, TrainResult } from '@churngrid/contract';
 import { and, desc, eq, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { tell } from '@churngrid/notifications';
@@ -195,7 +195,11 @@ const train = (o: WithEngine): Handler => ({
           },
         });
         if (refs.suggested)
-          await emit(tx, tenant, { type: 'model.suggested', goal: refs.goal, data: { model_version: number } });
+          await emit(tx, tenant, {
+            type: 'model.suggested',
+            goal: refs.goal,
+            data: { model_version: number, model_tested: isTested(result) },
+          });
       },
     };
   },
