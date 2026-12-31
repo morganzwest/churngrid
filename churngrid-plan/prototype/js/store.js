@@ -6,15 +6,15 @@ const ROLES = ['Owner', 'Admin', 'Analyst', 'Account manager', 'Viewer'];
 const PERMS = {
   read: ['Read records, scores, versions and history', 'Owner,Admin,Analyst,Account manager,Viewer'],
   act: ['Score one record and work on actions', 'Owner,Admin,Analyst,Account manager'],
-  build: ['Sources, data map, recipe, training and scoring a file', 'Owner,Admin,Analyst'],
+  build: ['Sources, data map, recipe, training, scoring a file and making a report', 'Owner,Admin,Analyst'],
   promote: ['Put a version live, go back to an earlier one, score everyone', 'Owner,Admin,Analyst'],
-  config: ['Questions, risk bands, retraining and how long things are kept', 'Owner,Admin'],
+  config: ['Questions, risk bands, retraining, how long things are kept, and who gets the digest and the report', 'Owner,Admin'],
   keys: ['API keys, webhooks and connections', 'Owner,Admin'],
   team: ['Team, roles, company sign-on and SCIM', 'Owner,Admin'],
   audit: ['Read and export the audit trail', 'Owner,Admin,Analyst'],
   privacy: ['Export and erase a person or a record', 'Owner,Admin'],
   workspace: ['Create workspaces', 'Owner,Admin'],
-  destroy: ['Delete a workspace', 'Owner']
+  destroy: ['Delete a workspace or a question', 'Owner']
 };
 const PEOPLE = {
   alex: { id: 'alex', name: 'Alex Marlow', email: 'alex@northfold.example' },

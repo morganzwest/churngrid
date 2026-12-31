@@ -87,7 +87,7 @@ document.addEventListener('click', e => { if (!barred(e.target.closest?.('[aria-
 let held = null;
 document.addEventListener('focusin', e => { held = e.target; });
 document.addEventListener('pointerdown', () => { held = null; }, true);
-new MutationObserver(() => { if (!held || held.isConnected) return; held = null; requestAnimationFrame(() => { if (document.activeElement === document.body) $('.dialog, h1')?.focus({ preventScroll: true }); }); }).observe(document.body, { childList: true, subtree: true });
+new MutationObserver(() => { if (!held || held.isConnected) return; held = null; requestAnimationFrame(() => { if (document.activeElement === document.body) ($('.dialog') ?? $('h1'))?.focus({ preventScroll: true }); }); }).observe(document.body, { childList: true, subtree: true });
 let menuFrom = null;
 function openMenu(from, html) { closeMenu(); const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'menu'); m.innerHTML = html; document.body.append(m); const r = from.getBoundingClientRect(), q = m.getBoundingClientRect(); m.style.left = Math.max(8, Math.min(innerWidth - q.width - 8, r.left)) + 'px'; m.style.top = Math.max(8, r.bottom + 6 + q.height > innerHeight ? Math.max(8, r.top - q.height - 6) : r.bottom + 6) + 'px'; menuFrom = from; from.setAttribute('aria-expanded', 'true'); $('button', m)?.focus(); }
 function closeMenu(back) { const m = $('.menu'); if (!m) return false; m.remove(); menuFrom?.setAttribute('aria-expanded', 'false'); if (back) menuFrom?.focus(); return true; }
