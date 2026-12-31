@@ -5,14 +5,14 @@ import { newest, tableNames } from '@churngrid/maps';
 import { cancel, enqueue, job } from '@churngrid/queue';
 import type { WithEngine } from '@churngrid/recipes';
 import { goal, goals, live } from '@churngrid/settings';
-import { letIn, nearlyErased, readManifest, type Workspace } from '@churngrid/sources';
+import { letIn, nearlyErased, newInTables, readManifest, type Workspace } from '@churngrid/sources';
 import { rulesOf } from './clear.ts';
 import { type Counts, ERASE, LOOK, type Request } from './erase.ts';
 import type { Found } from './find.ts';
 import type { Rules } from './kept.ts';
-import { answered, type Said, undecided } from './said.ts';
+import { type Answer, answered, type Said, shownOf, undecided } from './said.ts';
 
-const { modelVersions, privacyRules, recordRequests, settingVersions } = schema;
+const { jobs, modelVersions, privacyRules, recordRequests, settingVersions } = schema;
 const DAY = 86_400_000;
 
 /** One request, for whoever looks at it. The record is only named until it is erased. */
@@ -28,8 +28,10 @@ export interface RequestPage {
   question: string;
   noun: string;
   record: string | null;
-  /** Every way to write its ID that is still somewhere, and which of them somebody said are the same (FR-175). */
+  /** The ways to write its ID that are still somewhere, and which of them somebody said are the same (FR-175). */
   alike: Said[];
+  /** How many of them there are, because not all are shown. */
+  ways: { same: number; other: number; open: number };
   found: Found | null;
   counts: Counts | null;
   problem: string | null;
@@ -48,6 +50,15 @@ export interface PrivacyPage {
   out: { table: string; name: string; rows: number }[];
   /** Versions that learned from an erased record, and by when each has to be replaced (FR-154). */
   versions: { goal: string; question: string; number: number; stage: string; by: Date }[];
+}
+
+export interface SentPage {
+  records: number;
+  /** When they were counted. */
+  at: string;
+  working: boolean;
+  /** The last try did not finish. */
+  failed: boolean;
 }
 
 /** Retention, a copy of everything about one record, and erasing it (15.1 in the plan). */
@@ -169,22 +180,24 @@ export class Privacy {
   }
 
   /** Somebody said whose every ID is that is like the one they asked for. Only then it is looked for everywhere (FR-175). */
-  async choose(tenant: Workspace, form: { id: string; same: string[]; other: string[] }): Promise<void> {
+  async choose(tenant: Workspace, { id, ...now }: { id: string } & Answer): Promise<void> {
     await this.#o.db.withTenant(tenant, async (tx) => {
-      const row = await here(tx, form.id, true);
+      const row = await here(tx, id, true);
       if (row.state !== 'choosing')
         throw new Fault('not-allowed', 'This was answered already. Read what comes next before you go on.');
-      const said = answered(alikeOf(row), row.recordId, form);
-      const open = undecided(said);
-      if (open.length > 0)
+      const { said, missing } = answered(alikeOf(row), row.recordId, now);
+      if (missing.length > 0)
         throw new Fault('the-form-has-problems', 'Say for each ID whose it is.', {
-          errors: open.map((s) => ({ field: s.id, message: 'Say whose this ID is.' })),
+          errors: missing.map((s) => ({ field: s.id, message: 'Say whose this ID is.' })),
         });
-      const jobId = await enqueue(tx, tenant, { kind: LOOK, refs: { request: row.id } });
-      await tx
-        .update(recordRequests)
-        .set({ state: 'looking', alike: said, jobId })
-        .where(eq(recordRequests.id, row.id));
+      const save = (more: { state?: 'looking'; jobId?: string }) =>
+        tx
+          .update(recordRequests)
+          .set({ alike: said, ...more })
+          .where(eq(recordRequests.id, row.id));
+      // The next ones are shown now
+      if (undecided(said).length > 0) return void (await save({}));
+      await save({ state: 'looking', jobId: await enqueue(tx, tenant, { kind: LOOK, refs: { request: row.id } }) });
       const same = said.filter((s) => s.same).length;
       await append(tx, tenant, {
         type: 'record.viewed',
@@ -207,6 +220,47 @@ export class Privacy {
       if (not === 'erased') throw wrong('This very ID was erased, so it stays out for good.');
       if (not) throw wrong(`Nothing keeps this ID out of ${name}.`);
       await append(tx, tenant, { type: 'privacy.let_in', text: `An ID like an erased one was let in to ${name}` });
+    });
+  }
+
+  /** How many records of a table only another system has sent, and whether they are being discarded (FR-184). */
+  async sent(tenant: Workspace, table: string): Promise<SentPage> {
+    const { now, last, at } = await this.#o.db.withTenant(tenant, async (tx) => {
+      const [last] = await tx
+        .select({ status: jobs.status })
+        .from(jobs)
+        .where(and(eq(jobs.kind, ERASE), sql`${jobs.refs} ->> 'table' = ${table}`))
+        .orderBy(desc(jobs.createdAt), desc(jobs.id))
+        .limit(1);
+      const [{ at } = { at: '' }] = await tx.execute<{ at: string }>(
+        sql`select to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at`,
+      );
+      return { now: (await newest(tx)).find((t) => t.table.id === table)?.kept.at, last: last?.status, at };
+    });
+    const working = last === 'waiting' || last === 'running';
+    // A page that waits asks again and again, and there is a whole copy to read
+    const { stays } =
+      now && !working
+        ? await newInTables(this.#o, tenant, [{ id: table, now, before: undefined }], AbortSignal.timeout(30_000))
+        : { stays: [] };
+    return {
+      ...{ records: stays.length, at },
+      ...{ working, failed: last === 'failed' },
+    };
+  }
+  /** Somebody read how many there were `at` a moment, and said that all of them go. */
+  async discard(tenant: Workspace, { table, at }: { table: string; at: string }): Promise<void> {
+    if ((await this.sent(tenant, table)).working)
+      throw new Fault('not-allowed', 'They are being discarded already. Load the page again.');
+    await this.#o.db.withTenant(tenant, async (tx) => {
+      const name = (await tableNames(tx)).get(table);
+      if (name === undefined) throw new Fault('not-found', 'This table is no longer here. Load the page again.');
+      await enqueue(tx, tenant, { kind: ERASE, refs: { table, until: at }, mostTries: 5 });
+      await append(tx, tenant, {
+        type: 'privacy.discarded',
+        text: `Somebody discarded what only another system had sent about ${name}`,
+        ref: table,
+      });
     });
   }
 
@@ -350,7 +404,7 @@ async function shown(tx: Tx, row: Request): Promise<RequestPage> {
     question: question.name,
     noun: question.noun,
     record: row.recordId,
-    alike: alikeOf(row),
+    ...shownOf(row.recordId, alikeOf(row)),
     found: row.found as Found | null,
     // One that did not finish knows some of them, for whoever tries again
     counts: row.state === 'done' ? (row.counts as Counts) : null,

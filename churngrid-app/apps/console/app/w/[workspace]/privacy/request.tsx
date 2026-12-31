@@ -1,13 +1,13 @@
 import { Button, Choice, Dialog, Field, Message, Progress, TextField, useToast } from '@churngrid/ui';
 import { Download } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import { Fragment, useRef } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, save, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import type { Stage } from '../../../../lib/models.tsx';
-import { many } from '../../../../lib/sources.ts';
+import { many, number } from '../../../../lib/sources.ts';
 import { day } from '../../../../lib/time.ts';
 
 /** Asks for a code first where one is needed. Undefined when the person thinks better of it. */
@@ -22,8 +22,10 @@ export interface RequestPage {
   goal: string;
   noun: string;
   record: string | null;
-  /** Every way to write its ID that is still somewhere, and whether somebody said that it is the same one. */
+  /** The ways to write its ID that are still somewhere, and whether somebody said that it is the same one. */
   alike: Like[];
+  /** How many there are of them, because not all are shown. */
+  ways: { same: number; other: number; open: number };
   found: Found | null;
   counts: { rows: number; scores: number; versions: { goal: string; number: number }[] } | null;
   problem: string | null;
@@ -115,12 +117,23 @@ export function Request(props: {
 
   const choosing = page?.state === 'choosing';
   const open = page?.alike.filter((l) => l.same === null) ?? [];
+  // A program that went wrong can have written thousands. They are asked about a few at a time
+  const others = (page?.ways.open ?? 0) - open.length;
+  const [rest, setRest] = useState('next');
+  const first = choosing ? open[0]?.id : undefined;
+  const asked = useRef(first);
+  useEffect(() => {
+    // The next ones are there, and whoever pressed the button is still at the end of the last ones
+    if (asked.current && first && asked.current !== first) form.current?.querySelector('input')?.focus();
+    asked.current = first;
+  }, [first]);
   const choose = () =>
     run(async () => {
       const said = new FormData(form.current ?? undefined);
       const those = (what: string) => open.filter((l) => said.get(l.id) === what).map((l) => l.id);
       try {
-        await ask(`${at}/choose`, { id, same: those('same'), other: those('other') }, me.token);
+        const all = others > 0 && rest !== 'next' ? { rest } : {};
+        await ask(`${at}/choose`, { id, same: those('same'), other: those('other'), ...all }, me.token);
       } finally {
         // Also when it is refused: the answer to an earlier try can have got lost
         await read();
@@ -182,7 +195,7 @@ export function Request(props: {
           {found
             ? `The search is finished. Read what ${erasing ? 'would be erased' : 'is held'}.`
             : choosing
-              ? 'Say whose each ID is. Then the search goes on.'
+              ? `Say whose each ID is. ${others > 0 ? `${number(others)} more come after these.` : 'Then the search goes on.'}`
               : !failed && (page?.progress?.doing ?? 'Waits until other work here has finished')}
         </div>
         {failed && <Message tone="bad">{failed}</Message>}
@@ -199,9 +212,10 @@ export function Request(props: {
             }}
           >
             <p>
-              {open.length === 1 ? 'Another ID is' : `${open.length} other IDs are`} written nearly like this one.
-              ChurnGrid cannot tell {open.length === 1 ? 'whether it is' : 'which are'} the same {noun}, so please say.
-              Whoever you call somebody else is left alone.
+              {others + open.length === 1 ? 'Another ID is' : `${number(others + open.length)} other IDs are`} written
+              nearly like this one. ChurnGrid cannot tell {others + open.length === 1 ? 'whether it is' : 'which are'}{' '}
+              the same {noun}, so please say. Whoever you call somebody else is left alone.
+              {others > 0 && ` Here are the first ${open.length}. So many usually come from a program that went wrong.`}
             </p>
             {page.alike
               .filter((l) => l.id === record)
@@ -217,6 +231,22 @@ export function Request(props: {
             {open.map((like) => (
               <Whose key={like.id} {...{ like, noun }} error={faults[like.id]} />
             ))}
+            {others > 0 && (
+              <div className="which">
+                <Field label={many(others, 'ID that is not shown', 'IDs that are not shown')}>
+                  <Choice
+                    label="What to do about the IDs that are not shown"
+                    value={rest}
+                    onChange={setRest}
+                    options={[
+                      { value: 'next', label: 'Show me the next ones' },
+                      { value: 'same', label: `All the same ${noun}` },
+                      { value: 'other', label: 'All somebody else' },
+                    ]}
+                  />
+                </Field>
+              </div>
+            )}
           </form>
         )}
         {!found && !choosing && !failed && (
@@ -257,10 +287,11 @@ export function Request(props: {
 
 /** As it is written, also when only a space tells it from another one. */
 const Id = ({ children }: { children: string }) => <span className="wrap exact">{children}</span>;
-const Ids = ({ of }: { of: string[] }) =>
-  all.formatToParts(of).map(({ type, value }, i) =>
+/** `more` are not listed. */
+const Ids = ({ of, more }: { of: string[]; more: number }) =>
+  all.formatToParts(more > 0 ? [...of, `${number(more)} more`] : of).map(({ type, value }, i, { length }) =>
     // biome-ignore lint/suspicious/noArrayIndexKey: the words between them are the same
-    type === 'element' ? <Id key={i}>{value}</Id> : value,
+    type === 'element' && !(more > 0 && i === length - 1) ? <Id key={i}>{value}</Id> : value,
   );
 /** One ID, and where it is. */
 const Called = ({ like }: { like: Like }) => (
@@ -308,7 +339,7 @@ const Same = ({ page, noun }: { page: RequestPage; noun: string }) => {
   return (
     ids.length > 1 && (
       <li>
-        Everything under <Ids of={ids} />, which are the same {noun}.
+        Everything under <Ids of={ids} more={page.ways.same - ids.length} />, which are the same {noun}.
       </li>
     )
   );
@@ -321,8 +352,8 @@ const Others = ({ page, found }: { page: RequestPage; found: Found }) => {
     ids.length > 0 && (
       <>
         <li>
-          Everything under <Ids of={ids} />, whom you called somebody else, and rows of other tables that write the ID
-          in yet another way, because nobody can say whose they are.
+          Everything under <Ids of={ids} more={page.ways.other - ids.length} />, whom you called somebody else, and rows
+          of other tables that write the ID in yet another way, because nobody can say whose they are.
         </li>
         {found.joined === false && <li>{NOT_JOINED}</li>}
       </>

@@ -225,6 +225,7 @@ For accounts, choose "Xero" and "Connect with Xero". The same works for "QuickBo
 5. The version that learned from it now says by when it has to be replaced.
 6. In the file of the clients, add two rows for somebody new, one with the ID `X-7` and one with `X-07`, and replace the file. Then erase `X-7`. ChurnGrid asks whether `X-07` is the same client. Say that it is somebody else, and it stays.
 7. Now write `x 007` in the file as well, and replace it again. That row is left out, and Data health says so. Under Privacy, "Let one in" takes the ID as the file writes it. Replace the file once more, and the new copy has it.
+8. Make up a client over the API, as in part 14: `PUT /v1/tables/clients/records/TRY-1`, with the name of your own table. On the page of its source, an Owner or Admin sees that one record is in no copy yet, and can press "Discard 1 record". It is gone from Clients and from every run, and you can send `TRY-1` again.
 
 **Try to break it:** type a name instead of an ID, type another ID to confirm, keep scoring runs for a shorter time than before, or score the erased client in **Score one client**.
 

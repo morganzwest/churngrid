@@ -31,6 +31,7 @@ import {
   lookOf,
   mine,
   type Row,
+  tooManyWays,
   useUpload,
   type Workspace,
 } from '@churngrid/sources';
@@ -38,7 +39,17 @@ import type { Item } from '@churngrid/storage';
 import { z } from 'zod';
 import { Hourly } from './hourly.ts';
 import { isKnown, Meanwhile, madeBefore, type Retry, remember } from './retries.ts';
-import { liveId, lookedAt, mainOf, noCompany, type State, sentOne, stateOf, wasErased } from './single.ts';
+import {
+  liveId,
+  lookedAt,
+  mainOf,
+  noCompany,
+  type State,
+  sentOne,
+  stateOf,
+  wasErased,
+  writtenTooOften,
+} from './single.ts';
 import {
   type Band,
   bandOf,
@@ -658,7 +669,7 @@ export const scoreTogether = (o: WithEngine): Handler => {
         const { title, text } = read.refused;
         return { save: (tx) => failed(tx, tenant, batch, `${title}. ${text}`) };
       }
-      await withoutErased(o, tenant, id, state);
+      await withoutRefused(o, tenant, id, state);
       work.progress(30, 'Scoring them');
       // A try before this one may have left these, and nothing is ever written over
       for (const file of ['scores.parquet', 'scores.csv'] as const) await o.store.remove(tenant, fileOf(id, file));
@@ -792,23 +803,34 @@ async function readFile(
   return { ...how, skipped: found.skipped, skipped_rows: found.skipped_rows };
 }
 
-/** Says about each that was erased only that, and forgets everything else that was sent about it (FR-153). */
-async function withoutErased(o: WithEngine, tenant: Workspace, id: string, { map, goal: { question } }: State) {
+/**
+ * Says about each that was erased only that, and forgets everything else that was sent about it (FR-153). The same for one
+ * way too many to write an ID.
+ */
+async function withoutRefused(o: WithEngine, tenant: Workspace, id: string, { map, goal: { question } }: State) {
   const erased = await o.db.withTenant(tenant, (tx) =>
     erasedIn(tx, o.vault, tenant, { table: map.main, column: map.id }),
   );
-  if (!erased) return;
   const item = fileOf(id, 'records.jsonl');
-  const isIts = ({ id: record }: SentLine) => (record === null ? undefined : erased(record));
+  const refused = () => {
+    const isTooMany = tooManyWays();
+    return ({ id: record }: SentLine) => {
+      if (record === null) return undefined;
+      const how = erased?.(record);
+      return how ? wasErased(map.id, question.noun, how) : isTooMany(record) ? writtenTooOften(map.id) : undefined;
+    };
+  };
   const all = () => linesOf(o.store.read(tenant, item), true);
   let some = false;
-  for await (const { line } of all()) some ||= isIts(JSON.parse(line)) !== undefined;
+  const isOne = refused();
+  for await (const { line } of all()) some ||= isOne(JSON.parse(line)) !== undefined;
   if (!some) return;
   async function* left() {
+    const why = refused();
     for await (const { line } of all()) {
       const sent: SentLine = JSON.parse(line);
-      const how = isIts(sent);
-      const said = how && { row: sent.row, id: null, problems: [wasErased(map.id, question.noun, how)] };
+      const problem = why(sent);
+      const said = problem && { row: sent.row, id: null, problems: [problem] };
       yield Buffer.from(`${said ? JSON.stringify(said) : line}\n`);
     }
   }

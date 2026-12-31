@@ -25,7 +25,7 @@ import {
 } from './find.ts';
 import { sweep } from './old.ts';
 import { eraseActions, eraseKept, eraseLinks, eraseRest, namesOne, type Went } from './rows.ts';
-import { type Said, saidOf, undecided } from './said.ts';
+import { onlyTogether, type Said, saidOf, undecided } from './said.ts';
 
 const { datasets, jobs, modelVersions, recordRequests, runs, suppressedIds } = schema;
 export const LOOK = 'find-record';
@@ -76,7 +76,8 @@ export const look = (o: WithKeeper): Handler => ({
       const about = await askedAbout(o, tenant, { goal: asked.goalId, record });
       const said = saidOf(record, await alikeTo(o, work, about), asked.alike as Said[] | null);
       if (said.length > 0 && !said.some((s) => s.id === record)) return { instead: said.map((s) => s.id) };
-      if (undecided(said).length > 0) return { record, said };
+      const open = undecided(said);
+      if (open.length > (asked.alike ? onlyTogether(open).length : 0)) return { record, said };
       const traced = await findRecord(o, work, { goal: asked.goalId, record }, said, wanted);
       work.progress(80, 'Looking through what versions learned from');
       const found = await foundFor(o, work, traced);
@@ -249,7 +250,8 @@ export const erase = (o: WithKeeper): Handler => ({
     const about = await askedAbout(o, tenant, of, until);
     // Whatever came since somebody looked is not theirs to erase by surprise, nor to be left behind in silence
     const said = saidOf(of.record, await alikeTo(o, work, about), asked.alike as Said[] | null);
-    if (undecided(said).length > 0) return unsaid(tenant, asked);
+    const late = onlyTogether(undecided(said));
+    if (undecided(said).length > late.length) return unsaid(tenant, asked);
     const record = await findRecord(o, work, of, said, { ...(until && { until }) });
     const stages: Record<string, unknown> = {};
     const part: Work['stage'] = async (name, run, save) => {
@@ -284,13 +286,13 @@ export const erase = (o: WithKeeper): Handler => ({
     work.progress(10, 'Erasing it from what versions learned from');
     await eraseDatasets(o, work, record, part);
     work.progress(20, 'Erasing it from the scoring runs');
-    await part('batches', async () => {
-      const its = await batchesWith(o, work, record);
-      for (const id of its) await forgetBatch(o, tenant, id);
-      return { together: its.length };
-    });
-    await part('runs', () => eraseRuns(o, work, record));
-    await part('reports', async () => ({ changed: await eraseFromReports(o, tenant, record.ids) }));
+    await eraseScored(
+      o,
+      work,
+      record,
+      part,
+      late.map((s) => s.id),
+    );
     const tables = [...record.tables];
     for (const [i, [table, meant]] of tables.entries()) {
       work.progress(40 + (55 * i) / tables.length, 'Writing the copies again');
@@ -356,7 +358,7 @@ export const erase = (o: WithKeeper): Handler => ({
  * between two tables has rows in files that no list of copies has yet, so it begins again, without the record. Scores of
  * somebody who died are in no list either, and whoever tries again writes them anew.
  */
-async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> {
+export async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> {
   const begun = await o.db.withTenant(tenant, async (tx) => {
     await tx
       .update(jobs)
@@ -381,6 +383,20 @@ async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> {
     if (snapshot) await o.store.removeCopy(tenant, snapshot);
     await o.db.withTenant(tenant, (tx) => tx.update(jobs).set({ stages: {} }).where(eq(jobs.id, id)));
   }
+}
+
+/** Out of every file that scoring made. Files and batches with one of `also` go too. */
+export async function eraseScored(o: WithKeeper, work: Work, record: Traced, part: Work['stage'], also: string[] = []) {
+  const { tenant } = work;
+  const { together } = await part('batches', async () => {
+    const ids = new Map([...record.ids].map(([goal, its]) => [goal, [...its, ...also]]));
+    const its = await batchesWith(o, work, { ids });
+    for (const id of its) await forgetBatch(o, tenant, id);
+    return { together: its.length };
+  });
+  const { files } = await part('runs', () => eraseRuns(o, work, record));
+  const { changed } = await part('reports', async () => ({ changed: await eraseFromReports(o, tenant, record.ids) }));
+  return { batches: together, runs: files, reports: changed };
 }
 
 async function eraseDatasets(o: WithKeeper, work: Work, record: Traced, part: Work['stage']): Promise<void> {

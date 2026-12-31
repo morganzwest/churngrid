@@ -1,6 +1,18 @@
-import { tidyId } from '@churngrid/sources';
+import { MOST_WAYS, tidyId, tooManyWays } from '@churngrid/sources';
 import { describe, expect, it } from 'vitest';
-import { answered, chosen, type Like, Likes, type Said, saidOf, undecided, type Where } from '../../src/said.ts';
+import {
+  answered,
+  chosen,
+  type Like,
+  Likes,
+  MOST_ASKED,
+  onlyTogether,
+  type Said,
+  saidOf,
+  shownOf,
+  undecided,
+  type Where,
+} from '../../src/said.ts';
 
 const DAY = '2026-06-01';
 const like = (id: string, where: Where = 'copies'): Like => ({
@@ -54,7 +66,7 @@ describe('which IDs a person still has to decide about', () => {
   it('are only the new ones when they are asked again, and what they said before stays', () => {
     const before = [said('C-07', true), said('C-7', false), said('c 7', true), said('c 07', null)];
     const now = (same: string[], other: string[]) =>
-      answered(before, 'C-07', { same, other }).map((s) => [s.id, s.same]);
+      answered(before, 'C-07', { same, other }).said.map((s) => [s.id, s.same]);
     const rest = [
       ['C-07', true],
       ['C-7', false],
@@ -65,6 +77,7 @@ describe('which IDs a person still has to decide about', () => {
     // No answer, or two
     expect(now([], [])).toEqual([...rest, ['c 07', null]]);
     expect(now(['c 07'], ['c 07'])).toEqual([...rest, ['c 07', null]]);
+    expect(answered(before, 'C-07', { same: [], other: [] }).missing.map((s) => s.id)).toEqual(['c 07']);
     // The one that they asked for is never somebody else
     expect(now([], ['c 07', 'C-07'])).toEqual([...rest, ['c 07', false]]);
   });
@@ -77,6 +90,52 @@ describe('which IDs a person still has to decide about', () => {
   it('are not left out because nobody has answered yet', () => {
     // Asked twice, and in between another one came
     expect(undecided(saidOf('C-07', [like('C-7')], [said('C-7', null)])).map((s) => s.id)).toEqual(['C-7']);
+  });
+});
+
+describe('thousands of ways to write one ID', () => {
+  const ways = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `C${'-'.repeat(from + i)}07`);
+  const all = saidOf('C07', [like('C07'), ...ways(1, 2001).map((id) => like(id))], null);
+  const open = (said: Said[]) => shownOf('C07', said).alike.flatMap((s) => (s.same === null ? s.id : []));
+  it('are asked about so many at a time, until none is left', () => {
+    let now = all;
+    for (let turn = 0; turn < 2000 / MOST_ASKED; turn++) {
+      const shown = open(now);
+      expect(shown).toEqual(ways(1 + turn * MOST_ASKED, 1 + (turn + 1) * MOST_ASKED));
+      const after = answered(now, 'C07', { same: shown.slice(0, 3), other: shown.slice(3) });
+      expect(after.missing).toEqual([]);
+      now = after.said;
+    }
+    expect(undecided(now)).toEqual([]);
+    expect(shownOf('C07', now).ways).toEqual({ same: 121, other: 1880, open: 0 });
+    // Nobody reads a page with all of them
+    expect(shownOf('C07', now).alike.length).toBeLessThan(50);
+  });
+  it('can have one answer for all that were not shown, and for no other', () => {
+    const shown = open(all);
+    const { said, missing } = answered(all, 'C07', { same: shown.slice(1), other: [], rest: 'other' });
+    // One that was shown is not among the rest
+    expect(missing.map((s) => s.id)).toEqual(shown.slice(0, 1));
+    expect(undecided(said).map((s) => s.id)).toEqual(shown.slice(0, 1));
+    const done = answered(all, 'C07', { same: shown, other: [], rest: 'other' }).said;
+    expect(chosen('C07', done)).toMatchObject({ same: ['C07', ...shown], others: ways(1 + MOST_ASKED, 2001) });
+    // What they said before is not changed by it
+    const last = answered(answered(all, 'C07', { same: shown, other: [] }).said, 'C07', {
+      ...{ same: [], other: open(answered(all, 'C07', { same: shown, other: [] }).said), rest: 'other' },
+    });
+    expect(chosen('C07', last.said).same).toEqual(['C07', ...shown]);
+  });
+  it('do not hold up an erasure when only a file or a batch has one more', () => {
+    const its = [said('C07', true), said('c07', null, 'batches'), said('C-07', null, 'single')];
+    expect(onlyTogether(undecided(its)).map((s) => s.id)).toEqual(['c07']);
+  });
+  it('are taken from another system up to a number, and the ones that were taken stay good', () => {
+    const isTooMany = tooManyWays();
+    const some = ways(1, MOST_WAYS + 3);
+    expect(some.filter(isTooMany)).toEqual(some.slice(MOST_WAYS));
+    expect(some.filter(isTooMany)).toEqual(some.slice(MOST_WAYS));
+    // Somebody else
+    expect(isTooMany('C-08')).toBe(false);
   });
 });
 

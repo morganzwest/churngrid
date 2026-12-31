@@ -1,6 +1,6 @@
 import { Actions } from '@churngrid/actions';
 import { newId } from '@churngrid/contract';
-import { eq, schema } from '@churngrid/db';
+import { eq, schema, sql } from '@churngrid/db';
 import { check } from '@churngrid/ledger';
 import { Records } from '@churngrid/maps';
 import { CannotDo } from '@churngrid/queue';
@@ -16,10 +16,12 @@ import { COUNT } from '../../scores/test/calls.ts';
 import { startScores } from '../../scores/test/start.ts';
 import { tidy } from '../../sources/src/index.ts';
 import { fault, looked, send, settled } from '../../sources/test/start.ts';
+import type { RequestPage } from '../src/index.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
 
-const { actions, ledgerEntries, notifications, recordChanges, recordRequests, runs, snapshots, sources } = schema;
+const { actions, ledgerEntries, notifications, recordChanges, recordRequests, runs, singleScores, snapshots, sources } =
+  schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let p: ReturnType<typeof startPrivacy>;
 let made: Awaited<ReturnType<typeof a.live>>;
@@ -307,15 +309,108 @@ it('erases one that only another system has sent, however the source will write 
   expect(question.ids.sort()).toEqual(['new 77', 'NEW-77', 'NEW.77'].sort());
   expect(question.single_scores).toHaveLength(1);
   await p.privacy.close(who, copy.id);
+  // Whoever sends one after the other cannot hold it up
+  const late = await together('NEW 77', left);
   await p.privacy.confirm(who, { id, typed: 'new 77' });
-  expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 0 } });
+  expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 0, batches: 2 } });
+  await expect(batches.one(who, late)).rejects.toThrow('This is not here');
   await a.scored(who);
-  expect(await places(a.s, who, ['new 77', 'NEW-77', 'NEW.77', 'Quillfern'])).toEqual(['ledger_entries']);
+  expect(await places(a.s, who, ['new 77', 'NEW-77', 'NEW.77', 'NEW 77', 'Quillfern'])).toEqual(['ledger_entries']);
   await expect(records.put(who, { table: 'Clients', id: 'NEW-077', record: sent })).rejects.toThrow('erased here');
   await expect(
     single.score(who, { sent: { record: { 'Client ID': 'NEW-77', ...sent }, related: {} } }),
   ).rejects.toMatchObject({ errors: [{ message: expect.stringContaining('was erased here') }] });
 });
+it('discards what only another system has sent, and nobody that a copy has (FR-184)', async () => {
+  const { who, goal, page } = made;
+  const client = page.first[2]?.id ?? '';
+  const send = (id: string, name: string) =>
+    records.put(who, { table: 'Clients', id, record: { 'Company Name': name, Seats: 4 } });
+  await send('made 1', 'Imaginary Ltd');
+  await send('made 2', 'Imaginary Ltd');
+  await records.put(who, { table: 'Clients', id: client, record: { Seats: 5 } });
+  const changes = (id: string) => inside((tx) => tx.select().from(recordChanges).where(eq(recordChanges.recordId, id)));
+  const [one] = await changes('made 1');
+  if (!one) throw new Error('Nothing was sent');
+  const table = one.tableId;
+  // As if it had come before the copy that writes it another way
+  await inside((tx) => tx.insert(recordChanges).values({ ...one, recordId: anotherWay(client) }));
+  await a.scores.scoreEveryone(who, { goal });
+  await a.scored(who);
+  await scoreSent('made 1', 'Imaginary Ltd');
+  const batch = await together('made 2', client);
+  expect(await places(a.s, who, ['Imaginary'])).toContain('scores');
+
+  const counted = await p.privacy.sent(who, table);
+  expect(counted).toMatchObject({ records: 2, working: false, failed: false });
+  await send('made 3', 'Later Ltd');
+  const discard = async (at: string) => {
+    await p.privacy.discard(who, { table, at });
+    await expect.poll(async () => (await p.privacy.sent(who, table)).working, { timeout: 60_000 }).toBe(false);
+    return p.privacy.sent(who, table);
+  };
+  // What came after they were counted stays
+  expect(await discard(counted.at)).toMatchObject({ records: 1, failed: false });
+  expect(await places(a.s, who, ['Imaginary', 'made 1', 'made 2'])).toEqual(['ledger_entries']);
+  await expect(batches.one(who, batch)).rejects.toThrow('This is not here');
+  for (const id of ['made 3', client, anotherWay(client)]) expect(await changes(id)).toHaveLength(1);
+  expect((await a.scores.client(who, { record: client })).client.id).toBe(client);
+  const entries = () =>
+    inside((tx) =>
+      tx.select().from(ledgerEntries).where(eq(ledgerEntries.type, 'privacy.discarded')).orderBy(ledgerEntries.seq),
+    );
+  expect((await entries()).at(-1)).toMatchObject({
+    text: '2 records of Clients that only another system had sent were discarded',
+    detail: { records: 2, scores: 3, batches: 1 },
+  });
+
+  // Nothing is blocked, and one that stopped half way can be done again
+  await send('made 1', 'Imaginary Ltd');
+  await a.scores.scoreEveryone(who, { goal });
+  await a.scored(who);
+  before(
+    ({ kind }) => kind === 'run',
+    async () => {
+      throw new CannotDo('Storage did not answer.');
+    },
+  );
+  const { at } = await p.privacy.sent(who, table);
+  expect(await discard(at)).toMatchObject({ records: 2, failed: true });
+  expect((await entries()).at(-1)?.text).toBe('Discarding what another system sent about Clients did not finish');
+  expect(await discard(at)).toMatchObject({ records: 0, failed: false });
+  await a.scored(who);
+  expect(await places(a.s, who, ['Imaginary', 'made 1', 'Later'])).toEqual(['ledger_entries']);
+  await inside((tx) => tx.delete(recordChanges).where(eq(recordChanges.recordId, anotherWay(client))));
+}, 120_000);
+it('goes through thousands of ways to write one ID, some at a time', async () => {
+  const { who, goal } = made;
+  await records.put(who, { table: 'Clients', id: 'MANY-5', record: { 'Company Name': 'Manyways Ltd' } });
+  // As if they had been scored before only a few were taken
+  await a.s.t.asAdmin(
+    (admin) => admin`
+      insert into churngrid.single_scores (id, org_id, workspace_id, goal_id, version_id, at, record_id, person, route, sent, chance, answer)
+      select 'scr_' || lpad(n::text, 26, '0'), org_id, workspace_id, goal_id, version_id, at, 'MANY' || repeat('.', n) || '5', person, route, sent, chance, '{}'
+        from (select * from churngrid.single_scores where goal_id = ${goal} limit 1) one, generate_series(1, 120) n`,
+  );
+  const open = (page: RequestPage) => page.alike.flatMap((l) => (l.same === null ? l.id : []));
+  const first = await p.found(who, goal, 'MANY-5');
+  expect(first).toMatchObject({ state: 'choosing', ways: { same: 1, other: 0, open: 120 } });
+  const shown = open(first);
+  expect(shown).toHaveLength(50);
+  expect(await fault(p.privacy.choose(who, { id: first.id, same: shown.slice(1), other: [], rest: 'same' }))).toBe(
+    'Say whose this ID is.',
+  );
+  await p.privacy.choose(who, { id: first.id, same: shown, other: [] });
+  const next = await p.privacy.request(who, first.id);
+  expect(next).toMatchObject({ state: 'choosing', ways: { same: 51, other: 0, open: 70 } });
+  expect(open(next).some((id) => shown.includes(id))).toBe(false);
+  await p.privacy.choose(who, { id: first.id, same: open(next), other: [], rest: 'same' });
+  expect(await p.ended(who, first.id)).toMatchObject({ state: 'ready', ways: { same: 121, open: 0 } });
+  await p.privacy.confirm(who, { id: first.id, typed: 'MANY-5' });
+  expect(await p.ended(who, first.id)).toMatchObject({ state: 'done', counts: { scores: 120 } });
+  await a.scored(who);
+  expect(await inside((tx) => tx.$count(singleScores, sql`${singleScores.recordId} like 'MANY%'`))).toBe(0);
+}, 120_000);
 it('stops when another ID comes at the last moment, and takes nothing more once it is blocked', async () => {
   const { who, goal } = made;
   const sent = { 'Company Name': 'Thornwick Ltd', Seats: 4 };

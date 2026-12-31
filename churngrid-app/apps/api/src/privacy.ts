@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { inside, known, nothing, type Route, route, text } from './route.ts';
 
 const id = z.strictObject({ id: text });
-const ids = z.array(z.string().max(4000)).max(10_000);
+const ids = z.array(z.string().max(4000)).max(100);
 const done = { saved: true };
 const whole = z.number().int();
 
@@ -42,9 +42,21 @@ export const privacy: Record<string, Route<unknown>> = {
   }),
   'POST /privacy/choose': route(
     'privacy',
-    z.strictObject({ id: text, same: ids, other: ids }),
+    z.strictObject({ id: text, same: ids, other: ids, rest: z.enum(['same', 'other']).optional() }),
     async ({ privacy }, place, form) => {
       await privacy.choose(inside(place), form);
+      return done;
+    },
+  ),
+  'GET /privacy/sent': route('privacy', z.strictObject({ table: text }), ({ privacy }, place, form) =>
+    privacy.sent(inside(place), form.table),
+  ),
+  'POST /privacy/discard': route(
+    'privacy',
+    z.strictObject({ table: text, at: z.iso.datetime() }),
+    async ({ privacy, auth }, place, form) => {
+      auth.recentlyProved(place.session);
+      await privacy.discard(inside(place), form);
       return done;
     },
   ),

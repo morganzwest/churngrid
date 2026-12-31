@@ -23,10 +23,18 @@ import { and, desc, eq, isNotNull, schema, sql, type Tx, versionTested } from '@
 import { Busy, Refused } from '@churngrid/egress';
 import { companyFacts, companyNumber, noteFacts, tidy } from '@churngrid/enrich';
 import { append } from '@churngrid/ledger';
-import { apart, newest } from '@churngrid/maps';
+import { apart, newest, scoredLike } from '@churngrid/maps';
 import { asksAbout, asksJev, dayOf, type WithEngine } from '@churngrid/recipes';
 import { type Goal, goal, goalCalled, live, version } from '@churngrid/settings';
-import { type Copies, erasedIn, type LeftOut, sentLater, type Workspace } from '@churngrid/sources';
+import {
+  type Copies,
+  erasedIn,
+  type LeftOut,
+  MOST_WAYS,
+  sentLater,
+  tooManyWays,
+  type Workspace,
+} from '@churngrid/sources';
 import { NoSuchFile } from '@churngrid/storage';
 import { emit } from '@churngrid/webhooks';
 import { Hourly } from './hourly.ts';
@@ -236,7 +244,11 @@ export class SingleScores {
     const { one, day, tables } = asked.sent
       ? sentOne(now, asked.sent)
       : await this.#stored(tenant, now, asked.id ?? '');
-    if (asked.sent) await this.#o.db.withTenant(tenant, (tx) => this.#notErased(tx, tenant, now, one.record_id));
+    if (asked.sent)
+      await this.#o.db.withTenant(tenant, async (tx) => {
+        await this.#notErased(tx, tenant, now, one.record_id);
+        await fewWays(tx, now, one.record_id);
+      });
     const pass = (file: 'manifest' | 'model') =>
       this.#o.store.pass(tenant, { kind: 'model', version: model.id, file }, 60);
     // As in a scoring run: what has been answered so far. Nobody waits for Companies House here
@@ -492,6 +504,25 @@ async function stillLive(tx: Tx, { goal, model }: State): Promise<void> {
 export const noCompany = (field: string): Warning => ({
   field,
   message: 'Companies House has not answered about this company, so facts from there are unknown.',
+});
+/** Nobody could say any more whose an ID is that was written in thousands of ways, and then nobody could be erased. */
+async function fewWays(tx: Tx, { map, goal }: State, record: string | null): Promise<void> {
+  if (record === null) return;
+  const kept = await tx
+    .selectDistinct({ id: singleScores.recordId })
+    .from(singleScores)
+    .where(and(eq(singleScores.goalId, goal.id), scoredLike(singleScores, record)))
+    .limit(MOST_LIKE);
+  const isTooMany = tooManyWays();
+  for (const { id } of kept) if (id !== null) isTooMany(id);
+  if (isTooMany(record) || (kept.length === MOST_LIKE && kept.every(({ id }) => id !== record)))
+    throw new Fault('the-record-has-problems', PUT_RIGHT, { errors: [writtenTooOften(map.id)] });
+}
+/** Of IDs that are only roughly like one there are never this many, unless somebody makes them. */
+const MOST_LIKE = 1000;
+export const writtenTooOften = (field: string) => ({
+  field,
+  message: `This ID was sent in ${MOST_WAYS} other ways already. Write it as it is in your data.`,
 });
 /** The same for whoever has only the ID, such as a workflow in HubSpot. */
 export async function isErased(

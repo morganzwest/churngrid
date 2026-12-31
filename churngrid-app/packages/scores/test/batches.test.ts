@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Value } from '@churngrid/contract';
 import { eq, schema } from '@churngrid/db';
+import { MOST_WAYS } from '@churngrid/sources';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { csv } from '../../maps/test/start.ts';
 import { fault, looked, send, somebody, trail } from '../../sources/test/start.ts';
@@ -109,6 +110,20 @@ it('scores each as it would be scored by itself, and says what is wrong with the
   expect(next.next_cursor).toBeNull();
   // Reading it is written down once, however many pages it has
   expect((await trail(a.s, made.who)).filter((t) => t.includes('sent together read'))).toHaveLength(1);
+});
+
+it('says of one way too many to write an ID that it is, and scores the others (FR-175)', async () => {
+  const ids = Array.from({ length: MOST_WAYS + 2 }, (_, i) => `NEW${'-'.repeat(i)}5`);
+  const { batch_id: id } = await together([...ids, 'NEW-6'].map((id) => ({ record: { ...GOOD, 'Client ID': id } })));
+  await ended(id);
+  const { scored, results } = await read(id);
+  expect(scored).toBe(MOST_WAYS + 1);
+  const message = 'This ID was sent in 20 other ways already. Write it as it is in your data.';
+  expect(results.slice(MOST_WAYS, MOST_WAYS + 3)).toMatchObject([
+    { record_id: null, problems: [{ field: 'Client ID', message }] },
+    { record_id: null, problems: [{ field: 'Client ID', message }] },
+    { record_id: 'NEW-6' },
+  ]);
 });
 
 it('does nothing twice for a request that is sent again (FR-121)', async () => {

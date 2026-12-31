@@ -79,15 +79,15 @@ async function inDatabase(
   for (const { id, first, last } of await sentAs(tx, by))
     if (erased?.(id) !== 'erased') found.add('sent', id, dayOf(first), dayOf(last));
   const tables = [
-    ['single', singleScores, singleScores.at],
-    ['actions', actions, actions.createdAt],
-    ['hubspot', hubspotCalls, hubspotCalls.at],
+    ['single', singleScores, singleScores.at, scoredLike(singleScores, record)],
+    ['actions', actions, actions.createdAt, like(actions.recordId, record)],
+    ['hubspot', hubspotCalls, hubspotCalls.at, like(hubspotCalls.recordId, record)],
   ] as const;
-  for (const [where, table, at] of tables)
+  for (const [where, table, at, its] of tables)
     for (const one of await tx
       .select({ id: table.recordId, first: sql<string>`min(${at})`, last: sql<string>`max(${at})` })
       .from(table)
-      .where(and(inArray(table.goalId, goals), like(table.recordId, record)))
+      .where(and(inArray(table.goalId, goals), its))
       .groupBy(table.recordId))
       if (one.id !== null) found.add(where, one.id, dayOf(new Date(one.first)), dayOf(new Date(one.last)));
 }
@@ -129,7 +129,7 @@ export const inRuns = (tx: Tx, goals: string[], versions: { id: string }[], reco
         .where(
           and(
             inArray(scores.goalId, goals),
-            scoredLike(record),
+            scoredLike(scores, record),
             inArray(
               runs.versionId,
               versions.map((v) => v.id),

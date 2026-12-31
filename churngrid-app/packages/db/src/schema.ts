@@ -861,6 +861,7 @@ export const singleScores = churngrid.table('single_scores', {
   versionId: text('version_id').notNull(),
   at: when('at'),
   recordId: text('record_id'),
+  recordLike: integer('record_like').generatedAlwaysAs(sql`churngrid.like_id(record_id)`),
   person: text('person').notNull(),
   route: text('route').notNull(),
   sent: boolean('sent').notNull(),

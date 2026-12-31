@@ -4,6 +4,7 @@ import { eq, schema, sql } from '@churngrid/db';
 import { type Outside, Refused } from '@churngrid/egress';
 import { Records } from '@churngrid/maps';
 import { save } from '@churngrid/settings';
+import { MOST_WAYS } from '@churngrid/sources';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { csv } from '../../maps/test/start.ts';
@@ -138,6 +139,18 @@ it('refuses what cannot be right, with a message for each field (FR-81)', async 
   expect(await refused(send({ 'Client ID': true }))).toEqual({ 'Client ID': 'Enter text.' });
   expect((await send({ 'Client ID': 451 })).record).toBe('451');
 });
+it('takes one ID in only so many ways, so that somebody can always say whose each is (FR-175)', async () => {
+  const ways = Array.from({ length: MOST_WAYS + 1 }, (_, i) => `WAY${'-'.repeat(i)}5`);
+  for (const id of ways.slice(0, MOST_WAYS)) expect((await send({ 'Client ID': id })).record).toBe(id);
+  expect(await refused(send({ 'Client ID': ways.at(-1) ?? '' }))).toEqual({
+    'Client ID': 'This ID was sent in 20 other ways already. Write it as it is in your data.',
+  });
+  // Those that were taken still are, and so is somebody else whose ID is only roughly like it
+  expect((await send({ 'Client ID': ways[3] ?? '' })).record).toBe(ways[3]);
+  expect((await send({ 'Client ID': 'WAY-50' })).record).toBe('WAY-50');
+  expect(await inside(made.who, (tx) => tx.$count(singleScores, eq(singleScores.recordId, ways.at(-1) ?? '')))).toBe(0);
+  await a.s.t.asAdmin((admin) => admin`delete from churngrid.single_scores where record_id like 'WAY%'`);
+}, 120_000);
 
 it('scores what is unusual, with a warning (FR-81)', async () => {
   const said = async (work: ReturnType<typeof send>) => (await work).warnings.map((w) => w.message);

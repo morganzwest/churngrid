@@ -140,7 +140,7 @@ export const TABLES: Record<string, Place> = {
   },
   single_scores: {
     plain: `id ${OURS} goal_id version_id at person route sent chance`,
-    held: { record_id: 'delete', answer: 'delete' },
+    held: { record_id: 'delete', record_like: 'delete', answer: 'delete' },
   },
   // One that somebody was in goes whole. It would only have been there for a week
   batches: {

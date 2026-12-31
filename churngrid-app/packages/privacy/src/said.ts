@@ -29,7 +29,7 @@ export class Likes {
     if (!this.#fits(id)) return;
     const one = this.#all.get(id) ?? { id, name: null, places: [] };
     this.#all.set(id, one);
-    one.name ??= name;
+    one.name ??= name?.slice(0, 200) ?? null;
     const place = one.places.find((p) => p.where === where);
     if (!place) one.places.push({ where, from, to });
     else {
@@ -53,14 +53,48 @@ export function saidOf(record: string, seen: Like[], before: Said[] | null): Sai
   const now = seen.map((s) => ({ ...s, ...said.get(s.id), same: s.id === record || (said.get(s.id)?.same ?? null) }));
   return [...now, ...[...said.values()].filter((s) => s.same !== null && !seen.some(({ id }) => id === s.id))];
 }
-/** With what somebody says now. What they said earlier about others stays, because nobody is asked about those again. */
-export const answered = (said: Said[], record: string | null, now: { same: string[]; other: string[] }): Said[] =>
-  said.map((s) => {
-    const [same, other] = [now.same.includes(s.id), now.other.includes(s.id)];
+/** A program that went wrong can have written one ID in thousands of ways. Somebody is asked about so many at a time. */
+export const MOST_ASKED = 50;
+/** Of those that are decided, only a few are shown. */
+const MOST_SHOWN = 20;
+/** What a page shows, the one that was asked for first, and how many there are of each. */
+export function shownOf(record: string | null, said: Said[]) {
+  const of = (same: boolean | null) => said.filter((s) => s.same === same && s.id !== record);
+  const [mine, same, other, open] = [said.filter((s) => s.id === record), of(true), of(false), of(null)];
+  return {
+    alike: [...mine, ...same.slice(0, MOST_SHOWN), ...other.slice(0, MOST_SHOWN), ...open.slice(0, MOST_ASKED)],
+    ways: { same: mine.length + same.length, other: other.length, open: open.length },
+  };
+}
+export interface Answer {
+  same: string[];
+  other: string[];
+  /** One answer for all that were not shown. */
+  rest?: 'same' | 'other' | undefined;
+}
+/**
+ * With what somebody says now, and which of those that were shown to them still have no answer. What they said earlier about
+ * others stays, because nobody is asked about those again.
+ */
+export function answered(before: Said[], record: string | null, now: Answer): { said: Said[]; missing: Said[] } {
+  const shown = new Set(shownOf(record, before).alike.map((s) => s.id));
+  const [same, other] = [new Set(now.same), new Set(now.other)];
+  const rest = now.rest === undefined ? null : now.rest === 'same';
+  const said = before.map((s) => {
+    if (s.id === record) return { ...s, same: true };
     // Both at once is no answer
-    return { ...s, same: s.id === record || (same && other ? null : same || (other ? false : s.same)) };
+    if (same.has(s.id) || other.has(s.id))
+      return { ...s, same: same.has(s.id) && other.has(s.id) ? null : same.has(s.id) };
+    return { ...s, same: s.same ?? (shown.has(s.id) ? null : rest) };
   });
+  return { said, missing: undecided(said).filter((s) => shown.has(s.id)) };
+}
 export const undecided = (said: Said[]) => said.filter((s) => s.same === null);
+/**
+ * Those that are only in files and batches. Another system can send one after the other, and whoever is asked about each
+ * would never get to the end. So nobody is asked twice, and what they are in goes whole with the record.
+ */
+export const onlyTogether = (said: Said[]) => said.filter(({ places }) => places.every((p) => p.where === 'batches'));
 /** The IDs that mean the record, that one first, and those of somebody else. */
 export function chosen(record: string, said: Said[]): { same: string[]; others: string[]; joined: boolean } {
   const of = (same: boolean) => said.filter((s) => s.same === same);

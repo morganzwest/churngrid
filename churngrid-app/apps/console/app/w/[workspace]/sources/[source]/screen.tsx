@@ -42,6 +42,7 @@ import {
 } from '../../../../../lib/sources.ts';
 import { ago, moment, momentHere } from '../../../../../lib/time.ts';
 import { Status } from '../screen.tsx';
+import { SentAlone } from './sent.tsx';
 
 /** What somebody does when a source can no longer be read. */
 const again = (kind: SourcePage['kind']) =>
@@ -408,6 +409,7 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
 }
 
 function Columns({ source, table: t, done }: { source: SourcePage; table: SourceTable; done: () => Promise<void> }) {
+  const { organisation } = useHere();
   const erased = t.blocked - t.alike;
   const notes = [
     t.leftOut.length > 0 && `Not copied: ${t.leftOut.join(', ')}.`,
@@ -454,6 +456,7 @@ function Columns({ source, table: t, done }: { source: SourcePage; table: Source
         ]}
       />
       {notes.length > 0 && <p className="muted small inset">{notes.join(' ')}</p>}
+      {t.later > 0 && can(organisation.role, 'privacy') && <SentAlone table={t} done={done} />}
       <Noted source={source} table={t} done={done} />
     </>
   );

@@ -78,7 +78,7 @@ interface Settings {
  * Every version, the newest first. A draft of a data map is nobody's decision yet, but a draft of a recipe can have asked
  * about notes. What a data map says that was saved after `until` was on nobody's screen when they confirmed.
  */
-async function settingsIn(tx: Tx, until: Date | undefined): Promise<Settings> {
+export async function settingsIn(tx: Tx, until: Date | undefined): Promise<Settings> {
   const saved = await tx
     .select()
     .from(settingVersions)

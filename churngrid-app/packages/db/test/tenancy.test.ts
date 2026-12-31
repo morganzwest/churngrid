@@ -268,6 +268,29 @@ describe('migrations', () => {
       await drop();
     }
   });
+  it('know which single scores are about nearly the same ID, also those from before (0050)', async () => {
+    const { admin, drop } = await makeDatabase(await postgresServer());
+    const owner = admin.replace('postgres:', 'churngrid_owner:');
+    const from = join(import.meta.dirname, '..', 'migrations');
+    const earlier = readdirSync(from).filter((name) => name < '0050');
+    try {
+      await oneAtATime(admin, () => prepareRoles(admin, { owner: PASSWORD, app: PASSWORD, privacy: PASSWORD }));
+      await migrate(owner, folder(Object.fromEntries(earlier.map((n) => [n, readFileSync(join(from, n), 'utf8')]))));
+      const server = postgres(admin, { max: 1, onnotice: () => {} });
+      await server`set session_replication_role = replica`;
+      await server`insert into churngrid.single_scores
+        (id, org_id, workspace_id, goal_id, version_id, record_id, person, route, sent, chance, answer)
+        select 'scr_' || lpad(n::text, 26, '0'), ${harbour.orgId}, ${harbour.workspaceId}, 'goal', 'version', id, 'somebody', 'api', true, 0.5, '{}'
+          from unnest(array['C-07', 'c 7', 'C-8', null]) with ordinality ids(id, n)`;
+      expect(await migrate(owner)).toContain('0050_many_ways.sql');
+      const alike =
+        await server`select record_id from churngrid.single_scores where record_like = churngrid.like_id('C 007')`;
+      expect(alike.map((r) => r.record_id).sort()).toEqual(['C-07', 'c 7']);
+      await server.end();
+    } finally {
+      await drop();
+    }
+  });
   it('make the same tables that the code describes', async () => {
     const admin = postgres(t.urls.admin, { max: 1 });
     const rows = await admin<{ table: string; column: string; type: string; optional: boolean }[]>`

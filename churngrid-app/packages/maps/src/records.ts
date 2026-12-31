@@ -133,7 +133,8 @@ async function tableCalled(tx: Tx, name: string) {
 /** As much alike as this are all that could be the same, and few others. `tidyId` says which are. */
 export const like = (column: unknown, id: string) => sql`churngrid.like_id(${column}) = churngrid.like_id(${id}::text)`;
 /** The same for whoever was scored, by way of an index. */
-export const scoredLike = (id: string) => sql`${scores.recordLike} = churngrid.like_id(${id}::text)`;
+export const scoredLike = (table: typeof scores | typeof schema.singleScores, id: string) =>
+  sql`${table.recordLike} = churngrid.like_id(${id}::text)`;
 /** The newest run of each question. Its scores never change. */
 const lastRuns = (tx: Tx, goals: string[]) =>
   tx
@@ -149,7 +150,7 @@ async function scoredAs(tx: Tx, last: Awaited<ReturnType<typeof lastRuns>>, id: 
   const alike: string[] = [];
   for (const run of last) {
     if ((await some(and(ofRun(run), eq(scores.recordId, id)), 1)).length > 0) return { known: true, alike };
-    alike.push(...(await some(and(ofRun(run), scoredLike(id)), 1000)).map((r) => r.id));
+    alike.push(...(await some(and(ofRun(run), scoredLike(scores, id)), 1000)).map((r) => r.id));
   }
   return { known: false, alike };
 }
