@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { appendFile, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -151,6 +151,16 @@ describe('the folder of backups', () => {
     expect(await folder.lastDrill()).toEqual({ at, ok: true, faults: [] });
     // Nor one of another installation
     expect(await new Folder(path, key()).lastDrill()).toBeUndefined();
+  });
+
+  it('looks past folders that the storage adds by itself', async () => {
+    const folder = new Folder(path, key());
+    const at = new Date('2026-12-01T10:00:00Z');
+    await folder.addDrill({ at, ok: true, faults: [] });
+    await folder.addPoint({ at, segment: SEGMENTS[0], bytes: 1000 });
+    for (const name of ['points', 'drills']) await mkdir(join(path, name, '@eaDir'));
+    expect(await folder.lastDrill()).toMatchObject({ at });
+    expect(await folder.points()).toHaveLength(1);
   });
 
   it('forgets what is older than backups are kept', async () => {

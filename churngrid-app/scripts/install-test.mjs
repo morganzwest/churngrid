@@ -70,8 +70,10 @@ function makeReleases() {
     [MIGRATION.replace('9999', '99992')]: note('four'),
     'apps/api/src/api.ts': "throw new Error('Made up: this release does not start');\n",
   });
-  // It starts, and stops at once
-  release('v900.5.0', 'v900.2.0', { 'infra/images/console.Dockerfile': `${consoleFile}\nCMD ["node", "-e", ""]\n` });
+  // It runs, and answers nobody
+  release('v900.5.0', 'v900.2.0', {
+    'infra/images/console.Dockerfile': `${consoleFile}\nCMD ["node", "-e", "setInterval(() => {}, 1e9)"]\n`,
+  });
   for (const name of ['v900.2.0', 'v900.3.0', 'v900.4.0', 'v900.5.0'])
     git(join(place, 'churngrid-engine'), 'tag', '-am', 'Made up for a test', name);
   for (const name of ['churngrid-app', 'churngrid-engine'])
@@ -184,13 +186,13 @@ try {
   check('and forward again', once.status === 0 && (await runsNow('v900.2.0')), once.output);
 
   // What the database says after each shows whether its change stayed
-  for (const [name, what, left] of [
-    ['v900.3.0', 'a broken migration', 'two'],
-    ['v900.4.0', 'a release that does not start', 'four'],
-    ['v900.5.0', 'a release without pages', 'four'],
+  for (const [name, what, words, left] of [
+    ['v900.3.0', 'a broken migration', 'division by zero', 'two'],
+    ['v900.4.0', 'a release that does not start', 'v900.4.0 did not start', 'four'],
+    ['v900.5.0', 'a release without pages', 'Pages: They do not answer', 'four'],
   ]) {
     const { status, output } = await type('./churngrid update', 'yes\n');
-    check(`${what} ends the update`, status === 1 && output.includes(`to ${name}`), output);
+    check(`${what} ends the update`, status === 1 && output.includes(`to ${name}`) && output.includes(words), output);
     check(
       'the release from before runs again by itself',
       output.includes('v900.2.0 runs as before') && (await runsNow('v900.2.0')) && (await comment()) === left,

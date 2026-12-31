@@ -170,8 +170,13 @@ export class Folder {
     // On a line of its own, whatever became of the one before
     await appendFile(file, `\n${JSON.stringify({ ...point, proof: this.#pointProof(point) })}`, { flush: true });
   }
+  /** Some storage adds folders of its own to every folder. */
+  async #list(folder: string, ending: string): Promise<string[]> {
+    const names = await readdir(join(this.path, folder)).catch(none);
+    return names.filter((name) => name.endsWith(ending));
+  }
   async points(): Promise<Point[]> {
-    const days = await readdir(join(this.path, 'points')).catch(none);
+    const days = await this.#list('points', '.jsonl');
     const texts = await Promise.all(days.map((day) => readFile(join(this.path, 'points', day), 'utf8')));
     let others = 0;
     const ours = texts
@@ -205,8 +210,7 @@ export class Folder {
   }
   /** What anybody else wrote there counts for nothing, and neither does one that was only half written. */
   async lastDrill(): Promise<{ at: Date; ok: boolean; faults: string[] } | undefined> {
-    const names = await readdir(join(this.path, 'drills')).catch(none);
-    for (const name of names.sort().reverse()) {
+    for (const name of (await this.#list('drills', '.json')).sort().reverse()) {
       const text = await readFile(join(this.path, 'drills', name), 'utf8');
       try {
         const { proof, ...result } = JSON.parse(text);

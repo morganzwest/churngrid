@@ -164,7 +164,12 @@ function machine(like?: string) {
     run: (task: string, input = '') =>
       new Promise<{ status: number | null; said: string }>((done) => {
         const path = [fake, bin, process.env.PATH].join(delimiter);
-        const child = spawn(SH, [join(app, 'churngrid'), ...task.split(' ').filter(Boolean)], {
+        const script = join(app, 'churngrid');
+        // With a program behind it, the shell has to read the line
+        const line = task.includes('|')
+          ? ['-c', `sh "$0" ${task}`, script]
+          : [script, ...task.split(' ').filter(Boolean)];
+        const child = spawn(SH, line, {
           env: { ...process.env, FAKE: fake, PATH: path, MSYS_NO_PATHCONV: '1' },
         });
         let said = '';
@@ -564,6 +569,14 @@ describe('once it is installed', () => {
       expect(releases()).toEqual(OLD);
       expect(unfinished()).toBe(false);
     });
+    it('goes back also when what it says goes nowhere', async () => {
+      const { run, put, releases, unfinished } = machine(like);
+      put('fails', '1 1 run*prepare\n');
+      // `sed` ends after the first line, as a program behind it does on Ctrl+C
+      expect((await run('update | sed 1q', 'yes\n')).said).toContain('From v1.4.0');
+      expect(releases()).toEqual(OLD);
+      expect(unfinished()).toBe(false);
+    });
     it('says so when going back fails too, and can be told to try again', async () => {
       const { run, put, unfinished } = machine(like);
       put('fails', '1 2 up*api*\n');
@@ -571,7 +584,10 @@ describe('once it is installed', () => {
       expect(status).toBe(1);
       expect(said).toContain('Going back did not work either');
       expect((await run('update', 'yes\n')).said).toContain('cut off half way');
-      expect((await run('install')).said).toContain('cut off half way');
+      const again = await run('install');
+      expect(again.said).toContain('cut off half way');
+      expect(again.said).not.toMatch(/cmdline|another release/);
+      expect(await run('check')).toMatchObject({ status: 1, said: expect.stringContaining('cut off half way') });
       expect(await run('back', 'yes\n')).toMatchObject({
         status: 0,
         said: expect.stringContaining('ChurnGrid v1.4.0 runs'),
@@ -591,7 +607,7 @@ describe('once it is installed', () => {
       expect((await run('back', 'yes\n')).status).toBe(1);
     });
     it('can be told again to go back when that failed', async () => {
-      const { run, put, app, log, releases, unfinished } = machine(like);
+      const { run, put, took, standIn, app, log, releases, unfinished } = machine(like);
       await run('update', 'yes\n');
       put('fails', '1 1 up*api*\n');
       const { status, said } = await run('back', 'yes\n');
@@ -600,7 +616,13 @@ describe('once it is installed', () => {
       expect((await run('email')).said).toContain('cut off half way');
       const before = log();
       expect(before).toContain('made-up failure');
+      const docker = `exec "${bin.replaceAll('\\', '/')}/docker" "$@"`;
+      standIn('docker', `case "$*" in *up*api*) ./churngrid back >"$FAKE/others" 2>&1 ;; esac\n${docker}`);
+      writeFileSync(join(app, 'infra', 'Caddyfile'), 'mine\n');
       expect((await run('back', 'yes\n')).status).toBe(0);
+      expect(log()).toContain('+mine');
+      // Two at once would take the ground from under each other
+      expect(took('others')).toContain('under way in another terminal');
       // For whoever helps, also after another try
       expect(readFileSync(join(app, 'infra', 'churngrid.log.1'), 'utf8')).toBe(before);
       expect(releases()).toEqual(OLD);

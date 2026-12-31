@@ -191,7 +191,7 @@ With Docker Desktop, every visitor seems to come from Docker itself. Never name 
 
 ### On the same machine as your proxy
 
-If a web server on this machine has ports 80 and 443 already, let ChurnGrid listen elsewhere, where only this machine can reach it. Give `./churngrid install`, which stops because the ports are taken. Then make the secrets with [the command for that](#2-make-the-secrets), add these to `infra/.env`, and give `./churngrid install` again:
+If a web server on this machine has ports 80 and 443 already, let ChurnGrid listen elsewhere, where only this machine can reach it. Give `./churngrid install`, which stops because the ports are taken. Then [make the folder for the backups](#1-make-the-folder-for-the-backups) and [the secrets](#2-make-the-secrets) by hand, add these to `infra/.env`, and give `./churngrid install` again:
 
 ```bash
 CHURNGRID_HTTP_PORT=127.0.0.1:8080

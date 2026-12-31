@@ -18,7 +18,9 @@ stop() {
   printf '\n%s\n' "$*" >&2
   exit 1
 }
-cg() { $apart docker compose -f infra/compose.yml "$@"; }
+# Beside the terminal, once nothing may stop it any more
+held() { $apart "$@"; }
+cg() { held docker compose -f infra/compose.yml "$@"; }
 # What a step writes is only of interest when it fails
 quiet() {
   "$@" >>"$log" 2>&1 </dev/null && return
@@ -99,6 +101,9 @@ check_files() {
     fix 'git is not installed. Install it with the package manager of your system.'
   elif [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
     fix "This folder is not a git repository that you can use. Get ChurnGrid with git clone. $(git rev-parse 2>&1 | head -n 1)"
+  elif half=$(half_way); then
+    fix "$half"
+    return
   elif [ -n "$(release_tag .)" ]; then
     ok "ChurnGrid $(release_tag .)"
   else
@@ -153,19 +158,19 @@ check_docker() {
     ok "$memory GB of memory"
   fi
   disk=$(free_gb)
-  where=$(docker_folder)
+  where='on the disk where Docker keeps everything'
   if [ -z "$disk" ]; then
-    look "How much room there is in $where, where Docker keeps everything, cannot be seen. It has to be 50 GB."
+    look "How much room there is $where cannot be seen. It has to be 50 GB."
   elif [ -f infra/.env ] && [ "$disk" -ge 10 ]; then
-    ok "$disk GB are free in $where"
+    ok "$disk GB are free $where"
   elif [ -f infra/.env ]; then
-    look "Only $disk GB are free in $where, where Docker keeps everything. Make some room."
+    look "Only $disk GB are free $where. Make some room."
   elif [ "$disk" -lt 20 ]; then
-    fix "$disk GB are free in $where, where Docker keeps everything. ChurnGrid needs 50."
+    fix "$disk GB are free $where. ChurnGrid needs 50."
   elif [ "$disk" -lt 50 ]; then
-    look "$disk GB are free in $where. That is enough to begin. Plan for 50 GB."
+    look "$disk GB are free $where. That is enough to begin. Plan for 50 GB."
   else
-    ok "$disk GB are free in $where"
+    ok "$disk GB are free $where"
   fi
 }
 check_ports() {
@@ -209,12 +214,12 @@ open_front() { quiet cg up -d --no-build --no-deps --force-recreate front; }
 parts() {
   well=0
   if ! runs api; then
-    say '  FAILED   API: It does not run, so nothing works. ./churngrid logs api says more.'
+    say '  FAILED   API: It does not run, so nothing works. ./churngrid install starts it, and ./churngrid logs api says more.'
     return 1
   fi
   cg exec -T api node main.mjs check 2>&1 </dev/null || well=1
   if ! cg exec -T front nc -z 127.0.0.1 80 >/dev/null 2>&1 </dev/null; then
-    say '  FAILED   Front door: It does not run, so nobody can open ChurnGrid. ./churngrid logs front says more.'
+    say '  FAILED   Front door: It does not run, so nobody can open ChurnGrid. ./churngrid install starts it, and ./churngrid logs front says more.'
     return 1
   fi
   if ! cg exec -T front wget -q -T 10 -O /dev/null http://console:3000/icon.svg >/dev/null 2>&1 </dev/null; then
@@ -227,14 +232,15 @@ parts() {
 # A program that begins again and again may seem to run for a moment, so it has to be well twice
 wait_until_well() {
   say '
-Whether every part works. This can take five minutes:'
+Whether every part works. This can take several minutes:'
   tries=30
   good=0
   while :; do
     if found=$(parts); then good=$((good + 1)); else good=0; fi
     [ "$good" -lt 2 ] || break
     tries=$((tries - 1))
-    if [ "$tries" -le 0 ]; then
+    # Unless it was well just now, and only the second look is still to come
+    if [ "$tries" -le 0 ] && [ "$good" -eq 0 ]; then
       printf '%s\n' "$found" | tee -a "$log"
       return 1
     fi
@@ -331,9 +337,9 @@ Two questions. Then every key and password is made for you.
 }
 database_there() { docker volume inspect "$(project)_postgres" >/dev/null 2>&1; }
 install() {
+  not_half_way
   check_machine
   [ "$faults" -eq 0 ] || stop "Nothing was changed. Put right what says TO FIX, then give ./churngrid install again."
-  not_half_way
   begin_log
   CHURNGRID_RELEASE=$(release_here)
   export CHURNGRID_RELEASE
@@ -387,8 +393,9 @@ say_address() {
     if [ "$tries" -le 0 ]; then
       say "
 ChurnGrid $CHURNGRID_RELEASE runs, but $address cannot be opened from this machine yet.
-Let the name lead to this machine, and make ports 80 and 443 reachable from the internet. Then open the link above.
-./churngrid logs front says more. After 24 hours the link no longer works, and ./churngrid install makes a new one."
+Let the name lead to this machine, and unless your own proxy stands in front, make ports 80 and 443 reachable from the
+internet. ./churngrid logs front says more.
+If there is a link above, open it then. After 24 hours it no longer works, and ./churngrid install makes a new one."
       return
     fi
     sleep 5
@@ -467,12 +474,17 @@ note() {
   printf '%s\n' "stage=$1" "pid=$$" "from=$from" "to=$to" "app=$app" "engine=$engine" "images=$images" >"$state.new" &&
     mv "$state.new" "$state" || stop "$state cannot be written."
 }
-under_way() { tr '\0' ' ' <"/proc/$(was pid)/cmdline" 2>/dev/null | grep -qE 'churngrid (update|back)'; }
-not_half_way() {
-  case $(was stage) in '' | done) return ;; esac
-  if under_way; then stop 'An update is under way in another terminal. Wait for it.'; fi
-  stop "The update to $(was to) was cut off half way. Give ./churngrid back first, which goes back to $(was from)."
+under_way() { tr '\0' ' ' 2>/dev/null <"/proc/$(was pid)/cmdline" | grep -qE 'churngrid (update|back)'; }
+alone() { if under_way; then stop 'An update is under way in another terminal. Wait for it.'; fi; }
+half_way() {
+  case $(was stage) in '' | done) return 1 ;; esac
+  if under_way; then
+    say 'An update is under way in another terminal. Wait for it.'
+  else
+    say "The update to $(was to) was cut off half way. Give ./churngrid back first, which goes back to $(was from)."
+  fi
 }
+not_half_way() { if half=$(half_way); then stop "$half"; fi; }
 same_release() {
   running=$(cg exec -T api printenv CHURNGRID_RELEASE 2>/dev/null </dev/null)
   case $running in '' | "$(release_here)") return ;; esac
@@ -498,12 +510,14 @@ go_back() {
   from=$(was from) app=$(was app) engine=$(was engine) images=$(was images) stage=$(was stage)
   CHURNGRID_RELEASE=$from
   export CHURNGRID_RELEASE
-  # By force, because one that was stopped may have left some files of the other release. Nobody's own changes are among
-  # them: it does not begin where there are any
-  quiet git checkout --force --detach "$app" && quiet git -C "$beside" checkout --force --detach "$engine" || return 1
+  # By force, because one that was stopped may have left some files of the other release. What somebody has changed since
+  # is in the log then
+  for repository in . "$beside"; do git -C "$repository" diff HEAD >>"$log" 2>&1; done
+  quiet held git checkout --force --detach "$app" && quiet held git -C "$beside" checkout --force --detach "$engine" ||
+    return 1
   gone=
   for image in $images; do
-    docker tag "$image:before" "$image:latest" >>"$log" 2>&1 || gone=yes
+    held docker tag "$image:before" "$image:latest" >>"$log" 2>&1 || gone=yes
   done
   if [ -n "$gone" ]; then
     say '  Building it again, because its programs are no longer on this machine'
@@ -516,10 +530,10 @@ go_back() {
   drop_images
   docker image prune -f --filter "label=com.docker.compose.project=$(project)" >>"$log" 2>&1
 }
-# Nothing may stop the way back, not even a closed terminal. Docker listens to Ctrl+C whatever it is told, so it does not
-# belong to the terminal then
+# Nothing may stop the way back, not even a closed terminal. Docker and git listen to Ctrl+C whatever they are told, so
+# they do not belong to the terminal then
 hold_on() {
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP PIPE
   if command -v setsid >/dev/null; then apart=setsid; fi
 }
 update_ended() {
@@ -604,6 +618,8 @@ $found"
   exec 3>&1 4>&2
   trap 'exec >&3 2>&4; say "
 Stopped."; exit 1' INT TERM HUP
+  # Nor may it end here when what it says goes to a program that has ended
+  trap '' PIPE
 
   quiet git checkout --detach "refs/tags/$to" && quiet git -C "$beside" checkout --detach "refs/tags/$to" ||
     stop "The files of $to could not be put here."
@@ -630,7 +646,7 @@ Starting $to:"
   start_programs "$app" prepare && open_front || stop "$to did not start."
   wait_until_well || stop "Not every part of $to works."
   note 'done'
-  trap - EXIT INT TERM HUP
+  trap - EXIT INT TERM HUP PIPE
   say "
 ChurnGrid $to runs. Write that down beside your copy of infra/.env, because a restore needs the same release.
 If something is wrong with it, ./churngrid back goes back to $from."
@@ -639,7 +655,7 @@ back() {
   installed
   stage=$(was stage)
   [ -n "$stage" ] || stop 'There is nothing to go back to. That works once after each update, and only to the release before.'
-  if under_way; then stop 'An update is under way in another terminal. Wait for it.'; fi
+  alone
   from=$(was from) to=$(was to) app=$(was app) engine=$(was engine) images=$(was images)
   if [ "$stage" = 'done' ]; then
     [ "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$to^{commit}")" ] ||
@@ -648,8 +664,11 @@ back() {
   fi
   begin_log
   yes "Go back from $to to $from? Everything that people did since stays. ChurnGrid is away for a minute or two." || stop 'Nothing was changed.'
+  # Somebody else may have said yes meanwhile
+  alone
   # From here on it is half way, and can be given again
-  if [ "$stage" = 'done' ]; then note starting; fi
+  if [ "$stage" = 'done' ]; then stage=starting; fi
+  note "$stage"
   hold_on
   go_back || stop "That did not work, and nothing was deleted. Give ./churngrid back again. $log says more, and “A new release” in docs/RUNNING.md how to do it by hand."
   say "
