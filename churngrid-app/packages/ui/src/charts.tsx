@@ -52,7 +52,9 @@ function Frame(props: {
         </div>
       )}
       <details className="more">
-        <summary>Show as a table</summary>
+        <summary>
+          Show as a table<span className="sr">: {props.label}</span>
+        </summary>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a wide table has to be scrolled by keyboard too */}
         {/* biome-ignore lint/a11y/useSemanticElements: a section would need a heading of its own */}
         <div className="scroll" tabIndex={0} role="region" aria-label={`${props.label}, as a table`}>
@@ -470,9 +472,9 @@ export function Reasons(props: {
   const most = Math.max(0.01, ...props.items.map((i) => Math.abs(i.points)));
   return (
     <div>
-      <div className="why">
+      <ul className="why">
         {props.items.map((i) => (
-          <div key={i.name}>
+          <li key={i.name}>
             <span>
               {i.name}
               <small>{i.value}</small>
@@ -487,9 +489,9 @@ export function Reasons(props: {
               {i.points < 0 ? '−' : '+'}
               {Math.abs(i.points).toFixed(1)}
             </span>
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
       {props.footnote && <p className="hint">{props.footnote}</p>}
     </div>
   );
@@ -513,9 +515,9 @@ export function Pairs(props: {
           </span>
         ))}
       </div>
-      <div className="pair">
+      <ul className="pair">
         {props.items.map((item) => (
-          <div key={item.name}>
+          <li key={item.name}>
             <span>
               <strong>{item.name}</strong>
               <small>{item.note}</small>
@@ -530,9 +532,9 @@ export function Pairs(props: {
                 <em>{props.write(item.values[i] ?? 0)}</em>
               </span>
             ))}
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }

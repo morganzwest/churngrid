@@ -204,11 +204,13 @@ test('the focus is never nowhere when what held it goes', async ({ page }) => {
     await button.focus();
     await button.evaluate((b) => b.remove());
   };
-  await go('Next');
-  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  // The dialog comes first, because it opens only once the page has started
   await page.getByRole('button', { name: 'Open in a dialog' }).click();
   await go('Done');
   await expect(page.getByRole('heading', { name: 'An example dialog' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await go('Next');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 });
 
 test('sends the headers that keep a page to itself, and a new nonce each time', async ({ request }) => {

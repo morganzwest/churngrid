@@ -25,7 +25,13 @@ export function Logo() {
 }
 
 /** Shows where you are and opens a list of the other places, such as workspaces. */
-export function Switcher(props: { name: string; note: string; items: readonly MenuItem[] }) {
+export function Switcher(props: {
+  name: string;
+  note: string;
+  /** What is chosen here, for a screen reader, where the note does not say it. */
+  what?: string;
+  items: readonly MenuItem[];
+}) {
   return (
     <Menu
       items={props.items}
@@ -34,6 +40,7 @@ export function Switcher(props: { name: string; note: string; items: readonly Me
           <span className="grow">
             <b>{props.name}</b>
             <small>{props.note}</small>
+            {props.what && <span className="sr">, {props.what}</span>}
           </span>
           <ChevronsUpDown className="ic" />
         </button>
@@ -91,7 +98,7 @@ export function Shell(props: {
       <a className="skip" href="#main">
         Skip to the page
       </a>
-      <aside ref={side} className="side" aria-label="Main" onKeyDown={(e) => e.key === 'Escape' && open && close()}>
+      <aside ref={side} className="side" aria-label="Menu" onKeyDown={(e) => e.key === 'Escape' && open && close()}>
         <div className="brand">
           <Logo />
           <span className="grow">ChurnGrid</span>

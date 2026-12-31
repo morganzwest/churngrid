@@ -42,7 +42,8 @@ export function Field(props: {
         </p>
       )}
       {props.error && (
-        <p className="err" id={`${id}-e`}>
+        // Read out by itself, because the focus may be in the field already
+        <p className="err" id={`${id}-e`} role="alert">
           {props.error}
         </p>
       )}

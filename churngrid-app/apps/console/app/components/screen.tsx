@@ -133,6 +133,7 @@ export function Screen() {
         <Switcher
           name="UK clients"
           note="Harbour IT Support"
+          what="workspace"
           items={[
             { heading: 'Harbour IT Support' },
             { label: 'UK clients', onSelect: example },

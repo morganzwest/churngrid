@@ -741,8 +741,10 @@ textarea.code {
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
-.ddn {
+.ddn:not(:empty) {
   padding: 6px 9px;
+}
+.ddn {
   color: var(--muted);
   font-size: 13px;
 }
@@ -1510,10 +1512,12 @@ pre.code {
 }
 /* reasons */
 .why {
+  list-style: none;
+  padding: 0;
   display: grid;
   gap: 5px;
 }
-.why > div {
+.why > li {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 58px;
   gap: 4px 12px;
@@ -2084,17 +2088,19 @@ p.inset,
 }
 /* two bars for each kind of action: contacted, and similar clients nobody contacted */
 .pair {
+  list-style: none;
+  padding: 0;
   display: grid;
   gap: 10px;
 }
-.pair > div {
+.pair > li {
   display: grid;
   grid-template-columns: minmax(120px, 0.55fr) minmax(0, 1fr);
   gap: 2px 14px;
   align-items: center;
   font-size: 13.5px;
 }
-.pair > div > span:first-child {
+.pair > li > span:first-child {
   grid-row: 1 / 3;
 }
 .pair small {
@@ -2253,7 +2259,7 @@ i.striped {
     flex: 1 1 160px;
     max-width: none;
   }
-  .why > div {
+  .why > li {
     grid-template-columns: minmax(0, 1fr) 58px;
   }
   .why .t {

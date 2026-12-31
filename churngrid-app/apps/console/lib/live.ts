@@ -1,5 +1,16 @@
+import { useToast } from '@churngrid/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ask, Refused } from './ask.ts';
+
+/** Says `text` once work has ended, for whoever waits on the page. */
+export function useEnded(working: boolean, text: string | false) {
+  const say = useToast();
+  const was = useRef(working);
+  useEffect(() => {
+    if (was.current && !working && text) say(text);
+    was.current = working;
+  }, [working, text, say]);
+}
 
 /** A page that is read again while work goes on, and after each change that somebody makes on it. */
 export function useLive<T extends object>(path: string) {

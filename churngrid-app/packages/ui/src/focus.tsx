@@ -7,7 +7,8 @@ import { useEffect } from 'react';
  */
 export function KeepFocus() {
   useEffect(() => {
-    let last: EventTarget | null = null;
+    // Somebody may be in a field before this has started
+    let last: EventTarget | null = document.activeElement;
     const onFocus = (e: FocusEvent) => {
       last = e.target;
     };
