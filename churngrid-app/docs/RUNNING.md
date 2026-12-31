@@ -269,6 +269,8 @@ A release has a name such as `v1.4.0`, which is a tag in both repositories. On L
 ./churngrid update
 ```
 
+If your installation was made by hand, before there was a `./churngrid`, give `./churngrid install` once instead. It keeps the settings, the keys and all data, and builds the programs again.
+
 1. It gets the names of the new releases, shows what is new in the next one and asks whether to go on. It goes one release at a time.
 2. It stops before it changes anything if a part does not work, the backups are not healthy, the disk is nearly full or somebody has changed files of ChurnGrid.
 3. It builds the new release while people go on working, and waits for a backup.

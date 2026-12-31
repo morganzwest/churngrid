@@ -1,7 +1,8 @@
 // The test of an installation (FR-175, FR-176, NFR-11): an empty Linux machine with Docker and git, which is a throwaway
 // container, gets ChurnGrid with `./churngrid install`, and somebody signs in. Then it moves to a new release and back,
 // and has to go back by itself from one with a broken migration, from one that does not start and from one without pages.
-// The releases are made up here, from what is committed. Everything it makes has its own name, and is removed at the end.
+// The releases are made up here, from what is committed. All that it makes in the Docker of this computer is that one
+// container with its volume, which are removed at the end, on a failure and on Ctrl+C. What ChurnGrid makes is inside it.
 // It takes more than half an hour, because the machine has nothing to begin with and builds five releases.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { codeAt, stepAt } from '../packages/auth/src/totp.ts';
 
 const place = mkdtempSync(join(tmpdir(), 'churngrid-install-'));
 const machine = `churngrid-install-${process.pid}`;
+const IMAGE = 'docker:29-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c';
 const run = (command, args, input) =>
   new Promise((done) => {
     let output = '';
@@ -36,6 +38,23 @@ let started = Date.now();
 const took = () => (Date.now() - started) / 1000;
 const say = (text) => console.log(`${took().toFixed(0).padStart(5)}s  ${text}`);
 let failed = false;
+let pulled = false;
+function tidy() {
+  // With the volume that holds everything Docker made on that machine
+  const { status, stderr } = spawnSync('docker', ['rm', '--force', '--volumes', machine], { encoding: 'utf8' });
+  if (status !== 0 && !/no such container/i.test(stderr ?? '')) {
+    failed = true;
+    console.error(`${machine} is still there. Give: docker rm --force --volumes ${machine}\n${stderr ?? ''}`);
+  }
+  // Only if it was not on this computer before. It stays if somebody else uses it by now
+  if (pulled) spawnSync('docker', ['image', 'rm', IMAGE]);
+  rmSync(place, { recursive: true, force: true });
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+  process.once(signal, () => {
+    tidy();
+    process.exit(1);
+  });
 const check = (what, ok, more = '') => {
   if (!ok) failed = true;
   say(`${ok ? 'ok    ' : 'FAILED'} ${what}${ok || !more ? '' : `:\n${more.slice(-3000)}`}`);
@@ -136,8 +155,20 @@ const comment = async () =>
 
 try {
   makeReleases();
-  const options = ['--privileged', '--tmpfs', '/mnt:size=4g', '-p', '127.0.0.1::443', '-e', 'DOCKER_TLS_CERTDIR='];
-  await must('docker', ['run', '-d', '--name', machine, ...options, 'docker:29-dind']);
+  pulled = (await run('docker', ['image', 'inspect', IMAGE])).status !== 0;
+  // Never more than this of a computer that others use too. The minutes below are for a machine as small
+  const limits = ['--memory', '8g', '--memory-swap', '8g', '--cpus', '4'];
+  const options = [
+    ...limits,
+    '--privileged',
+    '--tmpfs',
+    '/mnt:size=4g',
+    '-p',
+    '127.0.0.1::443',
+    '-e',
+    'DOCKER_TLS_CERTDIR=',
+  ];
+  await must('docker', ['run', '-d', '--name', machine, ...options, IMAGE]);
   for (let tries = 60; (await run('docker', ['exec', machine, 'docker', 'info'])).status !== 0; await wait(1))
     if (--tries === 0) throw new Error('Docker did not start on the machine');
   port = (await must('docker', ['port', machine, '443'])).split('\n')[0].split(':').at(-1);
@@ -207,8 +238,6 @@ try {
   failed = true;
   console.error(error);
 } finally {
-  // With the volume that held everything Docker made on that machine
-  spawnSync('docker', ['rm', '--force', '--volumes', machine]);
-  rmSync(place, { recursive: true, force: true });
+  tidy();
 }
 process.exitCode = failed ? 1 : 0;

@@ -222,11 +222,17 @@ start_programs() {
 # Its settings are a file that may have been replaced, which Docker does not notice
 open_front() { quiet cg up -d --no-build --no-deps --force-recreate front; }
 
+# Programs that were built before there was a `./churngrid` do not know what it asks them
+from_before() { ! cg exec -T api printenv CHURNGRID_RELEASE >/dev/null 2>&1 </dev/null; }
 # A line for each part, and an error if one does not work. The API cannot see the two that stand before it
 parts() {
   well=0
   if ! runs api; then
     say '  FAILED   API: It does not run, so nothing works. ./churngrid install starts it, and ./churngrid logs api says more.'
+    return 1
+  fi
+  if from_before; then
+    say '  FAILED   API: It was built before there was a ./churngrid. ./churngrid install builds everything again, and keeps all data.'
     return 1
   fi
   cg exec -T api node main.mjs check 2>&1 </dev/null || well=1
@@ -436,6 +442,9 @@ Nothing has to be put right.'
 installed() {
   [ -f infra/.env ] || stop 'ChurnGrid is not installed here. Give ./churngrid install first.'
   docker_answers || stop 'Docker does not answer. ./churngrid check says why.'
+  if runs api && from_before; then
+    stop 'What runs here was built before there was a ./churngrid. Give ./churngrid install once, which builds it again and keeps all data.'
+  fi
 }
 
 # --- Email

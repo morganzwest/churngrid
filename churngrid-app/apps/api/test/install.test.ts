@@ -48,12 +48,14 @@ info) ;;
 'volume inspect'*) [ -e "$FAKE/volume" ] ;;
 'ps -q --status running'*) [ ! -e "$FAKE/runs" ] || echo made-up-id ;;
 'up -d'*' postgres storage') : >"$FAKE/volume" ;;
+*'by-hand build') rm -f "$FAKE/before" ;;
 'up -d'*' front') : >"$FAKE/runs" ;;
 # Whether somebody has come in, and the questions if not
 'run --rm -T'*' first-owner') [ -e "$FAKE/owner" ] && exit 3; exit 1 ;;
 'config --services') printf '%s\\n' postgres storage prepare backup front console api worker engine reader guard ;;
 *'config --images') printf '%s\\n' postgres:18 churngrid-api churngrid-worker churngrid-backup ;;
-*'printenv CHURNGRID_RELEASE') cat "$FAKE/release" 2>/dev/null ;;
+# Older programs do not have it at all
+*'printenv CHURNGRID_RELEASE') [ ! -e "$FAKE/before" ] || exit 1; cat "$FAKE/release" 2>/dev/null; true ;;
 *'main.mjs check') echo '  ok      Worker' ;;
 *'main.mjs points') cat "$FAKE/points" ;;
 *'/infra/first-run.mjs'*)
@@ -398,6 +400,21 @@ describe('once it is installed', () => {
     like = place;
   });
 
+  it.concurrent('takes over an installation from before there was this command', async () => {
+    const { run, put, asked, secrets } = machine(like);
+    put('before', '');
+    const keys = secrets();
+    for (const task of ['check', 'email', 'update'])
+      expect(await run(task, 'yes\n')).toMatchObject({
+        status: 1,
+        said: expect.stringContaining('./churngrid install'),
+      });
+    // They would take the question for an order to start a second time
+    expect(asked().filter((line) => line.includes('main.mjs'))).toEqual([]);
+    expect(await run('install')).toMatchObject({ status: 0 });
+    expect(secrets()).toBe(keys);
+    expect(await run('check')).toMatchObject({ status: 0 });
+  });
   it.concurrent('checks what it can while Docker does not answer', async () => {
     const { run, put } = machine(like);
     put('fails', '1 99 info\n');
