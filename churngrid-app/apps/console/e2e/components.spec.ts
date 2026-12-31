@@ -198,6 +198,17 @@ test('what cannot be used is reached by keyboard, and says why', async ({ page }
   await expect(previous).toHaveAccessibleDescription('This is the first page');
 });
 
+test('a switch that cannot be used stays as it is, and says why', async ({ page }) => {
+  // By its name, which the page keeps. The browser puts the box itself back, whatever the page did
+  const report = page.getByRole('switch', { name: 'Monthly report, off' });
+  await report.focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('.toast')).toHaveText('Your role (Viewer) cannot do this');
+  await expect(report).toBeFocused();
+  await report.click({ force: true });
+  await expect(report).not.toBeChecked();
+});
+
 test('the focus is never nowhere when what held it goes', async ({ page }) => {
   const go = async (name: string) => {
     const button = page.getByRole('button', { name, exact: true });

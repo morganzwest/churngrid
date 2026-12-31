@@ -123,6 +123,7 @@ export function Screen() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [band, setBand] = useState(40);
+  const [report, setReport] = useState(false);
   const example = () => say('This button is only an example');
   return (
     <Shell
@@ -314,6 +315,9 @@ export function Screen() {
             <Toggle disabled>Not available, off</Toggle>
             <Toggle disabled defaultChecked>
               Not available, on
+            </Toggle>
+            <Toggle checked={report} why="Your role (Viewer) cannot do this" onChange={setReport}>
+              Monthly report, {report ? 'on' : 'off'}
             </Toggle>
           </Row>
           <Row name="Checkbox">

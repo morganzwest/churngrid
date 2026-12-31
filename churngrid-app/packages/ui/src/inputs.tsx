@@ -87,7 +87,8 @@ const useTick = ({ checked, defaultChecked, onChange, disabled, why }: OnOff) =>
   const off = disabled || Boolean(why);
   return {
     ...(checked === undefined ? { defaultChecked } : { checked }),
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange?.(e.target.checked),
+    // React says that it has changed even when the click is refused, and the form around it would hear that too
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => (off ? e.stopPropagation() : onChange?.(e.target.checked)),
     onClick: (e: React.MouseEvent) => {
       if (off) e.preventDefault();
       if (why) say(why, 'bad');
