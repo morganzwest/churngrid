@@ -1,4 +1,5 @@
-# A whole installation on one machine. docs/RUNNING.md says how to install, look after and restore it.
+# A whole installation on one machine. docs/RUNNING.md says how to install, look after and restore it. `./churngrid`
+# starts the programs in an order of its own, so a new one that answers people or leads outside has to be named there.
 # `scripts/network-test.mjs` starts it and tries to break out of it, and `scripts/restore-test.mjs` loses it and gets it back.
 #
 # Six networks. Two of them lead outside: `internet`, with only the guard, and `street`, with only the front door.
@@ -37,6 +38,9 @@ x-settings: &settings
   CHURNGRID_EARLIER_KEY: ${CHURNGRID_EARLIER_KEY:-}
   CHURNGRID_HUBSPOT_ID: ${CHURNGRID_HUBSPOT_ID:-}
   CHURNGRID_HUBSPOT_SECRET: ${CHURNGRID_HUBSPOT_SECRET:-}
+
+# `./churngrid` builds with the name of the release, and the page Installation shows it
+x-release: &release { CHURNGRID_RELEASE: "${CHURNGRID_RELEASE:-}" }
 
 services:
   postgres:
@@ -103,7 +107,7 @@ services:
 
   backup: &backup
     <<: *locked
-    build: { context: .., dockerfile: infra/images/backup.Dockerfile }
+    build: { context: .., dockerfile: infra/images/backup.Dockerfile, args: *release }
     environment: &backups
       CHURNGRID_BACKUP_KEY: ${CHURNGRID_BACKUP_KEY:?}
       CHURNGRID_BACKUP_DAYS: ${CHURNGRID_BACKUP_DAYS:-}
@@ -168,7 +172,7 @@ services:
 
   api:
     <<: *locked
-    build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { PROGRAM: api } }
+    build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { <<: *release, PROGRAM: api } }
     environment: *settings
     networks: [edge, data, engine, reader]
     mem_limit: 1g
@@ -179,7 +183,7 @@ services:
 
   worker:
     <<: *locked
-    build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { PROGRAM: worker } }
+    build: { context: .., dockerfile: infra/images/node.Dockerfile, args: { <<: *release, PROGRAM: worker } }
     environment:
       <<: *settings
       # Only the worker may erase what the application itself cannot

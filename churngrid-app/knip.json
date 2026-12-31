@@ -3,7 +3,7 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.mjs", "infra/first-run.mjs"],
+      "entry": ["scripts/*.mjs", "infra/first-run.mjs", "infra/email.mjs"],
       "ignoreDependencies": ["@secretlint/secretlint-rule-preset-recommend", "dependency-cruiser", "secretlint"]
     },
     "packages/*": {

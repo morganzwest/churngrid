@@ -7,11 +7,11 @@ How to install ChurnGrid on a machine of your own, look after it, and put it rig
 - [Behind your own proxy](#behind-your-own-proxy)
 - [Backups](#backups)
 - [What to watch](#what-to-watch)
-- [A new version](#a-new-version)
+- [A new release](#a-new-release)
 - [When something goes wrong](#when-something-goes-wrong)
 - [Not there yet](#not-there-yet)
 
-Every command is given in the folder `churngrid-app`. The longer ones begin with the same words, so this page calls them `cg`. On Linux or a Mac, set that once in each terminal:
+Every command is given in the folder `churngrid-app`. On Linux, `./churngrid` does most of what is needed, and says what it can do when you give it alone. The other commands begin with the same words, so this page calls them `cg`. For those, set this once in each terminal, on Linux or a Mac:
 
 ```bash
 alias cg='docker compose -f infra/compose.yml'
@@ -33,7 +33,29 @@ function cg { docker compose -f infra/compose.yml @args }
 - **A name**, such as `churngrid.example`, that leads to the machine. Ports 80 and 443 have to be reachable from the internet, because that is how ChurnGrid gets and renews its certificate. If yours may not be, put it [behind your own proxy](#behind-your-own-proxy) with a certificate of your own. To try it on your own computer, use `https://localhost`. The browser then warns about the certificate, which is expected.
 - **A folder for backups on another disk or another computer**, such as a network share that this machine has connected.
 - **A password manager**, or another safe place away from the machine.
-- **Both repositories**, `churngrid-app` and `churngrid-engine`, in folders beside each other. You are reading a page of the first one. Whoever gave it to you has the second.
+- **Both repositories**, `churngrid-app` and `churngrid-engine`, in folders beside each other. You are reading a page of the first one. Whoever gave it to you has the second. Get both with `git clone`, and give `git checkout` with the name of the newest release, such as `v1.4.0`, in each.
+
+### With one command
+
+On a Linux machine:
+
+```bash
+./churngrid install
+```
+
+1. It looks at the machine, and names everything that is missing at once. `./churngrid check` does only that.
+2. It asks where people will open ChurnGrid and which folder the backups go to, and makes that folder.
+3. It makes every key and password, writes them to `infra/.env` and waits. **Copy that file into your password manager now, with the name of the release beside it.** Without it nobody can open the data or the backups, and nobody can make it again. Never keep a copy with the backups: whoever has both can read everything.
+4. It builds and starts ChurnGrid, and checks each part.
+5. It asks for the name of your organisation, your name and your email, and prints a link. Open it, choose a password, sign in, and set up the second step with an authenticator app. The page speaks of a new password, and that is right for the first one too.
+
+If something fails, it says what to do. Then give the same command again: it goes on where it stopped, and never replaces a key. `infra/churngrid.log` has what the last command wrote.
+
+Then [let it send email](#5-let-it-send-email) and [check that a backup can be used](#6-check-that-a-backup-can-be-used). Everybody else is invited in ChurnGrid, under Team.
+
+**Owners see how the installation is doing** on the page Installation: whether each part works, when the last backup was made, how much room is left, and which release runs. Only the organisation that was made first has that page. Others that you let use the same installation do not.
+
+What follows does the same by hand. It is the way on Windows and on a Mac, where `./churngrid` does not work.
 
 ### 1. Make the folder for the backups
 
@@ -57,7 +79,7 @@ docker run --rm -it -v "$PWD/infra:/infra" node:24-alpine node /infra/first-run.
 
 It asks where people will open ChurnGrid and where the backups go. Then it makes every key and password and writes them to `infra/.env`. It never replaces a file that is there.
 
-**Copy that file into your password manager now.** Without it nobody can open the data or the backups, and nobody can make it again. Write down with it which version you installed, because a restore needs the same: `git rev-parse HEAD` in both repositories. Never keep a copy with the backups: whoever has both can read everything.
+**Copy that file into your password manager now.** Without it nobody can open the data or the backups, and nobody can make it again. Write down with it which release you installed, because a restore needs the same: `git describe --tags`, or `git rev-parse HEAD` in both repositories if you are between two. Never keep a copy with the backups: whoever has both can read everything.
 
 ChurnGrid refuses to start with a password or key that is missing, short or a known default.
 
@@ -91,7 +113,13 @@ The command works until the first person has come in. Everybody else is invited 
 
 ### 5. Let it send email
 
-Without a mail server ChurnGrid works, but it cannot send invitations, new passwords, notifications or the weekly digest. Add these lines to `infra/.env`, then give `cg up -d` again:
+Without a mail server ChurnGrid works, but it cannot send invitations, new passwords, notifications or the weekly digest. On Linux:
+
+```bash
+./churngrid email
+```
+
+It asks about your mail server, writes the settings and says whether the server takes the sign-in. Afterwards put the new `infra/.env` in place of the copy in your password manager. By hand, add these lines to `infra/.env`, then give `cg up -d` again:
 
 ```bash
 CHURNGRID_MAIL='smtps://name:password@mail.example:465'
@@ -185,7 +213,7 @@ A drill proves the database. Twice a year, prove the rest too, on another machin
 
 ## What to watch
 
-`cg ps` shows whether each program is healthy. `cg logs --since 1h` shows what they wrote, a line of JSON for each event. No line holds a client's data. Have your monitoring look for these:
+`./churngrid check` shows whether each part works, as the page Installation does, and ends with an error if one does not. `cg ps` shows it for each program. `cg logs --since 1h` shows what they wrote, a line of JSON for each event. No line holds a client's data. Have your monitoring look for these:
 
 | Event                   | What it means                                                                                                        | What to do                                                                                                                                                                                                    |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -198,6 +226,7 @@ A drill proves the database. Twice a year, prove the rest too, on another machin
 | `backup-names-refused`  | Storage holds files with names that ChurnGrid never gives                                                            | [A suspected break-in](#a-suspected-break-in): somebody else has written there                                                                                                                                |
 | `backup-files-gone`     | More than half of the files are gone from storage since the last round                                               | Right only if an organisation has just left. Otherwise [restore](#restore) before the backups of those files expire                                                                                           |
 | `backup-folder-empty`   | The folder of the backups was empty, and new backups were begun there                                                | Right if you chose a new folder. Otherwise its disk or share is not connected, or somebody emptied it. Connect it, then `cg restart backup`                                                                   |
+| `backup-not-told`       | The backups go on, but could not tell the database how they are doing. The page Installation then shows old news     | If it repeats, `cg logs postgres`                                                                                                                                                                             |
 | `schedule-failed`       | Something that runs by the clock failed. `kind` says what                                                            | If it repeats for the same one, [a stuck queue](#a-stuck-queue)                                                                                                                                               |
 | `sign-ins-locked`       | Five or more people or addresses are locked out after wrong passwords or codes. Said every 15 minutes while it lasts | Somebody may be guessing. The audit trail of each organisation has the addresses. Block them in your firewall                                                                                                 |
 | `jobs-late`             | Work of this `kind` has waited for more than 15 minutes. Said every 15 minutes while it lasts                        | [A stuck queue](#a-stuck-queue)                                                                                                                                                                               |
@@ -213,7 +242,28 @@ The program `guard` writes a line for each connection to the outside. An `outcom
 
 Also watch from outside that `https://churngrid.example/api/health` answers, and that the disk is not filling up.
 
-## A new version
+## A new release
+
+A release has a name such as `v1.4.0`, which is a tag in both repositories. On Linux:
+
+```bash
+./churngrid update
+```
+
+1. It gets the names of the new releases, shows what is new in the next one and asks whether to go on. It goes one release at a time.
+2. It stops before it changes anything if a part does not work, the backups are not healthy, the disk is nearly full or somebody has changed files of ChurnGrid.
+3. It builds the new release while people go on working, and waits for a backup.
+4. It changes the database, starts the new programs and checks each part. ChurnGrid is away for a minute or two. Work that was under way goes on by itself.
+
+**If anything fails, it goes back by itself** to the programs from before and says what failed. Nothing is lost: changes to the database are made all or not at all, and those that were made stay, because each release works with the changes of the next one. `infra/churngrid.log` has what the new programs wrote.
+
+If you find a fault later, `./churngrid back` goes back to the release before. That works once after each update, and not after a second one. If the machine was switched off during an update, give the same command.
+
+If `./churngrid back` fails twice, do it by hand. `infra/.update` holds the two commits from before: give `git checkout` with the one after `app=` here, and with the one after `engine=` in `../churngrid-engine`. Then give `cg up -d --build`, and delete `infra/.update` when everything works.
+
+Write the name of the release beside the copy of `.env` in your password manager: a restore needs the same one.
+
+### By hand
 
 ```bash
 cg exec backup node main.mjs points
@@ -224,11 +274,21 @@ git -C ../churngrid-engine pull
 cg up -d --build
 ```
 
-The first line has to end with a time a few minutes ago, in UTC. Write down the two versions from before, and put the new ones beside `.env` in your password manager.
+The first line has to end with a time a few minutes ago, in UTC. Write down the two commits from before, and put the new ones beside `.env` in your password manager.
 
 `prepare` changes the database first, then the programs start again. Work that was under way goes on by itself.
 
-**To go back**, give `git checkout` with what you wrote down, in both repositories, and `cg up -d --build` again. The database does not have to go back: each version works with the changes of the next one. That holds for one version back, not for several. Before the next update, give `git checkout main` in both.
+**To go back**, give `git checkout` with what you wrote down, in both repositories, and `cg up -d --build` again. The database does not have to go back: each release works with the changes of the next one. That holds for one release back, not for several. Before the next update, give `git checkout main` in both.
+
+### Making a release
+
+For whoever works on ChurnGrid:
+
+- Give the same tag to a commit in both repositories: `git tag -a v1.5.0`, with what is new in words for whoever looks after an installation. `./churngrid update` shows them, and leaves out a tag that only one repository has.
+- Database changes have to work with the programs of the release before, or going back breaks.
+- A new setting needs a default. If there cannot be one, the update stops and names it, and the words of the tag have to say what to write.
+- The `churngrid` of the release before does the update. What it needs from the new one has to stay as it is: the names of the programs, `main.mjs check`, `points` and `health`, and `infra/.env`.
+- `pnpm check:install` goes through an installation, an update and both ways back on a throwaway machine.
 
 ## When something goes wrong
 
@@ -240,7 +300,7 @@ You need the folder of the backups and your copy of `infra/.env`. If you replace
 
 1. **Tell the Owners** that ChurnGrid is down, and from which moment on work may be lost.
 
-2. **On a new machine, or when the disk with Docker's data was replaced**, make sure that any old machine is off and stays off: two installations must never write to one folder. Get the same version of both repositories, and put your copy of `.env` into `infra/`. Connect the folder of the backups, and correct `CHURNGRID_BACKUP_FOLDER` if it is somewhere else now. Do not start ChurnGrid yet, and go on with step 3.
+2. **On a new machine, or when the disk with Docker's data was replaced**, make sure that any old machine is off and stays off: two installations must never write to one folder. Get the same release of both repositories, and put your copy of `.env` into `infra/`. Connect the folder of the backups, and correct `CHURNGRID_BACKUP_FOLDER` if it is somewhere else now. Do not start ChurnGrid yet, and go on with step 3.
 
    **On the same machine**, first check that the backups can be used. This also works when ChurnGrid is stopped:
 

@@ -30,6 +30,7 @@ Read the task and its sections in `../churngrid/BUILD_PLAN.md`, then the matchin
 | `pnpm check`                         | Every check. Needs Docker. About fifteen minutes                                      |
 | `pnpm try`                           | The console and API to look at, on a throwaway database                               |
 | `pnpm check:network`                 | Starts a whole installation and tries to break out of it. Needs `../churngrid-engine` |
+| `pnpm check:install`                 | Installs and updates ChurnGrid with `./churngrid` on a throwaway Linux machine        |
 | `pnpm check:browser <names>`         | The console's browser tests, some or all, one checkout at a time                      |
 | `pnpm check:fast`                    | Only what needs no Docker or network, so no database or browser tests                 |
 | `node scripts/check-the-checks.mjs`  | Plants faults and makes sure they are caught                                          |

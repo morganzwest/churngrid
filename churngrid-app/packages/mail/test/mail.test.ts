@@ -84,6 +84,11 @@ it.each(['smtps://name:made%20up@smtp.example', 'smtp://name:made%20up@smtp.exam
     expect(got[0]?.text).not.toMatch(/text\/html/);
   },
 );
+it('tries the sign-in, and sends nothing', async () => {
+  await mailer('smtps://name:made%20up@smtp.example').check();
+  await expect(mailer('smtps://name:wrong@smtp.example').check()).rejects.toMatchObject({ code: 'EAUTH' });
+  expect(got).toEqual([]);
+});
 it('sends nothing to a server that offers no TLS', async () => {
   await expect(mailer('smtp://smtp.example:2587').send(mail)).rejects.toThrow();
   expect(got).toEqual([]);

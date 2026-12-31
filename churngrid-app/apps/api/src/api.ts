@@ -1,10 +1,35 @@
-/** The API: everything the console, customers' systems and HubSpot ask for. */
+/**
+ * The API: everything the console, customers' systems and HubSpot ask for. `./churngrid` also starts it beside itself:
+ *
+ *   check   says how each part of the installation is doing, and fails if one does not work
+ *   mail    reaches the mail server and signs in, and says why if it cannot
+ */
 import { serve } from '@hono/node-server';
 import { makeApi } from './app.ts';
+import { mailFault } from './post.ts';
 import { makeParts, readSettings } from './settings.ts';
 
 const settings = readSettings();
-const { db, ...services } = makeParts(settings);
+const { db, mailer, ...services } = makeParts(settings);
+const tell = async (well: boolean, lines: string[]) => {
+  process.stdout.write(`${lines.join('\n')}\n`);
+  await db.close();
+  process.exit(well ? 0 : 1);
+};
+const [, , task] = process.argv;
+if (task === 'check') {
+  const { lines, well } = await services.installation.check();
+  await tell(well, lines);
+}
+if (task === 'mail') {
+  const fault = mailer
+    ? await mailer.check().then(
+        () => undefined,
+        (error) => mailFault(error),
+      )
+    : 'No mail server is set up.';
+  await tell(!fault, [fault ?? 'The mail server takes the sign-in.']);
+}
 const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
 const app = makeApi({
   ...services,

@@ -32,6 +32,10 @@ const token = (kind: 'train' | 'score' | 'watch' | 'read', from = keys) =>
   );
 
 describe('a private service', () => {
+  it('says whether it is there', async () => {
+    expect(await engine.answers()).toBe(true);
+    expect(await new Inside('http://127.0.0.1:1').answers()).toBe(false);
+  });
   it('does a job and passes on its progress', async () => {
     const progress: number[] = [];
     const last = await engine.job(token('train'), { a: 2, b: 3 }, { progress: (p) => progress.push(p) });

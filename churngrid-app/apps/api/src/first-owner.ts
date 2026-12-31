@@ -13,7 +13,8 @@ const ask = async (question: string) => {
 const { auth, db } = makeParts(readSettings());
 try {
   // Before anybody has typed three answers for nothing
-  if (!(await auth.nobodyYet())) throw new Error('Somebody has an account here already. Ask them for an invitation.');
+  if (!(await auth.nobodyYet()))
+    throw Object.assign(new Error('Somebody has an account here already. Ask them for an invitation.'), { code: 3 });
   const form = {
     organisation: await ask('Name of the organisation'),
     name: await ask('Your name'),
@@ -28,11 +29,12 @@ ${link}
 If it runs out, run this command again with the same email.
 `);
 } catch (error) {
-  const { message, faults = [] } = error as Error & { faults?: { message: string }[] };
+  const { message, faults = [], code } = error as Error & { faults?: { message: string }[]; code?: number };
   process.stderr.write(
     `\n${faults.length ? faults.map((f) => f.message).join('\n') : message}\nNothing was made. Give the command again.\n`,
   );
-  process.exitCode = 1;
+  // Three tells `./churngrid install` that there is nothing left to do
+  process.exitCode = code === 3 ? 3 : 1;
 } finally {
   terminal.close();
   await db.close();

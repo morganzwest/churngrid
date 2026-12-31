@@ -1,4 +1,5 @@
 import type { Auth, Mail } from '@churngrid/auth';
+import { EgressError } from '@churngrid/egress';
 import { notTaken } from '@churngrid/notifications';
 
 /**
@@ -18,4 +19,22 @@ export function posting(auth: Pick<Auth, 'mailed'>, send: (mail: Mail) => Promis
     }
     await said(mail, true);
   };
+}
+
+/** Why the mail server does not take a sign-in, in words for whoever set it up. */
+export function mailFault(error: unknown): string {
+  const { code, responseCode } = error as { code?: unknown; responseCode?: unknown };
+  const problem = error instanceof EgressError ? error.problem : undefined;
+  if (code === 'EAUTH')
+    return Number(responseCode) < 500
+      ? 'The mail server cannot check the sign-in at this moment. Try again in a few minutes.'
+      : 'The mail server refused the name or the password.';
+  if (problem === 'address-refused')
+    return 'The mail server is on your own network. Name its address in CHURNGRID_ALLOW_PRIVATE first.';
+  if (problem === 'name-not-found') return 'There is no server with this name.';
+  if (problem === 'port-refused') return 'ChurnGrid uses only the ports 465 and 587 for email.';
+  if (problem === 'guard-unreachable') return 'The outbound guard does not answer. Give this again in a minute.';
+  if (problem === 'timed-out' || problem === 'connection-failed' || code === 'ETIMEDOUT')
+    return 'The mail server does not answer. Check its name and port, and whether a firewall is in between.';
+  return 'The mail server answered, but no encrypted connection came about. Check the port: 465 or 587.';
 }

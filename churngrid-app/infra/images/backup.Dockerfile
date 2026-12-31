@@ -14,6 +14,8 @@ RUN install -d -o postgres -g postgres -m 700 /scratch
 WORKDIR /app
 COPY --from=build /src/dist/backup.mjs main.mjs
 ENV NODE_ENV=production
+ARG CHURNGRID_RELEASE=
+ENV CHURNGRID_RELEASE=${CHURNGRID_RELEASE}
 USER postgres
 ENTRYPOINT ["node", "main.mjs"]
 CMD []

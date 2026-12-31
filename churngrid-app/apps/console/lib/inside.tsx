@@ -20,6 +20,7 @@ import {
   History,
   Inspect,
   Key,
+  Layers,
   Ledger,
   Link as LinkIcon,
   LogOut,
@@ -259,6 +260,7 @@ function Within(props: Around & { read: () => Promise<void>; fault: string; chil
             places: [
               { title: 'Team', href: to('team'), icon: Users },
               { title: 'Sign-on and SCIM', href: to('sign-on'), icon: Key },
+              ...(organisation.runs ? [{ title: 'Installation', href: to('installation'), icon: Layers }] : []),
             ],
           },
         ]}

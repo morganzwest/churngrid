@@ -38,7 +38,7 @@ export { connectStorage } from './connect.ts';
 export { DamagedFile, decrypt, encrypt, HEADER, readHeader } from './format.ts';
 export { Mirror, stamp, stamped } from './mirror.ts';
 export { type Item, PARTS } from './path.ts';
-export { prepareBuckets } from './prepare.ts';
+export { bucketAnswers, prepareBuckets } from './prepare.ts';
 
 export class NoSuchFile extends Error {
   override readonly name = 'NoSuchFile';

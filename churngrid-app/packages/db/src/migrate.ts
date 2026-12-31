@@ -31,8 +31,9 @@ export async function prepareRoles(
     await role('churngrid_owner', passwords.owner);
     await role('churngrid_app', passwords.app);
     await role('churngrid_privacy', passwords.privacy);
+    // It is always there, because a migration gives it a right, but nobody can sign in as it without a password
+    await role('churngrid_backup', passwords.backup);
     if (passwords.backup) {
-      await role('churngrid_backup', passwords.backup);
       // It copies the database as a whole and can open no table. The two functions mark a moment to go back to
       await admin.unsafe(`alter role churngrid_backup replication`);
       await admin.unsafe(

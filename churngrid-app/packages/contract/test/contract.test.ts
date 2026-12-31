@@ -162,6 +162,7 @@ describe('permissions', () => {
     privacy: '11000',
     workspace: '11000',
     destroy: '10000',
+    installation: '10000',
   };
   it('match the matrix in the plan', () => {
     expect(Object.keys(PERMISSIONS).sort()).toEqual(Object.keys(matrix).sort());

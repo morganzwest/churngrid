@@ -202,15 +202,20 @@ export class Folder {
       { flush: true },
     );
   }
-  async lastDrill(): Promise<{ at: Date; ok: boolean } | undefined> {
+  async lastDrill(): Promise<{ at: Date; ok: boolean; faults: string[] } | undefined> {
     const all = await readdir(join(this.path, 'drills')).catch(none);
     const name = all
       .filter((name) => isPast(stamped(name.replace(/\.json$/, ''))))
       .sort()
       .at(-1);
     if (!name) return undefined;
-    const said = await readFile(join(this.path, 'drills', name), 'utf8');
-    return { at: stamped(name.replace(/\.json$/, '')), ok: /^\s*"ok": true/m.test(said) };
+    const at = stamped(name.replace(/\.json$/, ''));
+    try {
+      const { ok, faults } = JSON.parse(await readFile(join(this.path, 'drills', name), 'utf8'));
+      return { at, ok: ok === true, faults: Array.isArray(faults) ? faults.map(String) : [] };
+    } catch {
+      return { at, ok: false, faults: ['What it showed could not be read.'] };
+    }
   }
 
   /** What was only half written when the program stopped. */

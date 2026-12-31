@@ -45,6 +45,17 @@ export class Inside {
     });
   }
 
+  /** Whether it is there at all. */
+  async answers(): Promise<boolean> {
+    try {
+      const answer = await this.#ask('GET', '/health', {}, undefined, AbortSignal.timeout(5000));
+      answer.resume();
+      return answer.statusCode === 200;
+    } catch {
+      return false;
+    }
+  }
+
   async about(): Promise<EngineAbout> {
     const answer = await this.#ask('GET', '/about', {});
     return EngineAbout.parse(JSON.parse(await text(answer)));

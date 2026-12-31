@@ -17,6 +17,8 @@ export interface Organisation {
   role: Role;
   /** The provider to come through before it opens. */
   company: string | null;
+  /** Whether it looks after the installation. Others that share it are its customers. */
+  runs: boolean;
   workspaces: Workspace[];
 }
 /** "an Owner", "a Viewer". */

@@ -18,6 +18,7 @@ import { Folder } from './folder.ts';
 import { Keeper } from './keep.ts';
 import { choose, from } from './plan.ts';
 import { here, restore } from './restore.ts';
+import { tell } from './tell.ts';
 
 const EVERY = 120_000;
 /** NFR-8: at most five minutes are lost. */
@@ -81,6 +82,7 @@ async function keep() {
   let drilling = false;
   for (;;) {
     const started = Date.now();
+    let problem: string | null = null;
     try {
       const { at, leads } = await keeper.round();
       // Not healthy before something leads there: a mark alone is no backup
@@ -98,8 +100,13 @@ async function keep() {
           });
       }
     } catch (error) {
-      say({ event: 'backup-failed', error: (error as Error).message });
+      problem = (error as Error).message;
+      say({ event: 'backup-failed', error: problem });
     }
+    // For the page Installation. Whatever happens to that must not stop a backup
+    await tell({ folder, scratch: SCRATCH, health: HEALTH, problem }).catch((error) =>
+      say({ event: 'backup-not-told', error: (error as Error).message }),
+    );
     await new Promise((next) => setTimeout(next, Math.max(1000, started + EVERY - Date.now())));
   }
 }

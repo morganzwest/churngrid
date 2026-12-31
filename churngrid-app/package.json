@@ -15,6 +15,7 @@
     "dev:down": "docker compose -f infra/compose.dev.yml down",
     "check:network": "node scripts/turn.mjs node scripts/network-test.mjs",
     "check:restore": "node scripts/turn.mjs node scripts/restore-test.mjs",
+    "check:install": "node scripts/turn.mjs node scripts/install-test.mjs",
     "check:sqlserver": "node scripts/sqlserver.mjs",
     "check:browser": "node packages/testing/src/images.ts postgres objects && node scripts/turn.mjs pnpm --filter @churngrid/console exec playwright test",
     "db:migrate": "pnpm --filter @churngrid/db migrate",

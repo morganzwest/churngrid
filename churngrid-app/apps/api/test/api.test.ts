@@ -27,6 +27,7 @@ import { Watching } from '@churngrid/watching';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeApi } from '../src/app.ts';
+import { Installation } from '../src/installation.ts';
 import { ROUTES } from '../src/organisations.ts';
 
 const HOME = 'https://churngrid.example';
@@ -49,6 +50,7 @@ class Counted extends Uploads {
 }
 /** Kept outside the database, as in every installation. */
 const vault = new Vault(new LocalKey(randomBytes(32)));
+const yes = async () => true;
 /** Nothing here gets as far as a file. */
 const services = () => {
   const parts = { db: t.db, store: {} as Store, vault };
@@ -90,6 +92,12 @@ const services = () => {
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
     actions: new Actions(parts),
     watching: new Watching(parts),
+    installation: new Installation({
+      db: t.db,
+      release: 'v1.4.0',
+      mail: true,
+      ask: { storage: yes, engine: yes, reader: yes, guard: yes },
+    }),
   };
 };
 let n = 0;
@@ -339,6 +347,13 @@ describe('every route in an organisation', () => {
     return method === 'GET' ? app.request(url, { headers }) : post(url, body, headers);
   };
 
+  /** That one runs the installation (FR-177). */
+  const madeFirst = (org: string) =>
+    t.asAdmin(
+      (admin) =>
+        admin`update churngrid.organisations set created_at = case when id = ${org} then '2020-01-01' else now() end`,
+    );
+
   const PIECES = 'PUT /workspaces/:workspace/uploads/:upload/pieces/:number';
   it('is in the list with the right permission, and there is no other', () => {
     const there = app.routes
@@ -357,6 +372,7 @@ describe('every route in an organisation', () => {
       'POST /members/role': 'team',
       'POST /members/remove': 'team',
       'GET /emails': 'read',
+      'GET /installation': 'installation',
       'POST /emails': 'read',
       'GET /sign-on': 'team',
       'POST /sign-on/domains': 'team',
@@ -602,6 +618,7 @@ describe('every route in an organisation', () => {
     // They belong to one question, and say so in the address
     const ofOne =
       /\/(overview|clients|map|recipe|versions|records|train|health|health\/list|digest|reports|runs|score|score\/find|score\/files|actions|forecast|impact|monitor|history|history\/lineage)$/;
+    await madeFirst(org);
     for (const role of ROLES) {
       await t.asAdmin(
         (admin) => admin`update churngrid.memberships m set role = ${role} from churngrid.users u
@@ -643,6 +660,23 @@ describe('every route in an organisation', () => {
       expect(new Set(answers).size, route).toBe(1);
       expect(answers[0], route).toMatch(/^404/);
     }
+  });
+  it('says how the installation is doing only to the Owners of the organisation that runs it', async () => {
+    const mine = await person();
+    n++;
+    const others = await person();
+    const look = async (who: typeof mine) => {
+      const answer = await call('GET /installation', who.org, who.headers);
+      const listed = await json(await app.request('/api/organisations', { headers: who.headers }));
+      return { status: answer.status, runs: listed.organisations[0].runs, said: await json(answer) };
+    };
+    await madeFirst(mine.org);
+    const first = await look(mine);
+    expect(first).toMatchObject({ status: 200, runs: true, said: { release: 'v1.4.0', mail: true } });
+    expect(first.said.parts).toHaveLength(7);
+    expect(await look(others)).toMatchObject({ status: 404, runs: false });
+    await t.asAdmin((admin) => admin`update churngrid.memberships set role = 'admin' where org_id = ${mine.org}`);
+    expect((await look(mine)).status).toBe(403);
   });
   it('opens a workspace only through its own organisation', async () => {
     const mine = await person();

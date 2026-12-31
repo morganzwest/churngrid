@@ -229,6 +229,15 @@ export const schedules = churngrid.table('schedules', {
   lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
 });
 
+/** What the worker and the backups last said about themselves. Written only by a function of the database. */
+export const programs = churngrid.table('programs', {
+  name: text('name').primaryKey(),
+  release: text('release').notNull(),
+  since: when('since'),
+  at: when('at'),
+  told: jsonb('told').notNull(),
+});
+
 const inWorkspace = { orgId: text('org_id').notNull(), workspaceId: text('workspace_id').notNull() };
 export const uploads = churngrid.table('uploads', {
   id: text('id').primaryKey(),

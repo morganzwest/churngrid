@@ -28,13 +28,16 @@ const checks = {
   'Python tests: contract': uv('contract', 'pytest', 'python/contract'),
   'Python tests: service': uv('service', 'pytest', 'python/service'),
   'Python tests: reader': uv('reader', 'pytest', '-c', 'python/reader/pyproject.toml', 'python/reader'),
-  'Contract, token, guard, accounting and backup tests': [
+  'Contract, token, guard, email, accounting and backup tests': [
     'vitest',
     'run',
     'apps/backup',
     'apps/api/test/settings.test.ts',
     'apps/api/test/first-run.test.ts',
     'apps/api/test/post.test.ts',
+    'apps/api/test/installation.test.ts',
+    'apps/api/test/install.test.ts',
+    'packages/mail',
     'packages/contract',
     'packages/tokens',
     'packages/egress',
@@ -59,7 +62,7 @@ const withDocker = fast
   : {
       'Database, audit and vault tests': ['vitest', 'run', 'packages/db', 'packages/ledger', 'packages/vault'],
       'Accounts tests': ['vitest', 'run', 'packages/auth'],
-      'API and email tests': ['vitest', 'run', 'apps/api', 'packages/mail'],
+      'API tests': ['vitest', 'run', 'apps/api'],
       'Queue tests': ['vitest', 'run', 'packages/queue'],
       'Reader, shut in on Linux': ['node', 'scripts/reader-test.mjs'],
       'Storage, key, webhook, outside service and action tests': [

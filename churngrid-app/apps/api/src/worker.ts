@@ -1,6 +1,6 @@
 /** Runs what waits in the queue, and what the installation does by the clock. */
 
-import { connect } from '@churngrid/db';
+import { connect, sql } from '@churngrid/db';
 import { sendDigests, tidyDigests } from '@churngrid/digest';
 import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
@@ -108,6 +108,13 @@ const worker = new Worker({
   },
   log: say,
 }).start();
+// By itself and not among the schedules, whose place a worker that was killed keeps for ten minutes
+const alive = () =>
+  void db
+    .withoutTenant((tx) => tx.execute(sql`select churngrid.program_told(${settings.CHURNGRID_RELEASE}, '{}')`))
+    .catch(() => {});
+alive();
+setInterval(alive, 15_000);
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.once(signal, async () => {
     await worker.stop();

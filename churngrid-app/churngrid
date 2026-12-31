@@ -1,0 +1,582 @@
+#!/bin/sh
+# Installs ChurnGrid on a Linux machine, looks after it and moves it to a new release. It needs Docker and git, and
+# nothing else. docs/RUNNING.md says what each command does, and what to do by hand where this cannot help.
+#
+# All of it stands in functions, and the last line ends it, because an update replaces this file while it runs.
+set -u
+# Programs in containers have to read the files that git writes here
+umask 022
+cd "$(dirname "$0")" || exit 1
+
+beside=../churngrid-engine
+state=infra/.update
+log=infra/churngrid.log
+
+say() { printf '%s\n' "$*"; }
+stop() {
+  printf '\n%s\n' "$*" >&2
+  exit 1
+}
+cg() { docker compose -f infra/compose.yml "$@"; }
+# What a step writes is only of interest when it fails
+quiet() {
+  "$@" >>"$log" 2>&1 </dev/null && return
+  printf '\n%s\n' 'The last lines of what was written:' >&2
+  tail -n 12 "$log" | sed 's/^/  /' >&2
+  return 1
+}
+begin_log() { : >"$log" && chmod 600 "$log" || stop "Nothing can be written to $PWD/infra. Use the account that this folder belongs to."; }
+ask() {
+  printf '%s\n> ' "$1"
+  IFS= read -r answer || stop 'Stopped before the last question.'
+}
+yes() {
+  ask "$1 (yes or no)"
+  case $answer in y | Y | yes | Yes | YES) ;; *) return 1 ;; esac
+}
+# A line of infra/.env, or what counts without one
+setting() {
+  value=$(sed -n "s/^$1=//p" infra/.env 2>/dev/null | tail -n 1 | sed "s/^'\(.*\)'\$/\1/")
+  printf '%s' "${value:-$2}"
+}
+project() { printf '%s' "${CHURNGRID_NAME:-$(setting CHURNGRID_NAME churngrid)}"; }
+# The same Node as in the programs, for the two small helpers in infra/
+node_image() { sed -n 's/^FROM \(node:[^ ]*\) AS build$/\1/p' infra/images/node.Dockerfile; }
+root_folder() { docker info --format '{{.DockerRootDir}}'; }
+free_gb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }'; }
+disk_of() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $1 }'; }
+runs() { [ -n "$(cg ps -q --status running "$1" 2>/dev/null)" ]; }
+
+# A release is a tag such as v1.4.0. Between two of them, the commit has to do as a name
+releases() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'; }
+release_here() {
+  tag=$(git tag --points-at HEAD --sort=v:refname | releases | tail -n 1)
+  printf '%s' "${tag:-$(git rev-parse --short=12 HEAD)}"
+}
+running_release() { cg exec -T api printenv CHURNGRID_RELEASE 2>/dev/null </dev/null; }
+
+# --- The machine
+
+ok() { say "  ok       $*"; }
+look() { say "  look     $*"; }
+missing() {
+  faults=$((faults + 1))
+  say "  MISSING  $*"
+}
+# Says everything at once, so that nobody has to come back for the next thing
+check_machine() {
+  faults=0
+  say 'This machine:'
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
+    ok "git, and ChurnGrid $(release_here)"
+  elif command -v git >/dev/null; then
+    missing "This folder is not a git repository that you can use. Get ChurnGrid with git clone. $(git rev-parse 2>&1 | head -n 1)"
+  else
+    missing 'git. Install it with the package manager of your system.'
+  fi
+  if [ -f "$beside/Dockerfile" ] || [ -f "$beside/pyproject.toml" ]; then
+    ok 'The engine is beside this folder'
+  else
+    missing "The engine. Put the repository churngrid-engine beside this folder: $(dirname "$PWD")/churngrid-engine"
+  fi
+  if [ -z "$(find infra/compose.yml -perm -004 2>/dev/null)" ]; then
+    missing "The programs could not read these files. Give: chmod -R a+rX '$PWD' '$beside'"
+  fi
+
+  if ! command -v docker >/dev/null; then
+    missing 'Docker. See https://docs.docker.com/engine/install/'
+    return
+  fi
+  if ! said=$(docker info --format '{{.ServerVersion}}' 2>&1); then
+    case $said in
+    *'permission denied'*) missing "You may not use Docker yet. Give: sudo usermod -aG docker \$USER, then sign in again. That gives this account full power over the machine." ;;
+    *) missing 'Docker is installed and does not run. Give: sudo systemctl enable --now docker' ;;
+    esac
+    return
+  fi
+  ok "Docker $said"
+  compose=$(docker compose version --short 2>/dev/null | sed 's/^v//')
+  if [ -z "$compose" ]; then
+    missing 'Docker Compose. See https://docs.docker.com/compose/install/linux/'
+  elif [ "$(printf '%s\n' 2.24.0 "$compose" | sort -V | head -n 1)" != 2.24.0 ]; then
+    missing "Docker Compose 2.24 or later. Here is $compose. See https://docs.docker.com/compose/install/linux/"
+  else
+    ok "Docker Compose $compose"
+  fi
+  docker buildx version >/dev/null 2>&1 ||
+    missing 'The part of Docker that builds, called buildx. See https://docs.docker.com/build/'
+  case $(docker info --format '{{.SecurityOptions}}') in
+  *rootless* | *selinux*) look 'Docker runs here without root or with SELinux. ChurnGrid has not been tried with that.' ;;
+  esac
+
+  memory=$(docker info --format '{{.MemTotal}}' | awk '{ print int($1 / 1073741824 + 0.5) }')
+  if [ "$memory" -lt 7 ]; then
+    missing "Memory. ChurnGrid needs 16 GB, and this machine has $memory GB."
+  elif [ "$memory" -lt 15 ]; then
+    look "$memory GB of memory. That is enough to try it. Training a few thousand clients needs 16 GB."
+  else
+    ok "$memory GB of memory"
+  fi
+  root=$(root_folder)
+  disk=$(free_gb "$root")
+  if [ -z "$disk" ]; then
+    look "How much room there is in $root, where Docker keeps everything, cannot be seen. It has to be 50 GB."
+  elif runs api; then
+    if [ "$disk" -lt 10 ]; then look "Only $disk GB are free in $root"; else ok "$disk GB are free in $root"; fi
+  elif [ "$disk" -lt 20 ]; then
+    missing "Room on the disk. ChurnGrid needs 50 GB in $root, where Docker keeps everything, and $disk GB are free."
+  elif [ "$disk" -lt 50 ]; then
+    look "$disk GB are free in $root. That is enough to begin. Plan for 50 GB."
+  else
+    ok "$disk GB are free in $root"
+  fi
+
+  if ! runs front && command -v ss >/dev/null; then
+    for port in "$(setting CHURNGRID_HTTP_PORT 80)" "$(setting CHURNGRID_HTTPS_PORT 443)"; do
+      if [ -n "$(ss -Hltn "sport = :$port")" ]; then
+        missing "Port $port is taken by another program. To see which: sudo ss -ltnp 'sport = :$port'. Stop it, or see “Behind your own proxy” in docs/RUNNING.md."
+      else
+        ok "Port $port is free"
+      fi
+    done
+  fi
+  # Codes for the second step hold for half a minute
+  if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = no ]; then
+    look 'The clock is not kept right, and codes from a phone then fail. Give: sudo timedatectl set-ntp true'
+  fi
+}
+
+# --- Starting
+
+# With the commit that ran before, if there is one. Without `prepare` when it goes back, because the database stays as it is
+start_programs() {
+  recreate=
+  if [ -n "$1" ] && ! git diff --quiet "$1" HEAD -- infra/pg_hba.conf; then recreate=--force-recreate; fi
+  say '  The database and the files'
+  # shellcheck disable=SC2086
+  quiet cg up -d --wait --no-build $recreate postgres storage || return 1
+  if [ "$2" = prepare ]; then
+    say '  Changes to the database'
+    quiet cg run --rm -T --no-deps prepare || return 1
+  fi
+  say '  The programs'
+  others=$(cg config --services | grep -vxE 'postgres|storage|prepare|front|worker|backup')
+  # What answers people first. A new worker may make what only the new API understands
+  # shellcheck disable=SC2086
+  quiet cg up -d --wait --no-build --no-deps $others || return 1
+  quiet cg up -d --no-build --no-deps --remove-orphans worker backup || return 1
+  # Its settings are a file that may have been replaced, which Docker does not notice
+  quiet cg up -d --no-build --no-deps --force-recreate front
+}
+# Up to five minutes, because a first round of backups may take as long
+wait_until_well() {
+  say '  Whether every part works'
+  tries=30
+  until said=$(cg exec -T api node main.mjs check 2>&1 </dev/null); do
+    tries=$((tries - 1))
+    if [ "$tries" -le 0 ]; then
+      printf '%s\n' "$said" | tee -a "$log"
+      return 1
+    fi
+    sleep 10
+  done
+  printf '%s\n' "$said"
+}
+
+# --- Install
+
+ask_address() {
+  while :; do
+    ask 'Where will people open ChurnGrid? Such as https://churngrid.example, or https://localhost to try it on this machine'
+    address=${answer%/}
+    case $address in
+    https://*[!A-Za-z0-9.-]* | https://) ;;
+    https://*) break ;;
+    esac
+    say 'Enter an address that begins with https:// and ends with the name. For another port than 443, see “Settings” in docs/RUNNING.md.'
+  done
+  host=${address#https://}
+  if command -v getent >/dev/null && ! getent hosts "$host" >/dev/null; then
+    say "Nothing leads to $host yet. Add it where your names are kept, and let it lead to this machine. Until then there is no certificate."
+  fi
+}
+ask_folder() {
+  image=$(node_image)
+  while :; do
+    ask '
+Which folder are backups written to? Use another disk or computer, or losing this one loses both. Such as /mnt/backups/churngrid'
+    folder=${answer%/}
+    case $folder in
+    *[\':,]*)
+      say 'Use a folder without an apostrophe, a colon or a comma in its name.'
+      continue
+      ;;
+    /?*) ;;
+    *)
+      say 'Enter the full path, which begins with /.'
+      continue
+      ;;
+    esac
+    parent=$(dirname "$folder")
+    if [ ! -d "$parent" ]; then
+      say "$parent is not there. Connect the disk or share first, or make that folder. ChurnGrid makes only the last part."
+      continue
+    fi
+    if [ "$(disk_of "$parent")" = "$(disk_of "$(root_folder)")" ]; then
+      yes 'That is the disk of this machine, so a broken disk takes the data and the backups together. Use it all the same?' || continue
+    fi
+    # Only the program that writes the backups gets in, which is user 70. On a share the owner may be fixed already
+    # shellcheck disable=SC2016
+    docker run --rm --mount "type=bind,source=$parent,target=/parent" "$image" sh -c '
+      cd /parent && mkdir -p "$1" || exit 4
+      [ -z "$(ls -A "$1")" ] || exit 3
+      chown 70:70 "$1" 2>/dev/null; chmod 700 "$1" 2>/dev/null; exit 0' - "$(basename "$folder")" >>"$log" 2>&1 </dev/null
+    case $? in
+    0) ;;
+    3)
+      say 'There is something in that folder already. Choose an empty one. If those are backups to go back to, stop here and see “Restore” in docs/RUNNING.md.'
+      continue
+      ;;
+    4)
+      say 'That folder cannot be made. Choose another one.'
+      continue
+      ;;
+    *) stop "Docker could not start a small program. $log says why. Then give ./churngrid install again." ;;
+    esac
+    if docker run --rm --user 70:70 --mount "type=bind,source=$folder,target=/backup" "$image" \
+      sh -c 'touch /backup/try && rm /backup/try' >>"$log" 2>&1 </dev/null; then
+      break
+    fi
+    say 'The backups cannot write there. They run as user 70, so a share has to be connected for that user: see “Make the folder for the backups” in docs/RUNNING.md.'
+  done
+}
+make_settings() {
+  if docker volume inspect "$(project)_postgres" >/dev/null 2>&1; then
+    stop "There is a database here already, and infra/.env with the keys to it is gone. New keys would open nothing, so nothing was changed.
+See “A lost key” in docs/RUNNING.md."
+  fi
+  say '
+Two questions. Then every key and password is made for you.
+'
+  ask_address
+  ask_folder
+  docker run --rm --mount "type=bind,source=$PWD/infra,target=/infra" "$image" \
+    node /infra/first-run.mjs --address "$address" --backups "$folder" </dev/null || stop 'Nothing was made.'
+  until [ "$answer" = saved ]; do
+    ask "
+Look at it in another terminal: $PWD/infra/.env
+Type saved when a copy is in a safe place"
+  done
+}
+install() {
+  check_machine
+  [ "$faults" -eq 0 ] || stop "Nothing was changed. Put right what is missing, then give ./churngrid install again."
+  not_half_way
+  begin_log
+  if [ -f infra/.env ]; then
+    say '
+The settings and keys in infra/.env are there already, and stay.'
+  else
+    make_settings
+  fi
+  CHURNGRID_RELEASE=$(release_here)
+  export CHURNGRID_RELEASE
+  same_release
+  quiet cg config -q || stop 'infra/.env does not fit. “Settings” in docs/RUNNING.md says what each line is.'
+  say '
+Building ChurnGrid. This takes most of the time.'
+  cg --profile by-hand build </dev/null || stop 'That did not work. What stands above says why: most often the internet or the disk. Then give ./churngrid install again.'
+  say '
+Starting:'
+  start_programs '' prepare ||
+    stop 'That did not start. “If it does not work” in docs/RUNNING.md helps. Then give ./churngrid install again. Nothing is lost.'
+  wait_until_well ||
+    stop 'Not every part works. ./churngrid logs and the name of the program shows why. Then give ./churngrid install again. Nothing is lost.'
+  address=$(setting CHURNGRID_ADDRESS '')
+  tries=12
+  until cg exec -T front wget -q -T 10 -O /dev/null "$address/api/health" >>"$log" 2>&1 </dev/null; do
+    tries=$((tries - 1))
+    if [ "$tries" -le 0 ]; then
+      say "
+$address does not answer from this machine yet. The name has to lead here, and ports 80 and 443 have to be reachable. ./churngrid logs front says more."
+      break
+    fi
+    sleep 5
+  done
+  # Without answers it only says, with a 3, whether somebody has an account already
+  cg run --rm -T --no-deps first-owner >>"$log" 2>&1 </dev/null
+  if [ $? -ne 3 ]; then
+    say '
+Now the first Owner, which is you or somebody beside you.
+'
+    cg run --rm --no-deps first-owner ||
+      stop 'ChurnGrid runs, but nobody can sign in yet. Give ./churngrid install again. It goes on from here.'
+  fi
+  say "
+ChurnGrid $CHURNGRID_RELEASE runs at $address
+  ./churngrid email    sets up a mail server, for invitations and new passwords
+  ./churngrid check    says how everything is doing. Owners see the same on the page Installation
+  Keep a copy of infra/.env in a safe place, and never with the backups."
+}
+check() {
+  check_machine
+  if [ -f infra/.env ]; then
+    say '
+The parts of ChurnGrid:'
+    if runs api; then
+      cg exec -T api node main.mjs check </dev/null || faults=$((faults + 1))
+    else
+      missing 'ChurnGrid does not run. Give ./churngrid install, which goes on where it stopped.'
+    fi
+  fi
+  [ "$faults" -eq 0 ]
+}
+installed() {
+  [ -f infra/.env ] || stop 'ChurnGrid is not installed here. Give ./churngrid install first.'
+  docker info >/dev/null 2>&1 || stop 'Docker does not answer. ./churngrid check says why.'
+}
+
+# --- Email
+
+email() {
+  installed
+  runs api || stop 'ChurnGrid does not run. ./churngrid check says why.'
+  ask 'Name of the mail server, such as mail.example'
+  server=$answer
+  ask 'Port: 465, or 587 if your provider says so. Leave it empty for 465'
+  port=${answer:-465}
+  ask 'Name to sign in with. Leave it empty if the server asks for none'
+  user=$answer
+  password=
+  if [ -n "$user" ]; then
+    trap 'stty echo 2>/dev/null' EXIT
+    trap 'exit 130' INT TERM HUP
+    stty -echo 2>/dev/null
+    ask 'Password. It is not shown'
+    stty echo 2>/dev/null
+    trap - EXIT INT TERM HUP
+    password=$answer
+    say ''
+  fi
+  ask 'Which address do emails come from? Choose one whose mailbox somebody reads'
+  # Not as arguments, which everybody on the machine could see
+  printf '%s\n' "$server" "$port" "$user" "$password" "$answer" |
+    docker run --rm -i --mount "type=bind,source=$PWD/infra,target=/infra" "$(node_image)" node /infra/email.mjs ||
+    stop 'Nothing was changed. Give ./churngrid email again.'
+  begin_log
+  quiet cg up -d --wait --no-build --no-deps api worker || stop 'The settings were written, but ChurnGrid did not start with them. ./churngrid logs api says why.'
+  cg exec -T api node main.mjs mail </dev/null ||
+    stop 'The settings were written, but no email can be sent with them. Give ./churngrid email again.'
+  say 'Email works. Put the new infra/.env in place of the copy in your safe place.'
+}
+
+# --- A new release
+
+was() { sed -n "s/^$1=//p" "$state" 2>/dev/null; }
+# What is needed to go back, also after the machine was switched off half way
+note() {
+  printf '%s\n' "stage=$1" "pid=$$" "from=$from" "to=$to" "app=$app" "engine=$engine" "images=$images" >"$state.new" &&
+    mv "$state.new" "$state" || stop "$state cannot be written."
+}
+not_half_way() {
+  case $(was stage) in '' | done) return ;; esac
+  if grep -q churngrid "/proc/$(was pid)/cmdline" 2>/dev/null; then stop 'An update is under way in another terminal. Wait for it.'; fi
+  stop "The update to $(was to) was cut off half way. Give ./churngrid back first, which goes back to $(was from)."
+}
+same_release() {
+  running=$(running_release)
+  case $running in '' | "$(release_here)") return ;; esac
+  stop "ChurnGrid runs $running, and the files here are of $(release_here). Nothing was changed.
+Give git checkout $running, here and in $beside, and then ./churngrid update. That makes sure of a backup and can go back."
+}
+own_images() { cg --profile by-hand config --images | grep "^$(project)-"; }
+drop_images() {
+  for image in $(own_images); do docker image rm "$image:before" >/dev/null 2>&1; done
+}
+unchanged() {
+  for repository in . "$beside"; do
+    [ -z "$(git -C "$repository" status --porcelain --untracked-files=no)" ] ||
+      stop "Somebody has changed files in $(cd "$repository" && pwd). An update would mix them up, so nothing was changed. git status shows which."
+  done
+}
+# Newest moment that a backup leads to, or nothing
+newest_backup() { cg exec -T backup node main.mjs points 2>>"$log" </dev/null | sed -n 's/^From .* to //p'; }
+later() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | LC_ALL=C sort | tail -n 1)" = "$1" ]; }
+
+# Used by an update that failed, and by hand. Everything that it needs is on this machine
+go_back() {
+  from=$(was from) app=$(was app) engine=$(was engine) images=$(was images) stage=$(was stage)
+  after=$(git rev-parse HEAD)
+  CHURNGRID_RELEASE=$from
+  export CHURNGRID_RELEASE
+  quiet git checkout --detach "$app" && quiet git -C "$beside" checkout --detach "$engine" || return 1
+  gone=
+  for image in $images; do
+    docker tag "$image:before" "$image:latest" >>"$log" 2>&1 || gone=yes
+  done
+  if [ -n "$gone" ]; then
+    say '  Building it again, because its programs are no longer on this machine'
+    quiet cg --profile by-hand build || return 1
+  fi
+  if [ "$stage" != building ]; then
+    start_programs "$after" '' && wait_until_well || return 1
+  fi
+  rm -f "$state"
+  drop_images
+  docker image prune -f --filter "label=com.docker.compose.project=$(project)" >>"$log" 2>&1
+}
+update_ended() {
+  # Nothing may stop the way back, not even a closed terminal
+  trap - EXIT
+  trap '' INT TERM HUP
+  if [ "$(was stage)" = starting ]; then
+    printf '\n%s\n' "What the programs of $to wrote:" >>"$log"
+    cg logs --no-color --tail 200 >>"$log" 2>&1 </dev/null
+  fi
+  say "
+Going back to $from:"
+  if go_back; then
+    say "
+$from runs as before, and nothing was lost. $to was not installed.
+Keep $log and what stands above for whoever helps you. ./churngrid update tries again."
+  else
+    say "
+Going back did not work either, so ChurnGrid may not be running now. Nothing was deleted.
+Give ./churngrid back to try that again. If it fails again, see “A new release” in docs/RUNNING.md."
+  fi
+  exit 1
+}
+update() {
+  installed
+  not_half_way
+  begin_log
+  unchanged
+  same_release
+  for repository in . "$beside"; do
+    if git -C "$repository" remote get-url origin >/dev/null 2>&1; then
+      git -C "$repository" fetch --quiet --tags origin || stop 'New releases could not be looked for. What stands above says why. Nothing was changed.'
+    fi
+  done
+  from=$(release_here)
+  app=$(git rev-parse HEAD)
+  engine=$(git -C "$beside" rev-parse HEAD)
+  # Those that follow the one here, and that the engine has too
+  here=$(git tag --points-at HEAD)
+  newer=$(git tag --contains HEAD --sort=v:refname | releases | while read -r tag; do
+    printf '%s\n' "$here" | grep -qxF "$tag" && continue
+    git -C "$beside" rev-parse -q --verify "refs/tags/$tag" >/dev/null && say "$tag"
+  done)
+  to=$(printf '%s\n' "$newer" | head -n 1)
+  if [ -z "$to" ]; then
+    say "$from is the newest release."
+    return
+  fi
+  say "From $from to $to
+"
+  git tag -l --format='%(contents)' "$to"
+  after=$(printf '%s\n' "$newer" | tail -n +2 | tr '\n' ' ')
+  [ -z "$after" ] || say "
+${after}comes after it. Give this command again for each, because going back only works over one release."
+
+  said=$(cg exec -T api node main.mjs check 2>&1 </dev/null) || stop "Not every part works, so nothing was changed. Put this right first:
+$said"
+  said=$(cg exec -T backup node main.mjs health 2>&1 </dev/null) || stop "The backups are not well, so nothing was changed. Put this right first:
+$said"
+  disk=$(free_gb "$(root_folder)")
+  [ "${disk:-10}" -ge 10 ] || stop "Only $disk GB are free on the disk, and an update needs 10. Nothing was changed."
+  yes 'People can go on working while it is built. After that ChurnGrid is away for a minute or two. Go on?' || stop 'Nothing was changed.'
+
+  # The images that run now get a second name, by which the way back finds them. What had it is no longer needed
+  rm -f "$state"
+  drop_images
+  images=
+  for image in $(own_images); do
+    docker image inspect "$image:latest" >/dev/null 2>&1 || continue
+    quiet docker tag "$image:latest" "$image:before" || stop 'The programs that run now could not be kept. Nothing was changed.'
+    images="$images $image"
+  done
+  note building
+  trap update_ended EXIT
+  # A step that is stopped still writes into the log, and what comes then is for the person
+  exec 3>&1 4>&2
+  trap 'exec >&3 2>&4; say "
+Stopped."; exit 1' INT TERM HUP
+
+  quiet git checkout --detach "refs/tags/$to" && quiet git -C "$beside" checkout --detach "refs/tags/$to" ||
+    stop "The files of $to could not be put here."
+  CHURNGRID_RELEASE=$to
+  export CHURNGRID_RELEASE
+  quiet cg config -q || stop "$to needs a setting that infra/.env does not have. “Settings” in docs/RUNNING.md of that release says what to add."
+  say '
+Building:'
+  cg --profile by-hand build </dev/null || stop "$to could not be built."
+
+  say '
+Waiting for a backup. They come every two minutes.'
+  since=$(date -u +%Y-%m-%dT%H:%M:%S)
+  tries=30
+  until moment=$(newest_backup) && later "$moment" "$since"; do
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || stop 'No backup came within ten minutes. ./churngrid logs backup says why.'
+    sleep 20
+  done
+  say "  There is one of $moment
+
+Starting $to:"
+  note starting
+  start_programs "$app" prepare || stop "$to did not start."
+  wait_until_well || stop "Not every part of $to works."
+  note 'done'
+  trap - EXIT INT TERM HUP
+  say "
+ChurnGrid $to runs. Write that down beside your copy of infra/.env, because a restore needs the same release.
+If something is wrong with it, ./churngrid back goes back to $from."
+}
+back() {
+  installed
+  stage=$(was stage)
+  [ -n "$stage" ] || stop 'There is nothing to go back to. That works once after each update, and only to the release before.'
+  if [ "$stage" = 'done' ]; then
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$(was to)^{commit}")" ] ||
+      stop "The files here are no longer those of $(was to). Nothing was changed. See “A new release” in docs/RUNNING.md."
+  elif grep -q churngrid "/proc/$(was pid)/cmdline" 2>/dev/null; then
+    stop 'An update is under way in another terminal. Wait for it.'
+  fi
+  begin_log
+  unchanged
+  yes "Go back from $(was to) to $(was from)? Everything that people did since stays. ChurnGrid is away for a minute or two." || stop 'Nothing was changed.'
+  trap '' INT TERM HUP
+  go_back || stop "That did not work, and nothing was deleted. Give ./churngrid back again. $log says more, and “A new release” in docs/RUNNING.md how to do it by hand."
+  say "
+ChurnGrid $from runs."
+}
+
+usage() {
+  say 'Installs ChurnGrid on this machine and looks after it.
+
+  ./churngrid install          checks the machine, asks two questions, builds, starts and makes the first Owner
+  ./churngrid check            says whether the machine and every part are well
+  ./churngrid email            sets up the mail server, and tries it
+  ./churngrid update           moves to the next release, and goes back by itself if that fails
+  ./churngrid back             goes back to the release before the last update
+  ./churngrid ps | logs | restart [program]    the same as in Docker Compose
+
+docs/RUNNING.md has the rest.'
+}
+main() {
+  case ${1:-} in install | check | email | update | back)
+    [ "$(uname -s)" = Linux ] || stop 'This command is for a Linux machine. On Windows and on a Mac, docs/RUNNING.md says how to try ChurnGrid by hand.'
+    [ $# -eq 1 ] || stop "./churngrid $1 takes nothing after it."
+    ;;
+  esac
+  case ${1:-} in
+  install | check | email | update | back) "$1" ;;
+  ps | logs | restart) cg "$@" ;;
+  '' | help | -h | --help) usage ;;
+  *)
+    usage >&2
+    return 2
+    ;;
+  esac
+}
+main "$@"; exit

@@ -36,6 +36,7 @@ export const PERMISSIONS = {
   privacy: { allows: 'Export and erase a person or a record', roles: admins },
   workspace: { allows: 'Create workspaces', roles: admins },
   destroy: { allows: 'Delete a workspace or a question', roles: ['owner'] },
+  installation: { allows: 'See how the installation is doing', roles: ['owner'] },
 } as const satisfies Record<string, { allows: string; roles: readonly Role[] }>;
 export type Permission = keyof typeof PERMISSIONS;
 

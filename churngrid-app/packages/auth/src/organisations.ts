@@ -88,15 +88,17 @@ export class Organisations {
     return Promise.all(
       mine.map(async ({ id, name, role, company }) => {
         // Named, because the person belongs there, but closed until they come through its provider
-        if (company && !through) return { id, name, role, company, workspaces: [] };
+        if (company && !through) return { id, name, role, company, runs: false, workspaces: [] };
         const tenant: Tenant = { orgId: id, actor: person(session.user.id, from) };
-        const rows = await this.#core.o.db.withTenant(tenant, (tx) =>
-          tx
+        return this.#core.o.db.withTenant(tenant, async (tx) => {
+          const rows = await tx
             .select({ id: workspaces.id, name: workspaces.name, about: workspaces.about })
             .from(workspaces)
-            .orderBy(asc(workspaces.name)),
-        );
-        return { id, name, role, company: null, workspaces: rows };
+            .orderBy(asc(workspaces.name));
+          // Whether it looks after the installation that they all share (FR-177)
+          const [it] = await tx.execute<{ runs: boolean }>(sql`select churngrid.runs_installation() as runs`);
+          return { id, name, role, company: null, runs: it?.runs === true, workspaces: rows };
+        });
       }),
     );
   }

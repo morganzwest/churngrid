@@ -22,6 +22,7 @@ import { actions } from './actions.ts';
 import { digest } from './digest.ts';
 import { health } from './health.ts';
 import { hubspot } from './hubspot.ts';
+import { installation } from './installation.ts';
 import { maps } from './maps.ts';
 import { models } from './models.ts';
 import { outside } from './outside.ts';
@@ -445,6 +446,7 @@ export const ROUTES: Record<string, Route<unknown>> = {
       return done;
     },
   ),
+  ...installation,
   ...signOn,
   ...directory,
   ...trail,

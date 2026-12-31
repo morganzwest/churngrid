@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@churngrid/contract": "workspace:*",
     "@churngrid/storage": "workspace:*",
     "zod": "^4.0.0"
   }

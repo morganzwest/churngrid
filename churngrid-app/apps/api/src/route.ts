@@ -19,6 +19,7 @@ import type { Watching } from '@churngrid/watching';
 import type { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
 import { PerMinute } from './answers.ts';
+import type { Installation } from './installation.ts';
 
 /** What the routes are made of. */
 export interface Services {
@@ -38,6 +39,7 @@ export interface Services {
   maps: Maps;
   goingLive: GoingLive;
   history: History;
+  installation: Installation;
   comparing: Comparing;
   models: Models;
   notifications: Notifications;

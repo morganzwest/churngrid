@@ -29,6 +29,7 @@ import { Watching } from '@churngrid/watching';
 import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeApi } from '../src/app.ts';
+import { Installation } from '../src/installation.ts';
 
 const HOME = 'https://churngrid.example';
 const DOMAIN = 'harbour.example';
@@ -58,6 +59,7 @@ beforeAll(async () => {
     passwordCost: QUICK,
   });
   const parts = { db: t.db, store: {} as Store, vault };
+  const never = async () => false;
   const copies = new Copies(parts.store);
   const toHubSpot = { ...parts, outside: {} as Outside, address: HOME };
   const hubspot = new HubSpot(toHubSpot);
@@ -95,6 +97,12 @@ beforeAll(async () => {
     single: new SingleScores({ ...parts, engine: {} as Inside, tokens: {} as TokenMaker }, copies),
     actions: new Actions(parts),
     watching: new Watching(parts),
+    installation: new Installation({
+      db: t.db,
+      release: 'v1.4.0',
+      mail: true,
+      ask: { storage: never, engine: never, reader: never, guard: never },
+    }),
   };
   app = makeApi({ auth, ...services, address: HOME, log: (entry) => log.push(entry) });
   const from = { address: '203.0.113.7' };

@@ -23,7 +23,7 @@ import { Reports, reportWork } from '@churngrid/reports';
 import { afterLive, Batches, Comparing, isErased, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Roles, Sources, syncDue, Uploads } from '@churngrid/sources';
-import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
+import { bucketAnswers, connectStorage, prepareBuckets, Store } from '@churngrid/storage';
 import {
   ACTOR,
   fillTheirs,
@@ -58,6 +58,7 @@ import { allWork, Watching } from '@churngrid/watching';
 import { sendDue, Webhooks } from '@churngrid/webhooks';
 import { serve } from '@hono/node-server';
 import { makeApi } from '../src/app.ts';
+import { Installation } from '../src/installation.ts';
 import { posting } from '../src/post.ts';
 import { approvalPage, booksPage, customerPage, mailPage, workflowPage } from './pages.ts';
 
@@ -286,6 +287,17 @@ const services = {
   single: new SingleScores(parts, copies),
   actions: new Actions(parts),
   watching: new Watching(parts),
+  installation: new Installation({
+    db: t.db,
+    release: 'v1.4.0',
+    mail: true,
+    ask: {
+      storage: () => bucketAnswers(s3, objects.buckets.files),
+      engine: () => new Inside(engine.address).answers(),
+      reader: () => new Inside(reader.address).answers(),
+      guard: () => new Inside(guard.address).answers(),
+    },
+  }),
   privacy: new Privacy(parts),
   reports: new Reports({ ...parts, people: letters.people }),
 };

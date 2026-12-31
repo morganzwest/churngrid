@@ -19,7 +19,7 @@ import { Reports } from '@churngrid/reports';
 import { afterLive, Batches, Comparing, isErased, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
-import { connectStorage, LockedAnchors, Store } from '@churngrid/storage';
+import { bucketAnswers, connectStorage, LockedAnchors, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
 import {
   AwsKms,
@@ -36,6 +36,7 @@ import {
 import { Watching } from '@churngrid/watching';
 import { Webhooks } from '@churngrid/webhooks';
 import { z } from 'zod';
+import { Installation } from './installation.ts';
 
 const secret = z.string().min(1);
 /** What nobody may run an installation with: the password of a developer's machine, and whatever somebody could guess. */
@@ -66,6 +67,8 @@ const Settings = z
       const { protocol, hostname } = new URL(a);
       return protocol === 'https:' || hostname === 'localhost' || hostname === '127.0.0.1';
     }),
+    // Written into the image by `./churngrid`. Empty when somebody built it by hand
+    CHURNGRID_RELEASE: z.string().max(60).default(''),
     CHURNGRID_PORT: z.coerce.number().int().min(1).max(65_535).default(8000),
     CHURNGRID_LISTEN: z.string().default('0.0.0.0'),
     CHURNGRID_MAIL: z.url({ protocol: /^smtps?$/ }).optional(),
@@ -180,6 +183,8 @@ export function makeParts(s: Settings) {
   const store = new Store({ s3, bucket: s.CHURNGRID_S3_FILES, vault, db });
   const copies = new Copies(store);
   const engine = new Inside(s.CHURNGRID_ENGINE);
+  const reader = new Inside(s.CHURNGRID_READER);
+  const guard = new Inside(s.CHURNGRID_GUARD);
   const us = s.CHURNGRID_AWS_ACCESS;
   const roles = us && new Roles({ arn: us.arn, credentials: us, outside });
   const address = s.CHURNGRID_ADDRESS;
@@ -252,7 +257,18 @@ export function makeParts(s: Settings) {
     privacy: new Privacy({ db, store, vault }),
     reports: new Reports({ db, store, people: (tenant) => auth.everyone(tenant) }),
     anchors,
+    installation: new Installation({
+      db,
+      release: s.CHURNGRID_RELEASE,
+      mail: Boolean(s.CHURNGRID_MAIL),
+      ask: {
+        storage: () => bucketAnswers(s3, s.CHURNGRID_S3_FILES),
+        engine: () => engine.answers(),
+        reader: () => reader.answers(),
+        guard: () => guard.answers(),
+      },
+    }),
     engine,
-    reader: new Inside(s.CHURNGRID_READER),
+    reader,
   };
 }

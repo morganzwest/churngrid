@@ -1,5 +1,6 @@
+import { EgressError } from '@churngrid/egress';
 import { describe, expect, it } from 'vitest';
-import { posting } from '../src/post.ts';
+import { mailFault, posting } from '../src/post.ts';
 
 const MAIL = { to: 'marta@harbour.example', subject: 'A subject', text: 'Some text' };
 const fault = (code: string, command: string, responseCode?: number) =>
@@ -37,5 +38,18 @@ describe('an email that is not taken', () => {
     const { said, sent } = sending(error);
     await expect(sent).rejects.toThrow('Not taken');
     expect(said).toEqual([]);
+  });
+});
+describe('a mail server that cannot be used', () => {
+  it.each([
+    ['the name or the password', Object.assign(new Error('Invalid login'), { code: 'EAUTH', responseCode: 535 })],
+    ['at this moment', Object.assign(new Error('Busy'), { code: 'EAUTH', responseCode: 454 })],
+    ['CHURNGRID_ALLOW_PRIVATE', new EgressError('address-refused')],
+    ['no server with this name', new EgressError('name-not-found')],
+    ['465 and 587', new EgressError('port-refused')],
+    ['does not answer', new EgressError('timed-out')],
+    ['no encrypted connection', Object.assign(new Error('self-signed certificate'), { code: 'ESOCKET' })],
+  ])('says %s', (words, error) => {
+    expect(mailFault(error)).toContain(words);
   });
 });

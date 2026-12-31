@@ -9,6 +9,7 @@ export * from './genuine.ts';
 export * from './hooks.ts';
 export * from './hubspot.ts';
 export * from './ids.ts';
+export * from './installation.ts';
 export * from './keys.ts';
 export * from './matching.ts';
 export * from './model.ts';

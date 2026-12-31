@@ -1,5 +1,5 @@
 import type { Outside } from '@churngrid/egress';
-import { createTransport } from 'nodemailer';
+import { createTransport, type Transporter } from 'nodemailer';
 
 export interface Message {
   to: string;
@@ -23,7 +23,7 @@ export class Mailer {
     this.#outside = outside;
     this.#server = server;
   }
-  async send(message: Message): Promise<void> {
+  async #with(work: (transport: Transporter) => Promise<unknown>): Promise<void> {
     const url = new URL(this.#server.url);
     const secure = url.protocol === 'smtps:';
     const host = url.hostname;
@@ -47,17 +47,26 @@ export class Mailer {
       socketTimeout: 30_000,
     });
     try {
-      await transport.sendMail({
+      await work(transport);
+    } finally {
+      transport.close();
+      connection.destroy();
+    }
+  }
+  /** Reaches the server and signs in, and sends nothing. */
+  check(): Promise<void> {
+    return this.#with((transport) => transport.verify());
+  }
+  send(message: Message): Promise<void> {
+    return this.#with((transport) =>
+      transport.sendMail({
         from: this.#server.from,
         to: { name: '', address: message.to },
         subject: message.subject.replace(/[\r\n]+/g, ' '),
         text: message.text,
         // Asks other systems not to answer with an out-of-office message
         headers: { 'Auto-Submitted': 'auto-generated' },
-      });
-    } finally {
-      transport.close();
-      connection.destroy();
-    }
+      }),
+    );
   }
 }

@@ -16,5 +16,8 @@ COPY --from=build /src/dist/${PROGRAM}.mjs main.mjs
 COPY --from=build /src/dist/migrations migrations
 COPY --from=build /src/dist/fonts fonts
 ENV NODE_ENV=production CHURNGRID_MIGRATIONS=/app/migrations CHURNGRID_FONTS=/app/fonts
+# Last, because everything before it can be used again for the next release
+ARG CHURNGRID_RELEASE=
+ENV CHURNGRID_RELEASE=${CHURNGRID_RELEASE}
 USER 10001:10001
 CMD ["node", "main.mjs"]
