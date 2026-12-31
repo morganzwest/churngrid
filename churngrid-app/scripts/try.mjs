@@ -11,6 +11,9 @@ const stopped = (why) => {
 };
 if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0)
   stopped('Docker is not running. Open Docker Desktop, wait until it says that it is running, then try again.');
+const images = ['packages/testing/src/images.ts', 'postgres', 'objects'];
+if (spawnSync(process.execPath, images, { cwd: root, stdio: 'inherit' }).status !== 0)
+  stopped('ChurnGrid needs these images. Look at the connection to the internet, then try again.');
 const missing = readyServices();
 if (missing) stopped(missing);
 console.log('\n  Building the console. The first time takes a minute or two.');

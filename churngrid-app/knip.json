@@ -7,7 +7,7 @@
       "ignoreDependencies": ["@secretlint/secretlint-rule-preset-recommend", "dependency-cruiser", "secretlint"]
     },
     "packages/*": {
-      "entry": ["test/**/*.test.ts", "test/dies.ts"]
+      "entry": ["test/**/*.test.ts", "test/dies.ts", "test/docker.mjs"]
     },
     "apps/api": {
       "entry": [

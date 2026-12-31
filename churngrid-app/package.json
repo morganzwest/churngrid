@@ -16,7 +16,7 @@
     "check:network": "node scripts/turn.mjs node scripts/network-test.mjs",
     "check:restore": "node scripts/turn.mjs node scripts/restore-test.mjs",
     "check:sqlserver": "node scripts/sqlserver.mjs",
-    "check:browser": "node scripts/turn.mjs pnpm --filter @churngrid/console exec playwright test",
+    "check:browser": "node packages/testing/src/images.ts postgres objects && node scripts/turn.mjs pnpm --filter @churngrid/console exec playwright test",
     "db:migrate": "pnpm --filter @churngrid/db migrate",
     "contract:generate": "pnpm --filter @churngrid/contract generate",
     "format": "biome check --write . && node scripts/uv.mjs run --project python/contract ruff format python && node scripts/uv.mjs run --project python/contract ruff check --fix python",

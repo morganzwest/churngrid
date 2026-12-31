@@ -1,4 +1,5 @@
 // Tests that use Docker wait for their turn before they begin, and give it back after the last one
+import { fetchImages, IMAGES } from '../packages/testing/src/images.ts';
 import { turn } from './turn.mjs';
 
 /** Whole packages, some files, and in any other package the folder with tests of plain functions. */
@@ -10,5 +11,8 @@ export default async () => {
   if (process.env.CHURNGRID_TURN) return;
   const asked = process.argv.slice(2).filter((word) => /^(\.\/)?(packages|apps)\//.test(word.replaceAll('\\', '/')));
   if (asked.length > 0 && asked.every((word) => WITHOUT_DOCKER.test(word.replaceAll('\\', '/')))) return;
-  return turn();
+  const end = await turn();
+  // Nearly every test needs these two. The others are fetched when a test asks for them
+  await fetchImages([IMAGES.postgres, IMAGES.objects]);
+  return end;
 };

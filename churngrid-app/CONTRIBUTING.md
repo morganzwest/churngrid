@@ -22,7 +22,7 @@ pnpm check          # every check, in about fifteen minutes
 pnpm try            # the whole product on a throwaway database, at http://localhost:53000
 ```
 
-The tests need a few small servers in Docker: a database, object storage and a key service. They start when a test first asks for them, are shared by every test, use less than 750 MB together, and go away about a minute after the last one. Several checkouts on one computer take turns with them. The tests of MySQL and MariaDB start one of each, with up to 1 GB more between them. SQL Server needs 2 GB, so its tests are left out and run with `pnpm check:sqlserver`. That downloads its image and accepts Microsoft's licence for development and tests.
+The tests need a few small servers in Docker: a database, object storage and a key service. They start when a test first asks for them, are shared by every test, use less than 750 MB together, and go away about a minute after the last one. Their images are downloaded once, before the first test, which can take some minutes. Several checkouts on one computer take turns with them. The tests of MySQL and MariaDB start one of each, with up to 1 GB more between them. SQL Server needs 2 GB, so its tests are left out and run with `pnpm check:sqlserver`. That downloads its image and accepts Microsoft's licence for development and tests.
 
 `pnpm dev:up` and then `pnpm db:migrate` start a local database, storage and traces that stay, with made-up data only. `pnpm dev:down` stops them.
 

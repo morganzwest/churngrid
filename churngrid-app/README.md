@@ -83,7 +83,7 @@ pnpm sample    # writes the files of a made-up firm into sample-data/
 pnpm try       # after a minute or two, open http://localhost:53000
 ```
 
-[Trying ChurnGrid](docs/TRYING.md) goes through it step by step. The first start downloads what it needs. If it then says "was not ready in time", start it again. Everything is gone when it stops, so use it for looking only.
+[Trying ChurnGrid](docs/TRYING.md) goes through it step by step. The first start downloads what it needs, and says so. Everything is gone when it stops, so use it for looking only.
 
 ## Run it
 

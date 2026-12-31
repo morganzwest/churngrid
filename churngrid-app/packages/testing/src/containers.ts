@@ -2,24 +2,16 @@
  * The few servers that tests cannot do without. There is at most one of each for a checkout, whatever runs at the same
  * time, and each has little memory and one processor. They go away by themselves a minute or so after the last test.
  */
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { generate } from 'selfsigned';
+import { dockerWith, fetchImages, IMAGES } from './images.ts';
 
 /** The name in the certificate of a customer's database. Only a test's guard can find it. */
 export const THEIR_HOST = 'db.harbour.example';
 export const PASSWORD = 'made-up';
-const POSTGRES = 'postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5';
-const OLD_POSTGRES = 'postgres:13-alpine';
-const MYSQL = 'mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea';
-const MARIADB = 'mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0';
-const SQL_SERVER =
-  'mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff';
-const OBJECTS = 'chrislusf/seaweedfs@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef';
-const VAULT = 'hashicorp/vault:1.21';
 
 /** A git worktree has servers of its own, so that two pieces of work do not wait for each other. */
 const root = join(import.meta.dirname, '..', '..', '..');
@@ -28,19 +20,7 @@ const own = lstatSync(join(root, '.git'), { throwIfNoEntry: false })?.isFile()
   : '';
 const named = (what: string) => `churngrid-test-${what}${own}`;
 
-const docker = (...args: string[]) => dockerWith('', ...args);
-const dockerWith = (input: string, ...args: string[]) =>
-  new Promise<{ ok: boolean; said: string }>((done, fail) => {
-    const child = spawn('docker', args, { windowsHide: true });
-    let said = '';
-    for (const stream of [child.stdout, child.stderr])
-      stream.on('data', (text) => {
-        said += text;
-      });
-    child.on('error', fail);
-    child.on('close', (status) => done({ ok: status === 0, said: said.trim() }));
-    child.stdin.end(input);
-  });
+const docker = (...args: string[]) => dockerWith({}, ...args);
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Ends the container once nobody has been connected to `port` for a minute. */
@@ -68,9 +48,12 @@ interface Wanted {
   on?: string;
   ready(port: number, name: string): Promise<boolean>;
 }
+/** How long a server may take to start, once its image is there. */
+const TO_START = 85_000;
 /** Starts it if it is not there yet, and gives back its port on this computer. */
 async function shared(w: Wanted): Promise<number> {
-  const until = Date.now() + 85_000;
+  let until = Date.now() + TO_START;
+  let fetched = false;
   for (let said = ''; Date.now() < until; await pause(300)) {
     const found = await docker('port', w.on ?? w.name, String(w.port));
     const port = Number(found.said.match(/^127\.0\.0\.1:(\d+)/m)?.[1]);
@@ -78,6 +61,11 @@ async function shared(w: Wanted): Promise<number> {
     if (runs) {
       if (port && (await w.ready(port, w.name))) return port;
       continue;
+    }
+    if (!fetched) {
+      await fetchImages([w.image]);
+      fetched = true;
+      until = Date.now() + TO_START;
     }
     // Somebody else may start it at the same moment. The name is only free for one of them
     const limits = ['--memory', w.memory, '--memory-swap', w.memory, '--cpus', w.processor ?? '1'];
@@ -130,7 +118,7 @@ const SMALL =
 const FAMILY = {
   mysql: {
     name: named('mysql'),
-    image: MYSQL,
+    image: IMAGES.mysql,
     server: 'mysqld --mysqlx=OFF',
     client: 'mysql',
     admin: 'mysqladmin',
@@ -138,7 +126,7 @@ const FAMILY = {
   },
   mariadb: {
     name: named('mariadb'),
-    image: MARIADB,
+    image: IMAGES.mariadb,
     server: 'mariadbd',
     client: 'mariadb',
     admin: 'mariadb-admin',
@@ -169,7 +157,16 @@ docker-entrypoint.sh ${server} ${SMALL} --ssl-cert=/tmp/own.crt --ssl-key=/tmp/o
 export async function askMysql(family: Family, database: string, text: string): Promise<string> {
   const { name, client } = FAMILY[family];
   const signIn = ['--user=root', '--default-character-set=utf8mb4', '--skip-column-names', database];
-  const { ok, said } = await dockerWith(text, 'exec', '-i', '-e', `MYSQL_PWD=${PASSWORD}`, name, client, ...signIn);
+  const { ok, said } = await dockerWith(
+    { input: text },
+    'exec',
+    '-i',
+    '-e',
+    `MYSQL_PWD=${PASSWORD}`,
+    name,
+    client,
+    ...signIn,
+  );
   if (!ok) throw new Error(said);
   return said;
 }
@@ -188,7 +185,7 @@ export async function sqlServer(): Promise<number> {
   const pair = await ownCertificate('rsa');
   return shared({
     name: SQL_NAME,
-    image: SQL_SERVER,
+    image: IMAGES.sqlserver,
     memory: '2g',
     options: [
       ...['--publish', '127.0.0.1::1433', '--env', 'ACCEPT_EULA=Y', '--env', 'MSSQL_PID=Developer'],
@@ -206,7 +203,7 @@ printf '[network]\ntlscert = /tmp/own.crt\ntlskey = /tmp/own.key\ntlsprotocols =
 const sqlcmd = (database: string, text: string) =>
   dockerWith(
     // Some statements have to be the first of theirs
-    `set nocount on;\ngo\n${text}\ngo\n`,
+    { input: `set nocount on;\ngo\n${text}\ngo\n` },
     ...['exec', '-i', '-e', `SQLCMDPASSWORD=${SQL_PASSWORD}`, SQL_NAME, '/opt/mssql-tools18/bin/sqlcmd'],
     ...['-S', '127.0.0.1', '-U', 'sa', '-C', '-I', '-b', '-f', '65001', '-d', database],
   );
@@ -218,8 +215,8 @@ export async function askSqlServer(database: string, text: string): Promise<stri
 }
 
 const OBJECT_PORT = 8333;
-export const postgresServer = () => postgresAt(DATABASE, POSTGRES, '320m', [5432, OBJECT_PORT]);
-export const oldPostgresServer = () => postgresAt(named('postgres-13'), OLD_POSTGRES, '192m', [5432]);
+export const postgresServer = () => postgresAt(DATABASE, IMAGES.postgres, '320m', [5432, OBJECT_PORT]);
+export const oldPostgresServer = () => postgresAt(named('postgres-13'), IMAGES.postgres13, '192m', [5432]);
 
 /** A key it knows. Every other one is refused. */
 export const OBJECT_KEY = { keyId: 'made-up', secret: 'made-up' };
@@ -228,7 +225,7 @@ export async function objectServer(): Promise<number> {
   await postgresServer();
   return shared({
     name: named('objects'),
-    image: OBJECTS,
+    image: IMAGES.objects,
     memory: '224m',
     // It is busy with itself even when nobody asks it anything
     processor: '0.5',
@@ -253,7 +250,7 @@ export async function objectServer(): Promise<number> {
 export const vaultServer = () =>
   shared({
     name: named('vault'),
-    image: VAULT,
+    image: IMAGES.vault,
     memory: '192m',
     options: ['--publish', '127.0.0.1::8200', '--cap-add', 'IPC_LOCK'],
     command: `vault server -dev -dev-root-token-id=${PASSWORD} -dev-listen-address=0.0.0.0:8200`,
