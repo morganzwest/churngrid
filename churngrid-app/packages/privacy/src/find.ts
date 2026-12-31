@@ -7,7 +7,9 @@ import type { WithEngine } from '@churngrid/recipes';
 import { namedInReports, namesInReports, reportsWith } from '@churngrid/reports';
 import { goals, version } from '@churngrid/settings';
 import { erasedIn, type Gone, meansOne, tidyId, type Workspace } from '@churngrid/sources';
+import { rulesOf } from './clear.ts';
 import { copiesOf, heldOf, partsOf, rowsIn, trace } from './files.ts';
+import { monthsAgo } from './kept.ts';
 import {
   type Approved,
   lastJoins,
@@ -31,6 +33,7 @@ const {
   nameGuesses,
   nameLinks,
   recordChanges,
+  runs,
   scores,
   settingDrafts,
   settingVersions,
@@ -194,6 +197,10 @@ export async function findRecord(
     const those = owners.get(one.main) ?? new Map<string, string[]>();
     owners.set(one.main, those);
     for (const goal of reach.goals) those.set(goal, [...new Set([...(those.get(goal) ?? []), ...records])]);
+    if (ways.stray && one.main === main && one.id === id) {
+      gone.push({ table: main, column: id, own: true, exact: records, tidy: [] });
+      return;
+    }
     const traced = await trace(o, work, partsOf(await held(one.main)), {
       meant: [{ column: one.id, exact: records, tidy: [] }],
       columns: [...new Set([one.id, ...namesOf(one.main), ...reach.joins.map((j) => j.main)])],
@@ -272,33 +279,57 @@ async function waysIn(
   asked: { main: string; id: string; record: string; goals: string[]; confirmed: Ways | undefined },
 ): Promise<Ways> {
   const { main, id, record, goals, confirmed } = asked;
-  const [sent, erased] = await o.db.withTenant(work.tenant, async (tx) => [
-    await sentAs(tx, main, record),
-    await erasedIn(tx, o.vault, work.tenant, { table: main, column: id }),
-  ]);
-  // Only another system writes it in another way
-  if (sent.length === 0) return { ids: [record], every: false };
+  const { sent, erased } = await o.db.withTenant(work.tenant, async (tx) => {
+    // For as long as the runs say whether a source had two like it
+    const since = monthsAgo(new Date(), (await rulesOf(tx)).runMonths);
+    return {
+      sent: await sentAs(tx, { table: main, id: record, since }),
+      erased: await erasedIn(tx, o.vault, work.tenant, { table: main, column: id }),
+    };
+  });
   const meant = [{ column: id, exact: [], tidy: [tidyId(record)] }];
   const { told } = await rowsIn(o, work, files, { key: null, meant, tell: [id] });
-  const [runs, kept] = await o.db.withTenant(work.tenant, async (tx) => [
-    await writtenIn(tx, scores, goals, record),
-    await keptAs(tx, goals, record),
-  ]);
+  const copies = told.get(id) ?? [];
+  // Most have one ID, and then the runs have nothing to say
+  const others = [...copies, ...sent.map((s) => s.id)].some((one) => one !== record);
+  const its = others || (copies.length === 0 && sent.length > 0) ? await inRuns(o, work.tenant, goals, record) : [];
+  const kept =
+    copies.length === 0 || confirmed?.every
+      ? await o.db.withTenant(work.tenant, (tx) => keptAs(tx, goals, record))
+      : [];
   return waysOf(
     record,
-    { copies: told.get(id) ?? [], runs, sent, kept },
-    {
-      ...(erased?.(record) && {
-        blocked: { has: (one: string) => erased(one, 'exact'), every: erased(record, 'tidy') },
-      }),
-      ...(confirmed && { confirmed }),
-    },
+    { copies, runs: its, sent, kept },
+    { ...(erased && { erased }), ...(confirmed && { confirmed }) },
   );
+}
+/** Every way in which the last run of each day has an ID. A few runs at a time, because each has everybody in it. */
+async function inRuns(o: WithEngine, tenant: Workspace, goals: string[], id: string): Promise<string[][]> {
+  const all = await o.db.withTenant(tenant, (tx) =>
+    tx
+      .selectDistinctOn([runs.goalId, runs.day], { id: runs.id })
+      .from(runs)
+      .where(inArray(runs.goalId, goals))
+      .orderBy(runs.goalId, runs.day, desc(runs.at)),
+  );
+  const found = new Map<string, string[]>();
+  for (let from = 0; from < all.length; from += 10) {
+    const some = all.slice(from, from + 10).map((r) => r.id);
+    const rows = await o.db.withTenant(tenant, (tx) =>
+      tx
+        .select({ run: scores.runId, id: scores.recordId })
+        .from(scores)
+        .where(and(inArray(scores.goalId, goals), inArray(scores.runId, some), like(scores.recordId, id))),
+    );
+    for (const row of rows)
+      if (tidyId(row.id) === tidyId(id)) found.set(row.run, [...(found.get(row.run) ?? []), row.id]);
+  }
+  return [...found.values()];
 }
 /** Every way in which an ID is written in one table of these questions. Each different one is tidied once, not each row. */
 async function writtenIn(
   tx: Tx,
-  table: typeof scores | typeof singleScores | typeof actions | typeof hubspotCalls,
+  table: typeof singleScores | typeof actions | typeof hubspotCalls,
   goals: string[],
   id: string,
 ): Promise<string[]> {

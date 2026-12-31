@@ -190,6 +190,9 @@ describe('erasing by way of several questions', () => {
       ...twelve.map((i) => [n('K', i), n('C', Math.max(1, i - 1)), `Line ${i}`]),
       ['K-20', 'NEW-055', 'Line 20'],
       ['K-21', 'NEW-066', 'Line 21'],
+      // An ID that no client has, written like that of C-05
+      ['K-22', 'c 05', 'Line 22'],
+      ['K-23', 'C-12', 'Line 23'],
     ],
     tickets: [
       // Only its contract says that this one is about C-01
@@ -279,12 +282,17 @@ describe('erasing by way of several questions', () => {
       expect((await places(a.s, who, [other])).join()).toContain('snapshots/');
   }, 60_000);
   /** As another system leaves it. Nobody is scored here, so none of these is known by a score. */
-  async function sentBefore(id: string, { to = table.clients, waits = false } = {}) {
+  async function sentBefore(id: string, { to = table.clients, waits = false, fresh = true } = {}) {
     const { orgId, workspaceId } = who;
     const given = { 'Client ID': id, 'Company Name': `Sent as ${id}` };
-    const row = { orgId, workspaceId, tableId: to, key: 'Client ID', times: {}, fresh: false, recordId: id, given };
+    const row = { orgId, workspaceId, tableId: to, key: 'Client ID', times: {}, fresh, recordId: id, given };
     await inside(who, async (tx) => {
-      await append(tx, who, { type: 'record.sent', text: 'One client was sent', ref: id, detail: { table: to } });
+      await append(tx, who, {
+        type: 'record.sent',
+        text: 'One client was sent',
+        ref: id,
+        detail: { table: to, fresh },
+      });
       if (waits) await tx.insert(recordChanges).values(row);
     });
   }
@@ -304,19 +312,21 @@ describe('erasing by way of several questions', () => {
     // Nor when it was sent as something else
     await sentBefore('C-008', { to: table.contracts });
     expect((await p.found(who, goals.clients, 'C-008')).problem).toContain('here has this as its ID');
-    expect((await p.found(who, goals.clients, 'C-08')).found?.ways).toEqual({ ids: ['C-08'], every: false });
+    expect((await p.found(who, goals.clients, 'C-08')).found?.ways).toMatchObject({ ids: ['C-08'], every: false });
+    // A row of another table is about whoever has the ID, however it is written there
+    expect((await p.found(who, goals.clients, 'c 05')).problem).toContain('here has this as its ID');
   }, 60_000);
   it('takes both ways to write an ID, also when it begins again', async () => {
-    await sentBefore('c 10', { waits: true });
-    const { id, found } = await p.found(who, goals.clients, 'c 10');
-    expect(found).toMatchObject({ ways: { ids: ['c 10', 'C-10'], every: false }, later: 1 });
-    await erasedInTwo(id, 'c 10', table.clients);
+    await sentBefore('c 12', { waits: true });
+    const { id, found } = await p.found(who, goals.clients, 'c 12');
+    expect(found).toMatchObject({ ways: { ids: ['c 12', 'C-12'], every: false }, later: 1 });
+    await erasedInTwo(id, 'c 12', table.clients);
     expect(await waiting()).toEqual([]);
-    expect(await places(a.s, who, ['c 10', 'C-10'])).toEqual(['ledger_entries']);
+    expect(await places(a.s, who, ['c 12', 'C-12'])).toEqual(['ledger_entries']);
   }, 60_000);
   it('takes no ID that was not on the page', async () => {
     const { id, found } = await p.found(who, goals.clients, 'C-11');
-    expect(found?.ways).toEqual({ ids: ['C-11'], every: false });
+    expect(found?.ways).toMatchObject({ ids: ['C-11'], every: false });
     await sentBefore('c 11', { waits: true });
     await p.privacy.confirm(who, { id, typed: 'C-11' });
     expect(await p.ended(who, id)).toMatchObject({ state: 'done' });
@@ -329,7 +339,7 @@ describe('erasing by way of several questions', () => {
         type: 'record.sent',
         text: 'One client was sent',
         ref: 'C-07',
-        detail: { table: table.clients },
+        detail: { table: table.clients, fresh: false },
       }),
     );
     const { id, found } = await p.found(who, goals.clients, 'C-07');
@@ -342,7 +352,9 @@ describe('erasing by way of several questions', () => {
     expect((await places(a.s, who, ['Marrowby'])).join()).toContain('snapshots/');
     expect(await places(a.s, who, ['C-07'])).toEqual(['ledger_entries']);
     expect((await p.found(who, goals.clients, 'C-07')).problem).toContain('here has this as its ID');
-    expect((await p.found(who, goals.clients, 'C-7')).found).toMatchObject({ name: 'Marrowby Ltd' });
+    expect((await p.found(who, goals.clients, 'C-7')).found).toMatchObject({
+      ...{ name: 'Marrowby Ltd', ways: { ids: ['C-7'] } },
+    });
   }, 60_000);
   it('finds the rows of one that only another system has sent, however other tables write the ID', async () => {
     const { orgId, workspaceId } = who;
@@ -384,7 +396,7 @@ describe('what others have answered', () => {
       ]);
     });
     const ids = new Map([[goal, ['301']]]);
-    const ways = { ids: ['301'], every: false };
+    const ways = { ids: ['301'], every: false, stray: false };
     const none = {
       ways,
       loose: new Map(),

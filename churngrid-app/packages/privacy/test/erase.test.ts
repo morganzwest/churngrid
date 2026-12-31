@@ -258,7 +258,7 @@ it('takes nothing more about it from another system', async () => {
   const { who } = made;
   await expect(put(gone.id)).rejects.toThrow('This was erased here');
   // As it was refused while the client was still known
-  await expect(put(anotherWay(gone.id))).rejects.toThrow('This was erased here');
+  await expect(put(anotherWay(gone.id))).rejects.toThrow('nearly the same ID was erased here');
   await expect(batches.one(who, file)).rejects.toThrow('This is not here');
   const { result } = await batches.one(who, await together(gone.id, left));
   expect(result).toMatchObject({ scored: 1, wrong: [{ row: 1, id: null }] });

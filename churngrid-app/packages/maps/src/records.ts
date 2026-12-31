@@ -43,12 +43,15 @@ export class Records {
       // Everyone who was scored takes a moment to read, so that is done before others have to wait
       const last = await lastRuns(tx, goals);
       const before = await scoredAs(tx, last, id);
+      const its = await waitingFor(tx, table.id, id);
+      const added = its ? its.fresh : !before.known && !(await everScored(tx, goals, id));
       // The trail comes first, where one waits for the other, so that no two find the last place, or are one record written in two ways
       await append(tx, tenant, {
         type: 'record.sent',
         text: `One ${noun} sent by another system`,
         ref: id,
-        detail: { table: table.id },
+        // Later an erasure asks whether this was a record of the source, or one that only another system had
+        detail: { table: table.id, fresh: added },
       });
       const now = await lastRuns(tx, goals);
       const { known, alike } = isDeepStrictEqual(now, last) ? before : await scoredAs(tx, now, id);
@@ -92,6 +95,20 @@ const wasErased = (field: string, noun: string) =>
   new Fault('the-record-has-problems', 'This was erased here, so nothing about it is taken.', {
     errors: [{ field, message: `The ${noun} that this ID belongs to was erased here.` }],
   });
+/** It can be the same one, or another one that the source tells apart by it. Only a scoring run can say so. */
+const nearlyErased = (noun: string) =>
+  new Fault(
+    'the-record-has-problems',
+    'One with nearly the same ID was erased here, so nothing about this one is taken.',
+    {
+      errors: [
+        {
+          field: 'id',
+          message: `If this is another ${noun}, send it again once a scoring run has it by this very ID.`,
+        },
+      ],
+    },
+  );
 
 const isFull = ({ records, size }: { records: number; size: number }, share = 1) =>
   records > MOST_RECORDS * share || size > MOST_SIZE * share;
@@ -158,32 +175,46 @@ const everScored = async (tx: Tx, goals: string[], id: string) =>
       .where(and(inArray(scores.goalId, goals), eq(scores.recordId, id)))
       .limit(1)
   ).length > 0;
-/** Every way in which other systems have written this ID of this table, by the audit trail and by what still waits. */
-export async function sentAs(tx: Tx, table: string, id: string): Promise<string[]> {
-  const { ref, type, detail } = ledgerEntries;
+/**
+ * Every way in which other systems have written this ID of this table, by the audit trail and by what still waits. One is
+ * `fresh` if no source had it whenever it was sent. What was sent before `since` is not, because nobody can tell any more.
+ */
+export async function sentAs(
+  tx: Tx,
+  { table, id, since }: { table: string; id: string; since: Date },
+): Promise<{ id: string; fresh: boolean }[]> {
+  const { ref, type, detail, at } = ledgerEntries;
+  const lately = sql`${at} >= ${since.toISOString()}::timestamptz`;
   const before = await tx
-    .selectDistinct({ id: ref })
+    .select({ id: ref, fresh: sql<boolean>`bool_and(coalesce(${detail} ->> 'fresh', '') = 'true' and ${lately})` })
     .from(ledgerEntries)
-    .where(and(eq(type, 'record.sent'), sql`${detail} ->> 'table' = ${table}`, like(ref, id)));
-  const waiting = await alikeWaiting(tx, table, id);
-  return [...new Set([...before.flatMap((r) => r.id ?? []), ...waiting])].filter((one) => tidyId(one) === tidyId(id));
+    .where(and(eq(type, 'record.sent'), sql`${detail} ->> 'table' = ${table}`, like(ref, id)))
+    .groupBy(ref);
+  const all = new Map(before.map((r) => [r.id ?? '', r.fresh]));
+  for (const one of await alikeWaiting(tx, table, id)) all.set(one.id, one.fresh);
+  return [...all].map(([one, fresh]) => ({ id: one, fresh })).filter((one) => tidyId(one.id) === tidyId(id));
 }
-const alikeWaiting = async (tx: Tx, table: string, id: string) =>
+const alikeWaiting = (tx: Tx, table: string, id: string) =>
+  tx
+    .select({ id: recordChanges.recordId, fresh: recordChanges.fresh })
+    .from(recordChanges)
+    .where(and(eq(recordChanges.tableId, table), like(recordChanges.recordId, id)))
+    .limit(1000);
+const waitingFor = async (tx: Tx, table: string, id: string) =>
   (
     await tx
-      .select({ id: recordChanges.recordId })
+      .select({ fresh: recordChanges.fresh })
       .from(recordChanges)
-      .where(and(eq(recordChanges.tableId, table), like(recordChanges.recordId, id)))
-      .limit(1000)
-  ).map((r) => r.id);
+      .where(and(eq(recordChanges.tableId, table), eq(recordChanges.recordId, id)))
+  )[0];
 /**
  * An ID that is only written another way than a known one would become a second record. `erased` is what somebody is
  * called who was erased by such an ID.
  */
 async function oneWriting(tx: Tx, table: string, id: string, alike: string[], erased?: string): Promise<void> {
-  const others = [...alike, ...(await alikeWaiting(tx, table, id))];
+  const others = [...alike, ...(await alikeWaiting(tx, table, id)).map((r) => r.id)];
   if (others.includes(id)) return;
-  if (erased) throw wasErased('id', erased);
+  if (erased) throw nearlyErased(erased);
   if (others.some((other) => tidyId(other) === tidyId(id)))
     throw new Fault('the-record-has-problems', 'Fix the ID and send it again.', {
       errors: [{ field: 'id', message: 'This ID is known, but written another way. Write it as it is in your data.' }],

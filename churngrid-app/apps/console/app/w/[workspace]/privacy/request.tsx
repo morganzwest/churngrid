@@ -31,8 +31,8 @@ export interface RequestPage {
 }
 interface Found {
   name: string | null;
-  /** The IDs that mean it. `every` is for one that no copy has, so that any way to write its ID does. */
-  ways: { ids: string[]; every: boolean };
+  /** The IDs that mean it. `every` and `stray` as `packages/privacy` tells them. */
+  ways: { ids: string[]; every: boolean; stray: boolean };
   tables: { table: string; name: string; rows: number; all: number; by: string[] }[];
   scores: number;
   single: number;
@@ -221,8 +221,8 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
           <WrittenAs ways={found.ways} noun={noun} />
           {found.ways.every && (
             <li>
-              Whatever comes under this ID until then, however it is written, such as 00123 for 123. No copy has this{' '}
-              {noun}, so nobody can say how your data will write it. Later copies leave out every one of them.
+              Whatever comes under this ID until then, however it is written, such as 00123 for 123. Your data has never
+              had this {noun}, so nobody can say how it will write the ID. Later copies leave out every one of them.
             </li>
           )}
           {found.tables.length > 0 && <li>{rowsIn(found)}, over all copies. A later copy leaves them out.</li>}
@@ -259,6 +259,12 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
             <li>
               Rows with the ID written in a way that is not named here, such as 00123 for 123. They count as somebody
               else. Look for those as well if you had any.
+            </li>
+          )}
+          {found.ways.stray && (
+            <li>
+              Rows under this ID in other tables. Another {noun} has the same ID, written in another way, and they are
+              about that one.
             </li>
           )}
           <li>
