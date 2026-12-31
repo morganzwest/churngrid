@@ -90,7 +90,7 @@ def learn(
         step(f"pass {number + 1} of {PASSES}")
         here = side == number
         asked[here] = fit(method, x[~here], y[~here], seed + number).raw(x[here])
-    step("learning from all of these months")
+    step("learning from all the rows")
     return Learned(tuple(facts), tuple(columns), fit(method, x, y, seed), calibrate(asked, y))
 
 

@@ -73,7 +73,7 @@ class Asked:
 
     def name(self, table: str) -> str:
         """For words about a step, which may be about a table that is not used any more."""
-        return self.tables[table].name if table in self.tables else "A table that is gone"
+        return self.tables[table].name if table in self.tables else "A table that has gone"
 
     def has(self, kind: str) -> bool:
         return any(step.kind == kind and step.on for step in self.recipe.steps)

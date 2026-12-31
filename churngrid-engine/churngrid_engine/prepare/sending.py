@@ -147,7 +147,7 @@ def _none(join: Join, table: str, own: Mapping[str, Any], unmatched: Collection[
     if join.table in unmatched:
         return f"Nobody has said which {table} belong to this record, so facts about them are unknown."
     if join.by == "name":
-        return f"No {table} were sent. Which are theirs is told by name, so facts about them are unknown."
+        return f"No {table} were sent. They are matched by name, so facts about them are unknown."
     if join.by == "id" and not _is_id(own.get(join.main)):
         return f"{label(join.main)} is missing, so facts about {table} are unknown."
     if not join.date:

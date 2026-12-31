@@ -58,7 +58,7 @@ def test_suggest_and_describe(storage: Storage) -> None:
     made = ask(Described, {"do": "suggest", "data": {**data, "recipe": {"steps": []}}})
     assert len(made.steps) == len(STAFFED["recipe"]["steps"])
     (one,) = (s for s in made.steps if s.step.kind == "dedupe")
-    assert (one.why, one.count) == ("1 row repeats an ID already seen. The most complete row is kept.", 1)
+    assert (one.why, one.count) == ("1 row repeats an ID already seen. One row is kept for each ID.", 1)
     steps = [s.step.model_dump() for s in made.steps]
     again = ask(Described, {"do": "describe", "data": {**data, "recipe": {"steps": steps}}})
     assert again == made
@@ -247,7 +247,7 @@ def test_a_dated_dataset_keeps_the_day_of_each_outcome(storage: Storage) -> None
 def test_a_dataset_of_another_version_is_refused(storage: Storage, monkeypatch: pytest.MonkeyPatch) -> None:
     made = freeze(storage, storage.prepared(LATE)).dataset
     monkeypatch.setattr("churngrid_engine.dataset.PREPARE_VERSION", 2)
-    with pytest.raises(CannotDoError, match="another version"):
+    with pytest.raises(CannotDoError, match="an older version"):
         load(FilePass.model_validate(storage.given("set", made.size)), made.fingerprint)
 
 
@@ -302,7 +302,7 @@ def test_a_fingerprint_is_of_what_the_rows_hold() -> None:
 
 
 def test_does_nothing_it_was_not_built_for() -> None:
-    with pytest.raises(CannotDoError, match="does not know how"):
+    with pytest.raises(CannotDoError, match="is being updated"):
         run({"do": "delete"}, lambda _: None)
 
 

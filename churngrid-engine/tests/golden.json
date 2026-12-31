@@ -419,7 +419,7 @@
    "suggested": [
     {
      "title": "Remove repeated records",
-     "why": "1 rows repeat an ID already seen. The most complete row is kept.",
+     "why": "1 rows repeat an ID already seen. One row is kept for each ID.",
      "on": true
     },
     {

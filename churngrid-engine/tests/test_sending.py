@@ -49,9 +49,7 @@ def test_a_whole_record() -> None:
     assert facts[f"{DETAILS}:lookup:tier"] == "Gold"
     assert facts[f"{DETAILS}:lookup:debit"] == 0
     assert facts[f"{CALLS}:count:30"] is None
-    assert warnings == [
-        "No calls were sent. Which are theirs is told by name, so facts about them are unknown."
-    ]
+    assert warnings == ["No calls were sent. They are matched by name, so facts about them are unknown."]
     assert send({}, {CALLS: [{"on": TODAY - timedelta(days=40), "minutes": 1}]})[0][f"{CALLS}:count:30"] == 0
 
 

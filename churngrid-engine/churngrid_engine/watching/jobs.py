@@ -63,7 +63,7 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
         case "impact":
             return _impact(ImpactRequest.model_validate_json(text), report)
         case _:
-            raise CannotDoError("The engine does not know how to do this.")
+            raise CannotDoError("ChurnGrid is being updated. Try again in a few minutes.")
 
 
 def _drift(asked: DriftRequest, report: Report) -> dict[str, Any]:
@@ -172,7 +172,7 @@ def _impact(asked: ImpactRequest, report: Report) -> dict[str, Any]:
 def _followed(prepared: Prepared) -> tuple[pl.DataFrame, date]:
     """Everybody, and the day the data goes up to. Nothing is known about any day after the newest copy."""
     if prepared.map.outcome.kind != "date":
-        raise CannotDoError("This needs the day of each outcome. This question is answered with yes or no.")
+        raise CannotDoError("This needs the day of each outcome. Choose a date column in the data map.")
     newest = max(copy.taken for copy in _main(prepared).copies)
     return records_today(prepared, began=True), min(prepared.today, newest)
 

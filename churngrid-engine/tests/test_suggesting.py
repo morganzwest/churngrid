@@ -118,7 +118,7 @@ def test_a_table_that_was_switched_off_may_be_gone() -> None:
     given = small(map=data_map().model_copy(update={"joins": joins}))
     tables = {table: held for table, held in given.tables.items() if table != BILLS}
     told = describe(replace(given, tables=tables))
-    assert "Join A table that is gone" in [step["title"] for step in told]
+    assert "Join A table that has gone" in [step["title"] for step in told]
 
 
 def test_without_the_day_of_the_outcome_dated_tables_are_not_used() -> None:

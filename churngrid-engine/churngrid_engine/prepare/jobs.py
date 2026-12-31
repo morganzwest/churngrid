@@ -62,7 +62,7 @@ def run(body: dict[str, Any], report: Report) -> dict[str, Any]:
             asked = DatasetEraseRequest.model_validate_json(text)
             return _said(DatasetEraseResult, erase(asked.file, asked.into, {one.root for one in asked.ids}))
         case _:
-            raise CannotDoError("The engine does not know how to do this.")
+            raise CannotDoError("ChurnGrid is being updated. Try again in a few minutes.")
 
 
 def _described(given: SuggestRequest) -> dict[str, Any]:

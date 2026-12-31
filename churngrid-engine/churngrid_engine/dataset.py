@@ -115,7 +115,9 @@ def load(given: FilePass, wanted: str) -> History:
     try:
         about = json.loads((table.schema.metadata or {})[_ABOUT])
         if about["prepare"] != PREPARE_VERSION:
-            raise CannotDoError("This dataset was made by another version of the engine. Make it again.")
+            raise CannotDoError(
+                "The rows to learn from were made by an older version of ChurnGrid. Train again."
+            )
         facts = tuple(Fact.model_validate_json(json.dumps(fact)) for fact in about["facts"])
         history = History(facts, rows, about["horizon"], date.fromisoformat(about["today"]), about["dated"])
     except (KeyError, TypeError, ValueError):

@@ -186,10 +186,10 @@ def test_since_when_somebody_is_known_to_leave(storage: Storage) -> None:
 
 
 def test_what_cannot_be_asked(storage: Storage) -> None:
-    with pytest.raises(CannotDoError, match="yes or no"):
+    with pytest.raises(CannotDoError, match="the day of each outcome"):
         run(
             json.loads(json.dumps({"do": "past", "prepared": storage.prepared(LATE), "runs": []})),
             lambda _: None,
         )
-    with pytest.raises(CannotDoError, match="does not know how"):
+    with pytest.raises(CannotDoError, match="is being updated"):
         run({"do": "delete"}, lambda _: None)

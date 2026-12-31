@@ -34,7 +34,7 @@ class Dedupe(StepKind):
         if not extra:
             return "No repeats today. It catches any that arrive later.", 0
         said = many(extra, "row repeats", "rows repeat")
-        return f"{said} an ID already seen. The most complete row is kept.", extra
+        return f"{said} an ID already seen. One row is kept for each ID.", extra
 
     def show(self, step: Step, seen):
         return {"repeats": seen.repeats.head(100).to_dicts()}

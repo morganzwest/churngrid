@@ -136,7 +136,7 @@ def unusual(version: Version, values: Sequence[Any]) -> list[dict[str, str]]:
                 said = f"“{value[:80]}” was never seen in training, or too rarely. It counts as “other”."
                 found.append({"field": fact.key, "message": f"{fact.label}: {said}"})
         elif known.highest is None:
-            said = "is hardly ever known in training, or always the same, so it changes nothing here."
+            said = "was hardly ever known in training, or always the same, so it changes nothing here."
             found.append({"field": fact.key, "message": f"{fact.label} {said}"})
         elif value > FAR_ABOVE * max(known.highest, 0):
             said = f"far above anything in training (nothing was above {_short(known.highest)})"

@@ -59,7 +59,10 @@ def opened(given: Bundle) -> Version:
         raise AlteredError(ALTERED) from error
 
 
-ALTERED = "The files of this version are not the ones that were made, so it was not used."
+ALTERED = (
+    "The files of this version are not the ones that were made, so it was not used. "
+    "Train a new version and put it live."
+)
 
 
 def train_version(body: dict[str, Any], report: Say) -> dict[str, Any]:
