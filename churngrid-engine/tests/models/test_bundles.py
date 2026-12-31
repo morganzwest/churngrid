@@ -43,6 +43,7 @@ def test_comes_back_exactly(past: History, trained: dict[str, Trained], method: 
     files = written(made.manifest, made.windows)
     again = opened(files)
     assert written(again.manifest, again.windows) == files
+    assert list(again.windows) == sorted(made.windows)
     for days, learned in made.windows.items():
         before, after = learned.explain(rows), again.windows[days].explain(rows)
         assert np.array_equal(before.chance, after.chance) and np.array_equal(before.points, after.points)

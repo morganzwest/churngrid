@@ -102,7 +102,8 @@ def open_bundle(files: Mapping[str, bytes], expected: str, threads: int = ALL) -
                 _fitted(manifest.method, models[days], len(part.columns), threads),
                 part.calibration,
             )
-            for days, part in manifest.parts.items()
+            # The shortest first. In the file they are in the order of text, where 180 comes before 30
+            for days, part in sorted(manifest.parts.items(), key=lambda each: int(each[0]))
         }
     except (
         ValidationError,
