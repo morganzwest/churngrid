@@ -328,6 +328,11 @@ describe('a link', () => {
     const state = await looked(first.id);
     expect(state).toMatchObject({ status: 'ready', choices: { heading_row: 3 } });
     expect(state.found?.tables[0]).toMatchObject({ heading_row: 3, rows: 30 });
+    // One wrong number throws nothing away
+    await their.s.connections.again(who, first.id, { heading_row: 500 });
+    const kept = await looked(first.id);
+    expect(kept).toMatchObject({ status: 'ready', choices: { heading_row: 3 }, found: state.found });
+    expect(kept.problem?.refusal.title).toBeTruthy();
     const { id } = await add(state);
     expect(await their.sync(id)).toMatchObject({ status: 'ok', rows: 30, same: true });
     // Nobody else can, nor once a source uses it
@@ -345,9 +350,14 @@ describe('a link', () => {
     expect(await sealed()).toHaveLength(1);
 
     // And another without the lines above its headings, which nobody has to correct
-    server.files.set('/clean.csv', file(csv(400)));
+    const clear = Buffer.from(String(csv(400)).replace('Signed on', 'Signed'));
+    server.files.set('/clean.csv', file(clear));
     const clean = await open('https://files.harbour.example/clean.csv');
     await their.s.sources.reconnect(who, { id, connection: clean.id });
+    // One column has another name, which is asked about as always. The others were found
+    const asked = await settled(their.s, who, id);
+    expect(asked.change?.tables[0]?.missing).toMatchObject([{ name: 'Signed on', match: { name: 'Signed' } }]);
+    await their.s.sources.settle(who, answer(asked));
     expect(await settled(their.s, who, id)).toMatchObject({ status: 'ok', copy: 3, rows: 30 });
   });
 });

@@ -59,6 +59,8 @@ export async function startGoogle() {
     /** The account of whoever approves next, and what they choose. */
     person: String(randomInt(10 ** 12, 10 ** 13)),
     chosen: [madeUpSheet()],
+    /** What it says when somebody asks too often. */
+    limit: 'userRateLimitExceeded',
     /** The largest file it gives out. */
     most: 10 * 1024 * 1024,
     approve(): { code: string; company?: string } {
@@ -104,7 +106,7 @@ export async function startGoogle() {
     }
     if (google.allows-- <= 0) {
       google.allows = Number.POSITIVE_INFINITY;
-      return { ...no(403, 'userRateLimitExceeded'), headers: { 'retry-after': String(google.pause) } };
+      return { ...no(403, google.limit), headers: { 'retry-after': String(google.pause) } };
     }
     if (url.pathname === '/drive/v3/about') return { status: 200, body: { user: { permissionId: person } } };
     const [, id = '', action] = /^\/drive\/v3\/files\/([\w-]+)(\/export)?$/.exec(url.pathname) ?? [];

@@ -13,7 +13,7 @@ import {
   type Refusal,
   type SignInKind,
 } from '@churngrid/contract';
-import { and, eq, gt, inArray, ne, schema, sql, type Tx } from '@churngrid/db';
+import { and, eq, gt, ne, schema, sql, type Tx } from '@churngrid/db';
 import { isAddress, portOk } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 import { enqueue, job } from '@churngrid/queue';
@@ -148,19 +148,25 @@ export class Connections {
     return { id };
   }
 
-  /** Fetches a sheet or a link again, and reads it with what somebody corrected in the preview (FR-177). */
+  /**
+   * Fetches a sheet or a link again, and reads it with what somebody corrected in the preview (FR-177). If that does not
+   * work, the preview is as it was, and `problem` says why.
+   */
   async again(tenant: Workspace, id: string, choices: FileChoices): Promise<void> {
     await this.#in(tenant, async (tx) => {
-      const { kind } = await myConnection(tx, tenant, id);
+      const { kind, choices: before } = await myConnection(tx, tenant, id);
       if (!isFetched(kind)) throw gone();
       await countTest(tx, tenant.orgId);
       const [free] = await tx
         .update(connections)
         .set({ status: 'testing', problem: null, choices })
-        .where(and(eq(connections.id, id), inArray(connections.status, ['ready', 'refused'])))
+        .where(and(eq(connections.id, id), eq(connections.status, 'ready')))
         .returning({ id: connections.id });
       if (!free) throw new Fault('not-allowed', 'This is being read at the moment.');
-      const jobId = await enqueue(tx, tenant, { kind: 'connect', refs: { connection: id } });
+      const jobId = await enqueue(tx, tenant, {
+        kind: 'connect',
+        refs: { connection: id, before: before as Record<string, string | number> },
+      });
       await tx.update(connections).set({ jobId }).where(eq(connections.id, id));
     });
   }

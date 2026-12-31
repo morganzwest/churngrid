@@ -94,17 +94,15 @@ export function useDatabase() {
     going.current?.abort();
     const mine = new AbortController();
     going.current = mine;
-    const read = async (choices: FileChoices) => {
-      await ask(`${at}/connections/again`, { id: open.current, choices }, me.token);
-      return settled(open.current, mine);
-    };
-    const state = await read(choices);
-    if (state?.status !== 'refused') return state && setConnection(state);
-    // Back to how it was, so that nobody has to begin again because of one wrong number
-    const before = await read(connection?.choices ?? {});
-    if (before?.status !== 'ready') return before && setConnection(before);
-    const why = state.problem ? ` ${state.problem.refusal.title}.` : '';
-    throw new Refused({ status: 422, detail: `That did not work.${why} Nothing was changed. Check it and try again.` });
+    await ask(`${at}/connections/again`, { id: open.current, choices }, me.token);
+    const state = await settled(open.current, mine);
+    // The tables are as they were, and so is whatever was ticked in them
+    if (state?.problem)
+      throw new Refused({
+        status: 422,
+        detail: `That did not work. ${state.problem.refusal.title}. Nothing was changed. Check it and try again.`,
+      });
+    if (state) setConnection(state);
   };
   /** Goes on with one that somebody approved over there. */
   const resume = useCallback(

@@ -6,6 +6,7 @@ import {
   type ColumnPlan,
   type ConnectProblem,
   ConnectResult,
+  type FileChoices,
   type FilePass,
   type FileProfile,
   isBooks,
@@ -148,6 +149,11 @@ const UNREADABLE: Refusal = {
   text: 'It may be damaged. Export it again and try once more.',
 };
 /** Signs in to somebody's own database and says which tables there are. */
+/** Somebody who only changed how a file is read goes back to what they had. Its first look is still there. */
+const notSeen = ({ before }: Work['refs'], problem: Connection['problem']) =>
+  before
+    ? { status: 'ready' as const, choices: before as FileChoices, problem }
+    : { status: 'refused' as const, problem };
 const connect = (o: Parts): Handler => ({
   async run(work) {
     const { tenant, refs } = work;
@@ -167,7 +173,7 @@ const connect = (o: Parts): Handler => ({
         await countTry(tx, tenant, row, failed);
         const still = await tx
           .update(connections)
-          .set(found ? { status: 'ready' } : { status: 'refused', problem })
+          .set(found ? { status: 'ready' } : notSeen(refs, problem ?? null))
           .where(eq(connections.id, id))
           .returning({ id: connections.id });
         if (!still[0]) return o.store.removeLooks(tenant, id);
@@ -187,7 +193,7 @@ const connect = (o: Parts): Handler => ({
     const { field, refusal } = problemOf('broken-off', row);
     await tx
       .update(connections)
-      .set({ status: 'refused', problem: { field, refusal: problem ? { ...refusal, text: problem } : refusal } })
+      .set(notSeen(refs, { field, refusal: problem ? { ...refusal, text: problem } : refusal }))
       .where(eq(connections.id, id));
   },
 });
@@ -393,8 +399,8 @@ const copy = (o: Parts, copied: Copied): Handler => ({
           }
           return made;
         };
-        // A sheet that is fetched again may have changed, so no tab of the one before is kept
-        const outcome = connection?.kind === 'sheets' ? await make() : await work.stage(table.id, make);
+        // What is fetched again may have changed, so no tab of the one before is kept
+        const outcome = connection && isFetched(connection.kind) ? await make() : await work.stage(table.id, make);
         if ('done' in outcome) {
           tables[table.id] = outcome.done;
           continue;

@@ -116,7 +116,8 @@ export class Line {
         if (answer instanceof BooksError) throw answer;
         if (answer.status === 200) return understood(answer, shape);
         const problem = problemOf(answer);
-        const wait = Number(answer.headers['retry-after'] ?? USUAL);
+        const daily = answer.body.includes('"dailyLimitExceeded"');
+        const wait = daily ? Number.POSITIVE_INFINITY : Number(answer.headers['retry-after'] ?? USUAL);
         if (problem.problem === 'busy' && patient && ++waited < TRIES && wait <= PATIENCE) {
           await pause(Math.max(wait, 1) * 1000, signal);
           continue;

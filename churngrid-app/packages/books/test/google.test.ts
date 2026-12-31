@@ -107,6 +107,13 @@ describe('a sheet', () => {
     expect(await problem(sheets.workbook(o.read(), id))).toBe('busy');
   });
 
+  it('is not waited for when the limit is one for the whole day', async () => {
+    const { id } = await connected();
+    Object.assign(o.there, { allows: 0, limit: 'dailyLimitExceeded' });
+    expect(await problem(sheets.workbook(o.read(o.job), id))).toBe('busy');
+    o.there.limit = 'userRateLimitExceeded';
+  });
+
   it('is refused when it is larger than Google gives out', async () => {
     const { id } = await connected();
     o.there.most = 100;

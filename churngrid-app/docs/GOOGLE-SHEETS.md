@@ -8,7 +8,7 @@ Written on 28 December 2026 from Google's public documentation. **Nothing here h
 - An Owner, Admin or Analyst presses "Connect with Google Sheets", signs in at Google, and chooses one sheet there. If they choose none or several, ChurnGrid asks them to choose one.
 - Every copy fetches the whole sheet as a workbook, in one call, so all tabs are of the same moment and dates are really dates. The reader then opens it like a file that somebody uploads. Hidden tabs and tabs without a table are left out, and the dialog says which.
 - The workbook is kept encrypted while it is read, and deleted right after.
-- A sheet can be copied every hour. That is one call each time.
+- A sheet can be copied every hour. That is two calls each time.
 - A tab that was renamed or hidden stops the copy, and the source says which one it was. With its old name back, the next copy works.
 - Every copy looks first whether the sheet is in the bin, because Google may go on giving it out. Once a day ChurnGrid also looks whether it can still read the sheet. If it was deleted, is no longer shared, or the approval was taken back, the source says so and is not copied by itself any more.
 - Removing the source deletes the tokens. It ends the approval at Google too, unless another source of the installation lives by the same Google account. The same happens to the approval before when somebody else connects the sheet again.
