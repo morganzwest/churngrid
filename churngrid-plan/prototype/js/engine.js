@@ -177,7 +177,7 @@
     const used = main.profile.filter(c => map.use[c.name] === 'use');
     if (map.id) {
       const j = main.cols.indexOf(map.id), seen = new Set(); let d = 0; for (const r of main.rows) { const k = String(r[j]).trim(); if (seen.has(k)) d++; seen.add(k); }
-      add('clean', 'dedupe', main.key, 'Remove repeated records', d ? `${d} rows repeat an ID already seen. The most complete row is kept.` : 'No repeats today. It catches any that arrive later.', { count: d });
+      add('clean', 'dedupe', main.key, 'Remove repeated records', d ? `${d} rows repeat an ID already seen. One row is kept for each ID.` : 'No repeats today. It catches any that arrive later.', { count: d });
     }
     const byId = map.joins.filter(j => j.on !== false && j.by !== 'name' && T(j.table));
     if (byId.length) {
@@ -216,7 +216,7 @@
   /* ---------- Jev, simulated: typed answers about text ---------- */
   const JEV_VERSION = 'jev-1.16.0', JEV_GBP_PER_TOKEN = 0.0336 / 1e6;
   const JEV_TEMPLATES = [
-    { key: 'unhappy', name: 'Client sounds unhappy', type: 'yesno', instructions: 'Does the client sound unhappy with the service in this note?', words: ['frustrated', 'unhappy', 'again', 'disappointed', 'unacceptable', 'still broken', 'third time', 'complain', 'slow'] },
+    { key: 'unhappy', name: 'Sounds unhappy', type: 'yesno', instructions: 'Does anybody in this note sound unhappy with the service?', words: ['frustrated', 'unhappy', 'again', 'disappointed', 'unacceptable', 'still broken', 'third time', 'complain', 'slow'] },
     { key: 'topic', name: 'What the note is about', type: 'choice', options: [['Price', ['price', 'cost', 'invoice', 'quote', 'cheaper', 'budget']], ['Service quality', ['slow', 'again', 'still broken', 'frustrated', 'unacceptable', 'third time']], ['Routine request', ['please', 'new starter', 'password', 'set up', 'install']]], instructions: 'What is this note mainly about?' },
     { key: 'urgency', name: 'How urgent it is', type: 'score', instructions: 'How urgent is this note, from 1 (can wait) to 5 (work has stopped)?', words: ['urgent', 'down', 'stopped', 'cannot work', 'today', 'asap'] }];
   const hits = (t, ws) => ws.reduce((s, w) => s + (w && t.includes(w.toLowerCase().trim()) ? 1 : 0), 0);
@@ -445,7 +445,7 @@
     const never = o.kind === 'date' && [...set.began.values()].filter(s => s === null).length; if (never) add('warn', 'no_start', `${never} records with no start`, 'They have no start date and no dated row, so they are learned from for all of the time, as if they had always been there.');
     if (o.col && !idx.ids.some(id => { const r = idx.byId.get(id), v = r[idx.col[o.col]], s = map.start ? toDay(r[idx.col[map.start]]) : null; return (o.kind === 'date' ? !(toDay(v) !== null && toDay(v) <= E.today()) : toYes(v) !== 1) && !(s !== null && s > E.today()); })) add('warn', 'nobody', 'Nobody to score', 'For every record the outcome has happened already, or the start is still to come. Add some that are active now.');
     for (const [k, c] of Object.entries(idx.child)) { const last = c.says(E.today())[1]; if (last < E.today() && feats.some(f => f.step && f.step.table === k)) add('warn', 'stopped', `${table(k)} stops on ${iso(last - 1)}`, 'From then on its facts are as they were on that day, because everybody would seem to have gone quiet. Copy it again, or leave it out.', { join: k }); }
-    const leaks = findLeaks(set, map); if (leaks.length) leaks.forEach(l => add(l.level, 'leak', `${l.label} ${l.level === 'stop' ? 'gives' : 'may give'} the answer away`, l.why + (l.level === 'stop' ? ' Nobody can allow it.' : ''), l)); else add('ok', 'leak', 'No fact gives the answer away', 'No single fact predicts the outcome suspiciously well, and nothing dated after the reference date is used.');
+    const leaks = findLeaks(set, map); if (leaks.length) leaks.forEach(l => add(l.level, 'leak', `${l.label} ${l.level === 'stop' ? 'gives' : 'may give'} the answer away`, l.why + (l.level === 'stop' ? ' Training cannot start until it is left out.' : ''), l)); else add('ok', 'leak', 'No fact gives the answer away', 'No single fact predicts the outcome suspiciously well, and nothing dated after the reference date is used.');
     return out;
   }
   const ended = (set, map, id) => { const o = map.outcome, v = set.idx.byId.get(id)[set.idx.col[o.col]]; if (o.kind !== 'date') return toYes(v) === 1; const d = toDay(v); return d !== null && d <= E.today(); };

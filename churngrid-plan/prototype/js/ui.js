@@ -9,6 +9,8 @@ const plural = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one :
 /* "an account", "a client" */
 const an = s => `${/^(?!(eu|one|once|un[ai]|us[ei]|ut[ei]))[aeiou]|^(hour|honest|heir)/i.test(s) ? 'an' : 'a'} ${s}`;
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+/* "Lost" for "were lost", as a heading or about one record */
+const pastAlone = s => cap(s.replace(/^(were|was) /, ''));
 const F = {
   n: v => v === null || v === undefined || Number.isNaN(v) ? '–' : Math.round(v).toLocaleString('en-GB'),
   gbp: v => v === null || v === undefined || Number.isNaN(v) ? '–' : (v < 0 ? '-' : '') + '£' + Math.abs(Math.round(v)).toLocaleString('en-GB'),
@@ -34,7 +36,7 @@ const box = (tone, icon, html) => `<div class="box ${tone}">${ic(icon)}<div>${ht
 const card = (title, desc, body, actions = '', cls = '') => `<section class="card ${cls}">${title ? `<header><div><h2>${title}</h2>${desc ? `<p>${desc}</p>` : ''}</div>${actions ? `<div class="row">${actions}</div>` : ''}</header>` : ''}${body}</section>`;
 const head = (title, desc, actions = '', crumb = '') => `<div class="head"><div>${crumb ? `<div class="crumb">${crumb}</div>` : ''}<h1 tabindex="-1">${title}</h1>${desc ? `<p>${desc}</p>` : ''}</div>${actions ? `<div class="row">${actions}</div>` : ''}</div>`;
 const empty = (icon, title, text, actions = '') => `<div class="empty">${ic(icon)}<p class="title">${title}</p><p>${text}</p><div class="row" style="justify-content:center">${actions}</div></div>`;
-const field = (lab, input, o = {}) => `<div class="f ${o.wide ? 'wide' : ''}"><label class="lab" for="${o.id}">${lab}</label>${input}${o.hint ? `<p class="hint">${o.hint}</p>` : ''}${o.err ? `<p class="err" id="${o.id}-e">${esc(o.err)}</p>` : ''}</div>`;
+const field = (lab, input, o = {}) => `<div class="f ${o.wide ? 'wide' : ''}"><label class="lab" for="${o.id}">${lab}</label>${input}${o.hint ? `<p class="hint">${o.hint}</p>` : ''}${o.err ? `<p class="err" id="${o.id}-e" role="alert">${esc(o.err)}</p>` : ''}</div>`;
 const inp = (id, value, o = {}) => `<input${attr({ id, name: o.name || id, value: value ?? '', type: o.type || 'text', placeholder: o.ph, 'aria-invalid': o.err ? 'true' : null, 'aria-describedby': o.err ? id + '-e' : null, 'data-in': o.in, 'data-arg': o.arg, inputmode: o.mode, readonly: !!o.readonly, disabled: !!o.disabled, min: o.min, max: o.max, step: o.step, 'aria-label': o.label, autocomplete: 'off', maxlength: o.maxlength || 200 })}>`;
 const sw = (act, arg, on, label) => `<input type="checkbox" role="switch" class="sw" data-ch="${act}" data-arg="${esc(arg)}" aria-label="${esc(label)}"${on ? ' checked' : ''}${may(act) ? '' : ` aria-disabled="true" title="Your role (${esc(roleName())}) cannot do this"`}>`;
 const tabs = (key, items, cur) => `<div class="tabs" role="tablist">${items.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === cur}" tabindex="${k === cur ? 0 : -1}" data-do="tab" data-arg="${key}:${k}">${esc(t)}</button>`).join('')}</div>`;

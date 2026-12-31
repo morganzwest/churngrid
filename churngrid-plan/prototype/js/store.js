@@ -6,9 +6,9 @@ const ROLES = ['Owner', 'Admin', 'Analyst', 'Account manager', 'Viewer'];
 const PERMS = {
   read: ['Read records, scores, versions and history', 'Owner,Admin,Analyst,Account manager,Viewer'],
   act: ['Score one record and work on actions', 'Owner,Admin,Analyst,Account manager'],
-  build: ['Sources, data map, recipe and training', 'Owner,Admin,Analyst'],
-  promote: ['Put a version live, roll back, score everyone', 'Owner,Admin,Analyst'],
-  config: ['Questions, risk bands, retraining and retention', 'Owner,Admin'],
+  build: ['Sources, data map, recipe, training and scoring a file', 'Owner,Admin,Analyst'],
+  promote: ['Put a version live, go back to an earlier one, score everyone', 'Owner,Admin,Analyst'],
+  config: ['Questions, risk bands, retraining and how long things are kept', 'Owner,Admin'],
   keys: ['API keys, webhooks and connections', 'Owner,Admin'],
   team: ['Team, roles, company sign-on and SCIM', 'Owner,Admin'],
   audit: ['Read and export the audit trail', 'Owner,Admin,Analyst'],
@@ -150,7 +150,7 @@ const SEEDS = {
     for (const d of [92, 61, 31]) scoreAll(w, m2, now - d, { at: T(d), latest: d === 31 });
     const past = pastActions(w, now, [184, 153, 123, 92, 61, 31]);
     w.conn.jev.on = true; audit('connection.on', 'Jev switched on, monthly limit £5', { at: T(9), by: 'Alex Marlow', ref: 'Jev' }, w);
-    const steps = structuredClone(cur('recipe', w).data.steps); steps.push(jevStep(E.JEV_TEMPLATES[0], 'tickets', 'note')); saveVersion('recipe', { steps }, 'Added Jev: client sounds unhappy', { at: T(8), by: 'Jon Feld', mapV: 2 }, w); w.conn.jev.spent = 0.02;
+    const steps = structuredClone(cur('recipe', w).data.steps); steps.push(jevStep(E.JEV_TEMPLATES[0], 'tickets', 'note')); saveVersion('recipe', { steps }, 'Added Jev: sounds unhappy', { at: T(8), by: 'Jon Feld', mapV: 2 }, w); w.conn.jev.spent = 0.02;
     say('Rebuilding version 3'); await fitOne(3, ['boost'], 'Reads ticket notes with Jev', 'Jon Feld');
     say('Scoring clients'); scoreAll(w, m2, now, { at: Date.now() - 5 * 36e5 });
     for (const s of w.sources) { for (const d of [90, 60, 30, s === s3 ? 7 : 0.25]) snapshot(w, s, T(d)); s.log.push({ at: T(1), text: 'Synced', ok: true }); }

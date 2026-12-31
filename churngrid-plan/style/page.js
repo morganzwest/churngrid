@@ -8,7 +8,7 @@
   const acts = r => `${b('', { sm: 1, kind: 'plain', icon: 'message', label: `Add a note on ${r[0]}` })}${b('', { sm: 1, kind: 'plain', icon: 'approver', label: `Assign ${r[0]}` })}${btn('', 'menu', { sm: 1, kind: 'plain', icon: 'ellipsis', label: `More for ${r[0]}`, menu: 1 })}`;
   const clients = (rows, o = {}) => table([
     ['Client', r => `<span class="name">${r[0]}</span>`],
-    ...(o.short ? [] : [['Manager', r => r[1]], ['Monthly fee', r => F.gbp(r[2]), { num: 1 }]]), ['Chance', r => risk(r[3])],
+    ...(o.short ? [] : [['Account manager', r => r[1]], ['Monthly fee', r => F.gbp(r[2]), { num: 1 }]]), ['Chance', r => risk(r[3])],
     ...(o.short ? [] : [['30 days', r => trend(r[4]), { num: 1 }]]),
     ['Risk', r => badge(band(r[3])[0], band(r[3])[1])], ...(o.short ? [] : [['', acts]])], rows, { cards: false });
   const b = (t, o = {}) => btn(t, 'demo', o);
