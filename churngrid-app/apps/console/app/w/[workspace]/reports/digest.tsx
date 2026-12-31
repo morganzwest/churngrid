@@ -156,7 +156,7 @@ export function Digest() {
       {wrong}
       {!page.mail && (
         <Message tone="warn" title="ChurnGrid cannot send email here yet.">
-          Whoever looks after this installation has to set up a mail server first. Until then nothing goes out.
+          Whoever runs ChurnGrid for you has to set up a mail server first. Until then nothing goes out.
         </Message>
       )}
       {settings.on && page.waiting > 0 && (
@@ -177,7 +177,7 @@ export function Digest() {
                 ? 'Switched off. Nobody is emailed.'
                 : page.mail
                   ? `Next on ${momentHere(page.next)}, to ${many(page.emails, 'person', 'people')}, going by the latest scores.`
-                  : 'Switched on, but nothing goes out until this installation can send email.'
+                  : 'Switched on, but nothing goes out until ChurnGrid can send email.'
             }
           >
             <div className="stack">
@@ -223,7 +223,7 @@ export function Digest() {
                 </Field>
               </div>
               <Toggle checked={settings.skip} why={why} onChange={(skip) => set({ skip })}>
-                Send nothing when there is nobody to look at
+                Send nothing when there is nothing to look at
               </Toggle>
               <Toggle checked={settings.names} why={why} onChange={(names) => set({ names })}>
                 Show names. Email is easy to forward, so you can send IDs only
@@ -257,60 +257,64 @@ export function Digest() {
                     setFrom(0);
                   }}
                 />
+                <p className="sr" role="status">
+                  {many(found.length, 'account manager')} found
+                </p>
               </div>
             )}
-            {found.length === 0 && (
+            {found.length === 0 ? (
               <Empty icon={Search} title="No matches">
                 No account manager in your data has this in their name.
               </Empty>
-            )}
-            <Table
-              label="Account managers"
-              rows={found.slice(from * SIZE, (from + 1) * SIZE)}
-              rowKey={(m) => m.manager}
-              columns={[
-                {
-                  title: 'Account manager',
-                  cell: (m) => (
-                    <>
-                      <strong className="wrap">{m.manager}</strong>
-                      <div className="muted small">
-                        {number(m.found)} {m.found === 1 ? noun : nouns}
-                        {settings.band !== 'all' && ' to look at'}
-                      </div>
-                    </>
-                  ),
-                },
-                {
-                  title: 'Sent to',
-                  wide: true,
-                  cell: (m) => (
-                    <Dropdown
-                      label={`Who gets the list of ${m.manager}`}
-                      value={m.how === 'off' ? NOBODY : m.how === 'chosen' ? (m.person ?? '') : ''}
-                      why={why}
-                      options={optionsFor(m, people)}
-                      onChange={(person) => send('/people', { manager: m.manager, person: person || null }, 'Saved')}
-                    />
-                  ),
-                },
-                {
-                  title: 'Status',
-                  cell: (m) => {
-                    if (m.stopped) return <Badge>Switched it off</Badge>;
-                    const { words, ...look } = HOW[m.how];
-                    // Anybody can choose the name that they have here, so an address says more
-                    const email = m.how === 'name' && people.find((p) => p.id === m.person)?.email;
-                    return (
+            ) : (
+              <Table
+                label="Account managers"
+                rows={found.slice(from * SIZE, (from + 1) * SIZE)}
+                rowKey={(m) => m.manager}
+                columns={[
+                  {
+                    title: 'Account manager',
+                    cell: (m) => (
                       <>
-                        <Badge {...look}>{words}</Badge>
-                        {email && <div className="muted small wrap">{email}</div>}
+                        <strong className="wrap">{m.manager}</strong>
+                        <div className="muted small">
+                          {number(m.found)} {m.found === 1 ? noun : nouns}
+                          {settings.band !== 'all' && ' to look at'}
+                        </div>
                       </>
-                    );
+                    ),
                   },
-                },
-              ]}
-            />
+                  {
+                    title: 'Sent to',
+                    wide: true,
+                    cell: (m) => (
+                      <Dropdown
+                        label={`Who gets the list of ${m.manager}`}
+                        value={m.how === 'off' ? NOBODY : m.how === 'chosen' ? (m.person ?? '') : ''}
+                        why={why}
+                        options={optionsFor(m, people)}
+                        onChange={(person) => send('/people', { manager: m.manager, person: person || null }, 'Saved')}
+                      />
+                    ),
+                  },
+                  {
+                    title: 'Status',
+                    cell: (m) => {
+                      if (m.stopped) return <Badge>Switched it off</Badge>;
+                      const { words, ...look } = HOW[m.how];
+                      // Anybody can choose the name that they have here, so an address says more
+                      const email = m.how === 'name' && people.find((p) => p.id === m.person)?.email;
+                      return (
+                        <>
+                          <Badge {...look}>{words}</Badge>
+                          {email && <div className="muted small wrap">{email}</div>}
+                        </>
+                      );
+                    },
+                  },
+                ]}
+              />
+            )}
             <Pager page={from} size={SIZE} total={found.length} onPage={setFrom} />
           </Card>
         </div>
@@ -347,7 +351,7 @@ export function Digest() {
                     number: true,
                     cell: (s) =>
                       s.records === null ? (
-                        <span className="muted">{s.how === 'waiting' ? 'Not yet' : '–'}</span>
+                        <span className="muted">{s.how === 'waiting' ? 'Not yet' : 'None'}</span>
                       ) : (
                         number(s.records)
                       ),
@@ -386,7 +390,7 @@ const NOT_SENT = {
   off: 'somebody chose not to send this list.',
   waits: 'nobody is chosen yet.',
   stopped: 'they switched it off in their account.',
-  empty: 'there is nobody to look at this week.',
+  empty: 'there is nothing to look at this week.',
 };
 interface Mailed {
   to: string | null;

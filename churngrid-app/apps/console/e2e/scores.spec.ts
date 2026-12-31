@@ -41,7 +41,7 @@ test('everyone is scored when a version goes live, and people see who, why and s
   await expect(squares.nth(1)).toBeFocused();
   await expect(page.getByText('Looked after by').first()).toBeVisible();
   await looksRight(page);
-  await main(page).getByRole('button', { name: 'By manager' }).click();
+  await main(page).getByRole('button', { name: 'Account manager', exact: true }).click();
   await expect(main(page).getByRole('group', { name: 'Clients of Priya Nair' })).toBeVisible();
   await looksRight(page);
 
@@ -238,7 +238,7 @@ async function scoreOne(page: Page) {
   await expect(main(page).getByRole('region', { name: 'Newest single scores' }).getByText(name)).toBeVisible();
   await looksRight(page);
 
-  await page.getByRole('tab', { name: 'New record' }).click();
+  await page.getByRole('tab', { name: 'New client' }).click();
   await tab.getByRole('button', { name: 'Fill in an example' }).click();
   await tab.getByLabel('Seats').fill('many');
   await tab.getByRole('button', { name: 'Add a row' }).click();

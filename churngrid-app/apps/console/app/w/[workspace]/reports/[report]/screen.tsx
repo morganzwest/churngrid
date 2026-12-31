@@ -48,7 +48,7 @@ export function Screen() {
     );
   const { data } = page;
   const { noun, nouns, past } = data.question;
-  // Dashes alone say nothing
+  // A column where nothing is known says nothing
   const [knowsValue, knowsPaid] = [data.run.value !== null, data.left.some((r) => r.money !== null)];
   const words = reportWords(data);
   // Whoever was never scored has no page
@@ -56,7 +56,7 @@ export function Screen() {
     const said: ReactNode = name ?? <code>{id}</code>;
     return scored ? <ClientLink id={id}>{said}</ClientLink> : said;
   };
-  const money = (amount: number | null) => (amount === null ? '–' : pounds(amount));
+  const money = (amount: number | null) => (amount === null ? 'Not known' : pounds(amount));
   return (
     <>
       <Head
@@ -89,7 +89,7 @@ export function Screen() {
             <Figures items={words.forecast.either} />
           ) : (
             <LineChart
-              label={words.forecast.rows.map(([when, much]) => `${when}: ${much}`).join(', ')}
+              label={`Expected monthly revenue, from ${words.forecast.rows[0]?.[1]} to ${words.forecast.rows.at(-1)?.[1]}`}
               along={data.forecast.months.map((_, i) => shortDay(addDays(data.forecast?.day ?? data.made, 30 * i)))}
               alongName="Every 30 days"
               series={[{ name: 'Expected', colour: 'c1', values: data.forecast.months.map((m) => m.expected) }]}
@@ -109,7 +109,7 @@ export function Screen() {
       <div className="cols">
         <Card title="How the month went" flush>
           <Table
-            label="At its start and at its end"
+            label="The month at its start and at its end"
             dense
             rows={words.month}
             rowKey={(r) => r[0]}
@@ -128,7 +128,7 @@ export function Screen() {
             </Empty>
           ) : (
             <Table
-              label="Each of them and the day"
+              label={`${capital(nouns)} that ${past}, each with its day`}
               dense
               rows={data.left}
               rowKey={(r) => r.id}
@@ -162,7 +162,7 @@ export function Screen() {
           rowKey={(r) => r.id}
           columns={[
             { title: capital(noun), cell: (r) => who(r) },
-            { title: 'Manager', cell: (r) => r.owner ?? '–' },
+            { title: 'Account manager', cell: (r) => r.owner ?? 'No account manager' },
             ...(knowsValue ? [{ title: 'Pays a month', number: true, cell: (r: Top) => money(r.money) }] : []),
             { title: 'Chance', number: true, cell: (r) => chanceOf(r.chance, data.bands) },
             ...(knowsValue ? [{ title: 'Value at risk', number: true, cell: (r: Top) => money(r.value) }] : []),

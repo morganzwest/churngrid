@@ -191,6 +191,9 @@ function Clients() {
                 </Field>
               </div>
             </Filters>
+            <p className="sr" role="status">
+              {many(page.found, noun, nouns)} found
+            </p>
             {rows.length === 0 ? (
               <Empty icon={Search} title="No matches" actions={<Button onClick={clear}>Clear filters</Button>}>
                 Try fewer filters. Only {nouns} that are active now are scored.
@@ -251,19 +254,20 @@ function Clients() {
                       title: 'Amount a month',
                       number: true,
                       sort: 'money',
-                      cell: (c) => (c.money === null ? <span className="muted">Unknown</span> : pounds(c.money)),
+                      cell: (c) => (c.money === null ? <span className="muted">Not known</span> : pounds(c.money)),
                     },
                     {
                       title: 'Value at risk',
                       number: true,
                       sort: 'value',
-                      cell: (c) => (c.value === null ? <span className="muted">Unknown</span> : pounds(c.value)),
+                      cell: (c) => (c.value === null ? <span className="muted">Not known</span> : pounds(c.value)),
                     },
                     ...(page.owners.length > 0
                       ? [
                           {
                             title: 'Account manager',
-                            cell: (c: ClientsPage['rows'][number]) => c.owner ?? <span className="muted">Nobody</span>,
+                            cell: (c: ClientsPage['rows'][number]) =>
+                              c.owner ?? <span className="muted">No account manager</span>,
                           },
                         ]
                       : []),

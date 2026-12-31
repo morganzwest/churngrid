@@ -15,7 +15,7 @@ export type NoticeGroup = keyof typeof NOTICE_GROUPS;
 /** Everything that somebody can choose to get by email from an organisation or not. */
 export const MAIL_GROUPS = {
   ...NOTICE_GROUPS,
-  digest: 'The weekly digest of those at risk whom you look after',
+  digest: 'The weekly digest of the records you look after that are at risk',
 } as const;
 export type MailGroup = keyof typeof MAIL_GROUPS;
 
@@ -55,8 +55,11 @@ export const NOTICES = {
     needs: 'build',
     lasts: true,
     title: (about) => `The columns of ${about} have changed`,
-    text: () => 'It is not copied until you say what happened to them.',
-    email: ['The columns of a source have changed', 'It is not copied until you say what happened to them.'],
+    text: () => 'The source is not copied until somebody says on its page what happened to them.',
+    email: [
+      'The columns of a source have changed',
+      'The source is not copied until somebody says on its page what happened to them.',
+    ],
     page: (ref) => `sources/${ref}`,
   },
   'names.waiting': {
@@ -121,10 +124,10 @@ export const NOTICES = {
     needs: 'build',
     lasts: false,
     title: (about) => `Version ${about} has to be replaced within 30 days`,
-    text: () => 'It learned from a record that was erased since. Train a new version from the data of today.',
+    text: () => 'It learned from a record that has since been erased. Train a new version from today’s data.',
     email: [
       'A version has to be replaced within 30 days',
-      'It learned from a record that was erased since. Train a new version from the data of today.',
+      'It learned from a record that has since been erased. Train a new version from today’s data.',
     ],
     page: (_, about) => `versions/${about}`,
   },

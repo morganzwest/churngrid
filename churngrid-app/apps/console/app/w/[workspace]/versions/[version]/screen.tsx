@@ -301,7 +301,7 @@ function Good({ page }: { page: VersionPage }) {
         </Card>
         <Card
           title="Methods compared"
-          about={`The one that is best at putting those that ${past} first is chosen (by average precision), so its numbers are a little flattering.`}
+          about={`The one that is best at putting those that ${past} first is chosen, so its numbers are a little flattering.`}
           flush
         >
           <Table<Tested>
@@ -361,12 +361,12 @@ function Good({ page }: { page: VersionPage }) {
                 cell: (w) =>
                   w.learned
                     ? `${number(w.left)}${monthly(best) ? ` (${many(w.left_records, noun, nouns)})` : ''}`
-                    : '–',
+                    : 'Too little history',
               },
               {
                 title: 'Ranks a pair correctly',
                 number: true,
-                cell: (w) => (w.ranking === null ? '–' : inHundred(w.ranking)),
+                cell: (w) => (w.ranking !== null ? inHundred(w.ranking) : w.learned ? 'Too few' : 'Too little history'),
               },
             ]}
           />
@@ -434,7 +434,7 @@ export function Drives({ page, shown = SHOWN }: { page: VersionPage; shown?: num
       <Bars items={items.slice(0, shown)} write={write} />
       {items.length > shown && (
         <details className="more">
-          <summary>Show the other {number(items.length - shown)}</summary>
+          <summary>Show the other {many(items.length - shown, 'fact')}</summary>
           <Bars items={items.slice(shown)} write={(v) => v.toFixed(2)} />
         </details>
       )}

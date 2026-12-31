@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Day } from './engine.ts';
 import { percent, pounds, short, sure } from './figures.ts';
 import { ImpactResult, MonthResult } from './model.ts';
-import { capital, HORIZONS, Question } from './settings.ts';
+import { capital, HORIZONS, pastAlone, pastOfOne, Question } from './settings.ts';
 
 const count = z.int().min(0);
 const amount = z.number().min(0);
@@ -174,6 +174,7 @@ export function reportWords(data: ReportData): ReportWords {
   const { question, run, bands, earlier, flow, warned, forecast, contact, past } = data;
   const { noun, nouns, past: gone, will, stay } = question;
   const many = (n: number) => `${number(n)} ${n === 1 ? noun : nouns}`;
+  const did = (n: number, words = gone) => (n === 1 ? pastOfOne(words) : words);
   const inMonth = monthName(data.month).split(' ')[0];
   const { before, after, joined, left } = flow;
   const paid = before.money !== null && after.money !== null;
@@ -202,8 +203,9 @@ export function reportWords(data: ReportData): ReportWords {
           : ` ${number(warned.marked)} of the ${number(warned.scored)} with an earlier score had been marked as medium or high risk.`;
 
   const kept = (share: number | null) => Math.round(Math.max(0, (contact?.contacts ?? 0) * (share ?? 0)));
+  const stayed = kept(contact?.difference ?? null);
   const ofContact = {
-    more_staying: `Contact is linked to about ${many(kept(contact?.difference ?? null))} that ${stay}${contact?.money ? `, worth roughly ${short(Math.max(0, contact.contacts * (contact.difference ?? 0)) * contact.money * 12)} a year` : ''}. The true number should be between ${number(kept(contact?.low ?? null))} and ${number(kept(contact?.high ?? null))}, 19 times in 20.`,
+    more_staying: `Contact is linked to about ${many(stayed)} that ${did(stayed, stay)}${contact?.money ? `, worth roughly ${short(Math.max(0, contact.contacts * (contact.difference ?? 0)) * contact.money * 12)} a year` : ''}. The true number should be between ${number(kept(contact?.low ?? null))} and ${number(kept(contact?.high ?? null))}, 19 times in 20.`,
     more_leaving: `${capital(nouns)} that were contacted ${gone} more often than similar ones. Look at which were chosen before you conclude anything from it.`,
     no_clear_difference: '',
     too_early: '',
@@ -229,9 +231,9 @@ export function reportWords(data: ReportData): ReportWords {
     summary: [
       `${many(run.high)} ${run.high === 1 ? 'was' : 'were'} at high risk on ${dayName(run.day)}${compared}${value}`,
       left.records > 0
-        ? `${many(left.records)} ${gone} in ${inMonth}${lost}.${known}`
+        ? `${many(left.records)} ${did(left.records)} in ${inMonth}${lost}.${known}`
         : data.changed
-          ? `No ${nouns} are listed as having ${gone} in ${inMonth}.`
+          ? `No ${nouns} that ${gone} in ${inMonth} are listed.`
           : `No ${nouns} ${gone} in ${inMonth}.`,
       ...(contact && ofContact[contact.answer] ? [ofContact[contact.answer]] : []),
       ...(expected ?? []),
@@ -248,7 +250,7 @@ export function reportWords(data: ReportData): ReportWords {
         note: run.value === null ? 'No amounts are known' : 'Chance × contract value',
       },
       {
-        name: capital(gone),
+        name: pastAlone(gone),
         value: number(left.records),
         // Those whose amount nobody knows add up to nothing
         note:
@@ -301,7 +303,7 @@ export function reportWords(data: ReportData): ReportWords {
         ? left.records === 0 && !data.changed
           ? `No ${nouns} ${gone} in the month.`
           : `No ${nouns} are listed here.`
-        : `The chance is from the last score before that day.${left.records > data.left.length ? ` ${left.money === null ? 'Not all are listed.' : 'These are the ones that paid the most.'} ${number(left.records - data.left.length)} more ${gone}.` : ''}`,
+        : `The chance is from the last score before that day.${left.records > data.left.length ? ` ${left.money === null ? 'Not all are listed.' : 'These are the ones that paid the most.'} ${number(left.records - data.left.length)} more ${did(left.records - data.left.length)}.` : ''}`,
     forecast: forecast && {
       title: `What the ${nouns} of ${dayName(forecast.day)} are likely to pay`,
       about: `Monthly revenue if nothing is done differently, by version ${forecast.version}. New ${nouns} and other prices are not in it.`,
@@ -334,7 +336,7 @@ export function reportWords(data: ReportData): ReportWords {
       {
         title: 'Did past scores come true?',
         text: past
-          ? `On ${dayName(past.day)}, version ${past.version} expected about ${number(Math.round(past.expected))} of ${many(past.records)} to have ${gone} within ${past.horizon} days. In fact ${number(past.left)} had.`
+          ? `On ${dayName(past.day)}, version ${past.version} expected about ${number(Math.round(past.expected))} of ${many(past.records)} to ${will} within ${past.horizon} days. In fact ${number(past.left)} ${did(past.left)}.`
           : `It is too early to say. The first answer comes ${run.horizon} days after the first scores.`,
       },
       {

@@ -19,7 +19,7 @@ export function Who(props: {
   why?: string | undefined;
   onWho: (id: string) => Promise<void> | void;
 }) {
-  const { noun } = props.page.goal.question;
+  const { noun, nouns } = props.page.goal.question;
   const at = useOf()('score/find');
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
@@ -47,7 +47,7 @@ export function Who(props: {
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          run(async () => props.onWho(await meant(at, who, noun)));
+          run(async () => props.onWho(await meant(at, who, noun, nouns)));
         }}
       >
         <Field
@@ -74,7 +74,7 @@ export function Who(props: {
   );
 }
 const find = (at: string, search: string) => ask<Found>(`${at}&search=${encodeURIComponent(search.trim())}`);
-async function meant(at: string, typed: string, noun: string): Promise<string> {
+async function meant(at: string, typed: string, noun: string, nouns: string): Promise<string> {
   const wrong = (message: string) => new Refused({ status: 422, detail: '', errors: [{ field: 'who', message }] });
   const who = typed.trim();
   if (!who) throw wrong('Enter a name or an ID.');
@@ -84,7 +84,7 @@ async function meant(at: string, typed: string, noun: string): Promise<string> {
   const same = found.filter((f) => [f.id, f.name].some((is) => is.toLowerCase() === who.toLowerCase()));
   const all = same.length > 0 ? same : found;
   if (all.length > 1) throw wrong(`More than one ${noun} fits “${who}”. Choose one from the list, or enter the ID.`);
-  if (!all[0]) throw wrong(`No active ${noun} fits “${who}”. Check the spelling. Only active records are scored.`);
+  if (!all[0]) throw wrong(`No active ${noun} fits “${who}”. Check the spelling. Only active ${nouns} are scored.`);
   return all[0].id;
 }
 

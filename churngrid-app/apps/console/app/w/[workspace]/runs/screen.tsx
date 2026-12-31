@@ -178,7 +178,7 @@ function OneRun({ run, noun, onClose }: { run: RunRow | undefined; noun: string;
               ['High risk', number(run.high)],
               ['Medium risk', number(run.medium)],
               ['Value at risk', run.value === null ? 'Not known' : pounds(run.value)],
-              ['Run ID', <code key="id">{run.id}</code>],
+              ['ID for other systems', <code key="id">{run.id}</code>],
             ]}
           />
           {problem && <Message tone="bad">{problem}</Message>}
@@ -205,7 +205,7 @@ function OneRun({ run, noun, onClose }: { run: RunRow | undefined; noun: string;
                   {
                     title: 'Value at risk',
                     number: true,
-                    cell: (c) => (c.value === null ? 'Unknown' : pounds(c.value)),
+                    cell: (c) => (c.value === null ? 'Not known' : pounds(c.value)),
                   },
                 ]}
               />

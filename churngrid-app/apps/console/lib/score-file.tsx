@@ -92,12 +92,17 @@ export function useScoredFiles(goal: Goal | undefined, live: number | null) {
               {
                 title: 'File',
                 wide: true,
-                cell: (f) => <LinkButton onClick={() => setOpen(f.id)}>{nameOf(f)}</LinkButton>,
+                cell: (f) => (
+                  <LinkButton onClick={() => setOpen(f.id)}>
+                    {nameOf(f)}
+                    {f.name === null && <span className="sr">, {moment(f.at)}</span>}
+                  </LinkButton>
+                ),
               },
               { title: 'When', cell: (f) => moment(f.at) },
               { title: 'Sent by', cell: (f) => f.person },
               { title: 'Rows', number: true, cell: (f) => (f.records === null ? '' : number(f.records)) },
-              { title: 'State', cell: (f) => <State {...f} /> },
+              { title: 'Status', cell: (f) => <State {...f} /> },
             ]}
           />
         </Card>
@@ -343,7 +348,10 @@ function Summary({ page, result }: { page: Scored; result: NonNullable<ScoredPag
   const all = page.records ?? 0;
   if (scored === 0)
     return (
-      <Message tone="bad" title={`None of the ${many(all, 'row')} could be scored.`}>
+      <Message
+        tone="bad"
+        title={all === 1 ? 'The only row could not be scored.' : `None of the ${number(all)} rows could be scored.`}
+      >
         Put right what is listed and send {page.name === null ? 'them' : 'the file'} again.
       </Message>
     );

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  capital,
   chanceOf,
   dayName,
   pounds,
@@ -53,7 +54,6 @@ interface Column {
 export async function reportPdf(data: ReportData, of: { number: number; fingerprint: string }): Promise<Buffer> {
   const words = reportWords(data);
   const { question } = data;
-  const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   const { regular, bold } = fonts();
   const doc = new PDFDocument({
     ...{ size: 'A4', margin: 0, bufferPages: true, font: regular },
@@ -250,11 +250,11 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
   // A name in letters that the font lacks says nothing on paper, and the ID does
   const who = ({ id, name }: { id: string; name: string | null }) =>
     name !== null && [...name].every((c) => has(doc, c)) ? name : id;
-  const money = (amount: number | null) => (amount === null ? '–' : pounds(amount));
+  const money = (amount: number | null) => (amount === null ? 'Not known' : pounds(amount));
   heading(words.top.title);
   paragraph(words.top.about, { size: 9, color: GREY }, { after: 8 });
   type Cell<R> = Column & { money?: true; cell: (r: R) => string };
-  /** Without the columns of money where nobody knows any, because dashes alone say nothing. */
+  /** Without the columns of money where nobody knows any, because “Not known” in every row says nothing. */
   const listed = <R>(columns: Cell<R>[], known: boolean, rows: R[]) => {
     const shown = columns.filter((c) => known || !c.money);
     table(
@@ -265,7 +265,7 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
   listed<ReportData['top'][number]>(
     [
       { title: capital(question.noun), x: 0, width: 185, cell: who },
-      { title: 'Manager', x: 192, width: 105, cell: (r) => r.owner ?? '–' },
+      { title: 'Account manager', x: 192, width: 105, cell: (r) => r.owner ?? 'No account manager' },
       { title: 'Pays a month', x: 300, width: 62, number: true, money: true, cell: (r) => money(r.money) },
       { title: 'Chance', x: 368, width: 50, number: true, cell: (r) => chanceOf(r.chance, data.bands) },
       { title: 'Value at risk', x: 424, width: 75, number: true, money: true, cell: (r) => money(r.value) },
@@ -285,7 +285,13 @@ export async function reportPdf(data: ReportData, of: { number: number; fingerpr
           ...{ title: 'Chance given', x: 368, width: 60, number: true },
           cell: (r) => (r.chance === null ? 'Not scored' : chanceOf(r.chance, data.bands)),
         },
-        { title: 'Risk', x: 434, width: 65, number: true, cell: (r) => (r.band === null ? '–' : capital(r.band)) },
+        {
+          title: 'Risk',
+          x: 434,
+          width: 65,
+          number: true,
+          cell: (r) => (r.band === null ? 'Not scored' : capital(r.band)),
+        },
       ],
       data.left.some((r) => r.money !== null),
       data.left,

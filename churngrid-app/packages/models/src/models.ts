@@ -293,7 +293,10 @@ export class Models {
         gt(ledgerEntries.at, sql`now() - interval '24 hours'`),
       );
       if ((await tx.$count(ledgerEntries, today)) >= TRAININGS_A_DAY)
-        throw new Fault('not-allowed', `At most ${TRAININGS_A_DAY} trainings can be started in a day.`);
+        throw new Fault(
+          'not-allowed',
+          `At most ${TRAININGS_A_DAY} trainings can be started in a day. Try again tomorrow.`,
+        );
       await begin(tx, tenant, { ...state, map, recipe }, { methods, note, suggested: false });
     });
   }

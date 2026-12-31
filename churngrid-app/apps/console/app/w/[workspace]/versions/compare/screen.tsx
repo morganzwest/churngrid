@@ -60,7 +60,7 @@ export function Screen() {
   const compare = (pair: { first: number; second: number }) =>
     router.replace(to(`versions/compare?first=${pair.first}&second=${pair.second}`));
   const choose = (which: 'first' | 'second', not: number) => (
-    <Field label={which === 'first' ? 'Replace' : 'With'}>
+    <Field label={which === 'first' ? 'Version to replace' : 'Version to use instead'}>
       <Dropdown
         value={String(which === 'first' ? first : second)}
         options={versions
@@ -118,7 +118,7 @@ function Both({ a, b, read }: { a: VersionPage; b: VersionPage; read: () => Prom
   const [first, second] = [`Version ${a.number}`, `Version ${b.number}`];
   const [x, y] = [bestOf(a), bestOf(b)];
   const times = ({ tenth, yes, rows }: typeof x) =>
-    yes > 0 ? `${(tenth.found / ((yes / rows) * tenth.rows)).toFixed(1)} times` : '–';
+    yes > 0 ? `${(tenth.found / ((yes / rows) * tenth.rows)).toFixed(1)} times` : 'Not known';
   const caught = (t: typeof x) => `${number(t.tenth.found)} of ${number(t.tenth.rows)}`;
   const overall = (page: VersionPage) => (
     <span className="row end">
@@ -220,7 +220,7 @@ function Both({ a, b, read }: { a: VersionPage; b: VersionPage; read: () => Prom
           )}
           {most.length > SHOWN && (
             <details className="more inset">
-              <summary>Show the other {number(most.length - SHOWN)}</summary>
+              <summary>Show the other {many(most.length - SHOWN, 'fact')}</summary>
               {relies('The other facts', most.slice(SHOWN))}
             </details>
           )}

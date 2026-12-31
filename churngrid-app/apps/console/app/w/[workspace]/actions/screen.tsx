@@ -10,7 +10,7 @@ import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
-import { number } from '../../../../lib/sources.ts';
+import { many, number } from '../../../../lib/sources.ts';
 
 const DAYS = { open: 'Due', done: 'Done', all: 'Due or done' } as const;
 type Shown = keyof typeof DAYS;
@@ -100,6 +100,9 @@ function Everything() {
           <Toggle checked={wanted.mine} onChange={(mine) => setWanted({ mine })}>
             Only mine
           </Toggle>
+          <p className="sr" role="status">
+            {many(page.found, 'action')} found
+          </p>
         </div>
         {page.actions.length === 0 ? (
           <Empty
@@ -109,7 +112,7 @@ function Everything() {
             }
             actions={
               wanted.mine ? (
-                <Button onClick={() => setWanted({ mine: false })}>Show everybody’s</Button>
+                <Button onClick={() => setWanted({ mine: false })}>Show everyone’s</Button>
               ) : (
                 <Link className="btn" href={to(page.scored ? 'clients' : 'overview')}>
                   {page.scored ? `See ${nouns}` : 'See what is next'}

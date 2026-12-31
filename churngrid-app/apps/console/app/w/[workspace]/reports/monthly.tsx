@@ -137,7 +137,10 @@ export function Monthly() {
         </div>
       )}
       {page.problem && !page.working && (
-        <Message tone="bad" title={`The ${page.problem.month && monthName(page.problem.month)} report was not made.`}>
+        <Message
+          tone="bad"
+          title={`The ${page.problem.month ? monthName(page.problem.month) : 'monthly'} report was not made.`}
+        >
           {page.problem.why}
         </Message>
       )}
@@ -218,7 +221,7 @@ export function Monthly() {
           </Empty>
         ) : (
           <Table
-            label="Newest report first"
+            label="Reports that were made"
             rows={reports.slice(turned * SIZE, (turned + 1) * SIZE)}
             rowKey={(r) => r.id}
             columns={[
@@ -276,7 +279,7 @@ function People(props: {
   const found = people.filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(searched));
   return (
     <fieldset className="stack">
-      <legend>Tell these people when one is ready</legend>
+      <legend>Tell these people when a report is ready</legend>
       {people.length > FEW && (
         <SearchBox
           label="Search people"
@@ -298,7 +301,7 @@ function People(props: {
       ))}
       <Pager page={from} size={FEW} total={found.length} onPage={setFrom} />
       <p className="hint">
-        They get a link that needs a sign-in, and never the file. It is under the bell, and by email unless they
+        They get a link that needs a sign-in, and never the file. It is under Notifications, and by email unless they
         switched off “{MAIL_GROUPS.reports}”. You can send the PDF to anybody who has no account.
       </p>
     </fieldset>

@@ -59,7 +59,7 @@ export async function watching(page: Page, base: string) {
   await expect(main(page).getByText('Too soon to tell')).toBeVisible();
   await looksRight(page);
   await main(page).getByRole('button', { name: 'Check now' }).click();
-  await expect(main(page).getByText('Working on the data.')).toBeVisible();
+  await expect(main(page).getByText('Working on the check of your data.')).toBeVisible();
   await looksRight(page);
   await expect(page.getByText('The check is done')).toBeVisible(slow);
   const [score, days] = [

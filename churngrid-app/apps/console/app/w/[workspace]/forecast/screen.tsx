@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
-import { useLive } from '../../../../lib/live.ts';
+import { useEnded, useLive } from '../../../../lib/live.ts';
 import { ClientLink } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 import { day, shortDay } from '../../../../lib/time.ts';
@@ -18,6 +18,7 @@ const TITLE = 'Revenue forecast';
 const near = (amount: number) => short(amount, 4);
 export function Screen() {
   const { page, problem } = useLive<ForecastPage>(useOf()('forecast'));
+  useEnded(Boolean(page?.look.working), !page?.look.problem && 'The forecast is ready');
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { look, live, goal, tested } = page;
   const { question } = goal;
@@ -141,8 +142,8 @@ function Found(props: {
             />
           }
         >
-          It happens or it does not, so the likely range below is too narrow. The chance of it {ahead} is{' '}
-          {sure(large.chance).toLowerCase()}. Plan for both of these instead.
+          Much depends on whether this {noun} will {will}, so the likely range below is too narrow. The chance of that{' '}
+          {ahead} is {sure(large.chance).toLowerCase()}. Plan for both of these instead.
           {large.second && (
             <>
               {' '}
@@ -204,16 +205,19 @@ function Found(props: {
           />
         </Card>
         {owners.length > 0 && (
-          <Card title="Where the loss would come from" about={`Expected monthly revenue lost ${ahead}, by manager.`}>
+          <Card
+            title="Where the loss would come from"
+            about={`Expected monthly revenue lost ${ahead}, by account manager.`}
+          >
             <Bars
-              items={owners.slice(0, 8).map((o) => ({ name: o.owner ?? 'Nobody named', value: o.loss }))}
+              items={owners.slice(0, 8).map((o) => ({ name: o.owner ?? 'No account manager', value: o.loss }))}
               write={pounds}
             />
             <p className="hint">
               What each pays × the chance, added up. It is the average outcome, and not a list of which {nouns} will{' '}
               {will}.
               {owners.length > 8 &&
-                ` ${many(owners.length - 8, 'more manager has', 'more managers have')} less to lose.`}
+                ` ${many(owners.length - 8, 'more account manager has', 'more account managers have')} less to lose.`}
             </p>
           </Card>
         )}
@@ -267,7 +271,7 @@ function Tested(props: { tested: NonNullable<ForecastPage['tested']>; question: 
       flush
     >
       <Table
-        label="Past days, oldest first"
+        label="Past days tested"
         dense
         rows={tested.dates}
         rowKey={(d) => d.as_of}
@@ -280,7 +284,7 @@ function Tested(props: { tested: NonNullable<ForecastPage['tested']>; question: 
       />
       <p className="hint inset">
         {left === 0
-          ? `None ${past}, and about ${number(Math.round(expected))} were expected.`
+          ? `None of these ${nouns} ${past}. About ${many(Math.round(expected), 'was expected', 'were expected')}.`
           : Math.abs(off) < 0.1
             ? 'Close on average.'
             : `It expected about ${percent(Math.abs(off))} ${off > 0 ? 'more' : 'fewer'} than there were.`}{' '}

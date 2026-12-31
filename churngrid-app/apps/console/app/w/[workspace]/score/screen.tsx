@@ -91,7 +91,7 @@ function Score() {
           },
           {
             id: 'new',
-            title: 'New record',
+            title: `New ${noun}`,
             content: (
               <div className="cols">
                 <NewRecord {...{ page, typed, setTyped }} onAnswer={show('new')} />

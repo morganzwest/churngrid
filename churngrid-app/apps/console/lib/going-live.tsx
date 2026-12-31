@@ -80,7 +80,7 @@ export function LiveButtons(props: {
           onClick={() => setAsking('live')}
         >
           {stage === 'retired'
-            ? `Go back to ${named ? `version ${page.number}` : 'this'}`
+            ? `Go back to ${named ? `version ${page.number}` : 'this version'}`
             : `Put ${named ? `version ${page.number} ` : ''}live`}
         </Button>
       )}

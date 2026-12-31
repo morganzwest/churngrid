@@ -1,4 +1,4 @@
-import { ReportData, reportWords, withoutRecords } from '@churngrid/contract';
+import { PURPOSES, ReportData, reportWords, withoutRecords } from '@churngrid/contract';
 import { expect, it } from 'vitest';
 import { november, withLarge } from './data.ts';
 
@@ -96,6 +96,22 @@ it('does not say £0 of somebody whose amount nobody knows', () => {
   expect(reportWords(data).figures[2]).toEqual({ name: 'Left', value: '1', note: 'In November' });
 });
 
+it('reads well for another question, and for one record', () => {
+  const past = { day: '2026-08-01', version: 3, horizon: 60, records: 100, expected: 5, left: 1 } as const;
+  const flow = { ...november().flow, left: { records: 1, money: null } };
+  const deals = november({ question: PURPOSES.lost.question, flow, past });
+  const { summary, figures, notes } = reportWords(deals);
+  expect(summary[1]).toMatch(/^1 deal was lost in November\./);
+  expect(figures[2]?.name).toBe('Lost');
+  expect(notes[1]?.text).toBe(
+    'On 1 August 2026, version 3 expected about 5 of 100 deals to be lost within 60 days. In fact 1 was lost.',
+  );
+  const none = { ...flow, left: { records: 0, money: null } };
+  expect(reportWords({ ...deals, flow: none, changed: '2027-01-09' }).summary[1]).toBe(
+    'No deals that were lost in November are listed.',
+  );
+});
+
 it('drops a forecast that was about the erased record', () => {
   const data = november(withLarge('Tidewater', { id: 'C-61', name: 'Alder & Rowe' }));
   for (const id of ['C-60', 'C-61']) expect(withoutRecords(data, new Set([id]), '2027-01-09')?.forecast).toBeNull();
@@ -129,7 +145,7 @@ it('says it rightly for one, for nobody, and for what nobody knows', () => {
   expect(reportWords(november(nobody)).summary[1]).toBe('No clients left in November.');
   // There was one, and nobody may know any more who it was
   const { summary, left } = reportWords(november({ ...nobody, changed: '2027-01-09' }));
-  expect(summary[1]).toBe('No clients are listed as having left in November.');
+  expect(summary[1]).toBe('No clients that left in November are listed.');
   expect(left).toBe('No clients are listed here.');
   const { run, forecast } = november();
   expect(reportWords(november({ run: { ...run, unvalued: 3 } })).summary[0]).toContain(

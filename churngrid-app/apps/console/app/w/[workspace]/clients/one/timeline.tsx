@@ -4,8 +4,8 @@ import {
   type ActionOutcome,
   actionName,
   type Bands,
-  capital,
   chanceOf,
+  pastAlone,
   percent,
   type Question,
   type Value,
@@ -125,9 +125,10 @@ export function Timeline({ id, question, bands }: { id: string; question: Questi
         <Card
           title="Everything that happened"
           about={
-            kind
-              ? `${many(wanted.length, 'entry', 'entries')} of this kind.`
-              : `${many(wanted.length, 'entry', 'entries')}, the newest first.`
+            <span role="status">
+              {many(wanted.length, 'entry', 'entries')}
+              {kind ? ' of this kind.' : ', the newest first.'}
+            </span>
           }
           actions={
             kinds.length > 1 && (
@@ -213,7 +214,7 @@ function What(props: { e: Happened; question: Question; bands: Bands; tables: Ti
       <>
         <strong>
           {e.what === 'left'
-            ? capital(question.past)
+            ? pastAlone(question.past)
             : e.what === 'leaves'
               ? `Expected to ${question.will}`
               : CONTRACT[e.what]}
@@ -239,7 +240,7 @@ function What(props: { e: Happened; question: Question; bands: Bands; tables: Ti
       <>
         <strong>{actionName(e.action, question.noun)}</strong>
         <div className="muted small wraps">
-          {[e.outcome ? `Done by ${e.person}. ${cameOf(question)[e.outcome]}` : `Action of ${e.person}`, e.note]
+          {[e.outcome ? `Done by ${e.person}. ${cameOf(question)[e.outcome]}` : `Owner: ${e.person}`, e.note]
             .filter(Boolean)
             .join('. ')}
         </div>

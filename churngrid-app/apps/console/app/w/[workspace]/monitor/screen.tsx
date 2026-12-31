@@ -1,5 +1,5 @@
 'use client';
-import { can, capital, type DriftResult, percent, RESTS, whoCan } from '@churngrid/contract';
+import { can, type DriftResult, pastAlone, percent, RESTS, whoCan } from '@churngrid/contract';
 import {
   Badge,
   Button,
@@ -16,13 +16,14 @@ import {
 } from '@churngrid/ui';
 import { Calendar, CircleAlert, CircleCheck, Refresh, TriangleAlert } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
+import { useUnsaved } from '../../../../lib/here.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
-import { useLive } from '../../../../lib/live.ts';
+import { useEnded, useLive } from '../../../../lib/live.ts';
 import { many, number } from '../../../../lib/sources.ts';
 import { day } from '../../../../lib/time.ts';
 import { LookState, type MonitorPage, NoVersion } from '../../../../lib/watching.tsx';
@@ -32,20 +33,14 @@ export function Screen() {
   const at = useAt();
   const say = useToast();
   const { page, problem, busy, doing } = useLive<MonitorPage>(useOf()('monitor'));
-  // Somebody who asked hears when it has ended, even if nothing has changed
-  const asked = useRef(false);
   const going = Boolean(page?.drift.working || page?.past.working);
-  useEffect(() => {
-    if (going || !asked.current) return;
-    asked.current = false;
-    say('The check is done');
-  }, [going, say]);
+  // Also when it has found nothing new
+  useEnded(going, !page?.drift.problem && !page?.past.problem && 'The check is done');
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { live, goal, drift } = page;
   const check = async () => {
     try {
       await ask(`${at}/monitor/check`, { goal: goal.id }, me.token);
-      asked.current = true;
     } catch (e) {
       say((e as Refused).message, 'bad');
     }
@@ -79,7 +74,7 @@ export function Screen() {
       {problem && <Message tone="bad">{problem}</Message>}
       {live ? (
         <>
-          <LookState look={drift} live={live.number} what="the data" />
+          <LookState look={drift} live={live.number} what="the check of your data" />
           <State {...{ page, live }} />
           <div className="cols">
             <Past page={page} />
@@ -132,7 +127,7 @@ function State({ page, live }: { page: MonitorPage; live: NonNullable<MonitorPag
       : []),
     ...(age === null
       ? []
-      : [`Version ${live.number} was trained ${age} days ago, and your rule is ${rules.every_days}.`]),
+      : [`Version ${live.number} was trained ${age} days ago, and your rule is ${rules.every_days} days.`]),
   ];
   const next = training
     ? 'A version is being trained now.'
@@ -207,7 +202,7 @@ function Past({ page: { past, dated, goal, live, copied } }: { page: MonitorPage
         <>
           {past.problem && <div className="inset">{problem}</div>}
           <Table
-            label="Newest first"
+            label="Past scores and what happened"
             dense
             rows={[...result.runs].reverse()}
             rowKey={(r) => r.id}
@@ -215,7 +210,7 @@ function Past({ page: { past, dated, goal, live, copied } }: { page: MonitorPage
               { title: 'Scored', cell: (r) => day(r.day) },
               { title: 'Version', number: true, cell: (r) => r.version },
               { title: 'Expected', number: true, cell: (r) => number(Math.round(r.expected)) },
-              { title: capital(left), number: true, cell: (r) => number(r.left) },
+              { title: pastAlone(left), number: true, cell: (r) => number(r.left) },
               {
                 title: 'High risk, and right',
                 number: true,
@@ -225,7 +220,7 @@ function Past({ page: { past, dated, goal, live, copied } }: { page: MonitorPage
           />
           <p className="hint inset">
             {sum('left') === 0
-              ? `None ${left}, and about ${number(Math.round(sum('expected')))} were expected.`
+              ? `None of these ${nouns} ${left}. About ${many(Math.round(sum('expected')), 'was expected', 'were expected')}.`
               : Math.abs(off) < 0.1
                 ? 'Close, over all of these runs together.'
                 : `Over all of these runs together, about ${percent(Math.abs(off))} ${off > 0 ? 'more' : 'fewer'} were expected than ${left}.`}{' '}
@@ -253,7 +248,7 @@ function Drift({ result }: { result: DriftResult }) {
       flush
     >
       <Table
-        label="The most changed first"
+        label="Facts and how far they have changed"
         dense
         rows={result.facts.slice(at * SHOWN, (at + 1) * SHOWN)}
         rowKey={(f) => f.fact}
@@ -261,7 +256,7 @@ function Drift({ result }: { result: DriftResult }) {
           { title: 'Fact', cell: (f) => f.label },
           { title: 'Change score', number: true, cell: (f) => f.change.toFixed(2) },
           {
-            title: 'State',
+            title: 'Status',
             cell: (f) => {
               const { name, ...look } = STATES[f.state];
               return <Badge {...look}>{name}</Badge>;
@@ -286,6 +281,8 @@ function Rules({ page: { rules, goal }, onSaved }: { page: MonitorPage; onSaved:
   const form = useRef<HTMLFormElement>(null);
   const { busy, faults, message, run } = useForm(form);
   const why = can(organisation.role, 'config') ? undefined : whoCan('config');
+  const [unsaved, setUnsaved] = useState(false);
+  useUnsaved(unsaved);
   return (
     <Card
       title="Retraining rules"
@@ -295,6 +292,11 @@ function Rules({ page: { rules, goal }, onSaved }: { page: MonitorPage; onSaved:
         ref={form}
         className="stack"
         noValidate
+        onChange={() => {
+          const now = valuesOf(form.current);
+          const same = now.drift_at === String(rules.drift_at) && now.every_days === String(rules.every_days);
+          setUnsaved(!same || Boolean(now.auto) !== rules.auto);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           run(async () => {
@@ -305,6 +307,7 @@ function Rules({ page: { rules, goal }, onSaved }: { page: MonitorPage; onSaved:
               { goal: goal.id, drift_at: asNumber(drift_at), every_days: asNumber(every_days), auto: Boolean(auto) },
               me.token,
             );
+            setUnsaved(false);
             await onSaved();
             say('Rules saved');
           });

@@ -13,6 +13,8 @@ import { ask, clear, fingerprintOf, jobsOf, open, Refs, runsOf } from './work.ts
 const { jobs, reportPeople, reports, reportSettings } = schema;
 /** The page has the newest ones. Eight years are about a hundred. */
 const LISTED = 200;
+const NO_DAYS =
+  'A report needs a live version that learned on which day it happened. Choose a date column in the data map, train again, and put the new version live.';
 
 export interface ReportRow {
   id: string;
@@ -109,8 +111,7 @@ export class Reports {
       // Two that ask at the same moment wait for each other here
       await held(tx, tenant, id);
       const now = await ready(tx, id);
-      if (!now?.dated)
-        throw new Fault('not-allowed', 'A report needs a live version that learned from the day each one left.');
+      if (!now?.dated) throw new Fault('not-allowed', NO_DAYS);
       const months = monthsWith(await runsOf(tx, id), dayOf(new Date()));
       if (!months.includes(form.month))
         throw new Fault('not-allowed', 'Nobody was scored near the end of this month. Choose another one.');
@@ -147,8 +148,7 @@ export class Reports {
       const { id } = await goal(tx, goalId);
       const before = await held(tx, tenant, id);
       const { auto = before.auto, names = before.names } = change;
-      if (auto && !before.auto && !(await ready(tx, id))?.dated)
-        throw new Fault('not-allowed', 'A report needs a live version that learned from the day each one left.');
+      if (auto && !before.auto && !(await ready(tx, id))?.dated) throw new Fault('not-allowed', NO_DAYS);
       if (auto === before.auto && names === before.names) return;
       await tx
         .update(reportSettings)

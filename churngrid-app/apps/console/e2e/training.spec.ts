@@ -39,7 +39,7 @@ test('data is checked, a version is trained, told about on another page and look
   // Something gives the answer away, and has to go first
   await page.goto(`${base}/train`);
   const train = main(page).getByRole('button', { name: 'Train', exact: true });
-  await expect(page.getByText('“Handover pack” gives the answer away')).toBeVisible(slow);
+  await expect(page.getByText('“Handover pack” gives the answer away', { exact: true })).toBeVisible(slow);
   await expect(train).toBeDisabled();
   await looksRight(page);
   await page.getByRole('button', { name: 'Leave it out' }).click();

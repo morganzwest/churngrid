@@ -107,7 +107,7 @@ export function write(o: Letter): { subject: string; text: string } {
     }To stop it, open Your account:\n${o.address}/account#emails`,
   );
   const most = `The ${rows.length === 1 ? noun : some(rows.length)} most at risk this week`;
-  const subject = found === 0 ? 'Nobody to look at this week' : all ? most : `${some(found)} to look at this week`;
+  const subject = found === 0 ? `No ${nouns} to look at this week` : all ? most : `${some(found)} to look at this week`;
   return { subject: `${o.test ? 'Test: ' : ''}${subject}`, text: `${parts.join('\n\n')}\n\nChurnGrid\n` };
 }
 

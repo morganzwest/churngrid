@@ -1,5 +1,14 @@
 'use client';
-import { type ActionKind, actionName, aOf, capital, percent, type Question, short } from '@churngrid/contract';
+import {
+  type ActionKind,
+  actionName,
+  aOf,
+  capital,
+  pastAlone,
+  percent,
+  type Question,
+  short,
+} from '@churngrid/contract';
 import { Badge, Card, Empty, Figures, Head, KeyValues, Message, Pager, Pairs, Table, type Tone } from '@churngrid/ui';
 import { CircleAlert, CircleCheck, CircleDot, Clock, type Icon, Scales } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -7,7 +16,7 @@ import { useState } from 'react';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
-import { useLive } from '../../../../lib/live.ts';
+import { useEnded, useLive } from '../../../../lib/live.ts';
 import { ClientLink } from '../../../../lib/scores.tsx';
 import { many, number } from '../../../../lib/sources.ts';
 import { day } from '../../../../lib/time.ts';
@@ -23,6 +32,7 @@ export function Screen() {
   const { to } = useHere();
   const [at, setAt] = useState(0);
   const { page, problem } = useLive<ImpactPage>(useOf()('impact', { page: String(at) }));
+  useEnded(Boolean(page?.look.working), !page?.look.problem && 'The comparison is ready');
   if (!page) return problem ? <Message tone="bad">{problem}</Message> : <Moment />;
   const { live, look, goal, horizon, finished } = page;
   const { question } = goal;
@@ -223,7 +233,7 @@ function Kinds({ result, question, horizon }: { result: Impact; question: Questi
         columns={[
           { title: 'Action', cell: (r) => <strong>{r.name}</strong> },
           { title: 'Contacts', number: true, cell: (r) => number(r.contacts) },
-          { title: capital(past), number: true, cell: (r) => number(r.left) },
+          { title: pastAlone(past), number: true, cell: (r) => number(r.left) },
           {
             title: `Fewer that ${past}, in every 100`,
             number: true,
@@ -274,7 +284,7 @@ function Fair({ all, question }: { all: Effect; question: Question }) {
       />
       <p className="hint">
         What it cannot see is why somebody was chosen. If people pick the {nouns} they get on with, contact looks better
-        than it is. A similar {noun} whom somebody contacted later still counts as not contacted, which can make a real
+        than it is. A similar {noun} that somebody contacted later still counts as not contacted, which can make a real
         difference look smaller.
       </p>
     </Card>
@@ -292,7 +302,7 @@ function NotCounted(props: { page: ImpactPage; skipped: Impact['not_used']; ques
     ],
     [s.repeated, `Contacted again within ${horizon} days. Only the first time counts`],
     [s.not_scored, `Not scored for ${horizon} days ahead in the 45 days before the contact`],
-    [s.already_left, `${capital(past)} within ${SETTLE} days of the contact`],
+    [s.already_left, `${pastAlone(past)} within ${SETTLE} days of the contact`],
     [s.leaving, 'It may already have been known what would happen'],
     [s.no_copy, 'From before the first copy of your data'],
     [s.gone_from_data, 'Not in your data any more'],
@@ -323,7 +333,7 @@ function Compared(props: { page: ImpactPage; question: Question; at: number; onA
   return (
     <Card title="Every contact compared" about="So that anyone can check the sum." flush>
       <Table
-        label="Newest contact first"
+        label="Contacts compared"
         rows={page.compared}
         rowKey={(c) => c.id}
         columns={[
@@ -340,7 +350,7 @@ function Compared(props: { page: ImpactPage; question: Question; at: number; onA
           { title: 'Chance before', number: true, cell: (c) => percent(c.chance, 1) },
           {
             title: 'What happened',
-            cell: (c) => <Badge tone={c.left ? 'bad' : 'ok'}>{capital(c.left ? past : stay)}</Badge>,
+            cell: (c) => <Badge tone={c.left ? 'bad' : 'ok'}>{pastAlone(c.left ? past : stay)}</Badge>,
           },
           {
             title: `Similar ones that ${past}`,
@@ -351,7 +361,7 @@ function Compared(props: { page: ImpactPage; question: Question; at: number; onA
       />
       {page.found < (page.look.said?.result.all.contacts ?? 0) && (
         <p className="hint inset">
-          Some of these actions were opened again since. The next comparison leaves them out.
+          Some of these actions have been reopened since. The next comparison leaves them out.
         </p>
       )}
       <Pager page={at} size={page.size} total={page.found} onPage={onAt} />

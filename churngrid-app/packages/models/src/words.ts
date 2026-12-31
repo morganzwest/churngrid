@@ -1,4 +1,4 @@
-import type { Check, LeaveOut, Method, Question } from '@churngrid/contract';
+import { type Check, type LeaveOut, type Method, pastOfOne, type Question } from '@churngrid/contract';
 
 /** One line of "Is the data good enough?". */
 export interface CheckLine {
@@ -27,6 +27,7 @@ export function percent(share: number): string {
 export function inWords(check: Check, q: Question): CheckLine {
   const { level } = check;
   const many = (n: number) => `${number(n)} ${n === 1 ? q.noun : q.nouns}`;
+  const that = (n: number, words: string) => `${many(n)} that ${n === 1 ? pastOfOne(words) : words}`;
   const line = (title: string, text: string, next: CheckLine['next'] = null) => ({ level, title, text, next });
   const more = level === 'stop' ? ({ do: 'add-source' } as const) : null;
   switch (check.code) {
@@ -40,7 +41,7 @@ export function inWords(check: Check, q: Question): CheckLine {
       );
     case 'outcomes':
       return line(
-        `${many(check.found)} that ${q.past}`,
+        that(check.found, q.past),
         more
           ? `At least ${check.needed} are needed. With fewer, any pattern would mostly be luck.`
           : level === 'warn'
@@ -50,7 +51,7 @@ export function inWords(check: Check, q: Question): CheckLine {
       );
     case 'others':
       return line(
-        `${many(check.found)} that ${q.stay}`,
+        that(check.found, q.stay),
         `At least ${check.needed} are needed. Without them there is nothing to compare with.`,
         more,
       );
@@ -66,7 +67,7 @@ export function inWords(check: Check, q: Question): CheckLine {
           );
     case 'balance':
       return line(
-        `${percent(check.share)} of the rows are “${q.past}”`,
+        `${percent(check.share)} of the rows are ${q.nouns} that ${q.past}`,
         level === 'ok'
           ? 'Rare outcomes get more weight in training. No rows are copied or made up.'
           : `More than half. Check in the data map that the outcome means “${q.past}”, and not the opposite.`,
@@ -108,7 +109,7 @@ export function inWords(check: Check, q: Question): CheckLine {
     case 'leak_covers': {
       const next = { do: 'leave-out', what: check.leave_out } as const;
       // The model would look perfect in its test and fail in use, so there is no way round it (8.1)
-      const never = level === 'stop' ? ' Nobody can allow it.' : '';
+      const never = level === 'stop' ? ' Training cannot start until it is left out.' : '';
       const title = `“${check.label}” ${level === 'stop' ? 'gives' : 'may give'} the answer away`;
       if (check.code === 'leak_alone')
         return line(

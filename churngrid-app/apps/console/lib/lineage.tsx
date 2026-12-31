@@ -113,7 +113,7 @@ function Steps({ run, version, dataset, recipe, map, copies }: Lineage) {
             note: `From ${many(dataset.records, noun, nouns)}, ${moment(dataset.at)}`,
           },
           {
-            name: 'Model',
+            name: 'Trained version',
             what: `Version ${version.number}`,
             note: short(version.note) || moment(version.at),
             ...(run && { href: to(`versions/${version.number}`) }),

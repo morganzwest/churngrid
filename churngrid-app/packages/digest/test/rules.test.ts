@@ -167,7 +167,7 @@ ChurnGrid
   });
   it('says so when there is nobody to look at, and names no client', () => {
     const { subject, text } = letter({ rows: [], found: 0, value: null });
-    expect(subject).toBe('Nobody to look at this week');
+    expect(subject).toBe('No clients to look at this week');
     expect(text).toContain('None of your clients are at medium or high risk.');
     expect(text).not.toContain('forward');
   });

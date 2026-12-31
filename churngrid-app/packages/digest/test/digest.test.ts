@@ -236,7 +236,7 @@ describe('when it goes out', () => {
     await on({ skip: false });
     await due();
     await send();
-    expect(box.map((m) => m.subject)).toEqual(['Nobody to look at this week']);
+    expect(box.map((m) => m.subject)).toEqual(['No clients to look at this week']);
   });
   it('waits for the next week when it is more than a day late, or nobody was scored', async () => {
     await on();

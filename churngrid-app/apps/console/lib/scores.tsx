@@ -214,7 +214,8 @@ export function Change({ by, before }: { by: number | null; before: string | nul
   const points = Math.round(Math.abs(by) * 100);
   return (
     <span className="nowrap">
-      {by > 0 ? '▲ up' : '▼ down'} {points < 1 ? 'under 1' : points} pts
+      <span aria-hidden="true">{by > 0 ? '▲' : '▼'}</span> {by > 0 ? 'up' : 'down'}{' '}
+      {points < 1 ? 'under 1 point' : many(points, 'point')}
     </span>
   );
 }
@@ -284,7 +285,7 @@ export function Pushes({
 export const AllOrTop = (props: { count: number; all: boolean; onChange: (all: boolean) => void }) =>
   props.count > TOP && (
     <LinkButton onClick={() => props.onChange(!props.all)}>
-      {props.all ? `Show the top ${TOP}` : `Show all ${props.count}`}
+      {props.all ? `Show the top ${TOP} reasons` : `Show all ${props.count} reasons`}
     </LinkButton>
   );
 
@@ -365,7 +366,9 @@ export function ScoringNow({ page, doing }: { page: Common; doing: Doing }) {
   return (
     <Message tone="bad" title="The last scoring run did not finish.">
       {scoring.problem} {run ? 'This page still shows the scores from before. ' : ''}
-      {page.live !== null && can(organisation.role, 'promote') && 'You can start it again with “Score everyone now”.'}
+      {page.live !== null &&
+        can(organisation.role, 'promote') &&
+        'You can start it again with “Score everyone now” under Scoring runs.'}
     </Message>
   );
 }

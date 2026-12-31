@@ -3,7 +3,7 @@ import { addDays, Button, Card, DateField, Dropdown, Field, Message, Suggest, Te
 import { Plus, X } from '@churngrid/ui/icons';
 import { type Dispatch, type SetStateAction, useRef } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
-import { ask, Refused, useForm } from '../../../../lib/ask.ts';
+import { ask, goTo, Refused, useForm } from '../../../../lib/ask.ts';
 import { useHere } from '../../../../lib/inside.tsx';
 import type { OneScore, ScoreOnePage, SentColumn } from '../../../../lib/scores.tsx';
 import { number } from '../../../../lib/sources.ts';
@@ -134,11 +134,18 @@ export function NewRecord(props: {
                 <Button
                   small
                   icon={Plus}
-                  onClick={() =>
-                    change(t.name, (all) => [...all, { key: 1 + Math.max(0, ...all.map((x) => x.key)), values: {} }])
-                  }
+                  onClick={() => {
+                    change(t.name, (all) => [...all, { key: 1 + Math.max(0, ...all.map((x) => x.key)), values: {} }]);
+                    const its = nameOf(t.name, rows.length + 1, '');
+                    // Once it is there, above this button
+                    requestAnimationFrame(() =>
+                      goTo(
+                        [...(form.current?.elements ?? [])].find((e) => (e as HTMLInputElement).name.startsWith(its)),
+                      ),
+                    );
+                  }}
                 >
-                  Add a row
+                  Add a row<span className="sr"> to {t.name}</span>
                 </Button>
               </div>
             </fieldset>

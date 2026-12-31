@@ -99,9 +99,9 @@ function Client() {
           </>
         }
       >
-        {[client.id === client.name ? '' : client.id, client.owner && `looked after by ${client.owner}`]
+        {[client.id === client.name ? '' : client.id, client.owner && `Looked after by ${client.owner}`]
           .filter(Boolean)
-          .join(', ')}
+          .join('. ')}
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
       {old && (
@@ -124,10 +124,10 @@ function Client() {
               client.money === null
                 ? ''
                 : `${percent(client.chance, 1)} × ${pounds(client.money)} × ${many(client.term || question.value_months, 'month')}`,
-              `number ${number(client.rank)} of ${number(by.records)}`,
+              `Number ${number(client.rank)} of ${number(by.records)}`,
             ]
               .filter(Boolean)
-              .join(', '),
+              .join('. '),
           },
           {
             name: 'Amount a month',
@@ -285,7 +285,11 @@ function Changed({ page: { client, by, changed, other, bands } }: { page: Client
         <Reasons
           items={changed.facts.map((f) => {
             const [from, to] = [factValue(f, f.from), factValue(f, f.to)];
-            return { name: f.label, value: from === to ? `${to}, unchanged` : `${from} → ${to}`, points: f.points };
+            return {
+              name: f.label,
+              value: from === to ? `${to}, unchanged` : `from ${from} to ${to}`,
+              points: f.points,
+            };
           })}
         />
       )}

@@ -97,7 +97,7 @@ export function LookState({ look, live, what }: { look: Look<unknown>; live: num
   if (scoring)
     return (
       <div role="status">
-        <Message tone="info" title="Everybody is being scored first.">
+        <Message tone="info" title="Everyone is being scored first.">
           Then ChurnGrid works on {what} for version {live} by itself.{' '}
           {said && 'Until then this page shows what was found before.'}
         </Message>
@@ -120,13 +120,13 @@ export function LookState({ look, live, what }: { look: Look<unknown>; live: num
   if (!said)
     return (
       <Message tone="info" title="Nothing here yet.">
-        ChurnGrid works on {what} after each scoring run, and everybody is scored at least once a day.
+        ChurnGrid works on {what} after each scoring run, and everyone is scored at least once a day.
       </Message>
     );
   if (said.version !== live)
     return (
       <Message tone="info">
-        This is still by version {said.version}. Version {live} is live, and its results follow once everybody is scored
+        This is still by version {said.version}. Version {live} is live, and its results follow once everyone is scored
         with it.
       </Message>
     );

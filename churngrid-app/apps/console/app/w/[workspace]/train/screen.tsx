@@ -9,7 +9,7 @@ import { ask, Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useOf } from '../../../../lib/goals.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
-import { useLive } from '../../../../lib/live.ts';
+import { useEnded, useLive } from '../../../../lib/live.ts';
 import { type CheckLine, METHODS, type TrainPage, VersionTable } from '../../../../lib/models.tsx';
 import { isAsking, LookupStatus, type Lookups, lookupNews, type Service } from '../../../../lib/outside.tsx';
 import { Foot, Title, useGuide } from '../../../../lib/setup.tsx';
@@ -99,7 +99,7 @@ export function Screen() {
                 </Link>
               }
             >
-              ChurnGrid needs to know which column is the record and which is the outcome.
+              ChurnGrid needs to know which column has the ID and which has the outcome.
             </Empty>
           )}
         </Card>
@@ -214,7 +214,7 @@ export function Screen() {
           >
             <div className="stack">
               <div role="status">
-                {working.status === 'stopping' ? 'Stopping' : (working.doing ?? 'Waiting to start')}
+                {working.status === 'stopping' ? 'Cancelling' : (working.doing ?? 'Waiting to start')}
               </div>
               <Progress percent={working.progress} label="Training" />
               <div className="row">
@@ -341,6 +341,7 @@ function Ready(props: {
   const { page, stopped, why, stuck, waits, busy } = props;
   const { checks, fresh, problem } = page;
   const title = useGuide() ? 'What was checked' : 'Is the data good enough?';
+  useEnded(!fresh && !problem, !problem && `The data check is done.${stopped ? ' Something stops training.' : ''}`);
   if (problem)
     return (
       <Card title={title}>
@@ -386,11 +387,11 @@ function Ready(props: {
         busy={busy === 'leave-out'}
         onClick={() => line.next?.do === 'leave-out' && props.leaveOut(line.next.what)}
       >
-        Leave it out
+        Leave it out<span className="sr">: {line.title}</span>
       </Button>
     ) : line.next ? (
       <Link className="btn sm" href={props.sources}>
-        Add a source
+        Add a source<span className="sr">: {line.title}</span>
       </Link>
     ) : null;
   return (
@@ -425,7 +426,11 @@ function Ready(props: {
                 </Badge>
                 <div className="grow">
                   <strong className="wrap">{line.title}</strong>{' '}
-                  {line.level === 'stop' && <Badge tone={tone}>{name}</Badge>}
+                  {line.level === 'stop' && (
+                    <span aria-hidden="true">
+                      <Badge tone={tone}>{name}</Badge>
+                    </span>
+                  )}
                   <div className="muted small wrap">{line.text}</div>
                 </div>
                 {next(line)}
@@ -466,7 +471,13 @@ function Train(props: {
         }}
       >
         {message && <Message tone="bad">{message}</Message>}
-        <fieldset className="stack sm plain">
+        <fieldset
+          name="methods"
+          // Has the focus when nothing is chosen
+          tabIndex={-1}
+          aria-describedby={faults.methods && 'methods-fault'}
+          className="stack sm plain"
+        >
           <legend className="lab">Methods to compare</legend>
           {all.map((m) => (
             <Checkbox key={m} name={m} defaultChecked>
@@ -476,7 +487,7 @@ function Train(props: {
             </Checkbox>
           ))}
           {faults.methods && (
-            <p className="err" role="alert">
+            <p className="err" id="methods-fault" role="alert">
               {faults.methods}
             </p>
           )}

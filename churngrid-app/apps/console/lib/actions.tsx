@@ -10,6 +10,7 @@ import {
   can,
   capital,
   chanceOf,
+  pastAlone,
   type Question,
   whoCan,
 } from '@churngrid/contract';
@@ -83,8 +84,8 @@ export const useWhyNot = () => {
   return can(organisation.role, 'act') ? undefined : whoCan('act');
 };
 export const cameOf = ({ stay, past }: Question): Record<ActionOutcome, string> => ({
-  stayed: capital(stay),
-  left: capital(past),
+  stayed: pastAlone(stay),
+  left: pastAlone(past),
   early: 'Too early to say',
 });
 
@@ -156,7 +157,7 @@ export function ActionTable(props: {
       title: 'Reopen this action?',
       about: 'Its outcome and the day of the contact are cleared, and “Did it work?” no longer counts it.',
       yes: 'Reopen',
-      work: () => settle(action, 'reopen', 'Action opened again'),
+      work: () => settle(action, 'reopen', 'Action reopened'),
     });
   const remove = (action: ActionRow) => {
     setOpen(undefined);
@@ -416,7 +417,7 @@ function Plan(props: {
         <Field label="Due" error={faults.due}>
           <DateField name="due" defaultValue={action?.due ?? addDays(todayHere(), 7)} />
         </Field>
-        <Field label="Note" wide error={faults.note} hint="Everybody in the workspace can read it.">
+        <Field label="Note" wide error={faults.note} hint="Everyone in the workspace can read it.">
           <TextArea name="note" maxLength={500} defaultValue={action?.note ?? ''} />
         </Field>
       </form>

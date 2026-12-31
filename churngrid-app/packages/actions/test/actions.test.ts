@@ -122,7 +122,7 @@ describe('an action', () => {
         'Action started',
         'Action finished: too early to say',
         'Outcome changed: stayed',
-        'Action opened again',
+        'Action reopened',
       ].toSorted(),
     );
     expect(said.join()).not.toContain('Alderfield');

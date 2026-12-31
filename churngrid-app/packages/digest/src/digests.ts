@@ -213,7 +213,7 @@ export const wanted = ({ person, found }: { person: Person; found: number }, { s
 
 function managerIn({ managers }: Awaited<ReturnType<typeof roundOf>>, name: string) {
   const found = managers.find((m) => m.manager === name);
-  if (!found) throw new Fault('not-found', 'Nobody looks after anyone by this name now. Load the page again.');
+  if (!found) throw new Fault('not-found', 'No account manager has this name now. Load the page again.');
   return found;
 }
 /** The settings, held until this ends. The first change writes down the ones it began with. */
@@ -243,7 +243,7 @@ const SAID: Record<Exclude<keyof DigestSettings, 'on'>, string> = {
   time: 'the time',
   many: 'how many are in each email',
   band: 'who is included',
-  skip: 'what happens when there is nobody to look at',
+  skip: 'what happens when there is nothing to look at',
   names: 'whether names are shown',
 };
 function shown(now: DigestSettings, key: Exclude<keyof DigestSettings, 'on'>): string {

@@ -141,7 +141,7 @@ export function VersionTable({ versions, goal }: { versions: VersionRow[]; goal:
         },
         {
           title: 'Riskiest tenth',
-          cell: (v) => `${number(v.tenth.found)} of ${number(v.tenth.rows)} ${goal.question.past}`,
+          cell: (v) => `${number(v.tenth.found)} of ${number(v.tenth.rows)} really ${goal.question.past}`,
         },
         {
           title: 'Quality',

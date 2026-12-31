@@ -264,7 +264,7 @@ export class Actions {
       return {
         set: { status: 'todo', outcome: null, doneOn: null },
         type: 'action.changed',
-        text: 'Action opened again',
+        text: 'Action reopened',
       };
     });
   }

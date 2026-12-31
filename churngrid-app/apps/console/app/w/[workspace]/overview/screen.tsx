@@ -154,9 +154,9 @@ function Numbers({ page: { run, before, bands, test, goal } }: { page: OverviewP
 }
 
 const ORDERS = [
-  { value: 'chance', label: 'By chance' },
-  { value: 'value', label: 'By value' },
-  { value: 'owner', label: 'By manager' },
+  { value: 'chance', label: 'Chance' },
+  { value: 'value', label: 'Value at risk' },
+  { value: 'owner', label: 'Account manager' },
 ];
 function Everyone({ page }: { page: OverviewPage }) {
   const { to } = useHere();
@@ -191,10 +191,10 @@ function Everyone({ page }: { page: OverviewPage }) {
   return (
     <Card
       title={`Every active ${noun}`}
-      about={`One square each. Point at one or tap it to see who it is, and select it to open the ${noun}.`}
+      about={`One square each. Point at one, tap it or go to it with the arrow keys to see who it is, and select it to open the ${noun}.`}
       actions={
         <Segmented
-          label="Order"
+          label="Order by"
           value={order}
           onChange={setOrder}
           options={ORDERS.filter(
@@ -249,7 +249,7 @@ function First({ page }: { page: OverviewPage }) {
             ? 'Ranked by chance, because no amounts are known.'
             : 'Ranked by value at risk, not by chance alone.'
       }
-      actions={<Link href={to('clients')}>See all</Link>}
+      actions={<Link href={to('clients')}>See all {page.goal.question.nouns}</Link>}
       flush
     >
       <ul className="list">
@@ -276,6 +276,7 @@ function Attention(props: { page: OverviewPage; sources: SourceRow[] | 'unknown'
   const { page, sources, overdue } = props;
   const whyNot = useWhyNot();
   const { to } = useHere();
+  const them = overdue === 1 ? 'it' : 'them';
   const all = [
     ...(Array.isArray(sources) ? sources : [])
       .filter((s) => s.status === 'failed' || s.status === 'changed')
@@ -303,8 +304,8 @@ function Attention(props: { page: OverviewPage; sources: SourceRow[] | 'unknown'
             icon: Tasks,
             title: `${many(overdue, 'action is', 'actions are')} overdue`,
             text: whyNot
-              ? 'Their owners can finish them, or give them a new day.'
-              : 'Finish them, or give them a new day.',
+              ? `${overdue === 1 ? 'Its owner' : 'Their owners'} can finish ${them}, or give ${them} a new day.`
+              : `Finish ${them}, or give ${them} a new day.`,
             to: to('actions'),
             go: 'See the actions',
           },
@@ -343,6 +344,7 @@ function Attention(props: { page: OverviewPage; sources: SourceRow[] | 'unknown'
               </div>
               <Link className="btn sm" href={a.to}>
                 {a.go}
+                <span className="sr">: {a.title}</span>
               </Link>
             </li>
           ))}
@@ -412,13 +414,13 @@ function Renewals({ page: { renewals, undated, goal } }: { page: OverviewPage })
         </Empty>
       ) : (
         <Table
-          label="Soonest first"
+          label="Next to renew"
           rows={renewals}
           rowKey={(r) => r.id}
           columns={[
             { title: capital(noun), cell: (r) => r.name },
             { title: 'Renews', cell: (r) => day(r.day) },
-            { title: 'Amount a month', number: true, cell: (r) => (r.money === null ? 'Unknown' : pounds(r.money)) },
+            { title: 'Amount a month', number: true, cell: (r) => (r.money === null ? 'Not known' : pounds(r.money)) },
           ]}
         />
       )}

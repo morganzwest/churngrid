@@ -94,7 +94,7 @@ export function Groups({ page, monthly }: { page: VersionPage; monthly: boolean 
             { title: `Really ${past}`, number: true, cell: (g) => number(g.yes) },
             { title: 'In the riskiest tenth', number: true, cell: (g) => `${number(g.found)} of ${number(g.yes)}` },
             {
-              title: 'Right one first',
+              title: 'Ranks a pair correctly',
               number: true,
               cell: (g) => (g.ranking === null ? 'Too few' : `${inAHundred(g.ranking)} in 100`),
             },
