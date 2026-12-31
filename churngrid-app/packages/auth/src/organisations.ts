@@ -399,7 +399,10 @@ export class Organisations {
   async #maySend(tx: Tx): Promise<void> {
     const today = and(eq(ledgerEntries.type, 'member.invited'), gt(ledgerEntries.at, sql`now() - interval '24 hours'`));
     if ((await tx.$count(ledgerEntries, today)) >= INVITATIONS_A_DAY)
-      throw new AuthFault('refused', `At most ${INVITATIONS_A_DAY} invitations can be sent in a day.`);
+      throw new AuthFault(
+        'refused',
+        `At most ${INVITATIONS_A_DAY} invitations can be sent in a day. Try again tomorrow.`,
+      );
   }
   async #sendInvitation(tx: Tx, to: { id: string; orgId: string; email: string }, now: Date): Promise<void> {
     await asPeople(tx, async () => {

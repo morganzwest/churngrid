@@ -169,7 +169,7 @@ describe('connecting', () => {
     await none.renewDue(() => {});
     const wrong = new HubSpot({ ...parts, app: { ...there.app, secret: 'wrong' } });
     there.fault = undefined;
-    expect(await why(wrong.finish(harbour, await approved()))).toMatch(/^HubSpot did not accept the app of this inst/);
+    expect(await why(wrong.finish(harbour, await approved()))).toMatch(/^HubSpot did not accept ChurnGrid itself/);
   });
 });
 

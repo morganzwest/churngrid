@@ -557,12 +557,16 @@ function ProviderDialog(props: {
   const { protocol, provider } = props;
   const { me } = useHere();
   const form = useRef<HTMLFormElement>(null);
-  const { busy, faults, message, run } = useForm(form);
+  const { busy, faults, message, run, clear } = useForm(form);
+  const close = () => {
+    clear();
+    props.onClose();
+  };
   const saml = protocol === 'saml';
   return (
     <Dialog
       open={props.open}
-      onClose={props.onClose}
+      onClose={close}
       title="Your provider’s details"
       about={
         provider?.on
@@ -573,7 +577,7 @@ function ProviderDialog(props: {
       }
       footer={
         <>
-          <Button onClick={props.onClose}>Cancel</Button>
+          <Button onClick={close}>Cancel</Button>
           <Button kind="primary" type="submit" form="provider" busy={busy}>
             {busy ? 'Checking' : 'Save'}
           </Button>
@@ -667,7 +671,7 @@ function Rules(props: { state: SignOn; change: (path: string, body: object, done
   return (
     <Card
       title="Sign-in rules"
-      about="Two-step sign-in is required for everyone who signs in with a password or a passkey. For company sign-on, ask for it at your provider."
+      about="Everyone who signs in with a password needs a second step. A passkey counts as both steps. For company sign-on, ask for a second step at your provider."
     >
       <form
         className="stack"

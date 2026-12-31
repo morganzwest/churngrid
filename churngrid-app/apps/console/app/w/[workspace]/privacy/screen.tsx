@@ -41,7 +41,7 @@ export function Screen() {
         </Suspense>
       ) : (
         <Card>
-          <Empty icon={Lock} title="Ask an Owner or an Admin">
+          <Empty icon={Lock} title="Ask an Owner or Admin">
             {whoCan('privacy')} Tell them who it is about and what was asked for.
           </Empty>
         </Card>
@@ -107,6 +107,7 @@ function Erased({ page, guard, read }: Doing) {
     }
     await read();
   };
+  const [newest] = page.erasures;
   const how = (r: RequestPage) => {
     if (r.state === 'failed')
       return (
@@ -145,13 +146,17 @@ function Erased({ page, guard, read }: Doing) {
       flush
       footer={page.erasures.length > 0 && <StillToDo />}
     >
+      <p className="sr" role="status">
+        {newest?.state === 'done' && `${newest.name} is done.`}
+        {newest?.state === 'failed' && `${newest.name} did not finish.`}
+      </p>
       {page.erasures.length === 0 ? (
         <Empty icon={Shield} title="Nothing has been erased">
           Each request is listed here. It shows the ID until it is done, and then only a reference.
         </Empty>
       ) : (
         <Table<RequestPage>
-          label="Newest request first"
+          label="Requests to erase, newest first"
           rows={page.erasures}
           rowKey={(r) => r.id}
           columns={[

@@ -51,7 +51,7 @@ export function ScanThis({ value }: { value: NewKey }) {
 }
 
 export const SHOWN_ONCE =
-  'Each one signs you in once if you lose your phone. They are shown only now, because ChurnGrid keeps a fingerprint and not the code.';
+  'Each one signs you in once if you lose your phone. They are shown only now, because ChurnGrid does not keep the codes themselves.';
 export function RecoveryCodes({ codes }: { codes: string[] }) {
   const say = useToast();
   const copy = () =>

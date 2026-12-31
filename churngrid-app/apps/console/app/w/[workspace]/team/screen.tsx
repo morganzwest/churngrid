@@ -23,6 +23,7 @@ import { useChanges } from '../../../../lib/change.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { aRole } from '../../../../lib/organisations.tsx';
+import { many, number } from '../../../../lib/sources.ts';
 import { ago, day } from '../../../../lib/time.ts';
 
 interface Person {
@@ -151,11 +152,16 @@ export function Screen() {
         }
       >
         Everyone in {organisation.name}. A role applies in all its workspaces.
+        {!mayTeam && ` You can look at it here, but not change it. ${whoCan('team')}`}
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
       {!team && !problem && <Moment />}
       {team && (
-        <Card title={organisation.name} about={`${rows.length} ${rows.length === 1 ? 'person' : 'people'}`} flush>
+        <Card
+          title={organisation.name}
+          about={`${many(team.members.length, 'person', 'people')}${team.invitations.length > 0 ? `, ${number(team.invitations.length)} invited` : ''}`}
+          flush
+        >
           <Table<Row>
             label="People"
             rows={rows}
@@ -214,7 +220,7 @@ export function Screen() {
                 },
               },
               {
-                title: 'Two-step',
+                title: 'Second step',
                 cell: (r) =>
                   r.is === 'invitation'
                     ? 'At first sign-in'
@@ -278,7 +284,8 @@ export function Screen() {
         <Table
           label="Permissions by role"
           dense
-          rows={Object.values(PERMISSIONS)}
+          // Nothing can be deleted yet
+          rows={Object.values(PERMISSIONS).filter((p) => p !== PERMISSIONS.destroy)}
           rowKey={(p) => p.allows}
           columns={[
             { title: 'Permission', cell: (p) => p.allows },
@@ -329,7 +336,7 @@ function Invite(props: {
       open={props.open}
       onClose={close}
       title="Invite someone"
-      about="We email them a link that works once and lasts 7 days. They set up two-step sign-in the first time they come in."
+      about="We email them a link that works once and lasts 7 days. They set up their second step the first time they come in."
       footer={
         <>
           <Button onClick={close}>Cancel</Button>

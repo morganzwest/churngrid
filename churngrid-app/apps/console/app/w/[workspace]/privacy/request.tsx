@@ -216,7 +216,7 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
         </Message>
       )}
       <div>
-        <strong>Will be erased</strong>
+        <h3>Will be erased</h3>
         <ul>
           <WrittenAs ways={found.ways} noun={noun} />
           {found.ways.every && (
@@ -248,7 +248,7 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
         </ul>
       </div>
       <div>
-        <strong>Stays</strong>
+        <h3>Stays</h3>
         <ul>
           <li>
             {found.versions.length === 0
@@ -275,7 +275,7 @@ function WhatGoes({ found, noun, goal }: { found: Found; noun: string; goal: str
       </div>
       <StillToDo />
       <p className="hint">
-        Nothing else runs in this workspace meanwhile, which can take a few minutes. Nobody can stop it once it has
+        This can take a few minutes, and nothing else runs in this workspace meanwhile. Nobody can stop it once it has
         begun.
       </p>
     </>

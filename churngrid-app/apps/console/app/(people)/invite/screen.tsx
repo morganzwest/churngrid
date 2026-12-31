@@ -50,14 +50,14 @@ export function Screen() {
   if (joined)
     return (
       <>
-        <div role="status">
-          <h1>You have joined {organisation}</h1>
+        <div>
+          <h1 tabIndex={-1}>You have joined {organisation}</h1>
           <p className="muted">
             {company
               ? `Everyone here signs in through ${company}.`
               : hasAccount
-                ? 'It is now in your list of workspaces.'
-                : 'Sign in with the password you just chose. You then set up two-step sign-in.'}
+                ? 'Its workspaces are now in your list.'
+                : 'Sign in with the password you just chose. You then set up your second step.'}
           </p>
         </div>
         {(message || faults.email) && <Message tone="bad">{message || faults.email}</Message>}

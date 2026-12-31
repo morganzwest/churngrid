@@ -34,7 +34,7 @@ export function Screen() {
 
 const Locked = () => (
   <Card title="API keys and webhooks" flush>
-    <Empty icon={Lock} title="Ask an Owner or an Admin">
+    <Empty icon={Lock} title="Ask an Owner or Admin">
       Only Owners and Admins can look after keys and webhooks. Tell them which system it is for and what it has to do.
     </Empty>
   </Card>

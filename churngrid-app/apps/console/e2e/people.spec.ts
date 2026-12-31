@@ -178,6 +178,7 @@ test('a forgotten password is replaced, once', async ({ page }) => {
   await page.getByLabel('New password').fill('a brand new password 9');
   await page.getByRole('button', { name: 'Change my password' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your password is changed');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await signIn(page, email);
   await expect(alert(page)).toContainText('not right');
   await signIn(page, email, 'a brand new password 9');

@@ -174,7 +174,7 @@ describe('moving to a new phone', () => {
     await on.give(next, on.code(key));
     expect(done.recoveryCodes).toHaveLength(8);
     expect((await on.post()).map((m) => m.subject)).toContain('Your ChurnGrid codes moved to a new phone');
-    expect(await on.trail(who.orgId)).toContain('mfa.changed: Moved two-step sign-in to a new phone');
+    expect(await on.trail(who.orgId)).toContain('mfa.changed: Moved the second step to a new phone');
     // The old key is gone, not only unused
     const sealed = await on.t.asAdmin(
       (admin) => admin`select count(*)::int as n from churngrid.sealed_values where org_id = ${who.orgId}`,

@@ -23,8 +23,8 @@ export async function privacy(page: Page, base: string) {
   await main(page).getByLabel('Single scores, in days').fill('5');
   await main(page).getByLabel('Audit trail, in months').fill('');
   await main(page).getByRole('button', { name: 'Save' }).click();
-  await expect(main(page).getByText('Between 30 and 1,095 days.')).toBeVisible();
-  await expect(main(page).getByText('Between 12 and 120 months.')).toBeVisible();
+  await expect(main(page).getByText('Enter a whole number of days from 30 to 1,095.')).toBeVisible();
+  await expect(main(page).getByText('Enter a whole number of months from 12 to 120.')).toBeVisible();
   await looksRight(page);
   await main(page).getByLabel('Single scores, in days').fill('90');
   await main(page).getByLabel('Audit trail, in months').fill('24');

@@ -30,7 +30,7 @@ describe('setting up', () => {
     expect(await on.trail(orgId)).toEqual(
       expect.arrayContaining([
         'mfa.enrolled: Authenticator app set up, with eight recovery codes',
-        'signin.ok: Signed in and set up two steps',
+        'signin.ok: Signed in and set up a second step',
       ]),
     );
   });

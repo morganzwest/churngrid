@@ -14,8 +14,8 @@ export function Screen() {
   if (email)
     return (
       <>
-        <div role="status">
-          <h1>Your account is ready</h1>
+        <div>
+          <h1 tabIndex={-1}>Your account is ready</h1>
           <p className="muted">{email} is confirmed. Sign in and set up your second step.</p>
         </div>
         <Link className="btn primary" href="/sign-in">

@@ -562,8 +562,8 @@ describe('a night of clearing', () => {
     const errors = p.privacy.keepFor(who, { ...STANDARD, runMonths: 2, singleDays: 1096 });
     await expect(errors).rejects.toMatchObject({
       errors: [
-        { field: 'singleDays', message: 'Between 30 and 1,095 days.' },
-        { field: 'runMonths', message: 'Between 3 and 84 months.' },
+        { field: 'singleDays', message: 'Enter a whole number of days from 30 to 1,095.' },
+        { field: 'runMonths', message: 'Enter a whole number of months from 3 to 84.' },
       ],
     });
     await p.privacy.keepFor(who, { ...STANDARD, runMonths: 6 });

@@ -292,7 +292,7 @@ export class Evaluations {
       return id
         ? { goal: map.goalId, record: id.slice(0, 200) }
         : {
-            problem: `This ${one.toLowerCase()} has no value in ${map.property}. Fill it in in HubSpot, then send it again.`,
+            problem: `This ${one.toLowerCase()} has no value in ${map.property}. Add one in HubSpot, then send it again.`,
           };
     } catch (error) {
       if (error instanceof HubSpotError && error.problem === 'missing')

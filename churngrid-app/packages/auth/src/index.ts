@@ -515,7 +515,7 @@ function write(kind: (typeof mails.$inferSelect)['kind'], address: string, secre
     locked: {
       subject: 'Your ChurnGrid account is locked for 15 minutes',
       text: [
-        'There were five wrong tries to sign in to your account, so nobody can sign in for 15 minutes.',
+        'There were five wrong tries to sign in to your account, so no password is accepted for 15 minutes.',
         `If it was you, wait and try again, or choose a new password at ${address}/forgot`,
         'If it was not you, your password was not guessed. Consider choosing a new one if you use it anywhere else.',
       ],
@@ -532,21 +532,21 @@ function write(kind: (typeof mails.$inferSelect)['kind'], address: string, secre
       subject: 'Your ChurnGrid account now has a second step',
       text: [
         'An authenticator app was set up for your account. From now on you sign in with your password and a code.',
-        `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
+        `If it was not you, choose a new password now at ${address}/forgot and tell an Owner of your organisation.`,
       ],
     },
     moved: {
       subject: 'Your ChurnGrid codes moved to a new phone',
       text: [
         'A new authenticator app was set up for your account. The old one and every trusted device stopped working.',
-        `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
+        `If it was not you, choose a new password now at ${address}/forgot and tell an Owner of your organisation.`,
       ],
     },
     'new-codes': {
       subject: 'New ChurnGrid recovery codes were made',
       text: [
         'Your account has a new set of recovery codes. The old set stopped working.',
-        `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
+        `If it was not you, choose a new password now at ${address}/forgot and tell an Owner of your organisation.`,
       ],
     },
     passkey: {
@@ -560,14 +560,14 @@ function write(kind: (typeof mails.$inferSelect)['kind'], address: string, secre
       subject: 'A recovery code was used for your ChurnGrid account',
       text: [
         'Someone signed in to your account with your password and one of your recovery codes. That code will not work again.',
-        `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
+        `If it was not you, choose a new password now at ${address}/forgot and tell an Owner of your organisation.`,
       ],
     },
     changed: {
       subject: 'Your ChurnGrid password was changed',
       text: [
         'The password of your ChurnGrid account was changed, and you were signed out everywhere.',
-        `If it was not you, choose a new password now at ${address}/forgot and tell an owner of your organisation.`,
+        `If it was not you, choose a new password now at ${address}/forgot and tell an Owner of your organisation.`,
       ],
     },
   }[kind];

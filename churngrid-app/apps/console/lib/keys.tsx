@@ -118,7 +118,7 @@ export function ApiKeys() {
       {keys && (
         <Card
           title="API keys"
-          about="One for each system. A key works in this workspace only, and is shown once. For now it can only be checked: scoring with a key is not built yet."
+          about="One for each system. A key works in this workspace only, and is shown once."
           actions={keys.length > 0 && create}
           flush
         >
@@ -302,7 +302,7 @@ function Create(props: { open: boolean; onClose: () => void; make: (form: object
         <fieldset className="stack" aria-describedby={faults.can && 'can-fault'}>
           <legend className="lab">It can</legend>
           {faults.can && (
-            <p className="err" id="can-fault">
+            <p className="err" id="can-fault" role="alert">
               {faults.can}
             </p>
           )}

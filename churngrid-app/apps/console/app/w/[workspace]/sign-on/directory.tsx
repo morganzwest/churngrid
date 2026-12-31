@@ -19,6 +19,8 @@ import { ask, type Refused } from '../../../../lib/ask.ts';
 import { useChanges } from '../../../../lib/change.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
+import { aRole } from '../../../../lib/organisations.tsx';
+import { many } from '../../../../lib/sources.ts';
 import { ago } from '../../../../lib/time.ts';
 
 interface Group {
@@ -213,12 +215,13 @@ export function Directory(props: {
             {groups.length ? (
               <>
                 <p className="muted small">
-                  Somebody in several gets the strongest. Somebody new in none of them becomes {ROLE_NAMES[firstRole]}.
+                  Somebody in several groups gets the strongest role. Somebody new in none of them becomes{' '}
+                  {aRole(firstRole)}.
                 </p>
                 {groups.length > SHOWN && (
                   <SearchBox label="Find a group" placeholder="Find a group" value={search} onChange={setSearch} />
                 )}
-                {found.length > 0 ? (
+                {found.length > 0 && (
                   <Table
                     label="Groups"
                     dense
@@ -226,7 +229,7 @@ export function Directory(props: {
                     rowKey={(g) => g.id}
                     columns={[
                       { title: 'Group', cell: (g) => <span className="wrap">{g.name}</span> },
-                      { title: 'In it', cell: (g) => people(g.people) },
+                      { title: 'People', cell: (g) => people(g.people) },
                       {
                         title: 'Role',
                         cell: (g) => (
@@ -240,21 +243,19 @@ export function Directory(props: {
                       },
                     ]}
                   />
-                ) : (
-                  <p className="muted small" role="status">
-                    No group has this in its name.
-                  </p>
                 )}
-                {found.length > shown.length && (
-                  <p className="muted small" role="status">
-                    The first {shown.length} of {found.length}. Search to find the others.
-                  </p>
-                )}
+                <p className="muted small" role="status">
+                  {found.length === 0
+                    ? 'No group has this in its name.'
+                    : found.length > shown.length
+                      ? `The first ${shown.length} of ${found.length}. Search to find the others.`
+                      : `${many(found.length, 'group')}.`}
+                </p>
               </>
             ) : (
               <p className="muted small">
-                None yet. They appear here once your directory has sent them. Until then, people it adds become{' '}
-                {ROLE_NAMES[firstRole]}.
+                None yet. They appear here once your directory has sent them. Until then, everyone it adds becomes{' '}
+                {aRole(firstRole)}.
               </p>
             )}
             {props.onFirstRole && (
@@ -271,7 +272,6 @@ export function Directory(props: {
       )}
       <Dialog
         open={Boolean(token)}
-        onClose={() => setToken('')}
         title="Your directory token"
         about="Copy it into your directory now, as the secret token (Entra ID) or bearer token (Okta). It is not shown again. If you lose it, make another."
         footer={

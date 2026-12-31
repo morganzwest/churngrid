@@ -45,16 +45,20 @@ export function NewWorkspace(props: { me: Me; organisation: Organisation | undef
   const { me, organisation } = props;
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
-  const { busy, faults, message, run } = useForm(form);
+  const { busy, faults, message, run, clear } = useForm(form);
+  const close = () => {
+    clear();
+    props.onClose();
+  };
   return (
     <Dialog
       open={Boolean(organisation)}
-      onClose={props.onClose}
+      onClose={close}
       title="New workspace"
       about={`In ${organisation?.name}. It starts empty, and everyone in the organisation can open it.`}
       footer={
         <>
-          <Button onClick={props.onClose}>Cancel</Button>
+          <Button onClick={close}>Cancel</Button>
           <Button kind="primary" type="submit" form="new-workspace" busy={busy}>
             {busy ? 'Creating' : 'Create'}
           </Button>

@@ -25,7 +25,7 @@ export function Screen() {
     if (known) setBack(SIGN_ON_FAULTS[known]);
     else if (why === NOT_SAID)
       setBack(
-        'Your provider’s answer was not accepted. Try again. If it happens again, ask an Owner or an Admin to look in the audit trail.',
+        'Your provider’s answer was not accepted. Try again. If it happens again, ask an Owner or Admin to look in the audit trail.',
       );
   }, []);
   return (
@@ -91,18 +91,23 @@ export function Screen() {
   );
 }
 
-function CompanySignOn({ email, onClose }: { email: string | undefined; onClose: () => void }) {
+function CompanySignOn(props: { email: string | undefined; onClose: () => void }) {
+  const { email } = props;
   const form = useRef<HTMLFormElement>(null);
-  const { busy, faults, message, run } = useForm(form);
+  const { busy, faults, message, run, clear } = useForm(form);
+  const close = () => {
+    clear();
+    props.onClose();
+  };
   return (
     <Dialog
       open={email !== undefined}
-      onClose={onClose}
+      onClose={close}
       title="Company sign-on"
       about="Your work email shows which identity provider to go to. It signs you in, and brings you back here."
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={close}>Cancel</Button>
           <Button kind="primary" type="submit" form="company" busy={busy}>
             {busy ? 'Going there' : 'Continue'}
           </Button>

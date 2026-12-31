@@ -268,11 +268,13 @@ function Within(props: Around & { read: () => Promise<void>; fault: string; chil
             <Switcher
               name={workspace.name}
               note={organisation.name}
+              what="workspace"
               items={[
                 { heading: organisation.name },
                 ...organisation.workspaces.map((w) => ({
                   label: w.name,
                   icon: w.id === workspace.id ? Check : Box,
+                  note: w.id === workspace.id ? 'Open now' : undefined,
                   onSelect: () => push(`/w/${w.id}/overview`),
                 })),
                 'line' as const,

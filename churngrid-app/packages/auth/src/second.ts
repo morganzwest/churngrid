@@ -19,7 +19,7 @@ const DAY = 24 * 60 * 60_000;
 const RECOVERY_CODES = 8;
 const WRONG = {
   code: 'That code is not right, or it was used already. Codes change every 30 seconds, so use the newest one.',
-  recovery: 'That recovery code is not right, or it was used already.',
+  recovery: 'That recovery code is not right, or it was used already. Use another one.',
 };
 type Kind = keyof typeof WRONG;
 type State = 'waiting' | 'active';
@@ -34,7 +34,7 @@ const find = async (tx: Tx, userId: string, state: State) => {
 const setUpAlready = () => new AuthFault('refused', 'An authenticator app is set up already. Enter its code instead.');
 
 const startedElsewhere = () =>
-  new AuthFault('refused', 'This was started somewhere else. Reload the page to get a new QR code.');
+  new AuthFault('refused', 'This was started somewhere else. Load the page again to get a new QR code.');
 
 /** The second step of signing in (FR-14 to FR-16). Everyone has one, and nothing opens without it. */
 export class SecondStep {
@@ -58,7 +58,7 @@ export class SecondStep {
     const { id: userId, email } = session.user;
     this.#core.own(session);
     const [org] = await this.#core.belongs(userId);
-    if (!org) throw new AuthFault('refused', 'You do not belong to an organisation. Ask an owner to invite you again.');
+    if (!org) throw new AuthFault('refused', 'You do not belong to an organisation. Ask an Owner to invite you again.');
     const give = (key: string) => ({ key, link: setUpLink(key, email) });
     const waiting = await this.#core.people(async (tx) => {
       if (await find(tx, userId, 'active')) this.#mayMove(session);
@@ -98,7 +98,7 @@ export class SecondStep {
     if (waiting?.sessionId !== session.id) throw startedElsewhere();
     const step = stepOf(await this.#open(waiting, user.id, from), code, now);
     if (step === undefined)
-      throw await this.#wrong(session, from, now, last, 'code', 'Wrong code while setting up two steps');
+      throw await this.#wrong(session, from, now, last, 'code', 'Wrong code while setting up a second step');
 
     const { lasts } = await this.#core.limits(user.id);
     const done = await this.#core.people(async (tx) => {
@@ -124,10 +124,10 @@ export class SecondStep {
     });
     if (active) {
       await this.#discard(active, user.id, from);
-      await this.#core.tell(user.id, from, 'mfa.changed', 'Moved two-step sign-in to a new phone');
+      await this.#core.tell(user.id, from, 'mfa.changed', 'Moved the second step to a new phone');
     } else {
       await this.#core.tell(user.id, from, 'mfa.enrolled', 'Authenticator app set up, with eight recovery codes');
-      await this.#core.tell(user.id, from, 'signin.ok', 'Signed in and set up two steps');
+      await this.#core.tell(user.id, from, 'signin.ok', 'Signed in and set up a second step');
     }
     return done;
   }

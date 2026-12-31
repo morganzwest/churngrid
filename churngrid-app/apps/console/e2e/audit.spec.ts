@@ -40,10 +40,10 @@ test('the audit trail is read, filtered, checked and downloaded', async ({ page 
   await expect(rows).toHaveCount(1);
   await looksRight(page);
 
-  // What is downloaded is what is shown
+  // What is downloaded is what the filters leave
   const [file] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Download what is shown' }).click(),
+    page.getByRole('button', { name: 'Download all that match' }).click(),
   ]);
   expect(file.suggestedFilename()).toMatch(/^churngrid-audit-\d{4}-\d\d-\d\d\.jsonl$/);
   const lines = (await readFile(await file.path(), 'utf8')).trimEnd().split('\n');

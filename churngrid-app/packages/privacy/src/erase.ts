@@ -9,6 +9,7 @@ import { goal } from '@churngrid/settings';
 import { block, forgetLooks, type Workspace } from '@churngrid/sources';
 import type { Item } from '@churngrid/storage';
 import { z } from 'zod';
+import { many } from './clear.ts';
 import { exported } from './export.ts';
 import { eraseDataset, eraseTable, type Kept, rowsIn, type WithKeeper } from './files.ts';
 import {
@@ -255,7 +256,7 @@ export const erase = (o: WithKeeper): Handler => ({
         }
         await append(tx, tenant, {
           type: 'privacy.erased',
-          text: `${erasureName(asked.number)}: one record erased, ${counts.rows.toLocaleString('en-GB')} rows and ${counts.scores.toLocaleString('en-GB')} scores`,
+          text: `${erasureName(asked.number)}: one record erased, ${many(counts.rows, 'row', 'rows')} and ${many(counts.scores, 'score', 'scores')}`,
           goal: asked.goalId,
           // It points to nobody any more (FR-155)
           ref: asked.recordId,

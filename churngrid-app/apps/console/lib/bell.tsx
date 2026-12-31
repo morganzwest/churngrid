@@ -146,7 +146,11 @@ export function Bell(props: {
           };
         }),
         ...(unread > shown.length
-          ? [{ text: `${unread - shown.length} more are not shown. Mark these as read to see them.` }]
+          ? [
+              {
+                text: `${unread - shown.length} more ${unread - shown.length === 1 ? 'is' : 'are'} not shown. Mark these as read to see the rest.`,
+              },
+            ]
           : []),
         'line',
         ...(unread > 0 ? [{ label: 'Mark all as read', icon: Check, onSelect: () => mark(shown) }] : []),
@@ -163,13 +167,15 @@ export function Emails({ me }: { me: Me }) {
   const card = useRef<HTMLDivElement>(null);
   // The browser looked for it before the page had it
   useEffect(() => {
-    if (window.location.hash === '#emails') card.current?.scrollIntoView();
+    if (window.location.hash !== '#emails') return;
+    card.current?.scrollIntoView();
+    card.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <div ref={card} id="emails">
+    <div ref={card} id="emails" tabIndex={-1}>
       <Card
         title="Emails"
-        about={`Sent to ${me.email}. Notifications that you switch off here still show under the bell. The weekly digest only comes by email. Emails about signing in always come.`}
+        about={`Sent to ${me.email}. Notifications that you switch off here still show under Notifications. The weekly digest only comes by email. Emails about signing in always come.`}
       >
         {me.mailRefused && (
           <Message tone="warn" title={`Emails to ${me.email} are refused`}>
@@ -210,7 +216,7 @@ function Choices({ me, organisation, named }: { me: Me; organisation: Organisati
     }
   };
   return (
-    <div className="stack sm">
+    <section className="stack sm" aria-label={organisation.name}>
       {named && <h3>{organisation.name}</h3>}
       {problem && <Message tone="bad">{problem}</Message>}
       {page?.emails.length === 0 && <p className="muted">With your role there is nothing to choose here.</p>}
@@ -219,6 +225,6 @@ function Choices({ me, organisation, named }: { me: Me; organisation: Organisati
           {MAIL_GROUPS[group]}
         </Toggle>
       ))}
-    </div>
+    </section>
   );
 }

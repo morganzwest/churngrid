@@ -213,7 +213,7 @@ describe('an evaluation', () => {
     expect(await why(object(999))).toBe('This company is not in HubSpot any more.');
     there.records.set('0-2/302', { client_id: null });
     expect(await why(object(302))).toBe(
-      'This company has no value in client_id. Fill it in in HubSpot, then send it again.',
+      'This company has no value in client_id. Add one in HubSpot, then send it again.',
     );
     expect(await why(object(301, 'DEAL'))).toMatch('Deals do not answer a question here.');
     expect(await why(object(301, 'INVOICE'))).toMatch('tickets only');

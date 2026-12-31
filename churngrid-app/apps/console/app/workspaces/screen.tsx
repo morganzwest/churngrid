@@ -26,7 +26,7 @@ export function Screen() {
   return (
     <Frame me={me} fault={fault || problem || refused} link={['Your account', '/account']}>
       <Head title="Choose a workspace">
-        A workspace keeps its own records, sources, models, keys and history. Nothing is shared between them.
+        A workspace keeps its own sources, questions, versions, keys and history. Nothing is shared between them.
       </Head>
       {me?.through && organisations?.[0] && (
         <Message tone="info">
@@ -68,9 +68,9 @@ export function Screen() {
                 Make one for whatever you want to follow on its own, such as one country or one service.
               </Empty>
             ) : (
-              <div className="list">
+              <ul className="list">
                 {o.workspaces.map((w) => (
-                  <div key={w.id}>
+                  <li key={w.id}>
                     <div className="grow">
                       <strong>{w.name}</strong>
                       {w.about && <div className="muted small">{w.about}</div>}
@@ -78,9 +78,9 @@ export function Screen() {
                     <Link className="btn sm" href={`/w/${w.id}/overview`} aria-label={`Open ${w.name}`}>
                       Open
                     </Link>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </Card>
         );

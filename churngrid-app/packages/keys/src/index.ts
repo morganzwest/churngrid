@@ -58,7 +58,7 @@ const gone = () => new Fault('not-found', 'There is nothing at this address.');
 export const badKey = () =>
   new Fault(
     'bad-key',
-    'The key is missing or wrong, or it has expired or was revoked. Send a working key in the header “Authorization: Bearer”, or ask an Owner or an Admin for a new one.',
+    'The key is missing or wrong, or it has expired or was revoked. Send a working key in the header “Authorization: Bearer”, or ask an Owner or Admin for a new one.',
   );
 
 const statusOf = (row: Pick<Row, 'revokedAt' | 'expiresAt' | 'replacedAt'>): KeyStatus => {
@@ -202,7 +202,7 @@ export class Keys {
         return new Fault(
           'not-allowed',
           address
-            ? `This key may not be used from ${address}. Ask an Owner or an Admin for a key that may.`
+            ? `This key may not be used from ${address}. Ask an Owner or Admin for a key that may.`
             : 'This key may only be used from certain addresses, and yours could not be seen.',
         );
       }
@@ -221,7 +221,7 @@ export class Keys {
     await this.#db.withTenant(tenant, (tx) => refused(tx, tenant, id, 'permission'));
     throw new Fault(
       'not-allowed',
-      `This key may not do “${KEY_PERMISSIONS[permission]}” (${permission}). Ask an Owner or an Admin for a key that may.`,
+      `This key may not do “${KEY_PERMISSIONS[permission]}” (${permission}). Ask an Owner or Admin for a key that may.`,
     );
   }
 

@@ -82,7 +82,11 @@ export function Screen() {
   const others = account?.sessions.filter((s) => !s.here).length ?? 0;
   return (
     <Frame me={me} fault={fault || problem} link={['Workspaces', '/workspaces']}>
-      <Head title="Your account">{me ? `${me.name}, ${me.email}. Applies wherever you sign in.` : 'One moment.'}</Head>
+      <Head title="Your account">
+        {me
+          ? `${me.name}, ${me.email}. This is how you sign in, which emails you get and how ChurnGrid looks.`
+          : 'One moment.'}
+      </Head>
       {!account && !fault && !problem && <Moment />}
       {me && account && (
         <>
@@ -94,7 +98,7 @@ export function Screen() {
           ) : (
             <div className="cols">
               <Card
-                title="Two-step sign-in"
+                title="Second step"
                 about={
                   account.authenticatorSince &&
                   `On since ${day(account.authenticatorSince)}. It cannot be switched off.`
@@ -114,7 +118,7 @@ export function Screen() {
                   <div>
                     <h3>Recovery codes</h3>
                     <p className={left < 3 ? 'small' : 'muted small'}>
-                      {left} of 8 left. {left < 3 ? 'Make new ones soon.' : 'Kept only as fingerprints.'}
+                      {left} of 8 left. {left < 3 ? 'Make new ones soon.' : 'They are shown only when they are made.'}
                     </p>
                   </div>
                   <div className="row">
@@ -168,10 +172,10 @@ export function Screen() {
                   actions: true,
                   cell: (s) =>
                     s.here ? (
-                      <span className="muted small">At the top of this page</span>
+                      <span className="muted small">Sign out at the top of this page</span>
                     ) : (
                       <Button small onClick={() => change('/account/sessions/end', { id: s.id }, 'Signed out there')}>
-                        Sign out
+                        Sign out<span className="sr"> of {s.device}</span>
                       </Button>
                     ),
                 },
@@ -181,14 +185,14 @@ export function Screen() {
           {!account.through && (
             <Card title="Trusted devices" about="These sign in with your password alone, until the trust runs out.">
               {account.devices.length === 0 && <p className="muted">None. You can trust one as you give a code.</p>}
-              <div className="stack sm">
+              <ul className="list plain">
                 {account.devices.map((d) => (
-                  <div key={d.id} className="row apart">
-                    <span>
+                  <li key={d.id}>
+                    <span className="grow">
                       <strong>{d.device}</strong>
                       <br />
                       <span className="muted small">
-                        trusted {ago(d.trustedAt)}, used {ago(d.usedAt)}
+                        Trusted {ago(d.trustedAt)}, used {ago(d.usedAt)}
                       </span>
                     </span>
                     <Button
@@ -197,11 +201,11 @@ export function Screen() {
                         change('/account/devices/remove', { id: d.id }, 'That device is no longer trusted')
                       }
                     >
-                      Stop trusting
+                      Stop trusting<span className="sr"> {d.device}</span>
                     </Button>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </Card>
           )}
           <Emails me={me} />
@@ -250,7 +254,8 @@ function PhoneDialog(props: { me: Me; step: Step | undefined; setStep: (s?: Step
   return (
     <Dialog
       open={Boolean(step)}
-      onClose={close}
+      // What is shown once goes only when somebody says that they have it
+      onClose={codes || busy ? undefined : close}
       title={codes ? 'Save your recovery codes' : 'Set up your new phone'}
       about={
         codes ? SHOWN_ONCE : 'The old phone keeps working until you confirm. Then every other place is signed out.'
@@ -262,7 +267,9 @@ function PhoneDialog(props: { me: Me; step: Step | undefined; setStep: (s?: Step
           </Button>
         ) : (
           <>
-            <Button onClick={close}>Cancel</Button>
+            <Button disabled={busy} onClick={close}>
+              Cancel
+            </Button>
             <Button kind="primary" type="submit" form="new-phone" busy={busy}>
               {busy ? 'Checking' : 'Confirm'}
             </Button>
@@ -329,21 +336,23 @@ function Passkeys(props: {
     >
       <div className="stack">
         {account.passkeys.length === 0 && <p className="muted">None yet.</p>}
-        {account.passkeys.map((p) => (
-          <div key={p.id} className="row apart">
-            <span>
-              <strong>{p.name}</strong>
-              <br />
-              <span className="muted small">
-                added {ago(p.addedAt)}
-                {p.usedAt && `, used ${ago(p.usedAt)}`}
+        <ul className="list plain">
+          {account.passkeys.map((p) => (
+            <li key={p.id}>
+              <span className="grow">
+                <strong>{p.name}</strong>
+                <br />
+                <span className="muted small">
+                  Added {ago(p.addedAt)}
+                  {p.usedAt && `, used ${ago(p.usedAt)}`}
+                </span>
               </span>
-            </span>
-            <Button small onClick={() => props.change('/account/passkeys/remove', { id: p.id }, 'Passkey removed')}>
-              Remove
-            </Button>
-          </div>
-        ))}
+              <Button small onClick={() => props.change('/account/passkeys/remove', { id: p.id }, 'Passkey removed')}>
+                Remove<span className="sr"> {p.name}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
         {message && <Message tone="bad">{message}</Message>}
         <form
           ref={form}

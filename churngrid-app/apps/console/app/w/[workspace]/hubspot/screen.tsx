@@ -186,6 +186,9 @@ export function Screen() {
       </Head>
       {problem && <Message tone="bad">{problem}</Message>}
       {!page && !problem && <Moment />}
+      <p className="sr" role="status">
+        {recent.length > 0 && !undone && 'No record is waiting for an answer.'}
+      </p>
       {stays && !connection && (
         <Message tone="warn" title="Remove the app in HubSpot too.">
           ChurnGrid could not remove its app there, so it may still be listed. ChurnGrid can no longer use it. In
@@ -201,19 +204,19 @@ export function Screen() {
       )}
       {open && !page?.app && (
         <Message tone="warn" title="This installation no longer has its HubSpot app.">
-          Tell whoever runs ChurnGrid. The connection ends unless its settings are put back.
+          Tell whoever runs ChurnGrid for you. The connection ends unless its settings are put back.
         </Message>
       )}
       {page?.app && connection?.state === 'waiting' && (
         <Message tone="warn" title="ChurnGrid cannot renew its access to HubSpot.">
-          It tries again every few minutes. If this is still here in an hour, tell whoever runs ChurnGrid.
+          It tries again every few minutes. If this is still here in an hour, tell whoever runs ChurnGrid for you.
         </Message>
       )}
       {page && !page.app && !connection && (
         <Card>
           <Empty icon={Flow} title="HubSpot is not set up here">
-            Whoever runs this installation of ChurnGrid has to make its app at HubSpot first. The folder{' '}
-            <code>hubspot-app</code> in the code says how.
+            Whoever runs ChurnGrid for you has to make its app at HubSpot first. The folder <code>hubspot-app</code> in
+            the code says how.
           </Empty>
         </Card>
       )}

@@ -13,8 +13,8 @@ export function Screen() {
   if (done)
     return (
       <>
-        <div role="status">
-          <h1>Your password is changed</h1>
+        <div>
+          <h1 tabIndex={-1}>Your password is changed</h1>
           <p className="muted">You were signed out everywhere, in case somebody else knew the old one.</p>
         </div>
         <Link className="btn primary" href="/sign-in">
@@ -24,10 +24,7 @@ export function Screen() {
     );
   return (
     <>
-      <div>
-        <h1>Choose a new password</h1>
-        <p className="muted">At least 12 characters. A few unrelated words work well.</p>
-      </div>
+      <h1>Choose a new password</h1>
       {link === '' && (
         <Message tone="bad">This page only works from the link in our email. Ask for a new one below.</Message>
       )}
@@ -44,7 +41,11 @@ export function Screen() {
           });
         }}
       >
-        <Field label="New password" error={faults.password}>
+        <Field
+          label="New password"
+          hint="At least 12 characters. A few unrelated words work well."
+          error={faults.password}
+        >
           <TextField name="password" type="password" autoComplete="new-password" />
         </Field>
         <Button kind="primary" type="submit" busy={busy} disabled={!link}>

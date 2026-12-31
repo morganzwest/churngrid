@@ -4,12 +4,14 @@ export const SIGN_ON_FAULTS = {
   off: 'Company sign-on was changed or switched off meanwhile. Start again.',
   provider: 'Your identity provider did not let you in. Ask whoever runs it.',
   unreachable: 'Your identity provider could not be reached. Try again in a minute.',
-  shape: 'The answer is not one that ChurnGrid accepts.',
+  shape:
+    'Your provider sent an answer that ChurnGrid cannot read. Try again. If it happens again, ask whoever runs it.',
   encrypted:
     'The answer is encrypted. Switch off encryption of assertions at your provider. They always travel over HTTPS.',
   signature:
     'The answer is not signed as it should be. Check the certificate, and that your provider signs the assertion with SHA-256.',
-  token: 'The token is not signed by your provider, or was not made for this sign-in.',
+  token:
+    'The token is not signed by your provider, or was not made for this sign-in. Check the issuer and the client ID.',
   secret:
     'Your provider refused the client ID, the client secret or the redirect address. A client secret can also run out. Make a new one there, then enter it here.',
   issuer: 'The answer comes from another provider than the one in your settings. Check the entity ID or the issuer.',

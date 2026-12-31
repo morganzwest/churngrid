@@ -22,12 +22,12 @@ export const PERMISSIONS = {
   read: { allows: 'Read records, scores, versions and history', roles: everyone },
   act: { allows: 'Score one record and work on actions', roles: workers },
   build: {
-    allows: 'Sources, data map, recipe, training and making a report',
+    allows: 'Sources, data map, recipe, training, scoring a file and making a report',
     roles: builders,
   },
-  promote: { allows: 'Put a version live, roll back, score everyone', roles: builders },
+  promote: { allows: 'Put a version live, go back to an earlier one, score everyone', roles: builders },
   config: {
-    allows: 'Questions, risk bands, retraining, retention, and who gets the digest and the report',
+    allows: 'Questions, risk bands, retraining, how long things are kept, and who gets the digest and the report',
     roles: admins,
   },
   keys: { allows: 'API keys, webhooks and connections', roles: admins },

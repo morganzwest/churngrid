@@ -1,5 +1,5 @@
 'use client';
-import { can, type Question, whoCan } from '@churngrid/contract';
+import { aOf, can, capital, type Question, whoCan } from '@churngrid/contract';
 import { Badge, Button, Card, ColumnChart, Field, Head, Message, Slider, Tabs, useToast } from '@churngrid/ui';
 import { Plus, Save } from '@churngrid/ui/icons';
 import Link from 'next/link';
@@ -178,7 +178,7 @@ function Lines({ page, again, why }: Of) {
     <div className="stack">
       <Card
         title="Risk bands"
-        about="A record is at high or medium risk from this chance on. Every screen goes by them as soon as they are saved. Past scoring runs keep the counts they had."
+        about={`${capital(aOf(noun))} is at high or medium risk from this chance on. Every screen goes by these lines as soon as they are saved. Past scoring runs keep the counts they had.`}
         footer={
           <>
             <Button
@@ -284,9 +284,9 @@ function All({ why }: { why: string | undefined }) {
       }
       flush
     >
-      <div className="list">
+      <ul className="list">
         {goals.map((g) => (
-          <div key={g.id}>
+          <li key={g.id}>
             <div className="grow">
               <strong>{g.question.name}</strong>
               <div className="muted small">
@@ -294,15 +294,15 @@ function All({ why }: { why: string | undefined }) {
               </div>
             </div>
             {g.id === goal.id ? (
-              <Badge tone="acc">Open</Badge>
+              <Badge tone="acc">Open now</Badge>
             ) : (
               <Button small onClick={() => openGoal(g.id)}>
                 Open<span className="sr"> {g.question.name}</span>
               </Button>
             )}
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
       <NewQuestion open={adding} onClose={() => setAdding(false)} />
     </Card>
   );

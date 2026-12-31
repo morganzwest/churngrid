@@ -463,7 +463,7 @@ function Add(props: { open: boolean; onClose: () => void; add: (form: object) =>
         <fieldset className="stack" aria-describedby={faults.events && 'events-fault'}>
           <legend className="lab">Send when</legend>
           {faults.events && (
-            <p className="err" id="events-fault">
+            <p className="err" id="events-fault" role="alert">
               {faults.events}
             </p>
           )}

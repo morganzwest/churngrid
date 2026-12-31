@@ -132,7 +132,7 @@ const said = (gone: { single: number; sent: number; runs: number; copies: number
     .filter(([n]) => n > 0)
     .map(([n, one, more]) => many(n, one, more))
     .join(', ');
-const many = (n: number, one: string, more: string) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : more}`;
+export const many = (n: number, one: string, more: string) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : more}`;
 
 /** Looks that nobody went on with, and copies of everything about a record, are only there for a day. */
 async function closeOld(o: WithKeeper, tenant: Workspace, now: Date): Promise<void> {

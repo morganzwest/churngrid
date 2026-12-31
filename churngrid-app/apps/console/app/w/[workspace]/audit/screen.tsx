@@ -1,5 +1,5 @@
 'use client';
-import { AUDIT_GROUPS, type AuditGroup, whoCan } from '@churngrid/contract';
+import { AUDIT_GROUPS, type AuditGroup, capital, whoCan } from '@churngrid/contract';
 import {
   Badge,
   Button,
@@ -23,6 +23,7 @@ import { useEffect, useState } from 'react';
 import { ask, Refused, save } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
+import { many, number } from '../../../../lib/sources.ts';
 import { moment } from '../../../../lib/time.ts';
 
 interface Entry {
@@ -192,10 +193,14 @@ function Trail({ at, name }: { at: string; name: string }) {
           Check the chain
         </Button>
         <Button icon={Download} busy={busy === 'copy'} onClick={copy}>
-          {filtered ? 'Download what is shown' : 'Download as JSON Lines'}
+          {filtered ? 'Download all that match' : 'Download all entries'}
         </Button>
       </div>
-      {checked && <Result checked={checked} />}
+      {/* What is wrong is an alert by itself */}
+      <div role="status" className={checked?.ok ? undefined : 'sr'}>
+        {checked?.ok && <Result checked={checked} />}
+      </div>
+      {checked && !checked.ok && <Result checked={checked} />}
       {problem && <Message tone="bad">{problem.message}</Message>}
       <Card title={name} flush>
         <Filters
@@ -221,6 +226,12 @@ function Trail({ at, name }: { at: string; name: string }) {
         >
           <SearchBox label="Search the audit trail" value={typed} onChange={setTyped} />
         </Filters>
+        <p className="sr" role="status">
+          {found &&
+            (found.entries[0]
+              ? `${many(found.entries.length, 'entry', 'entries')} shown. The newest is number ${number(found.entries[0].seq)}.`
+              : 'Nothing was found.')}
+        </p>
         {!found && !problem && <Moment />}
         {found?.entries.length === 0 &&
           (filtered ? (
@@ -269,12 +280,16 @@ function Trail({ at, name }: { at: string; name: string }) {
               <div className="pager">
                 <span>Newest first</span>
                 <span className="row">
-                  <Button small disabled={pages.length === 0} onClick={() => setPages(pages.slice(0, -1))}>
+                  <Button
+                    small
+                    why={pages.length === 0 ? 'These are the newest' : undefined}
+                    onClick={() => setPages(pages.slice(0, -1))}
+                  >
                     Newer
                   </Button>
                   <Button
                     small
-                    disabled={!found.more}
+                    why={found.more ? undefined : 'These are the oldest'}
                     onClick={() => setPages([...pages, found.entries.at(-1)?.seq ?? 0])}
                   >
                     Older
@@ -295,13 +310,13 @@ function Result({ checked }: { checked: Checked }) {
   if (checked.brokenAt)
     return (
       <Message tone="bad" title={`Entry ${checked.brokenAt.toLocaleString('en-GB')} does not fit.`}>
-        {checked.reason}. Everything before it is as it was written. Tell whoever runs this ChurnGrid.
+        {checked.reason}. Everything before it is as it was written. Tell whoever runs ChurnGrid for you.
       </Message>
     );
   if (checked.outside === 'changed')
     return (
       <Message tone="bad" title="The chain differs from the copy kept outside the database.">
-        The entries fit together, but they are not the ones that were there. Tell whoever runs this ChurnGrid.
+        The entries fit together, but they are not the ones that were there. Tell whoever runs ChurnGrid for you.
       </Message>
     );
   const outside = {
@@ -316,7 +331,13 @@ function Result({ checked }: { checked: Checked }) {
   );
 }
 
-const words = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
+const words = (value: unknown) => {
+  if (value === null) return 'None';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+};
+/** "Before works until", for `beforeWorksUntil` and for `before_works_until`. */
+const spaced = (name: string) => capital(name.replaceAll(/_|(?=[A-Z])/g, ' ').toLowerCase());
 function OneEntry({ entry: e, onClose }: { entry: Entry | undefined; onClose: () => void }) {
   const { goals } = useHere();
   return (
@@ -328,12 +349,12 @@ function OneEntry({ entry: e, onClose }: { entry: Entry | undefined; onClose: ()
               ['Who', e.who],
               ['When', `${new Date(e.at).toISOString().replace('T', ' ').slice(0, 19)} UTC`],
               ['From', [e.actor.route, e.actor.address].filter(Boolean).join(', ')],
-              ...(e.goal ? [['Question', goals.find((g) => g.id === e.goal)?.question.name ?? e.goal] as const] : []),
+              ...(e.goal
+                ? [['Question', goals.find((g) => g.id === e.goal)?.question.name ?? 'Not known here'] as const]
+                : []),
               ...(e.about ? [['About', e.about] as const] : []),
               ['Type', <code key="type">{e.type}</code>],
-              ...Object.entries(e.detail ?? {}).map(
-                ([k, v]) => [`${k.charAt(0).toUpperCase()}${k.slice(1).replaceAll('_', ' ')}`, words(v)] as const,
-              ),
+              ...Object.entries(e.detail ?? {}).map(([k, v]) => [spaced(k), words(v)] as const),
               ...(e.detailRemoved ? [['Detail', 'Removed for a legal reason'] as const] : []),
               ['Entry before', <code key="prev">{e.prev}</code>],
               ['This entry', <code key="hash">{e.hash}</code>],

@@ -87,7 +87,7 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
     <div className="stack">
       <Card
         title="Make a call"
-        about={`${mayMakeKeys ? 'Create a key under “API keys”.' : 'Ask an Owner or an Admin for a key.'} Begin with “${PUBLIC_CALLS['GET /key'].does}”, which any key may ask.`}
+        about={`${mayMakeKeys ? 'Create a key under “API keys”.' : 'Ask an Owner or Admin for a key.'} Begin with “${PUBLIC_CALLS['GET /key'].does}”, which any key may ask.`}
       >
         <div className="stack">
           <WhichCall value={call} onChange={setCall} />
@@ -154,7 +154,7 @@ export function Guide({ mayMakeKeys }: { mayMakeKeys: boolean }) {
       </Card>
       <Card
         title="Score many records at once"
-        about="For a list that is in no source, such as leads. It is scored in the background and nobody in it is kept."
+        about="For a list that is in no source, such as leads. It is scored in the background, and none of it is added to your records."
       >
         <div className="stack">
           <Code language="json" name="many records">
@@ -370,7 +370,7 @@ export function TryIt({ mayMakeKeys }: { mayMakeKeys: boolean }) {
           )}
           <Field
             label="Key"
-            hint={`Paste the one that ${mayMakeKeys ? 'you copied when it was made' : 'an Owner or an Admin gave you'}. It is not kept: leaving this tab clears it. Leave this empty to see a refusal.`}
+            hint={`Paste the one that ${mayMakeKeys ? 'you copied when it was made' : 'an Owner or Admin gave you'}. It is not kept: leaving this tab clears it. Leave this empty to see a refusal.`}
           >
             <TextField name="key" className="masked" spellCheck={false} />
           </Field>

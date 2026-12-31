@@ -10,7 +10,7 @@ import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
 import { LookupStatus, type Lookups, lookupNews, type Service } from '../../../../lib/outside.tsx';
 import { useQuestion } from '../../../../lib/question.tsx';
-import { many } from '../../../../lib/sources.ts';
+import { many, number } from '../../../../lib/sources.ts';
 import { day } from '../../../../lib/time.ts';
 
 type Connected = Exclude<Lookups, 'off'> & { person: string; at: string; known: number };
@@ -90,7 +90,7 @@ export function Screen() {
         nothing="No text leaves ChurnGrid."
         kept={jev && jev.known > 0 ? `Answers about ${many(jev.known, 'note')} are kept, without the text.` : ''}
         empty="No answers yet. Ask a question in the recipe, under “Read text with Jev”."
-        rules="Only the column of a question is sent, one note at a time. Names, emails and phone numbers are masked as far as ChurnGrid recognises them. A name can still slip through. A question that you switch off is still asked while the version that is live uses it."
+        rules="Only the text column that a question reads is sent, one note at a time. Names, emails and phone numbers are masked as far as ChurnGrid recognises them. A name can still slip through. A question that you switch off is still asked while the version that is live uses it."
       >
         {jev && (
           <Money {...{ jev, why }} save={(limit) => ask(`${at}/outside/jev/limit`, { limit }, me.token)} read={read} />
@@ -164,15 +164,17 @@ function Outside(props: {
         on ? (
           <>
             <Button why={why} onClick={props.connect}>
-              Replace the key
+              Replace the key<span className="sr"> for {props.title}</span>
             </Button>
             <Button why={why} onClick={props.off}>
               {props.stop}
+              <span className="sr"> {props.title}</span>
             </Button>
           </>
         ) : (
           <Button kind="primary" why={why} onClick={props.connect}>
             {props.allow}
+            <span className="sr"> {props.title}</span>
           </Button>
         )
       }
@@ -220,7 +222,7 @@ function Money(props: {
         items={[
           [
             'Spent this month',
-            `${jev.spent > 0 && jev.spent < 0.01 ? 'Less than a penny' : pounds(jev.spent)} of £${jev.limit}, at TypeSafe’s listed price`,
+            `${jev.spent > 0 && jev.spent < 0.01 ? 'Less than a penny' : pounds(jev.spent)} of £${number(jev.limit)}, at TypeSafe’s listed price`,
           ],
           ['When the limit is reached', 'New notes count as unknown until the next month'],
         ]}
@@ -323,7 +325,7 @@ function CompaniesKey({
   return (
     <KeyDialog
       {...rest}
-      title={replacing ? 'Replace the key' : 'Connect Companies House'}
+      title={replacing ? 'Replace the key for Companies House' : 'Connect Companies House'}
       about="ChurnGrid asks with your organisation’s own key. The key is free."
       yes={replacing ? 'Replace' : 'Connect'}
       save={({ key = '' }) => save(key)}
@@ -333,7 +335,7 @@ function CompaniesKey({
         <li>
           Sign in, or register, at{' '}
           <a href="https://developer.company-information.service.gov.uk" target="_blank" rel="noreferrer">
-            Companies House for developers
+            Companies House for developers<span className="sr"> (opens in a new tab)</span>
           </a>
           .
         </li>
@@ -354,7 +356,7 @@ function JevKey({
   return (
     <KeyDialog
       {...rest}
-      title={replacing ? 'Replace the key' : 'Allow Jev'}
+      title={replacing ? 'Replace the key for Jev' : 'Allow Jev'}
       about="Jev is TypeSafe’s decision model. It answers a set question about a piece of text."
       yes={replacing ? 'Replace' : 'Allow Jev'}
       save={(form) => save({ key: form.key ?? '', limit: limit ?? amount(form.limit) })}
@@ -373,7 +375,7 @@ function JevKey({
       <p>
         You need a key from{' '}
         <a href="https://typesafe.ai" target="_blank" rel="noreferrer">
-          TypeSafe
+          TypeSafe<span className="sr"> (opens in a new tab)</span>
         </a>
         , which charges your organisation directly.
       </p>

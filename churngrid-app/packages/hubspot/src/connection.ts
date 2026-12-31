@@ -67,7 +67,7 @@ interface NotRenewed {
 }
 
 const hashOf = (secret: string) => createHash('sha256').update(secret).digest();
-const REFUSED = 'HubSpot refused this. Try again, and tell whoever runs ChurnGrid if it goes on.';
+const REFUSED = 'HubSpot refused this. Try again, and tell whoever runs ChurnGrid for you if it goes on.';
 const WORDS: Record<HubSpotProblem, string> = {
   ended: 'HubSpot no longer knows this connection. Connect it again.',
   denied:
@@ -178,7 +178,7 @@ export class HubSpot {
       if (error instanceof HubSpotError && error.problem === 'denied')
         throw new Fault(
           'not-allowed',
-          'HubSpot did not accept the app of this installation. Tell whoever runs ChurnGrid that its client ID or secret may be wrong.',
+          'HubSpot did not accept ChurnGrid itself. Tell whoever runs ChurnGrid for you that the client ID or secret may be wrong.',
         );
       throw said(error);
     });

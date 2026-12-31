@@ -93,7 +93,7 @@ export class Privacy {
       const unit = field === 'singleDays' ? 'days' : 'months';
       return Number.isInteger(form[field]) && form[field] >= least && form[field] <= most
         ? []
-        : [{ field, message: `Between ${least} and ${most.toLocaleString('en-GB')} ${unit}.` }];
+        : [{ field, message: `Enter a whole number of ${unit} from ${least} to ${most.toLocaleString('en-GB')}.` }];
     });
     if (errors.length > 0) throw new Fault('the-form-has-problems', 'Some of this needs changing.', { errors });
     await this.#o.db.withTenant(tenant, async (tx) => {

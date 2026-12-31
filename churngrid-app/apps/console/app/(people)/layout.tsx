@@ -30,8 +30,8 @@ export default function Layout({ children }: { children: ReactNode }) {
           ))}
         </div>
         <p>
-          Each square is one client. The ones at risk stand out, the reasons sit behind it, and every score can be
-          traced to the data and model version that made it.
+          Each square is one client. Those at risk stand out, each score comes with its reasons, and every score can be
+          traced to the data and the version that made it.
         </p>
       </aside>
     </div>
