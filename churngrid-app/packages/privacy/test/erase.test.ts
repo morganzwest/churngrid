@@ -1,6 +1,6 @@
 import { Actions } from '@churngrid/actions';
 import { newId } from '@churngrid/contract';
-import { eq, schema, sql } from '@churngrid/db';
+import { eq, inArray, schema, sql } from '@churngrid/db';
 import { check } from '@churngrid/ledger';
 import { Records } from '@churngrid/maps';
 import { CannotDo } from '@churngrid/queue';
@@ -20,8 +20,19 @@ import type { RequestPage } from '../src/index.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
 
-const { actions, ledgerEntries, notifications, recordChanges, recordRequests, runs, singleScores, snapshots, sources } =
-  schema;
+const {
+  actions,
+  hubspotCalls,
+  jobs,
+  ledgerEntries,
+  notifications,
+  recordChanges,
+  recordRequests,
+  runs,
+  singleScores,
+  snapshots,
+  sources,
+} = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
 let p: ReturnType<typeof startPrivacy>;
 let made: Awaited<ReturnType<typeof a.live>>;
@@ -311,11 +322,16 @@ it('erases one that only another system has sent, however the source will write 
   await p.privacy.close(who, copy.id);
   // Whoever sends one after the other cannot hold it up
   const late = await together('NEW 77', left);
+  const { orgId, workspaceId } = who;
+  const call = { orgId, workspaceId, goalId: goal, portalId: 1, callbackId: 'late', recordId: 'NEW_77' };
+  await inside((tx) => tx.insert(hubspotCalls).values(call));
   await p.privacy.confirm(who, { id, typed: 'new 77' });
   expect(await p.ended(who, id)).toMatchObject({ state: 'done', counts: { rows: 0, batches: 2 } });
   await expect(batches.one(who, late)).rejects.toThrow('This is not here');
   await a.scored(who);
-  expect(await places(a.s, who, ['new 77', 'NEW-77', 'NEW.77', 'NEW 77', 'Quillfern'])).toEqual(['ledger_entries']);
+  expect(await places(a.s, who, ['new 77', 'NEW-77', 'NEW.77', 'NEW 77', 'NEW_77', 'Quillfern'])).toEqual([
+    'ledger_entries',
+  ]);
   await expect(records.put(who, { table: 'Clients', id: 'NEW-077', record: sent })).rejects.toThrow('erased here');
   await expect(
     single.score(who, { sent: { record: { 'Client ID': 'NEW-77', ...sent }, related: {} } }),
@@ -334,11 +350,14 @@ it('discards what only another system has sent, and nobody that a copy has (FR-1
   if (!one) throw new Error('Nothing was sent');
   const table = one.tableId;
   // As if it had come before the copy that writes it another way
-  await inside((tx) => tx.insert(recordChanges).values({ ...one, recordId: anotherWay(client) }));
+  const given = { 'Client ID': anotherWay(client), Seats: 5 };
+  await inside((tx) => tx.insert(recordChanges).values({ ...one, recordId: anotherWay(client), given }));
   await a.scores.scoreEveryone(who, { goal });
   await a.scored(who);
   await scoreSent('made 1', 'Imaginary Ltd');
   const batch = await together('made 2', client);
+  const copy = await p.found(who, goal, 'made 1', 'export');
+  expect(copy.state).toBe('ready');
   expect(await places(a.s, who, ['Imaginary'])).toContain('scores');
 
   const counted = await p.privacy.sent(who, table);
@@ -353,6 +372,7 @@ it('discards what only another system has sent, and nobody that a copy has (FR-1
   expect(await discard(counted.at)).toMatchObject({ records: 1, failed: false });
   expect(await places(a.s, who, ['Imaginary', 'made 1', 'made 2'])).toEqual(['ledger_entries']);
   await expect(batches.one(who, batch)).rejects.toThrow('This is not here');
+  await expect(a.s.store.open(who, { kind: 'export', request: copy.id })).rejects.toThrow();
   for (const id of ['made 3', client, anotherWay(client)]) expect(await changes(id)).toHaveLength(1);
   expect((await a.scores.client(who, { record: client })).client.id).toBe(client);
   const entries = () =>
@@ -368,6 +388,9 @@ it('discards what only another system has sent, and nobody that a copy has (FR-1
   await send('made 1', 'Imaginary Ltd');
   await a.scores.scoreEveryone(who, { goal });
   await a.scored(who);
+  // The looks ahead and back read the run too
+  const open = inArray(jobs.status, ['waiting', 'running']);
+  await expect.poll(() => inside((tx) => tx.$count(jobs, open)), { timeout: 60_000 }).toBe(0);
   before(
     ({ kind }) => kind === 'run',
     async () => {

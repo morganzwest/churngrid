@@ -44,8 +44,8 @@ export interface Went {
   single: number;
 }
 /** What the application itself can never change. Run by the keeper. Doing it again does no harm. */
-export async function eraseKept(tx: Tx, record: Pick<Traced, 'ids' | 'words' | 'identifying'>): Promise<Went> {
-  const { ids, words, identifying } = record;
+export async function eraseKept(tx: Tx, record: Pick<Traced, 'ids' | 'late' | 'words' | 'identifying'>): Promise<Went> {
+  const { ids, late, words, identifying } = record;
   const went: Went = { scores: 0, single: 0 };
   for (const [goal, its] of ids) {
     // The counts of each run go with its scores, so that they are never half right
@@ -76,7 +76,7 @@ export async function eraseKept(tx: Tx, record: Pick<Traced, 'ids' | 'words' | '
       .where(
         and(
           eq(hubspotCalls.goalId, goal),
-          or(inArray(hubspotCalls.recordId, its), inArray(hubspotCalls.objectId, its)),
+          or(inArray(hubspotCalls.recordId, [...its, ...(late?.get(goal) ?? [])]), inArray(hubspotCalls.objectId, its)),
         ),
       );
   }

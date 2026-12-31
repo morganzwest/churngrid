@@ -515,7 +515,10 @@ async function fewWays(tx: Tx, { map, goal }: State, record: string | null): Pro
     .limit(MOST_LIKE);
   const isTooMany = tooManyWays();
   for (const { id } of kept) if (id !== null) isTooMany(id);
-  if (isTooMany(record) || (kept.length === MOST_LIKE && kept.every(({ id }) => id !== record)))
+  if (!isTooMany(record) && (kept.length < MOST_LIKE || kept.some(({ id }) => id === record))) return;
+  // Somebody real is never shut out by what others sent
+  const known = and(eq(scores.goalId, goal.id), scoredLike(scores, record), eq(scores.recordId, record));
+  if ((await tx.select({ id: scores.recordId }).from(scores).where(known).limit(1)).length === 0)
     throw new Fault('the-record-has-problems', PUT_RIGHT, { errors: [writtenTooOften(map.id)] });
 }
 /** Of IDs that are only roughly like one there are never this many, unless somebody makes them. */

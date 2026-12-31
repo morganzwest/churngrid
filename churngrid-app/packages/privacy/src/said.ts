@@ -45,12 +45,16 @@ export class Likes {
 }
 
 /**
- * What was said before stays, also about one that is nowhere any more, because an erasure that begins again finds less.
- * Whatever nobody has said anything about is left for a person.
+ * What was said before stays, with where it was then, because an erasure that begins again finds less. Whatever nobody has
+ * said anything about is left for a person, and counts as being where it is now.
  */
 export function saidOf(record: string, seen: Like[], before: Said[] | null): Said[] {
   const said = new Map((before ?? []).map((s) => [s.id, s]));
-  const now = seen.map((s) => ({ ...s, ...said.get(s.id), same: s.id === record || (said.get(s.id)?.same ?? null) }));
+  const now = seen.map((s) => {
+    const { same = null, places = [] } = said.get(s.id) ?? {};
+    const then = same === null ? [] : places.filter((p) => !s.places.some(({ where }) => where === p.where));
+    return { ...s, places: [...s.places, ...then], same: s.id === record || same };
+  });
   return [...now, ...[...said.values()].filter((s) => s.same !== null && !seen.some(({ id }) => id === s.id))];
 }
 /** A program that went wrong can have written one ID in thousands of ways. Somebody is asked about so many at a time. */
@@ -91,10 +95,11 @@ export function answered(before: Said[], record: string | null, now: Answer): { 
 }
 export const undecided = (said: Said[]) => said.filter((s) => s.same === null);
 /**
- * Those that are only in files and batches. Another system can send one after the other, and whoever is asked about each
- * would never get to the end. So nobody is asked twice, and what they are in goes whole with the record.
+ * Those that are only in files, batches and answers to HubSpot, which are gone after a week. Others can send one after the
+ * other, and whoever is asked about each would never get to the end. So nobody is asked twice, and those go too.
  */
-export const onlyTogether = (said: Said[]) => said.filter(({ places }) => places.every((p) => p.where === 'batches'));
+export const passing = (said: Said[]) =>
+  said.filter(({ places }) => places.every((p) => p.where === 'batches' || p.where === 'hubspot'));
 /** The IDs that mean the record, that one first, and those of somebody else. */
 export function chosen(record: string, said: Said[]): { same: string[]; others: string[]; joined: boolean } {
   const of = (same: boolean) => said.filter((s) => s.same === same);

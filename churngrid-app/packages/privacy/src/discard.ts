@@ -7,7 +7,7 @@ import { tidyId } from '@churngrid/sources';
 import { z } from 'zod';
 import { writtenIn } from './alike.ts';
 import { many } from './clear.ts';
-import { alone, eraseScored } from './erase.ts';
+import { alone, eraseScored, forgetExports } from './erase.ts';
 import { copiesOf, heldOf, partsWithDays, type WithKeeper } from './files.ts';
 import { settingsIn, type Traced } from './find.ts';
 import { reachOf } from './reach.ts';
@@ -43,16 +43,29 @@ export const discard = (o: WithKeeper): Handler => ({
       maps: (await settingsIn(tx, undefined)).maps,
     }));
     const copies = await copiesOf(o.db, tenant);
-    const files = partsWithDays(copies, refs.table, await heldOf(o, tenant, copies, refs.table));
+    /** Those that no copy of a table has. One that a copy writes in another way can be the same one. */
+    const inNone = async (table: string, column: string, its: string[]) => {
+      if (its.length === 0) return its;
+      const files = partsWithDays(copies, table, await heldOf(o, tenant, copies, table));
+      const found = await writtenIn(o, work, files, { column, exact: its, tidy: its.map(tidyId) });
+      const known = new Set(found.map((one) => tidyId(one.id)));
+      return its.filter((id) => !known.has(tidyId(id)));
+    };
     const [ids, gone]: [Traced['ids'], string[]] = [new Map(), []];
     for (const key of new Set(sent.map((s) => s.key))) {
       const its = sent.filter((s) => s.key === key).map((s) => s.id);
-      const meant = { column: key, exact: its, tidy: its.map(tidyId) };
-      // One that a copy writes in another way can be the same one
-      const known = new Set((await writtenIn(o, work, files, meant)).map((one) => tidyId(one.id)));
-      const only = its.filter((id) => !known.has(tidyId(id)));
+      const only = await inNone(refs.table, key, its);
       gone.push(...only);
-      for (const goal of reachOf(refs.table, key, maps).goals) ids.set(goal, [...(ids.get(goal) ?? []), ...only]);
+      for (const goal of reachOf(refs.table, key, maps).goals) {
+        let left = only;
+        // A question can be about another table by now, where somebody real has this ID
+        const mains = maps.filter((m) => m.goal === goal).map(({ map }) => JSON.stringify([map.main, map.id]));
+        for (const main of new Set(mains)) {
+          const [table, column] = JSON.parse(main) as [string, string];
+          if (table !== refs.table || column !== key) left = await inNone(table, column, left);
+        }
+        ids.set(goal, [...(ids.get(goal) ?? []), ...left]);
+      }
     }
     const record: Traced = {
       ...{ main: refs.table, id: '', record: '', name: null, joined: false, ids },
@@ -62,12 +75,15 @@ export const discard = (o: WithKeeper): Handler => ({
     };
     const { runs, batches, reports } = await eraseScored(o, work, record, work.stage.bind(work));
     work.progress(80, 'Deleting their scores');
-    const { scores, single } = await work.stage('records', async () => ({
-      ...(await o.keeper.withTenant(tenant, async (tx) => {
-        await eraseLinks(tx, ids);
-        return eraseKept(tx, record);
-      })),
-    }));
+    const { scores, single } = await work.stage('records', async () => {
+      await forgetExports(o, tenant, work.id, record);
+      return {
+        ...(await o.keeper.withTenant(tenant, async (tx) => {
+          await eraseLinks(tx, ids);
+          return eraseKept(tx, record);
+        })),
+      };
+    });
     return {
       save: async (tx) => {
         await eraseRest(tx, work.id, record);

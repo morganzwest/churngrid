@@ -6,7 +6,7 @@ import {
   type Like,
   Likes,
   MOST_ASKED,
-  onlyTogether,
+  passing,
   type Said,
   saidOf,
   shownOf,
@@ -87,6 +87,13 @@ describe('which IDs a person still has to decide about', () => {
       ...{ same: ['C-07', 'c 07'], others: ['C-7'], joined: true },
     });
   });
+  it('are where they were as well, once an erasure has taken a part of them', () => {
+    const before = [said('C07', true, 'runs'), said('C-07', false)];
+    const again = saidOf('C07', [like('C07', 'batches'), like('C-07')], before);
+    expect(again[0]?.places.map((p) => p.where)).toEqual(['batches', 'runs']);
+    // So its rows in other tables still are its own
+    expect(chosen('C07', again).joined).toBe(true);
+  });
   it('are not left out because nobody has answered yet', () => {
     // Asked twice, and in between another one came
     expect(undecided(saidOf('C-07', [like('C-7')], [said('C-7', null)])).map((s) => s.id)).toEqual(['C-7']);
@@ -126,8 +133,17 @@ describe('thousands of ways to write one ID', () => {
     expect(chosen('C07', last.said).same).toEqual(['C07', ...shown]);
   });
   it('do not hold up an erasure when only a file or a batch has one more', () => {
-    const its = [said('C07', true), said('c07', null, 'batches'), said('C-07', null, 'single')];
-    expect(onlyTogether(undecided(its)).map((s) => s.id)).toEqual(['c07']);
+    const its = [
+      said('C07', true),
+      said('c07', null, 'batches'),
+      said('C.07', null, 'hubspot'),
+      said('C-07', null, 'single'),
+    ];
+    expect(passing(undecided(its)).map((s) => s.id)).toEqual(['c07', 'C.07']);
+    // Since then a copy has brought it, which counts and not where it was before
+    const now = saidOf('C07', [like('C07'), like('c07', 'copies')], its);
+    expect(undecided(now).map((s) => s.id)).toEqual(['c07']);
+    expect(passing(undecided(now))).toEqual([]);
   });
   it('are taken from another system up to a number, and the ones that were taken stay good', () => {
     const isTooMany = tooManyWays();

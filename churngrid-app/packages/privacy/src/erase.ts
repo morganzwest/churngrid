@@ -25,7 +25,7 @@ import {
 } from './find.ts';
 import { sweep } from './old.ts';
 import { eraseActions, eraseKept, eraseLinks, eraseRest, namesOne, type Went } from './rows.ts';
-import { onlyTogether, type Said, saidOf, undecided } from './said.ts';
+import { passing, type Said, saidOf, undecided } from './said.ts';
 
 const { datasets, jobs, modelVersions, recordRequests, runs, suppressedIds } = schema;
 export const LOOK = 'find-record';
@@ -77,8 +77,10 @@ export const look = (o: WithKeeper): Handler => ({
       const said = saidOf(record, await alikeTo(o, work, about), asked.alike as Said[] | null);
       if (said.length > 0 && !said.some((s) => s.id === record)) return { instead: said.map((s) => s.id) };
       const open = undecided(said);
-      if (open.length > (asked.alike ? onlyTogether(open).length : 0)) return { record, said };
+      const late = asked.alike ? passing(open) : [];
+      if (open.length > late.length) return { record, said };
       const traced = await findRecord(o, work, { goal: asked.goalId, record }, said, wanted);
+      if (asked.kind === 'erasure') traced.late = lateIn(about.goals, late);
       work.progress(80, 'Looking through what versions learned from');
       const found = await foundFor(o, work, traced);
       const { scores, single, actions, later, batches, reports, tables, versions } = found;
@@ -162,6 +164,8 @@ export const look = (o: WithKeeper): Handler => ({
     await o.store.remove(tenant as Workspace, { kind: 'export', request: row?.id ?? Refs.parse(refs).request });
   },
 });
+/** In the questions that were searched for them. Elsewhere the same ID can be somebody else. */
+const lateIn = (goals: string[], late: Said[]) => new Map(goals.map((g) => [g, late.map((s) => s.id)]));
 /** Different rows of one table in a copy of everything about a record. */
 const MOST_SHOWN = 10_000;
 const LOOKED = 'Everything about one record was looked up, before erasing it';
@@ -250,9 +254,10 @@ export const erase = (o: WithKeeper): Handler => ({
     const about = await askedAbout(o, tenant, of, until);
     // Whatever came since somebody looked is not theirs to erase by surprise, nor to be left behind in silence
     const said = saidOf(of.record, await alikeTo(o, work, about), asked.alike as Said[] | null);
-    const late = onlyTogether(undecided(said));
+    const late = passing(undecided(said));
     if (undecided(said).length > late.length) return unsaid(tenant, asked);
     const record = await findRecord(o, work, of, said, { ...(until && { until }) });
+    record.late = lateIn(about.goals, late);
     const stages: Record<string, unknown> = {};
     const part: Work['stage'] = async (name, run, save) => {
       const value = await work.stage(name, run, save);
@@ -264,8 +269,8 @@ export const erase = (o: WithKeeper): Handler => ({
       await part('block', async () => {
         await o.db.withTenant(tenant, async (tx) => {
           await block(tx, o.vault, tenant, asked.id, record.gone);
-          if (undecided(saidOf(of.record, await writtenNow(tx, o.vault, tenant, about), said)).length > 0)
-            throw new Unsaid();
+          const open = undecided(saidOf(of.record, await writtenNow(tx, o.vault, tenant, about), said));
+          if (open.length > passing(open).length) throw new Unsaid();
         });
         return {};
       });
@@ -286,13 +291,7 @@ export const erase = (o: WithKeeper): Handler => ({
     work.progress(10, 'Erasing it from what versions learned from');
     await eraseDatasets(o, work, record, part);
     work.progress(20, 'Erasing it from the scoring runs');
-    await eraseScored(
-      o,
-      work,
-      record,
-      part,
-      late.map((s) => s.id),
-    );
+    await eraseScored(o, work, record, part);
     const tables = [...record.tables];
     for (const [i, [table, meant]] of tables.entries()) {
       work.progress(40 + (55 * i) / tables.length, 'Writing the copies again');
@@ -385,12 +384,11 @@ export async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> 
   }
 }
 
-/** Out of every file that scoring made. Files and batches with one of `also` go too. */
-export async function eraseScored(o: WithKeeper, work: Work, record: Traced, part: Work['stage'], also: string[] = []) {
+/** Out of every file that scoring made. */
+export async function eraseScored(o: WithKeeper, work: Work, record: Traced, part: Work['stage']) {
   const { tenant } = work;
   const { together } = await part('batches', async () => {
-    const ids = new Map([...record.ids].map(([goal, its]) => [goal, [...its, ...also]]));
-    const its = await batchesWith(o, work, { ids });
+    const its = await batchesWith(o, work, record);
     for (const id of its) await forgetBatch(o, tenant, id);
     return { together: its.length };
   });
@@ -433,7 +431,7 @@ async function markVersions(o: WithKeeper, work: Work, record: Traced) {
   };
 }
 
-async function forgetExports(o: WithKeeper, tenant: Workspace, request: string, { ids }: Traced): Promise<void> {
+export async function forgetExports(o: WithKeeper, tenant: Workspace, request: string, { ids }: Traced): Promise<void> {
   const every = [...new Set([...ids.values()].flat())];
   const rows = await o.db.withTenant(tenant, (tx) =>
     tx

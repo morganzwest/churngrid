@@ -145,11 +145,25 @@ it('takes one ID in only so many ways, so that somebody can always say whose eac
   expect(await refused(send({ 'Client ID': ways.at(-1) ?? '' }))).toEqual({
     'Client ID': 'This ID was sent in 20 other ways already. Write it as it is in your data.',
   });
+  // Nobody can shut out a client that way
+  const real = made.page.first[0]?.id ?? '';
+  await a.s.t.asAdmin(
+    (admin) => admin`
+      insert into churngrid.single_scores (id, org_id, workspace_id, goal_id, version_id, record_id, person, route, sent, chance, answer)
+      select 'scr_' || lpad(n::text, 26, '0'), org_id, workspace_id, goal_id, version_id, replace(${real}, '-', repeat('.', n)), 'WAY', route, sent, chance, '{}'
+        from (select * from churngrid.single_scores where goal_id = ${made.goal} limit 1) one, generate_series(1, 20) n`,
+  );
+  expect((await send({ 'Client ID': real })).record).toBe(real);
+  expect(await refused(send({ 'Client ID': real.replace('-', ' ') }))).toMatchObject({
+    'Client ID': expect.any(String),
+  });
   // Those that were taken still are, and so is somebody else whose ID is only roughly like it
   expect((await send({ 'Client ID': ways[3] ?? '' })).record).toBe(ways[3]);
   expect((await send({ 'Client ID': 'WAY-50' })).record).toBe('WAY-50');
   expect(await inside(made.who, (tx) => tx.$count(singleScores, eq(singleScores.recordId, ways.at(-1) ?? '')))).toBe(0);
-  await a.s.t.asAdmin((admin) => admin`delete from churngrid.single_scores where record_id like 'WAY%'`);
+  await a.s.t.asAdmin(
+    (admin) => admin`delete from churngrid.single_scores where record_id like 'WAY%' or person = 'WAY'`,
+  );
 }, 120_000);
 
 it('scores what is unusual, with a warning (FR-81)', async () => {

@@ -87,7 +87,7 @@ export async function eraseFromReports(
       await tx.update(reports).set({ fingerprint, changedAt: new Date() }).where(eq(reports.id, report.id));
       await append(tx, tenant, {
         type: 'report.changed',
-        text: `${reportName(report.number)}: one record erased from the ${monthName(report.month)} report`,
+        text: `${reportName(report.number)}: lines erased from the ${monthName(report.month)} report`,
         ...{ goal: report.goalId, ref: report.id, detail: { before: report.fingerprint, fingerprint } },
       });
     });

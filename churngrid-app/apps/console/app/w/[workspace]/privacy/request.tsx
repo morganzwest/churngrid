@@ -119,7 +119,9 @@ export function Request(props: {
   const open = page?.alike.filter((l) => l.same === null) ?? [];
   // A program that went wrong can have written thousands. They are asked about a few at a time
   const others = (page?.ways.open ?? 0) - open.length;
+  const hidden = many(others, 'ID that is not shown', 'IDs that are not shown');
   const [rest, setRest] = useState('next');
+  const missing = open.filter((l) => faults[l.id]);
   const first = choosing ? open[0]?.id : undefined;
   const asked = useRef(first);
   useEffect(() => {
@@ -134,6 +136,7 @@ export function Request(props: {
       try {
         const all = others > 0 && rest !== 'next' ? { rest } : {};
         await ask(`${at}/choose`, { id, same: those('same'), other: those('other'), ...all }, me.token);
+        setRest('next');
       } finally {
         // Also when it is refused: the answer to an earlier try can have got lost
         await read();
@@ -158,7 +161,8 @@ export function Request(props: {
   return (
     <Dialog
       open
-      onClose={busy ? undefined : close}
+      // One press beside it would throw away every answer. “Cancel” still does
+      onClose={busy || choosing ? undefined : close}
       title={
         choosing
           ? `Which of these is the same ${noun}?`
@@ -212,10 +216,9 @@ export function Request(props: {
             }}
           >
             <p>
-              {others + open.length === 1 ? 'Another ID is' : `${number(others + open.length)} other IDs are`} written
-              nearly like this one. ChurnGrid cannot tell {others + open.length === 1 ? 'whether it is' : 'which are'}{' '}
-              the same {noun}, so please say. Whoever you call somebody else is left alone.
-              {others > 0 && ` Here are the first ${open.length}. So many usually come from a program that went wrong.`}
+              {page.ways.same + page.ways.other > 1
+                ? `${many(page.ways.open, 'ID is', 'IDs are')} left.${others > 0 ? ` Here are the next ${open.length}.` : ''} What you said about the others is kept.`
+                : `${page.ways.open === 1 ? 'Another ID is' : `${number(page.ways.open)} other IDs are`} written nearly like this one. ChurnGrid cannot tell ${page.ways.open === 1 ? 'whether it is' : 'which are'} the same ${noun}, so please say. Whoever you call somebody else is left alone.${others > 0 ? ` Here are the first ${open.length}. So many usually come from a program that went wrong.` : ''}`}
             </p>
             {page.alike
               .filter((l) => l.id === record)
@@ -229,13 +232,21 @@ export function Request(props: {
                 </div>
               ))}
             {open.map((like) => (
-              <Whose key={like.id} {...{ like, noun }} error={faults[like.id]} />
+              <Whose
+                key={like.id}
+                {...{ like, noun }}
+                error={
+                  like.id === missing[0]?.id
+                    ? `${faults[like.id]}${missing.length > 1 ? ` ${missing.length - 1} more below ${missing.length === 2 ? 'has' : 'have'} no answer.` : ''}`
+                    : undefined
+                }
+              />
             ))}
             {others > 0 && (
               <div className="which">
-                <Field label={many(others, 'ID that is not shown', 'IDs that are not shown')}>
+                <Field label={hidden}>
                   <Choice
-                    label="What to do about the IDs that are not shown"
+                    label={`What to do about the ${hidden}`}
                     value={rest}
                     onChange={setRest}
                     options={[

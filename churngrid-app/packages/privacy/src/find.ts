@@ -44,6 +44,8 @@ export interface Traced {
   record: string;
   /** Which IDs mean it in each question, or something that is part of it. */
   ids: Map<string, string[]>;
+  /** IDs like it that only a file, a batch or an answer to HubSpot has, and that nobody was asked about. Only those go. */
+  late?: Map<string, string[]>;
   /** The same for each table that has such records. */
   owners: Map<string, Map<string, string[]>>;
   /**
@@ -445,9 +447,10 @@ export async function foundFor(o: WithEngine, work: Work, record: Traced): Promi
 }
 
 /** Files and batches that were scored together with it in them. One that still waits leaves it out by itself. */
-export async function batchesWith(o: WithEngine, work: Work, { ids }: Pick<Traced, 'ids'>): Promise<string[]> {
+export async function batchesWith(o: WithEngine, work: Work, { ids, late }: Pick<Traced, 'ids' | 'late'>) {
   const found: string[] = [];
-  for (const [goal, its] of ids) {
+  for (const [goal, own] of ids) {
+    const its = [...own, ...(late?.get(goal) ?? [])];
     const all = await o.db.withTenant(work.tenant, (tx) =>
       tx
         .select({ id: batches.id })

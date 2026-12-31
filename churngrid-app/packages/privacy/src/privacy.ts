@@ -54,9 +54,12 @@ export interface PrivacyPage {
 
 export interface SentPage {
   records: number;
+  /** The first of them, so that nobody discards somebody real by mistake. */
+  first: string[];
   /** When they were counted. */
   at: string;
   working: boolean;
+  doing: string | null;
   /** The last try did not finish. */
   failed: boolean;
 }
@@ -195,13 +198,17 @@ export class Privacy {
           .update(recordRequests)
           .set({ alike: said, ...more })
           .where(eq(recordRequests.id, row.id));
-      // The next ones are shown now
-      if (undecided(said).length > 0) return void (await save({}));
-      await save({ state: 'looking', jobId: await enqueue(tx, tenant, { kind: LOOK, refs: { request: row.id } }) });
-      const same = said.filter((s) => s.same).length;
+      const left = undecided(said).length;
+      // The next ones are shown when there are more
+      await save(
+        left > 0
+          ? {}
+          : { state: 'looking', jobId: await enqueue(tx, tenant, { kind: LOOK, refs: { request: row.id } }) },
+      );
+      const [same, other] = [true, false].map((is) => said.filter((s) => s.same === is).length);
       await append(tx, tenant, {
         type: 'record.viewed',
-        text: `Somebody said which IDs mean one record: ${same} ${same === 1 ? 'does' : 'do'}, ${said.length - same} ${said.length - same === 1 ? 'does' : 'do'} not`,
+        text: `Somebody said which IDs mean one record: ${same} ${same === 1 ? 'does' : 'do'}, ${other} ${other === 1 ? 'does' : 'do'} not${left > 0 ? `, and ${left} ${left === 1 ? 'is' : 'are'} still open` : ''}`,
         goal: row.goalId,
         ref: row.recordId,
       });
@@ -226,39 +233,39 @@ export class Privacy {
   /** How many records of a table only another system has sent, and whether they are being discarded (FR-184). */
   async sent(tenant: Workspace, table: string): Promise<SentPage> {
     const { now, last, at } = await this.#o.db.withTenant(tenant, async (tx) => {
-      const [last] = await tx
-        .select({ status: jobs.status })
-        .from(jobs)
-        .where(and(eq(jobs.kind, ERASE), sql`${jobs.refs} ->> 'table' = ${table}`))
-        .orderBy(desc(jobs.createdAt), desc(jobs.id))
-        .limit(1);
       const [{ at } = { at: '' }] = await tx.execute<{ at: string }>(
         sql`select to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at`,
       );
-      return { now: (await newest(tx)).find((t) => t.table.id === table)?.kept.at, last: last?.status, at };
+      return {
+        now: (await newest(tx)).find((t) => t.table.id === table)?.kept.at,
+        last: await lastDiscard(tx, table),
+        at,
+      };
     });
-    const working = last === 'waiting' || last === 'running';
+    const working = isOpen(last);
     // A page that waits asks again and again, and there is a whole copy to read
     const { stays } =
       now && !working
         ? await newInTables(this.#o, tenant, [{ id: table, now, before: undefined }], AbortSignal.timeout(30_000))
         : { stays: [] };
     return {
-      ...{ records: stays.length, at },
-      ...{ working, failed: last === 'failed' },
+      ...{ records: stays.length, first: stays.slice(0, 20).map((s) => s.record), at },
+      ...{ working, doing: (working && last?.doing) || null, failed: last?.status === 'failed' && stays.length > 0 },
     };
   }
   /** Somebody read how many there were `at` a moment, and said that all of them go. */
   async discard(tenant: Workspace, { table, at }: { table: string; at: string }): Promise<void> {
-    if ((await this.sent(tenant, table)).working)
-      throw new Fault('not-allowed', 'They are being discarded already. Load the page again.');
     await this.#o.db.withTenant(tenant, async (tx) => {
+      // Two at once wait for each other here
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`discard ${table}`}, 0))`);
+      if (isOpen(await lastDiscard(tx, table)))
+        throw new Fault('not-allowed', 'They are being discarded already. Load the page again.');
       const name = (await tableNames(tx)).get(table);
       if (name === undefined) throw new Fault('not-found', 'This table is no longer here. Load the page again.');
       await enqueue(tx, tenant, { kind: ERASE, refs: { table, until: at }, mostTries: 5 });
       await append(tx, tenant, {
         type: 'privacy.discarded',
-        text: `Somebody discarded what only another system had sent about ${name}`,
+        text: `Somebody asked to discard what only another system has sent about ${name}`,
         ref: table,
       });
     });
@@ -340,6 +347,17 @@ export class Privacy {
     return { record, body: this.#o.store.read(tenant, { kind: 'export', request: id }) };
   }
 }
+
+const lastDiscard = async (tx: Tx, table: string) => {
+  const [last] = await tx
+    .select({ status: jobs.status, doing: jobs.doing })
+    .from(jobs)
+    .where(and(eq(jobs.kind, ERASE), sql`${jobs.refs} ->> 'table' = ${table}`))
+    .orderBy(desc(jobs.createdAt), desc(jobs.id))
+    .limit(1);
+  return last;
+};
+const isOpen = (last: { status: string } | undefined) => last?.status === 'waiting' || last?.status === 'running';
 
 /** One from before a person was asked has none. */
 const alikeOf = (row: Request) => (row.alike ?? []) as Said[];

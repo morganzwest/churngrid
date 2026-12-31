@@ -162,6 +162,6 @@ What stays, and why:
 
 It also leaves out anybody who comes later with nearly the same ID, because that is most likely the same client. **Data health** says how many rows that was. If it is somebody else, press **Let one in** under **Privacy**.
 
-**Clients that were only made up**, to try the API, need no erasing. Open the page of the source under **Sources** and press **Discard**. That deletes every client that another system has sent and no copy has, with their scores. Nothing is blocked, so the same ID can be sent again.
+**Clients that were only made up**, to try the API, need no erasing. Open the page of the source under **Sources** and press **Discard**. It names the clients that another system has sent and no copy has, and then deletes them with their scores. Read the list first: somebody real who is not in your source yet is in it too. Nothing is blocked, so the same ID can be sent again.
 
 Everything else is deleted when it is old enough. **Privacy** says after how long, and an Owner or Admin can change it.
