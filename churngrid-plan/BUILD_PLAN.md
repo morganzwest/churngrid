@@ -1324,7 +1324,7 @@ These are targets to be proved, not results.
 ### 15.3 Running it
 
 - **Installing.** One compose file for a single machine, with the same images for larger installations. Every key and password is made for the installation and never replaced. The database roles are made when it starts, and it refuses to start with a default or easy secret.
-- **FR-175** **One command installs it.** `./churngrid install`, on a Linux machine that has Docker and git:
+- **FR-181** **One command installs it.** `./churngrid install`, on a Linux machine that has Docker and git:
   1. **Looks at the machine** and names everything that is missing at once, each with what to do: Docker, whether this person may use it, Compose, the engine beside the app, memory, disk, ports 80 and 443, and the clock, because a six-digit code depends on it. What is only short is a warning. What cannot work stops it before anything is made.
   2. **Asks two questions**: the address, and the folder for the backups. It asks again until an answer can be used, makes the folder, and tries whether the backups can write there. It says so when the folder is on the same disk as the data.
   3. **Makes every secret**, and waits until the person has said that a copy is in a safe place. It never makes new secrets beside a database that is already there, because they would open nothing.
@@ -1333,7 +1333,7 @@ These are targets to be proved, not results.
   6. **Opens the front door and checks** each part, the front door and the pages too. Nobody can reach an installation that has no Owner yet, because whoever comes first runs it.
 
   Given again after any failure, it goes on where it stopped. A further command, `./churngrid email`, asks about the mail server, writes the settings and says whether the server takes the sign-in. It waits until the first Owner has come in, because with email anybody can sign up.
-- **FR-176** **Moving to a new release.** A release is a tag that both repositories have. `./churngrid update` goes to the next one, and says how many more there are, because going back is only promised over one release (Upgrades, below).
+- **FR-182** **Moving to a new release.** A release is a tag that both repositories have. `./churngrid update` goes to the next one, and says how many more there are, because going back is only promised over one release (Upgrades, below).
   1. It stops before it changes anything when a part does not work, the backups are not healthy, the disk is nearly full, or somebody has changed files of ChurnGrid.
   2. It builds the new release while the old one goes on working.
   3. It waits for a backup that was made after it began, and says which moment that is.
@@ -2043,7 +2043,7 @@ Accept: nothing high or critical left open.
 Deps: T10.1.
 
 **T10.6 · Easier to run yourself · L**
-Goal: FR-175 to FR-177.
+Goal: FR-177, FR-181 and FR-182.
 Accept: the test of an installation goes from an empty Linux machine to a first sign-in within NFR-11, moves to a new release, and goes back by itself from one with a broken migration and from one that does not start.
 Tests: each step and each failure with a stand-in for Docker, and the whole of it in a throwaway machine.
 Deps: T10.3.
