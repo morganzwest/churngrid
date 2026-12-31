@@ -14,7 +14,7 @@ To try each step with a made-up firm, follow [Trying ChurnGrid](TRYING.md). For 
 | **A developer** with a system to connect        | [Score from another system](#score-from-another-system)                                                                                       |
 | **The person who answers for personal data**    | [Tell somebody what you hold](#tell-somebody-what-you-hold), [Erase somebody](#erase-somebody)                                                |
 
-Five roles say who may do what. An Owner or Admin gives you one, on the page **Team**.
+An Owner or Admin invites you, on the page **Team**. The email has a link that works once and lasts 7 days. You choose a password and set up a second step, such as an app on your phone. Your role says what you may do:
 
 | Role                | May                                                                                                           |
 | ------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -24,15 +24,15 @@ Five roles say who may do what. An Owner or Admin gives you one, on the page **T
 | **Admin**           | The same, and change the question, the risk bands, the connections, the keys and the team, and erase a client |
 | **Owner**           | Everything an Admin may. Only an Owner can make somebody else an Owner                                        |
 
-What you may not do is greyed out, and says who can.
+What you may not do is greyed out and says who can, or is not shown.
 
 ## See who to contact first
 
 1. Open **Overview**. Its heading says how many clients are at high risk.
 2. Look at **Contact first**. It is sorted by value at risk, so a large client with a smaller chance can come before a small one with a larger chance.
-3. Open **Clients** for the whole list. You can search it, filter it by account manager and sort it.
+3. That list covers every client. For yours alone, open **Clients** and filter it by your name, if your data says who looks after whom. You can also search it and sort it.
 
-**Value at risk** is the chance, times the monthly fee, times the months of the contract. It is for putting clients in order. It is not a sum you will lose.
+**Value at risk** is the chance, times the monthly fee, times the months of the contract. Use it to put clients in order, and not as a sum that you will lose.
 
 You can also get your own riskiest clients by email once a week. An Owner or Admin chooses who gets it, under **Reports**. You can stop yours in **Your account**.
 
@@ -44,7 +44,7 @@ Under **Why** is a list of facts, each with points. The points start from what i
 
 - **A reason is not a cause.** "Few tickets: +6" says that clients with few tickets left more often. Sending them more tickets would not keep them. Ask yourself what may be behind it.
 - **"What changed"** compares today with the score before. It is often the best start for a call.
-- **Check the facts.** Under **Source data** and **Related rows** is what your own files say. If a fact is wrong there, the score is wrong too. Mend it in the system it came from.
+- **Check the facts.** Under **Source data** and **Related rows** is what your own files say. If a fact is wrong there, the score is wrong too. Correct it in the system it came from.
 - **You may know something that ChurnGrid does not**, such as a talk last week or a new owner. Then trust what you know.
 - **"Not in the scoring run"** means that this score is old. The client may have left already, or is not in the data any more.
 
@@ -54,22 +54,22 @@ High, medium and low are only names for ranges of the chance. An Owner or Admin 
 
 1. On the page of a client, press **Create an action**. To make one for several, tick them in **Clients**.
 2. Choose what to do: call the client, book a service review, offer an early renewal, fix open service issues, or review the price. Give it to somebody, with a date.
-3. Find yours under **Actions**. Start one when you begin.
-4. Once it is done, finish it. **Say on which day you were in contact, and how it turned out.** You can change how it turned out later, when you know.
+3. Find yours under **Actions**, with **Only mine**. Start one when you begin. If you have called already, create the action and finish it straight away.
+4. Once it is done, finish it. **Say on which day you were in contact.** Say how it turned out as well, or add that later, when you know.
 
-The day matters most. Without it nobody can say later whether contact helped.
+The day matters most, because everything after it is counted from there.
 
 ## See whether it helped
 
 **Did it work?** puts each client you contacted beside up to three who had about the same chance, whom nobody had contacted. Then it compares how many left.
 
-It needs time and numbers: about 104 days after a contact, at least 30 contacts, and at least 10 clients who left. Until then it says "Too early to say". After that it says one of three things:
+It needs time and numbers: about 104 days after a contact, at least 30 contacts, and at least 10 clients who left among all of them, contacted or not. A second contact with the same client within the 90 days does not count. Whether a client left is read from your data, and not from what you chose when you finished the action. Until then it says "Too early to say". After that it says one of three things:
 
 - **Linked to a better result.** More of those you contacted stayed.
 - **Linked to a worse result.** Fewer stayed. Often people had called those whom they already knew to be unhappy.
 - **No clear difference.** It may still have helped, by less than these numbers can show.
 
-"Linked" is meant. It is a fair comparison and not a proof, because nobody drew lots for whom to call. The page says how it chose, and what it left out.
+It says "linked" on purpose. You chose whom to call, so this is a fair comparison and not a proof. The page says how it chose, and what it left out. **Wait until two months in a row say the same before you change anything.**
 
 It works best when your data is copied at least once a week.
 
@@ -104,12 +104,12 @@ A version that is no better than guessing cannot go live. Most often this means 
 
 ## Score from another system
 
-An Owner or Admin makes a key under **Developers**, with only the permissions that the system needs. It is shown once. Then ask from a terminal, with your own address and the ID of a client:
+An Owner or Admin makes a key under **Developers**, with only the permissions that the system needs. It is shown once, and ends after 30, 90 or 365 days. Then ask from a terminal, with your own address and the ID of a client:
 
 ```bash
-export CHURNGRID_KEY="cg_…"
+export CHURNGRID_API_KEY="cg_…"
 curl https://churngrid.example/v1/goals/clients-who-may-leave/scores \
-  -H "Authorization: Bearer $CHURNGRID_KEY" \
+  -H "Authorization: Bearer $CHURNGRID_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"record_id": "C-1035"}'
 ```
@@ -138,7 +138,9 @@ This needs an Owner or Admin. **It cannot be undone.**
 
 1. As above, but press **Erase**. ChurnGrid looks for everything first.
 2. Read the list: what will be erased, what stays, and what is still for you to do.
-3. Type the ID, and confirm. You get a reference such as `ERA-001`. Keep it with the letter that asked for this.
+3. Type the ID, and confirm. Under **Requests to erase** there is now a reference such as `ERA-001`. Keep it with the letter that asked for this.
+
+Two things reach further than this one client. Files that were scored in the last week and have the client in them are deleted whole. Monthly reports lose the lines about them, and get new figures.
 
 What stays, and why:
 

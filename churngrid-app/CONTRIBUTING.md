@@ -11,10 +11,11 @@ There is no licence yet, so all rights are reserved. Talk to whoever gave you th
 
 ## Starting
 
-You need Node 24, pnpm 12, Python 3.13 and Docker, and the repositories `churngrid-engine` and `churngrid` in folders beside this one. Everything else installs inside the folders.
+You need Node 24, pnpm 12, Python 3.13 (on Debian and Ubuntu `python3-venv` too) and Docker, and the repositories `churngrid-engine` and `churngrid` in folders beside this one. Everything else installs inside the folders.
 
 ```bash
 pnpm install
+node scripts/uv.mjs --version   # once: gets uv, the package manager for Python, if you have none
 pnpm --filter @churngrid/console exec playwright install chromium-headless-shell   # once, for the browser tests
 pnpm check:fast     # what needs no Docker, in about a minute and a half
 pnpm check          # every check, in about fifteen minutes
