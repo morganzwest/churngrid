@@ -60,7 +60,8 @@ if (process.argv.includes('--before-publishing')) {
     look(`${name} in history (${id.slice(0, 8)})`, git('cat-file', 'blob', id));
   }
   const authors = new Set(git('log', '--all', '--format=%ae%n%ce').split('\n').filter(Boolean));
-  const open = [...authors].filter((a) => a !== agreed && !/^churngrid@morganwest\.me$|@users\.noreply\.github\.com$|@.*\.example$/.test(a));
+  // GitHub itself makes the merge of a pull request, under its own address
+  const open = [...authors].filter((a) => a !== agreed && !/^churngrid@morganwest\.me$|^noreply@github\.com$|@users\.noreply\.github\.com$|@.*\.example$/.test(a));
   if (open.length) {
     console.log(
       `The commits carry ${open.length} email address${open.length > 1 ? 'es' : ''} that nobody agreed to publish`,
