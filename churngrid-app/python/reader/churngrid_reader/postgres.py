@@ -20,6 +20,9 @@ PROBLEMS = {
     "57P03": "no-answer",
     "42501": "sign-in-refused",
 }
+# The part of the server that stops a question which a policy on rows would have cut short. Its code is that of every
+# other right that is missing, and its words come in many languages
+STOPS_HIDING = "check_enable_rls"
 
 # Whatever belongs to an extension, such as the shapes of the world's maps, is not somebody's data
 WHICH_TABLES = """
@@ -47,6 +50,38 @@ select a.attrelid::int8::text, a.attname::text, coalesce(b.typname, t.typname)::
  where a.attrelid = any ('{%s}'::oid[]) and a.attnum > 0 and not a.attisdropped
    and has_column_privilege(a.attrelid, a.attnum, 'SELECT') and coalesce(b.typname, t.typname) <> 'bytea'
  order by a.attrelid, a.attnum
+"""
+# Every table and view whose rows are held to policies for this sign-in, and whether those plainly let all of them
+# through. Behind a view they are the policies for its owner, or for whoever asks if it is a `security_invoker`.
+# Superusers, roles with BYPASSRLS, and owners unless the table forces them are held to none. One policy that is for
+# everything is enough, as long as no restrictive one takes some away again
+WHICH_HIDE = """
+with recursive me (id) as (select oid from pg_roles where rolname = current_user),
+behind (top, id, role) as (
+  select c.oid, c.oid, me.id from me cross join pg_class c where c.oid = any ('{%s}'::oid[])
+   union
+  select b.top, d.refobjid,
+         case when exists (select 1 from pg_options_to_table(v.reloptions) o
+                            where case when o.option_name = 'security_invoker' then o.option_value::bool end)
+              then me.id else v.relowner end
+    from me cross join behind b join pg_class v on v.oid = b.id and v.relkind = 'v'
+    join pg_rewrite w on w.ev_class = v.oid and w.ev_type = '1'
+    join pg_depend d on d.classid = 'pg_rewrite'::regclass and d.objid = w.oid
+                    and d.refclassid = 'pg_class'::regclass and d.refobjid <> v.oid
+)
+select b.top::int8::text, bool_and(p.lets_all)::text
+  from behind b join pg_class t on t.oid = b.id and t.relrowsecurity join pg_roles r on r.oid = b.role
+ cross join lateral (
+   select coalesce(bool_or(p.every) filter (where p.polpermissive), false)
+          and coalesce(bool_and(p.every) filter (where not p.polpermissive), true) as lets_all
+     from (select polpermissive, pg_get_expr(polqual, polrelid) = 'true' as every from pg_policy
+            where polrelid = t.oid and polcmd in ('r', '*')
+              and exists (select 1 from unnest(polroles) g (id)
+                           where case when g.id = 0 then true else pg_has_role(r.oid, g.id, 'USAGE') end)) p
+ ) p
+ where not r.rolsuper and not r.rolbypassrls
+   and (t.relforcerowsecurity or not pg_has_role(r.oid, t.relowner, 'USAGE'))
+ group by b.top
 """
 
 
@@ -140,6 +175,8 @@ class Postgres(Database):
             self.ask("set local timezone = 'UTC'")
             self.ask("set local lock_timeout = '10s'")
             self.ask("set local statement_timeout = 0")
+            # An error and not fewer rows, wherever a policy would hide some. `ready` takes it back for one table
+            self.ask("set local row_security = off")
 
     def _close(self) -> None:
         self._db.close()
@@ -149,6 +186,8 @@ class Postgres(Database):
             return None
         said = error.args[0] if error.args and isinstance(error.args[0], dict) else {}
         code = str(said.get("C", ""))
+        if code == "42501" and said.get("R") == STOPS_HIDING:
+            return "hidden-rows"
         return "sign-in-refused" if code.startswith("28") else PROBLEMS.get(code)
 
     def ask(self, question: str) -> Sequence[Sequence[Any]]:
@@ -171,7 +210,14 @@ class Postgres(Database):
             for oid, name, kind, category, in_key, size, refers in self.ask(WHICH_COLUMNS % ",".join(by_id)):
                 by_id[oid].key_size = int(size)
                 by_id[oid].columns.append(column(name, kind, category, int(in_key), refers == "true"))
+            for oid, lets_all in self.ask(WHICH_HIDE % ",".join(by_id)):
+                by_id[oid].held = True
+                by_id[oid].sight = None if lets_all == "true" else "part"
         return list(by_id.values())
+
+    def ready(self, table: Table) -> None:
+        with self._named():
+            self.ask(f"set local row_security = {'on' if table.held else 'off'}")
 
     def is_master(self) -> bool:
         return list(self.ask("select rolsuper::text from pg_roles where rolname = current_user")) == [["true"]]
@@ -188,9 +234,11 @@ class Postgres(Database):
         self.ask(f"set local statement_timeout = '{seconds}s'")
         try:
             done = work()
-        except NoConnectionError:
+        except NoConnectionError as error:
             # If the connection itself is gone, this fails as well and ends the look
             self.ask("rollback to savepoint tried")
+            if error.problem == "hidden-rows":
+                raise
             return None
         self.ask("set local statement_timeout = 0")
         return done

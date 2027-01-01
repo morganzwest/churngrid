@@ -56,6 +56,15 @@ export const ColumnProfile = z
   .meta({ id: 'ColumnProfile' });
 export type ColumnProfile = z.infer<typeof ColumnProfile>;
 
+/**
+ * Why a sign-in may not be given every row of a table. `part`: PostgreSQL holds it to policies on rows, and they do not
+ * plainly let all of them through. `filtered`: a security policy of SQL Server filters them, and only the database knows
+ * for whom. `unknown`: the sign-in may not see whether there is such a policy.
+ */
+export const SIGHTS = ['part', 'filtered', 'unknown'] as const;
+export const Sight = z.enum(SIGHTS).meta({ id: 'Sight' });
+export type Sight = z.infer<typeof Sight>;
+
 export const TableProfile = z
   .strictObject({
     // Null when the file holds only one table and has no name for it
@@ -63,6 +72,8 @@ export const TableProfile = z
     rows: count,
     // When `rows` is a database's own estimate, because only a sample was read
     about: z.boolean().optional(),
+    // Not there when it is sure to be every row
+    sight: Sight.optional(),
     // How many of them the types were worked out from
     looked_at: count,
     heading_row: z.int().min(1).nullable(),

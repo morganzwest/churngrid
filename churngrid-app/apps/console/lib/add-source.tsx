@@ -41,7 +41,8 @@ interface ChosenTable {
 const MANY = 8;
 const suggested = (found: FileProfile): ChosenTable[] =>
   found.tables.map((t) => ({
-    on: found.tables.length <= MANY,
+    // Where rows are known to be held back, somebody has to want what is left
+    on: found.tables.length <= MANY && t.sight !== 'part' && t.sight !== 'filtered',
     open: found.tables.length === 1,
     // Contact details, card numbers and the like stay out unless somebody asks for them (FR-43)
     columns: t.columns.map(({ name, type, writing, flag }) => ({ name, type, writing, keep: !flag })),
@@ -200,6 +201,18 @@ function notesOn(found: FileProfile): ReactNode[] {
       );
     if (t.shortened) out.push(`${named(t)}${many(t.shortened, 'long value')} will be cut to 4,000 characters.`);
   }
+  const unsure = found.tables.filter((t) => t.sight === 'unknown');
+  if (unsure.length > 0)
+    out.push(
+      `SQL Server can hide rows from a sign-in without a word. ChurnGrid cannot tell whether it does so in ${
+        unsure.length === found.tables.length && unsure.length > 1
+          ? 'these tables'
+          : `${unsure
+              .slice(0, 3)
+              .map((t) => `“${t.name}”`)
+              .join(', ')}${unsure.length > 3 ? ` and ${many(unsure.length - 3, 'other')}` : ''}`
+      }. Ask whoever runs the database whether a security policy filters them. With the right VIEW DEFINITION in the database, ChurnGrid can look for policies itself.`,
+    );
   if (found.can_write)
     out.push('this sign-in could also change the database. ChurnGrid never does, but one that can only read is safer.');
   if (found.unread)
@@ -248,7 +261,16 @@ function Choose(props: {
               ...from,
               name,
               tables: tables.flatMap((t, i) =>
-                t.on ? [{ name: found.tables[i]?.name ?? null, columns: t.columns }] : [],
+                t.on
+                  ? [
+                      {
+                        name: found.tables[i]?.name ?? null,
+                        columns: t.columns,
+                        // The tick says it, right above the words about the rows
+                        ...(found.tables[i]?.sight === 'part' ? { partly: true } : {}),
+                      },
+                    ]
+                  : [],
               ),
             },
             me.token,
@@ -338,6 +360,19 @@ function OneTable(props: {
           {table.columns.length > names.length && '…'}
         </span>
       </Checkbox>
+      {table.sight === 'part' && (
+        <Message tone="warn">
+          PostgreSQL has row-level security here, and may show this sign-in only some of the rows. Every count and score
+          would leave out the rest. Ask whoever runs the database for a policy that shows it every row, or for BYPASSRLS
+          on its role. Tick this table only if the rows it sees are all that you want.
+        </Message>
+      )}
+      {table.sight === 'filtered' && (
+        <Message tone="warn">
+          A security policy of SQL Server filters the rows here, and ChurnGrid cannot tell whether this sign-in is given
+          all of them. Ask whoever runs the database before you tick this table.
+        </Message>
+      )}
       <p className="small">
         <LinkButton aria-expanded={chosen.open} aria-controls={id} onClick={() => onChange({ open: !chosen.open })}>
           {chosen.open ? 'Hide the columns' : 'Look at the columns'}

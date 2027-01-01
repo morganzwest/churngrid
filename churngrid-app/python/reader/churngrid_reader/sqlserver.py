@@ -39,15 +39,30 @@ PROBLEMS = {
     **dict.fromkeys((18401, 18461, 40613, 40501, 1222), "busy"),
 }
 
+# The last column is 2 for what a security policy filters, and 1 where ChurnGrid cannot tell. A filter is for everybody,
+# the owner too, and only its function knows whom it lets see what. Who may not see the definition of a policy is not
+# told that there is one. Nothing says which views read from a table with a filter, so it may be any of them
 WHICH_TABLES = """
+with filters as (select f.target_object_id from sys.security_predicates f
+                   join sys.security_policies y on y.object_id = f.object_id
+                  where f.predicate_type = 0 and y.is_enabled = 1)
 select o.object_id, s.name, o.name, coalesce(p.rows, 0),
        case when o.type = 'U' and t.is_memory_optimized = 0 and t.is_external = 0 then 1 else 0 end,
        (select count(*) from (values ('INSERT'), ('UPDATE'), ('DELETE'), ('ALTER')) given (what)
-         where has_perms_by_name(quotename(s.name) + '.' + quotename(o.name), 'OBJECT', what) = 1)
+         where has_perms_by_name(quotename(s.name) + '.' + quotename(o.name), 'OBJECT', what) = 1),
+       case when exists (select 1 from filters f where f.target_object_id = o.object_id) then 2
+            when policies.seen = 0 or o.type = 'V' and exists (select 1 from filters) then 1 else 0 end
   from sys.objects o join sys.schemas s on s.schema_id = o.schema_id
   left join sys.tables t on t.object_id = o.object_id
   outer apply (select sum(p.rows) as rows from sys.partitions p
                 where p.object_id = o.object_id and p.index_id in (0, 1)) p
+ cross join (select case when (has_perms_by_name(quotename(db_name()), 'DATABASE', 'VIEW DEFINITION') = 1
+                               or has_perms_by_name(quotename(db_name()), 'DATABASE', 'ALTER ANY SECURITY POLICY') = 1)
+                          and not exists (select 1 from sys.database_permissions d
+                                           where d.state = 'D' and d.permission_name = 'VIEW DEFINITION'
+                                             and (d.grantee_principal_id = user_id()
+                                                  or is_member(user_name(d.grantee_principal_id)) = 1))
+                         then 1 else 0 end as seen) policies
  where o.type in ('U', 'V') and o.is_ms_shipped = 0
  order by case s.name when 'dbo' then 0 else 1 end, s.name, o.name
 """
@@ -352,8 +367,9 @@ class SqlServer(Database):
                 int(rows),
                 changes > 0,
                 solid == 1,
+                sight=(None, "unknown", "filtered")[sight],
             )
-            for number, schema, name, rows, solid, changes in self.ask(WHICH_TABLES)
+            for number, schema, name, rows, solid, changes, sight in self.ask(WHICH_TABLES)
         }
         for number, name, kind, in_key, size, refers in self.ask(WHICH_COLUMNS):
             made = column(name, kind, in_key, refers == 1)

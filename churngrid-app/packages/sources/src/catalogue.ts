@@ -9,6 +9,7 @@ import {
   newId,
   PORTS,
   type Refusal,
+  type Sight,
 } from '@churngrid/contract';
 import { and, asc, count, desc, eq, inArray, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
@@ -23,7 +24,7 @@ import type { Copies, Row } from './copies.ts';
 import { guessKeys } from './keys.ts';
 import { type Manifest, placeOf, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
-import { needsSomebody } from './problems.ts';
+import { hiddenIn, needsSomebody } from './problems.ts';
 import { lookOf, mine, useUpload } from './uploads.ts';
 import { gone, wrong } from './wrong.ts';
 
@@ -37,6 +38,8 @@ const COPIES_SHOWN = 20;
 export interface Chosen {
   name: string | null;
   columns: { name: string; type: ColumnType; writing: ColumnPlan['writing']; keep: boolean }[];
+  /** That the rows its sign-in may see will do. It has to be said of a table that others may be hidden in. */
+  partly?: boolean | undefined;
 }
 export interface SourceRow {
   id: string;
@@ -68,6 +71,8 @@ export interface SourceTable {
   leftOut: string[];
   /** New in the source, and not copied. */
   added: { name: string; type: ColumnType; personal: boolean }[];
+  /** Why the last copy may not have every row. */
+  sight: Sight | null;
   skipped: number;
   shortened: number;
   /** Rows that the source still has of records that were erased here. */
@@ -85,6 +90,8 @@ export interface SourcePage extends Omit<SourceRow, 'tables'> {
   dueAt: Date | null;
   /** Nothing can be copied until somebody approves it again, or pastes another link. */
   ended: boolean;
+  /** The table that is not copied until somebody says that the rows its sign-in may see will do. */
+  hidden: string | null;
   /** What has to be settled before it is copied again. */
   change: { id: string; tables: ({ id: string; label: string } & TableChange)[] } | null;
   tables: SourceTable[];
@@ -172,6 +179,7 @@ export class Sources {
       every,
       dueAt,
       ended: needsSomebody(kind, found.source.problem),
+      hidden: hiddenTable(found.source, found.tables)?.id ?? null,
       change:
         changed &&
         (await this.#changes(tenant, id, changed, found.tables).then(
@@ -224,11 +232,18 @@ export class Sources {
         throw new Fault('the-form-has-problems', 'These are not the tables that were found. Add the source again.');
       if (!t.columns.some((c) => c.keep))
         throw wrong('tables', `Keep at least one column${known.name ? ` of “${known.name}”` : ''}.`);
+      const partly = known.sight === 'part';
+      if (partly && !t.partly)
+        throw wrong(
+          'tables',
+          `Some rows of “${known.name}” may be hidden from this sign-in. Say that the rows it sees will do, or leave the table out.`,
+        );
       return {
         id: newId('table'),
         label: known.name ?? (from.kind === 'link' ? name : stem(from.detail)),
         known,
         columns: t.columns,
+        partly,
       };
     });
     const keys = guessKeys(
@@ -264,6 +279,7 @@ export class Sources {
           name: t.known.name,
           label: t.label,
           key: keys[position] ?? null,
+          partly: t.partly,
         })),
       );
       const columns = chosen.reduce((n, t) => n + t.columns.filter((c) => c.keep).length, 0);
@@ -442,6 +458,24 @@ export class Sources {
         ref: form.id,
       });
       if (source.kind !== 'file') await copyNow(tx, tenant, form.id);
+    });
+  }
+
+  /** Copies a table although rows of it may be hidden from the sign-in, because somebody has said that the others will do. */
+  async partly(tenant: Workspace, form: { id: string; table: string }): Promise<void> {
+    await this.#in(tenant, async (tx) => {
+      const source = await held(tx, form.id);
+      const table = hiddenTable(source, await tables_(tx, form.id));
+      if (!table || table.id !== form.table) throw gone();
+      // The last copy may hold rows that are hidden now, so every row is asked for
+      await tx.update(sourceTables).set({ partly: true, synced: null }).where(eq(sourceTables.id, table.id));
+      await append(tx, tenant, {
+        type: 'source.changed',
+        text: 'A table is copied from now on although rows of it may be hidden',
+        ref: form.id,
+        detail: { table: table.id },
+      });
+      await copyNow(tx, tenant, form.id);
     });
   }
 
@@ -654,6 +688,8 @@ async function here(tx: Tx, id: string): Promise<Source> {
   if (!source) throw gone();
   return source;
 }
+const hiddenTable = ({ status, problem }: Source, tables: Table[]) =>
+  status === 'failed' ? tables.find((t) => !t.partly && problem?.title === hiddenIn(t.label).title) : undefined;
 const tables_ = (tx: Tx, id: string) =>
   tx.select().from(sourceTables).where(eq(sourceTables.sourceId, id)).orderBy(asc(sourceTables.position));
 
@@ -685,6 +721,7 @@ function table(
     label: t.label,
     key: t.key,
     rows: manifest?.rows ?? null,
+    sight: t.sight,
     skipped: manifest?.skipped ?? 0,
     shortened: manifest?.shortened ?? 0,
     blocked: manifest?.blocked ?? 0,

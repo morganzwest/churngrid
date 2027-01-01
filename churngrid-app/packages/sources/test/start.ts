@@ -111,11 +111,12 @@ export const looked = async (s: Started, who: Workspace, id: string) => {
   await expect.poll(async () => (await s.uploads.state(who, id)).status, { timeout: 60_000 }).not.toBe('looking');
   return s.uploads.state(who, id);
 };
-/** Every table, with the columns as the preview suggests them. */
+/** Every table, with the columns as the preview suggests them. Rows that may be hidden are agreed to. */
 export const everything = (state: { found: FileProfile | null }): Chosen[] =>
   (state.found?.tables ?? []).map((t) => ({
     name: t.name,
     columns: t.columns.map(({ name, type, writing, flag }) => ({ name, type, writing, keep: !flag })),
+    ...(t.sight === 'part' ? { partly: true } : {}),
   }));
 export const settled = async (s: Started, who: Workspace, id: string) => {
   await expect.poll(async () => (await s.sources.one(who, id)).status, { timeout: 60_000 }).not.toBe('syncing');

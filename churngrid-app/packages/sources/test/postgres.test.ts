@@ -162,6 +162,124 @@ describe('a database', () => {
   });
 });
 
+describe('rows that are hidden from a sign-in', () => {
+  const half = (table: string) => `create table ${table} (id int primary key, region text, updated_at timestamptz);
+    insert into ${table} select i, case when i % 2 = 0 then 'north' else 'south' end, now() - interval '3 days'
+      from generate_series(1, 40) i;
+    alter table ${table} enable row level security;`;
+  for (const version of ['18', '13'])
+    it(`are found in tables and views, and only there (version ${version})`, async () => {
+      const db = version === '18' ? now : old;
+      const { user } = db;
+      const staff = `staff_${db.database}`;
+      const all = `all_${db.database}`;
+      await db.sql(`create role ${staff}; grant ${staff} to ${user}; create role ${all} login bypassrls password 'Made-up-42';
+        ${half('s_north')} create policy p on s_north for select to ${user} using (region = 'north');
+        ${half('s_none')}
+        ${half('s_others')} create policy p on s_others for select to ${all} using (true);
+        ${half('s_less')} create policy p on s_less using (true);
+        create policy q on s_less as restrictive for select to ${user} using (region = 'north');
+        ${half('s_forced')} alter table s_forced force row level security; alter table s_forced owner to ${user};
+        ${half('s_every')} create policy p on s_every for select to ${staff} using (true);
+        create policy q on s_every for select to ${user} using (region = 'north');
+        ${half('s_owned')} alter table s_owned owner to ${user};
+        ${half('s_off')} alter table s_off disable row level security; create policy p on s_off using (false);
+        create view s_view as select * from s_north;
+        create function s_count() returns bigint language sql stable as 'select count(*) from public.s_north';
+        create view s_function as select id, s_count() as n from s_every;
+        ${version === '18' ? `create view s_invoker with (security_invoker) as select * from s_north; create view s_behind as select * from s_invoker;` : ''}
+        grant select on all tables in schema public to ${user}, ${all}`);
+      const look = async (more: Partial<SignIn> = {}) => {
+        const { found } = await their.connect(their.signIn(db, more));
+        const tables = found?.tables.filter((t) => t.name?.startsWith('s_')) ?? [];
+        return { tables: tables.map((t) => [t.name, t.rows, t.sight]), out: found?.left_out.map((t) => t.name) };
+      };
+      const invokers = (rows: number, sight?: string) =>
+        version === '18' ? ['s_behind', 's_invoker'].map((name) => [name, rows, sight]) : [];
+      const [behind, invoker] = invokers(20, 'part');
+      expect(await look()).toEqual({
+        tables: [
+          ...(behind ? [behind] : []),
+          ['s_every', 40, undefined],
+          ['s_forced', 0, 'part'],
+          ...(invoker ? [invoker] : []),
+          ['s_less', 20, 'part'],
+          ['s_none', 0, 'part'],
+          ['s_north', 20, 'part'],
+          ['s_off', 40, undefined],
+          ['s_others', 0, 'part'],
+          ['s_owned', 40, undefined],
+          ['s_view', 40, undefined],
+        ],
+        out: ['s_function'],
+      });
+      // One that is held to no policy is given every row of them, and hears nothing about it
+      const free = await look({ user: all, password: 'Made-up-42' });
+      expect(free.out).toEqual([]);
+      expect(free.tables).toHaveLength(version === '18' ? 12 : 10);
+      expect(free.tables.every(([, rows, sight]) => rows === 40 && sight === undefined)).toBe(true);
+      await db.sql(`drop view s_function; drop function s_count();
+        ${version === '18' ? 'drop view s_behind; drop view s_invoker;' : ''} drop view s_view;
+        drop table s_north, s_none, s_others, s_less, s_forced, s_every, s_owned, s_off;
+        drop owned by ${all}; drop role ${all}; drop role ${staff}`);
+    });
+
+  it('stop a copy until somebody says that the others will do', async () => {
+    const { user } = now;
+    await now.sql(`${half('visits')} alter table visits disable row level security; grant select on visits to ${user}`);
+    const { id } = await their.add(now, ['visits']);
+    expect((await s.sources.one(who, id)).tables).toMatchObject([{ rows: 40, sight: null }]);
+    // As for a source from before ChurnGrid looked for it
+    await now.sql(`alter table visits enable row level security;
+      create policy p on visits for select to ${user} using (region = 'north')`);
+    const stopped = await their.sync(id);
+    expect(stopped).toMatchObject({
+      status: 'failed',
+      hidden: stopped.tables[0]?.id,
+      copies: [{ number: 1, rows: 40 }],
+    });
+    expect(stopped.problem?.title).toBe('Some rows of “visits” are hidden from this sign-in');
+    expect(stopped.problem?.text).toContain('BYPASSRLS');
+    // The password was right, so it is asked again when it is due
+    expect(stopped.dueAt).not.toBeNull();
+
+    const table = stopped.hidden ?? '';
+    expect(await fault(s.sources.partly(who, { id, table: newId('table') }))).toContain('nothing at this address');
+    expect(await fault(s.sources.partly(await somebody(s.t.db), { id, table }))).toContain('nothing at this address');
+    await s.sources.partly(who, { id, table });
+    const part = await settled(s, who, id);
+    expect(part).toMatchObject({ status: 'ok', rows: 20, hidden: null, tables: [{ rows: 20, sight: 'part' }] });
+    expect(await their.record(id, '1')).toEqual([]);
+    expect(await fault(s.sources.partly(who, { id, table }))).toContain('nothing at this address');
+
+    // Other rows, and as many of them. Asking only for what changed would not notice
+    await now.sql(`alter policy p on visits using (region = 'south')`);
+    expect(await their.sync(id)).toMatchObject({ status: 'ok', rows: 20, asked: 20 });
+    expect(await their.record(id, '1')).toMatchObject([{ region: 'south' }]);
+    expect(await their.record(id, '2')).toEqual([]);
+
+    // Once its sign-in may see every row, nothing is said any more
+    await now.sql('alter policy p on visits using (true)');
+    expect(await their.sync(id)).toMatchObject({ status: 'ok', rows: 40, tables: [{ rows: 40, sight: null }] });
+    await now.sql('drop table visits');
+  });
+
+  it('are agreed to when the table is chosen, and not by leaving it out of the answer', async () => {
+    await now.sql(`${half('calls')} create policy p on calls for select to ${now.user} using (region = 'north');
+      grant select on calls to ${now.user}`);
+    const state = await their.connect(their.signIn(now));
+    const [calls] = everything(state).filter((t) => t.name === 'calls');
+    if (!calls) throw new Error('It was not found');
+    const { partly, ...silent } = calls;
+    expect(partly).toBe(true);
+    const add = (tables: (typeof calls)[]) => s.sources.add(who, { connection: state.id, name: 'Calls', tables });
+    expect(await fault(add([silent]))).toContain('Some rows of “calls” may be hidden from this sign-in');
+    const { id } = await add([calls]);
+    expect(await settled(s, who, id)).toMatchObject({ status: 'ok', rows: 20, tables: [{ sight: 'part' }] });
+    await now.sql('drop table calls');
+  });
+});
+
 describe('a connection that fails', () => {
   it('has words for everything that can go wrong', () => {
     expect(Object.keys(CONNECT).sort()).toEqual([...ConnectProblem.options].sort());

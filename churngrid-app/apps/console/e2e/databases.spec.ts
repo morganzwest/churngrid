@@ -169,6 +169,44 @@ test('a database with many tables can be searched, and warns about a sign-in tha
   await looksRight(page);
 });
 
+test('a table with hidden rows has to be wanted, and its page says that it is a part', async ({ page }) => {
+  await started(page);
+  const { at, who } = await ownTables(
+    page,
+    (
+      at,
+    ) => `create table ${at}.plans (id int primary key, note text); insert into ${at}.plans values (1, 'One'), (2, 'Two');
+       create table ${at}.visits (visit_id int primary key, region text);
+       insert into ${at}.visits select i, case when i % 2 = 0 then 'north' else 'south' end from generate_series(1, 40) i;
+       alter table ${at}.visits enable row level security;
+       create policy north on ${at}.visits for select to ${at} using (region = 'north')`,
+  );
+  await choose(page);
+  await fillSignIn(page, who);
+  await trust(page, who);
+  await testIt(page);
+  const tick = dialog(page).getByRole('checkbox', { name: 'visits' });
+  await expect(tick).not.toBeChecked(slow);
+  await expect(dialog(page).getByText('may show this sign-in only some of the rows')).toBeVisible();
+  await looksRight(page);
+  await dialog(page).getByRole('button', { name: 'Add 1 table' }).click();
+  await expect(working(page)).toBeVisible(slow);
+
+  // A policy on a table that was copied as a whole
+  await customer(
+    page,
+    `alter table ${at}.plans enable row level security;
+    create policy one on ${at}.plans for select to ${at} using (id = 1)`,
+  );
+  await sync(page);
+  await expect(page.getByText(/^Some rows of “.*plans” are hidden from this sign-in\.$/)).toBeVisible(slow);
+  await looksRight(page);
+  await page.getByRole('button', { name: 'Copy the rows it sees' }).click();
+  await expect(working(page)).toBeVisible(slow);
+  await expect(page.getByText('holds only the rows that its sign-in may see')).toBeVisible();
+  await looksRight(page);
+});
+
 /** A source of one's own, copied once. */
 const added = async (page: Page, make: (at: string) => string) => {
   await started(page);

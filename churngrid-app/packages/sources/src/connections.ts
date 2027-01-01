@@ -318,7 +318,8 @@ export async function countTry(tx: Tx, tenant: Workspace, c: Connection, failed?
   const what = account(c, c.username);
   if (failed === 'sign-in-refused') await addTry(tx, tenant.orgId, what, WAIT, true);
   // Only a sign-in that worked says that the password is right
-  else if (failed === undefined || failed === 'nothing-readable') await forgetTries(tx, what);
+  else if (failed === undefined || failed === 'nothing-readable' || failed === 'hidden-rows')
+    await forgetTries(tx, what);
 }
 
 function ofHubSpot(connected: { account: string; portal: number } | null | undefined): SignIn {

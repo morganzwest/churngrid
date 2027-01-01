@@ -1,4 +1,4 @@
-import type { ColumnFlag, ColumnType, FileChoices, FileProfile, Refusal } from '@churngrid/contract';
+import type { ColumnFlag, ColumnType, FileChoices, FileProfile, Refusal, Sight } from '@churngrid/contract';
 import { APPROVED, type ApprovedKind } from '@churngrid/contract';
 import { CircleAlert, CircleCheck, Refresh, TriangleAlert } from '@churngrid/ui/icons';
 
@@ -33,6 +33,8 @@ export interface SourceTable {
   leftOut: string[];
   /** New in the source, and not copied. */
   added: { name: string; type: ColumnType; personal: boolean }[];
+  /** Why the last copy may not have every row. */
+  sight: Sight | null;
   skipped: number;
   shortened: number;
   blocked: number;
@@ -53,6 +55,8 @@ export interface SourcePage extends Omit<SourceRow, 'tables'> {
   dueAt: string | null;
   /** Nothing can be copied until somebody approves it again, or pastes another link. */
   ended: boolean;
+  /** The table that is not copied until somebody says that the rows its sign-in may see will do. */
+  hidden: string | null;
   /** What has to be settled before it is copied again. */
   change: {
     id: string;
@@ -151,6 +155,14 @@ export const FLAGS: Record<ColumnFlag, string> = {
   birth: 'Dates of birth',
   card: 'Card numbers',
   national_insurance: 'National insurance numbers',
+};
+/** What a source page says of a table that may not have every row. */
+export const SIGHT: Record<Sight, string> = {
+  part: 'This table holds only the rows that its sign-in may see. PostgreSQL may hide others, and then every count and score here leaves them out.',
+  filtered:
+    'A security policy of SQL Server filters the rows of this table. ChurnGrid cannot tell whether its sign-in is given all of them, so ask whoever runs the database.',
+  unknown:
+    'ChurnGrid cannot tell whether SQL Server hides rows of this table from its sign-in. Ask whoever runs the database whether a security policy filters them.',
 };
 export const STATUS = {
   ok: { tone: 'ok', icon: CircleCheck, words: 'Working' },

@@ -21,6 +21,7 @@ import {
   type Refusal,
   ROLES,
   type RowsKept,
+  SIGHTS,
   type TableShape,
   type Value,
   type WebhookEvent,
@@ -373,6 +374,10 @@ export const sourceTables = churngrid.table('source_tables', {
   synced: jsonb('synced').$type<Synced>(),
   /** Columns that turned up since and are not copied. */
   added: jsonb('added').$type<Noted[]>().notNull().default([]),
+  /** Why the last copy may not have every row. Null when it is sure to have them. */
+  sight: text('sight', { enum: SIGHTS }),
+  /** Somebody has said that the rows its sign-in may see will do. */
+  partly: boolean('partly').notNull().default(false),
 });
 export const schemaVersions = churngrid.table('schema_versions', {
   ...inWorkspace,

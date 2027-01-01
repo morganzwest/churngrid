@@ -1057,6 +1057,7 @@
         "not-let-in",
         "sent-elsewhere",
         "nothing-readable",
+        "hidden-rows",
         "may-not-read",
         "wrong-region",
         "too-many-files",
@@ -5476,6 +5477,14 @@
       ],
       "additionalProperties": false
     },
+    "Sight": {
+      "type": "string",
+      "enum": [
+        "part",
+        "filtered",
+        "unknown"
+      ]
+    },
     "Step": {
       "oneOf": [
         {
@@ -6148,6 +6157,9 @@
           "minLength": 1,
           "maxLength": 200
         },
+        "partly": {
+          "type": "boolean"
+        },
         "plan": {
           "minItems": 1,
           "maxItems": 200,
@@ -6287,6 +6299,9 @@
           "minLength": 1,
           "maxLength": 200
         },
+        "partly": {
+          "type": "boolean"
+        },
         "plan": {
           "$ref": "#/$defs/TablePlan"
         },
@@ -6370,6 +6385,9 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "sight": {
+          "$ref": "#/$defs/Sight"
         }
       },
       "additionalProperties": false
@@ -6439,6 +6457,9 @@
         },
         "about": {
           "type": "boolean"
+        },
+        "sight": {
+          "$ref": "#/$defs/Sight"
         },
         "looked_at": {
           "type": "integer",

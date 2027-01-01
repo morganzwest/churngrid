@@ -27,7 +27,9 @@ create login churngrid_reader with password = <your own, in quotes>;
 
 -- Then in the database that ChurnGrid reads
 create user churngrid_reader for login churngrid_reader;
-alter role db_datareader add member churngrid_reader;`,
+alter role db_datareader add member churngrid_reader;
+-- Lets ChurnGrid see whether a security policy hides rows, and how tables, views and procedures are defined
+grant view definition to churngrid_reader;`,
 };
 
 /** A sign-in on its way in: tried, looked at, and forgotten again if nobody uses it. */
@@ -358,8 +360,10 @@ function DatabaseFields({ kind, now, about, fault, own }: Part & { kind: Databas
         <p className="muted small">
           Put in a long password of your own{kind === 'mysql' && ' and the name of your database'}, then run this as an
           administrator of the server. ChurnGrid never writes there, and a sign-in like this makes sure of it.
+          {kind === 'postgres' &&
+            ' Where tables have row-level security, the role also needs a policy that shows it every row, or BYPASSRLS. Otherwise it sees only a part of them.'}
           {kind === 'sqlserver' &&
-            ' The server has to allow SQL Server authentication, and not only Windows or Microsoft Entra ID. Its passwords need capitals, small letters and figures. If the database allows snapshot isolation, a copy holds every row as it was at one moment. Otherwise a row that changes while it is read can be missed until the next copy.'}
+            ' The server has to allow SQL Server authentication, and not only Windows or Microsoft Entra ID. Its passwords need capitals, small letters and figures. If the database allows snapshot isolation, a copy holds every row as it was at one moment. Otherwise a row that changes while it is read can be missed until the next copy. A security policy can hide rows from any sign-in, and ChurnGrid cannot always tell. If the database has one, ask for its function to let this sign-in see every row.'}
         </p>
         <Code language="sql">{READERS[kind](about?.addresses ?? [])}</Code>
       </details>

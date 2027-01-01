@@ -106,6 +106,38 @@ describe('SQL Server', () => {
     await db.sql(`revoke unmask from ${db.user}; drop view pay_seen; drop table pay`);
   });
 
+  it('says where a security policy filters rows, and where it cannot tell', async () => {
+    await db.sql(`create table regions (id int primary key, region varchar(10));
+      insert into regions values (1, 'north'), (2, 'south'), (3, 'south')`);
+    await db.sql(`exec('create view regions_seen as select id from regions');
+      exec('create function only_north (@region varchar(10)) returns table with schemabinding as
+              return select 1 as yes where @region = ''north''');
+      grant select on regions to ${db.user}; grant select on regions_seen to ${db.user}`);
+    const names = ['clients', 'regions', 'regions_seen'];
+    const sights = async () => {
+      const { found } = await their.connect(their.signIn(db));
+      return names.map((name) => found?.tables.find((t) => t.name === name)?.sight);
+    };
+    // It is not told that there are policies, and so not that there are none
+    expect(await sights()).toEqual(['unknown', 'unknown', 'unknown']);
+    await db.sql(`grant view definition to ${db.user}`);
+    expect(await sights()).toEqual([undefined, undefined, undefined]);
+    await db.sql(
+      `create security policy hide add filter predicate dbo.only_north(region) on dbo.regions with (state = on)`,
+    );
+    // Nothing says which views read from it
+    expect(await sights()).toEqual([undefined, 'filtered', 'unknown']);
+    const page = await their.add(db, ['regions']);
+    expect(page).toMatchObject({ status: 'ok', rows: 1, tables: [{ sight: 'filtered' }] });
+    await db.sql(`deny view definition on object::dbo.regions to ${db.user}`);
+    expect((await sights())[0]).toBe('unknown');
+    await db.sql(`revoke view definition on object::dbo.regions from ${db.user}`);
+    await db.sql('alter security policy hide with (state = off)');
+    expect(await sights()).toEqual([undefined, undefined, undefined]);
+    await db.sql(`drop security policy hide; drop view regions_seen; drop function only_north; drop table regions;
+      revoke view definition from ${db.user}`);
+  });
+
   it('knows what a sign-in may do in a roundabout way', async () => {
     const user = `odd_${db.database}`;
     const password = 'Made-up-42';

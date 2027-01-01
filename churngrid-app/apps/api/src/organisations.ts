@@ -150,7 +150,9 @@ const columns = z
   .max(200);
 const chosen = {
   name: text,
-  tables: z.array(z.strictObject({ name: z.string().max(200).nullable(), columns })).max(200),
+  tables: z
+    .array(z.strictObject({ name: z.string().max(200).nullable(), columns, partly: z.boolean().optional() }))
+    .max(200),
 };
 /** Where data comes from (FR-32 to FR-48). */
 const sources: Record<string, Route<unknown>> = {
@@ -216,6 +218,14 @@ const sources: Record<string, Route<unknown>> = {
     async ({ sources }, place, form) => {
       await sources.include(inside(place), form);
       return { saved: true };
+    },
+  ),
+  'POST /sources/partly': route(
+    'build',
+    z.strictObject({ id: text, table: text }),
+    async ({ sources }, place, form) => {
+      await sources.partly(inside(place), form);
+      return { started: true };
     },
   ),
   'POST /sources/reconnect': route(

@@ -69,6 +69,10 @@ class Table:
     key_size: int = 0
     shown: str = ""
     columns: list[Column] = field(default_factory=list)
+    # Why this sign-in may not be given every row, in the words of the contract. None when it is
+    sight: Literal["part", "filtered", "unknown"] | None = None
+    # Whether rules of PostgreSQL on its rows apply at all, also when they let all of them through
+    held: bool = False
 
     @property
     def key(self) -> list[Column]:
@@ -141,6 +145,9 @@ class Connector(ABC):
     @abstractmethod
     def _found(self) -> list[Table]:
         """Every table that this sign-in can read, without those of the database itself."""
+
+    def ready(self, table: Table) -> None:  # noqa: B027
+        """Said before its rows are read, by whoever has made sure that it is no secret when some of them are hidden."""
 
     @abstractmethod
     def is_master(self) -> bool:
@@ -328,6 +335,18 @@ def worth(columns: Sequence[Column], found: Sequence[dict[str, Any]], room: int 
     return sorted(own + sorted(order, key=lambda i: order[i])[: max(0, room - len(own))])
 
 
+def _sample(db: Connector, table: Table) -> tuple[Profile, bool] | str:
+    """Or why there is none."""
+    db.ready(table)
+    try:
+        return db.sample(table) or "It could not be read, or not within ten seconds."
+    except NoConnectionError as error:
+        if error.problem != "hidden-rows":
+            raise
+        # It is hidden by a function in a view, and nobody could say what the view would then be a part of
+        return "It uses a function that reads a table with row-level security, and this sign-in may not see all of it."
+
+
 def look(db: Connector, kind: str, report: Callable[[int], None]) -> dict[str, Any]:
     """Every table that can be read, with a sample of each, as the preview shows them (FR-43)."""
     started = time.monotonic()
@@ -346,8 +365,8 @@ def look(db: Connector, kind: str, report: Callable[[int], None]) -> dict[str, A
         if (columns := sum(not c.spare for c in table.columns)) > COLUMNS:
             why = f"It has {columns:,} columns, and the limit is {COLUMNS}."
             left_out.append({"name": table.shown, "why": why})
-        elif (sample := db.sample(table)) is None:
-            left_out.append({"name": table.shown, "why": "It could not be read, or not within ten seconds."})
+        elif isinstance(sample := _sample(db, table), str):
+            left_out.append({"name": table.shown, "why": sample})
         else:
             profile, sure = sample
             result, rows = profile.result(), table.rows
@@ -364,6 +383,7 @@ def look(db: Connector, kind: str, report: Callable[[int], None]) -> dict[str, A
                     "first_rows": [[row[i] for i in these] for row in result["first_rows"]],
                     "rows": max(rows, profile.rows),
                     **({} if sure else {"about": True}),
+                    **({"sight": table.sight} if table.sight else {}),
                     "columns": [settle(table.columns[i], result["columns"][i]) for i in these],
                     "heading_row": None,
                     "skipped": 0,

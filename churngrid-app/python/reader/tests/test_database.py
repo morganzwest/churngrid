@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pyarrow as pa
 import pytest
-from churngrid_contract.models import DatabasePass
+from churngrid_contract.models import DatabasePass, TableCompareRequest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -20,7 +20,7 @@ from cryptography.x509.oid import NameOID
 
 from churngrid_reader import connector, mysql, postgres, way_out
 from churngrid_reader.connector import Column, OursError, Rows, Table, _moment
-from churngrid_reader.database import _all_differ, connect
+from churngrid_reader.database import _all_differ, _table, connect
 from churngrid_reader.postgres import Postgres, _Csv, column, quoted
 from churngrid_reader.refusal import RefusedError
 from churngrid_reader.table import Notes
@@ -218,6 +218,8 @@ def test_a_server_that_says_nothing_is_left_after_a_while(meet, monkeypatch) -> 
         ("3D000", "no-such-database"),
         ("53300", "too-many-connections"),
         ("57P03", "no-answer"),
+        ("42501", "sign-in-refused"),
+        ("42501\0Rcheck_enable_rls", "hidden-rows"),
         ("XX000", "broken-off"),
     ],
 )
@@ -254,6 +256,66 @@ def test_a_guard_that_is_wrong_is_not_the_customers_doing(meet, head) -> None:
     # The work is tried again, and nobody is told that their database is at fault
     with pytest.raises(OSError, match="guard"):
         problem(meet(once(), head=head))
+
+
+class Shelf(connector.Connector):
+    """One table, `clients`, in which rows may be hidden."""
+
+    def __init__(self, sight) -> None:
+        self.sight = sight
+        self.readied: list[str] = []
+
+    def _close(self) -> None: ...
+    def _problem(self, error: Exception) -> None: ...
+    def is_master(self) -> bool:
+        return False
+
+    def _found(self) -> list[Table]:
+        return [Table("clients", "clients", 1, False, columns=[Column("id", "id")], sight=self.sight)]
+
+    def ready(self, table: Table) -> None:
+        self.readied.append(table.name)
+
+    def sample(self, table, columns=None, seconds=10):
+        raise NoConnectionError("hidden-rows")
+
+    def count(self, table, seconds=10) -> None: ...
+    def whole(self, table, columns, give, notes) -> None: ...
+    def since(self, table, columns, changed, until, give, notes) -> None: ...
+    def state(self, table, changed, until):
+        return 1, 0, 0, None
+
+
+@pytest.mark.parametrize(
+    ("sight", "partly", "may"),
+    [
+        (None, None, True),
+        ("part", None, False),
+        ("part", False, False),
+        ("part", True, True),
+        ("filtered", None, True),
+        ("unknown", None, True),
+    ],
+)
+def test_a_part_is_only_read_when_somebody_wants_it(sight, partly, may) -> None:
+    db = Shelf(sight)
+    asked = TableCompareRequest.model_construct(table="clients", partly=partly)
+    if may:
+        assert _table(db, asked).sight == sight
+    else:
+        with pytest.raises(NoConnectionError, match="hidden-rows"):
+            _table(db, asked)
+    assert db.readied == (["clients"] if may else [])
+
+
+def test_a_view_that_runs_into_a_policy_is_left_out_and_says_why() -> None:
+    with pytest.raises(NoConnectionError, match="nothing-readable"):
+        connector.look(Shelf(None), "postgres", lambda _: None)
+    why = connector._sample(Shelf(None), Shelf(None)._found()[0])
+    assert isinstance(why, str)
+    assert "row-level security" in why
+    # As long as the contract lets it be
+    assert len(why) <= 200
 
 
 def rows(*pieces: bytes, columns: int = 2) -> list[dict[str, object]]:

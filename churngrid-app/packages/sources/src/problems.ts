@@ -62,6 +62,11 @@ export const CONNECT: Record<ConnectProblem, Refusal & { field: string }> = {
     title: 'This sign-in cannot read any table',
     text: 'Give it the right to read the tables that ChurnGrid should use, then try again.',
   },
+  'hidden-rows': {
+    field: 'user',
+    title: 'Some rows are hidden from this sign-in',
+    text: 'PostgreSQL has row-level security here, and no policy that is sure to show this sign-in every row. Ask whoever runs the database for a policy that does, with “using (true)”, or for BYPASSRLS on its role. Then sync again. Earlier copies may lack rows too. If the rows it sees are all that you want, say so here.',
+  },
   'may-not-read': {
     field: 'user',
     title: 'This key may not read the bucket',
@@ -315,6 +320,11 @@ export function problemOf(
   const { field, ...refusal } = own[failed] ?? CONNECT[failed];
   return { field, refusal };
 }
+/** The same failure, with the table it is about. */
+export const hiddenIn = (table: string): Refusal => ({
+  title: `Some rows of “${table.slice(0, 60)}” are hidden from this sign-in`,
+  text: CONNECT['hidden-rows'].text,
+});
 /** Trying a link once more does not help with these. */
 const ANOTHER: ConnectProblem[] = [
   ...(['sign-in-refused', 'no-such-database', 'web-page'] as const),

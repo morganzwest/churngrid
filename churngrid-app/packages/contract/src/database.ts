@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { FilePass } from './engine.ts';
-import { COMPARING, CompareResult, CopyResult, FileProfile, TablePlan } from './reading.ts';
+import { COMPARING, CompareResult, CopyResult, FileProfile, Sight, TablePlan } from './reading.ts';
 
 export const DATABASES = ['postgres', 'mysql', 'sqlserver'] as const;
 export type DatabaseKind = (typeof DATABASES)[number];
@@ -73,6 +73,8 @@ export const ConnectProblem = z
     'not-let-in',
     'sent-elsewhere',
     'nothing-readable',
+    // Rules on the rows of a table keep some of them from this sign-in, and nobody has said that a part will do
+    'hidden-rows',
     'may-not-read',
     'wrong-region',
     'too-many-files',
@@ -111,6 +113,8 @@ export const TableCopyRequest = z
     database: DatabasePass,
     // As the catalogue calls it. Looked up there again, and never put into a question as it is (FR-36)
     table: z.string().min(1).max(200),
+    // Somebody has said that the rows this sign-in may see will do
+    partly: z.boolean().optional(),
     plan: TablePlan,
     // The last copy, when only the rows that changed since then need to be asked for
     since: z
@@ -135,6 +139,8 @@ export const TableCopyResult = CopyResult.extend({
   whole: z.boolean().optional(),
   // How many rows came over the connection
   asked: z.int().min(0).optional(),
+  // Not there when it is sure to be every row
+  sight: Sight.optional(),
 }).meta({ id: 'TableCopyResult' });
 export type TableCopyResult = z.infer<typeof TableCopyResult>;
 
@@ -143,6 +149,7 @@ export const TableCompareRequest = z
     do: z.literal('compare-table'),
     database: DatabasePass,
     table: z.string().min(1).max(200),
+    partly: z.boolean().optional(),
     ...COMPARING,
   })
   .meta({ id: 'TableCompareRequest' });

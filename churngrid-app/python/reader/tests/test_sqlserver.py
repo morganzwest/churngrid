@@ -228,8 +228,8 @@ def fernhill(question: str) -> bytes | None:
         return result(["state"], [(1,)])
     if "sys.partitions" in question:
         return result(
-            ["id", "schema", "name", "rows", "solid", "changes"],
-            [(1, "dbo", "clients", 3, 1, 0), (2, "sales", "or]ders", 9, 1, 0), (3, "dbo", "slow", 1, 0, 0)],
+            ["id", "schema", "name", "rows", "solid", "changes", "sight"],
+            [(1, "dbo", "clients", 3, 1, 0, 0), (2, "sales", "or]ders", 9, 1, 0, 2), (3, "dbo", "slow", 1, 0, 0, 1)],
         )
     if "sys.columns" in question:
         rows = [(1, "id", "int", 1, 1, 0), (1, "name", "nvarchar", 0, 1, 0), (2, "no", "int", 1, 1, 0)]
@@ -256,6 +256,8 @@ def test_a_database_is_looked_at(meet) -> None:
     assert [c["type"] for c in found["tables"][1]["columns"]] == ["id", "id"]
     assert [t["name"] for t in found["left_out"]] == ["slow"]
     assert found["can_write"] is False
+    # Where it is sure that no row is hidden, nothing is said
+    assert [t.get("sight") for t in found["tables"]] == [None, "filtered"]
 
 
 def test_a_table_has_an_end(meet, monkeypatch) -> None:
@@ -288,11 +290,11 @@ def test_an_answer_has_the_columns_that_were_asked_for(meet) -> None:
 def test_a_sign_in_that_may_change_a_table_is_told_apart(meet) -> None:
     def say(question: str) -> bytes | None:
         if "sys.partitions" in question:
-            return result(["", "", "", "", "", ""], [(1, "dbo", "clients", 3, 1, 1)])
+            return result([""] * 7, [(1, "dbo", "clients", 3, 1, 1, 1)])
         return fernhill(question)
 
     with SqlServer(meet(answers(say)), 20) as db:
-        assert [t.can_write for t in db.tables()] == [True]
+        assert [(t.can_write, t.sight) for t in db.tables()] == [(True, "unknown")]
 
 
 def test_a_server_that_drips_is_left_after_a_while(meet) -> None:

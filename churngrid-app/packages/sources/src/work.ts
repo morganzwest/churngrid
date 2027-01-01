@@ -16,6 +16,7 @@ import {
   MOST_PARTS,
   newId,
   type Refusal,
+  type Sight,
   TableCompareResult,
   TableCopyResult,
   type TablePlan,
@@ -52,7 +53,7 @@ import { gather, INVOICES } from './fetched.ts';
 import { dropLater, newInTables } from './later.ts';
 import { type Manifest, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
-import { problemOf } from './problems.ts';
+import { hiddenIn, problemOf } from './problems.ts';
 import { CannotConnect } from './roles.ts';
 import { removeUpload } from './uploads.ts';
 
@@ -255,6 +256,8 @@ type Done = {
   allowed: number;
   /** Columns nobody has decided about. Nothing when no row was read, which says nothing about columns. */
   added: schema.Noted[] | null;
+  /** Why these may not be all the rows there are. */
+  sight: Sight | null;
 };
 type Outcome =
   | { done: Done }
@@ -300,6 +303,8 @@ const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean,
       synced &&
       before &&
       sameShape &&
+      // Which rows it may see can change, and none of them would say so
+      table.sight !== 'part' &&
       synced.copy === last &&
       before.key === table.key &&
       before.misfits.length === 0 &&
@@ -315,6 +320,7 @@ const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean,
       // Last, because its way out is open for two minutes only
       database: await passFor(o, tenant, row, work.id),
       table: table.name,
+      partly: table.partly,
       plan,
       since: useful ? { mark: synced.mark, parts, blocked: before.blocked, alike: before.alike } : null,
     };
@@ -323,6 +329,7 @@ const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean,
     do: 'compare-table',
     database: await passFor(o, work.tenant, row, work.id),
     table: table.name,
+    partly: table.partly,
     ...how,
   }),
   ask,
@@ -413,7 +420,12 @@ const copy = (o: Parts, copied: Copied): Handler => ({
         // One table that cannot be copied means no copy at all. The last good one stays in use (FR-45)
         await o.store.removeCopy(tenant, snapshot);
         const failed = 'failed' in outcome ? outcome.failed : undefined;
-        const problem = 'refused' in outcome ? outcome.refused : problemOf(outcome.failed, connection).refusal;
+        const problem =
+          'refused' in outcome
+            ? outcome.refused
+            : failed === 'hidden-rows'
+              ? hiddenIn(table.label)
+              : problemOf(outcome.failed, connection).refusal;
         return {
           save: async (tx) => {
             if (connection) await countTry(tx, tenant, connection, failed);
@@ -506,8 +518,11 @@ const copy = (o: Parts, copied: Copied): Handler => ({
           })
           .where(eq(sources.id, id));
         for (const table of from.tables) {
-          const added = tables[table.id]?.added;
-          if (added) await tx.update(sourceTables).set({ added }).where(eq(sourceTables.id, table.id));
+          const { added, sight = null } = tables[table.id] ?? {};
+          await tx
+            .update(sourceTables)
+            .set({ sight, ...(added ? { added } : {}) })
+            .where(eq(sourceTables.id, table.id));
         }
         await over(tx, id);
         // It has done its work, so it does not stay for the rest of the day
@@ -682,6 +697,7 @@ async function copyTable(
     mark = null,
     whole = true,
     asked = copied?.rows ?? 0,
+    sight = null,
   } = TableCopyResult.parse(await a.how.ask(o, work, await a.how.copy(table, plan, before), a.progress));
   if (failed) return { failed };
   if (refused) return { refused };
@@ -709,7 +725,7 @@ async function copyTable(
     before.alike === (copied.alike ?? 0) &&
     !before.columns.some((c) => c.last === undefined);
   if (a.before !== undefined && same && copied.parts.every((p) => p.size === null) && parts.length === last.length)
-    return { done: { rows: copied.rows, fingerprint, at: a.before, mark, whole, asked, allowed, added } };
+    return { done: { rows: copied.rows, fingerprint, at: a.before, mark, whole, asked, allowed, added, sight } };
   const { rows, no_key, skipped, shortened, misfits } = copied;
   const manifest: Manifest = {
     table: table.id,
@@ -725,7 +741,7 @@ async function copyTable(
     parts,
   };
   await write(o, tenant, { kind: 'manifest', snapshot, table: table.id }, manifest);
-  return { done: { rows, fingerprint, at: snapshot, mark, whole, asked, allowed, added } };
+  return { done: { rows, fingerprint, at: snapshot, mark, whole, asked, allowed, added, sight } };
 }
 
 /** Lays the rows of now beside some of the last copy, to say what became of each column (FR-47). */

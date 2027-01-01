@@ -1945,6 +1945,7 @@ class TableCompareRequest(Message):
     do: Literal["compare-table"]
     database: DatabasePass
     table: Annotated[str, Field(max_length=200, min_length=1)]
+    partly: bool | None = None
     plan: Annotated[list[ColumnPlan], Field(max_length=200, min_length=1)]
     key: Annotated[str | None, Field(max_length=80, min_length=1)]
     last: Annotated[list[FilePass], Field(max_length=16)]
@@ -1970,6 +1971,7 @@ class TableCompareResult(Message):
             "not-let-in",
             "sent-elsewhere",
             "nothing-readable",
+            "hidden-rows",
             "may-not-read",
             "wrong-region",
             "too-many-files",
@@ -2003,6 +2005,7 @@ class TableCopyResult(Message):
             "not-let-in",
             "sent-elsewhere",
             "nothing-readable",
+            "hidden-rows",
             "may-not-read",
             "wrong-region",
             "too-many-files",
@@ -2016,6 +2019,7 @@ class TableCopyResult(Message):
     mark: Mark | None = None
     whole: bool | None = None
     asked: Annotated[int | None, Field(ge=0, le=9007199254740991)] = None
+    sight: Literal["part", "filtered", "unknown"] | None = None
 
 
 class TablePlan(Message):
@@ -2036,6 +2040,7 @@ class TableProfile(Message):
     name: Annotated[str | None, Field(max_length=200, min_length=1)]
     rows: Annotated[int, Field(ge=0, le=9007199254740991)]
     about: bool | None = None
+    sight: Literal["part", "filtered", "unknown"] | None = None
     looked_at: Annotated[int, Field(ge=0, le=9007199254740991)]
     heading_row: Annotated[int | None, Field(ge=1, le=9007199254740991)]
     skipped: Annotated[int, Field(ge=0, le=9007199254740991)]
@@ -2245,6 +2250,7 @@ class TableCopyRequest(Message):
     do: Literal["copy-table"]
     database: DatabasePass
     table: Annotated[str, Field(max_length=200, min_length=1)]
+    partly: bool | None = None
     plan: TablePlan
     since: Since | None
 
@@ -2268,6 +2274,7 @@ class ConnectResult(Message):
             "not-let-in",
             "sent-elsewhere",
             "nothing-readable",
+            "hidden-rows",
             "may-not-read",
             "wrong-region",
             "too-many-files",

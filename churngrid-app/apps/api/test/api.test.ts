@@ -433,6 +433,7 @@ describe('every route in an organisation', () => {
       'POST /workspaces/:workspace/sources/schedule': 'build',
       'POST /workspaces/:workspace/sources/settle': 'build',
       'POST /workspaces/:workspace/sources/include': 'build',
+      'POST /workspaces/:workspace/sources/partly': 'build',
       'POST /workspaces/:workspace/sources/reconnect': 'build',
       'GET /workspaces/:workspace/map': 'read',
       'POST /workspaces/:workspace/map/suggest': 'build',

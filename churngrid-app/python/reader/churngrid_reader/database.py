@@ -85,7 +85,7 @@ def compare_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
 
 
 def _compare(db: Connector, asked: TableCompareRequest, report: Report) -> dict[str, Any]:
-    table = _table(db, asked.table)
+    table = _table(db, asked)
     known = {source_name(column): column.keep for column in asked.plan}
     # Those that were copied come first, so that none of them seems to be gone because there are many others
     room = 200 - sum(known.get(column.shown, False) for column in table.columns)
@@ -110,13 +110,17 @@ def _compare(db: Connector, asked: TableCompareRequest, report: Report) -> dict[
     return {**result, "columns": [settle(by_name[found["name"]], found) for found in result["columns"]]}
 
 
-def _table(db: Connector, name: str) -> Table:
-    table = next((t for t in db.tables() if t.shown == name), None)
+def _table(db: Connector, asked: TableCopyRequest | TableCompareRequest) -> Table:
+    table = next((t for t in db.tables() if t.shown == asked.table), None)
     if table is None:
         raise RefusedError(
-            f"There is no table called “{name[:60]}” any more",
+            f"There is no table called “{asked.table[:60]}” any more",
             "It was removed or renamed, or this sign-in may not read it.",
         )
+    # A part would pass for the whole, so somebody has to want it
+    if table.sight == "part" and not asked.partly:
+        raise NoConnectionError("hidden-rows")
+    db.ready(table)
     return table
 
 
@@ -124,7 +128,7 @@ def _copy(db: Connector, asked: TableCopyRequest, report: Report) -> dict[str, A
     plan = asked.plan
     # Plain values. Some of them are wrapped in classes of their own
     key, last = (plan.model_dump(include={"key", "last"})[name] for name in ("key", "last"))
-    table = _table(db, asked.table)
+    table = _table(db, asked)
     here = {column.shown: column for column in table.columns}
     missing = [column.name for column in plan.columns if column.keep and source_name(column) not in here]
     shape = {"missing": missing, "added": _added(db, table, {source_name(column) for column in plan.columns})}
@@ -157,6 +161,7 @@ def _copy(db: Connector, asked: TableCopyRequest, report: Report) -> dict[str, A
         "asked": notes.rows,
         "mark": {"column": changed.name, "until": latest} if changed and latest and not silent else None,
         "shape": shape,
+        **({"sight": table.sight} if table.sight else {}),
     }
 
 

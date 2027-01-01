@@ -34,6 +34,7 @@ import {
   many,
   number,
   questionsOf,
+  SIGHT,
   type SourcePage,
   type SourceTable,
   STATUS,
@@ -146,6 +147,17 @@ export function Screen() {
     }
     setBusy(false);
   };
+  const partly = async () => {
+    setBusy(true);
+    try {
+      await ask(`${at}/sources/partly`, { id, table: source.hidden }, me.token);
+      await read();
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      say(e.message, 'bad');
+    }
+    setBusy(false);
+  };
   const maps = questionsOf(source.tables);
   const several = maps.length > 1;
   const approvedAt = isApproved(source.kind) ? APPROVED[source.kind] : undefined;
@@ -223,6 +235,11 @@ export function Screen() {
                 </Button>
               ) : (
                 (source.kind === 'hubspot' && <OpenHubSpot small />) ||
+                (source.hidden && (
+                  <Button small why={why} busy={busy && !open} onClick={partly}>
+                    Copy the rows it sees
+                  </Button>
+                )) ||
                 (source.ended && (
                   <Button small why={why} onClick={() => setOpen('sign-in')}>
                     {again(source.kind)}
@@ -456,6 +473,11 @@ function Columns({ source, table: t, done }: { source: SourcePage; table: Source
         ]}
       />
       {notes.length > 0 && <p className="muted small inset">{notes.join(' ')}</p>}
+      {t.sight && (
+        <div className="inset">
+          <Message tone={t.sight === 'unknown' ? 'info' : 'warn'}>{SIGHT[t.sight]}</Message>
+        </div>
+      )}
       {/* A newer copy can have some of them */}
       {can(organisation.role, 'privacy') && <SentAlone key={source.syncedAt} table={t} done={done} />}
       <Noted source={source} table={t} done={done} />
