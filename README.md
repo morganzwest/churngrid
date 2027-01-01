@@ -82,9 +82,9 @@ what](churngrid-app/README.md#what-it-can-connect-to).
 
 ## Try it
 
-**In a minute, with nothing to install:** download `churngrid-prototype.zip` from the
-[latest release](https://github.com/morganzwest/churngrid/releases/latest), unpack it and open `index.html`. It is the
-clickable prototype, with every screen and simpler models that train in your browser.
+**In a minute, with nothing to install:** [download the code](https://github.com/morganzwest/churngrid/archive/refs/heads/main.zip),
+unpack it and open `churngrid-plan/prototype/index.html`. It is the clickable prototype, with every screen and simpler
+models that train in your browser.
 
 **The real product, with a made-up firm.** You need Node.js 24, pnpm 12, Python 3.13 and Docker.
 
