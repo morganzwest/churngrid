@@ -514,7 +514,6 @@ Signs are copies, training or scores that stay "Waiting". If the page says that 
 
 ## Not there yet
 
-- **A trial of `./churngrid` with Docker.** So far each of its steps has run with a stand-in for Docker only, so nobody knows how long an installation takes. `pnpm check:install` is the trial.
 - **A key service of a cloud provider, or Vault, for the master key.** The code for it is there, but an installation cannot use it: `CHURNGRID_KEYS` in `infra/.env` does nothing. The master key is `CHURNGRID_KEY` in that file, and whoever can read the file can read everything.
 - **A database or storage of a cloud provider** in place of the ones here.
 - **Traces and measures** for a monitoring system (OpenTelemetry). There are only the logs above.
