@@ -276,7 +276,7 @@ test('a source is copied by the clock, as often as somebody says', async ({ page
   await expect(often).toHaveText('Daily at 02:00');
   await expect(page.getByText(/^Next on \w+,? \d+ \w+ at 02:00, UK time\.$/)).toBeVisible();
   await pick(page, 'Copy the tables', 'Weekly, on Monday at 02:00');
-  await expect(page.getByText('Schedule saved')).toBeVisible();
+  await expect(page.locator('.toast', { hasText: 'Schedule saved' })).toBeVisible();
   await expect(page.getByText(/^Next on Monday/)).toBeVisible();
   await looksRight(page);
   await pick(page, 'Copy the tables', 'By hand only');

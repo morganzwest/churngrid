@@ -76,7 +76,7 @@ test('a new workspace goes from its question to its first scores, a step at a ti
   await looksRight(page);
   await comesBack('What should be cleaned and worked out?');
   await goOn(page).click();
-  await expect(page.getByText('Recipe v2 saved')).toBeVisible();
+  await expect(page.locator('.toast', { hasText: 'Recipe v2 saved' })).toBeVisible();
 
   await expect(title(page)).toHaveText('Is the data good enough?');
   await expect(main(page).getByText('Yes. Here is what was checked.')).toBeVisible({ timeout: 90_000 });

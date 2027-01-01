@@ -60,7 +60,7 @@ export async function actions(page: Page, base: string) {
   await expect(dialog(page).getByText('New actions for 2 clients')).toBeVisible();
   await looksRight(page);
   await dialog(page).getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByText(/^2 actions created\. 2 went to you/)).toBeVisible();
+  await expect(page.locator('.toast', { hasText: /^2 actions created\. 2 went to you/ })).toBeVisible();
   await expect(title(page)).toHaveText('Actions');
   await expect(main(page).getByRole('button', { name: 'Open (3)' })).toBeVisible();
   await looksRight(page);

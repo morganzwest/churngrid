@@ -75,7 +75,7 @@ export async function watching(page: Page, base: string) {
   await main(page).getByLabel(score).fill('0,3');
   await main(page).getByLabel(days).fill('60');
   await main(page).getByRole('button', { name: 'Save the rules' }).click();
-  await expect(page.getByText('Rules saved')).toBeVisible();
+  await expect(page.locator('.toast', { hasText: 'Rules saved' })).toBeVisible();
   await expect(main(page).getByText(/^Last changed by /)).toBeVisible();
   await expect(main(page).getByLabel(score)).toHaveValue('0.3');
   await instead(page, '/monitor', (page: MonitorSaid) => {

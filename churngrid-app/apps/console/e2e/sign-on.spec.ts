@@ -113,7 +113,7 @@ test('an Owner sets up company sign-on, one step at a time', async ({ page, cont
   await page.getByRole('combobox', { name: 'Sign people out after' }).click();
   await page.getByRole('option', { name: '4 hours', exact: true }).click();
   await page.getByRole('button', { name: 'Save the rules' }).click();
-  await expect(page.getByText('Rules saved')).toBeVisible();
+  await expect(page.locator('.toast', { hasText: 'Rules saved' })).toBeVisible();
 
   // What shuts people out is asked first
   await page.getByRole('button', { name: `Remove ${firm.domain}` }).click();

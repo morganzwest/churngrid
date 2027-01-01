@@ -215,7 +215,7 @@ test('a second question goes from its words to its scores, and no page speaks of
   await expect(page.getByText(/^With these lines, 0 accounts would be at high risk/)).toBeVisible();
   await looksRight(page);
   await page.getByRole('button', { name: 'Save the bands' }).click();
-  await expect(page.getByText('Bands saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.toast', { hasText: 'Bands saved' })).toBeVisible();
   await page.goto(`${base}/overview`);
   await expect(title(page)).toHaveText('No accounts are at high risk');
 
@@ -224,7 +224,7 @@ test('a second question goes from its words to its scores, and no page speaks of
   await page.getByRole('button', { name: /^Accounts that may pay late/ }).click();
   await looksRight(page);
   await page.getByRole('menuitem', { name: 'Clients who may leave' }).click();
-  await expect(page.getByText('Now showing “Clients who may leave”')).toBeVisible();
+  await expect(page.locator('.toast', { hasText: 'Now showing “Clients who may leave”' })).toBeVisible();
   await expect(page.getByText('Finish setting up')).toBeVisible();
   await expect(main(page)).not.toContainText(/accounts?\b/i);
   await page.goto(`${base}/versions?question=goal_nobody`);
