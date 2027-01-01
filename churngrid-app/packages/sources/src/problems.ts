@@ -320,10 +320,11 @@ export function problemOf(
   const { field, ...refusal } = own[failed] ?? CONNECT[failed];
   return { field, refusal };
 }
-/** The same failure, with the table it is about. */
-export const hiddenIn = (table: string): Refusal => ({
-  title: `Some rows of “${table.slice(0, 60)}” are hidden from this sign-in`,
+/** The same failure, with the table it is about. Its ID too, because two long names can begin the same. */
+export const hiddenIn = ({ id, label }: { id: string; label: string }): Refusal & { table: string } => ({
+  title: `Some rows of “${label.slice(0, 60)}” are hidden from this sign-in`,
   text: CONNECT['hidden-rows'].text,
+  table: id,
 });
 /** Trying a link once more does not help with these. */
 const ANOTHER: ConnectProblem[] = [

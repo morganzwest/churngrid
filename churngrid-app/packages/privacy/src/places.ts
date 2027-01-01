@@ -76,7 +76,7 @@ export const TABLES: Record<string, Place> = {
   sources: {
     plain: `id ${OURS} kind name detail settings status problem job_id created_at synced_at removed_at cleared_at connection_id every due_at changed`,
   },
-  source_tables: { plain: `id ${OURS} source_id position name label key synced added` },
+  source_tables: { plain: `id ${OURS} source_id position name label key synced added sight partly` },
   schema_versions: { plain: `${OURS} source_id number tables change person created_at` },
   snapshots: {
     plain: `id ${OURS} source_id number shape taken_at erased`,

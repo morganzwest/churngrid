@@ -303,8 +303,10 @@ const fromDatabase = (o: Parts, work: Work, row: Connection, sameShape: boolean,
       synced &&
       before &&
       sameShape &&
-      // Which rows it may see can change, and none of them would say so
+      // Which rows it may see can change, and none of them would say so. Most sign-ins to SQL Server cannot tell whether
+      // any are hidden, and reading everything each time for all of those would cost their servers too much
       table.sight !== 'part' &&
+      table.sight !== 'filtered' &&
       synced.copy === last &&
       before.key === table.key &&
       before.misfits.length === 0 &&
@@ -424,7 +426,7 @@ const copy = (o: Parts, copied: Copied): Handler => ({
           'refused' in outcome
             ? outcome.refused
             : failed === 'hidden-rows'
-              ? hiddenIn(table.label)
+              ? hiddenIn(table)
               : problemOf(outcome.failed, connection).refusal;
         return {
           save: async (tx) => {

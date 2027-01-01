@@ -24,7 +24,7 @@ import type { Copies, Row } from './copies.ts';
 import { guessKeys } from './keys.ts';
 import { type Manifest, placeOf, readManifest } from './manifest.ts';
 import type { Parts, Workspace } from './parts.ts';
-import { hiddenIn, needsSomebody } from './problems.ts';
+import { needsSomebody } from './problems.ts';
 import { lookOf, mine, useUpload } from './uploads.ts';
 import { gone, wrong } from './wrong.ts';
 
@@ -507,8 +507,9 @@ export class Sources {
             : wrong('database', `There is no table called “${lost.label}” here that the sign-in may read.`);
       await claim(tx, form.id);
       await tx.update(sources).set({ detail: next.detail }).where(eq(sources.id, form.id));
-      // It may be another database, where the last copy says nothing about what has changed
-      await tx.update(sourceTables).set({ synced: null }).where(eq(sourceTables.sourceId, form.id));
+      // It may be another database, where the last copy says nothing about what has changed. Another sign-in may see fewer
+      // rows than the one that somebody said would do
+      await tx.update(sourceTables).set({ synced: null, partly: false }).where(eq(sourceTables.sourceId, form.id));
       // What somebody corrected in the first preview goes on (FR-180). The rows above the headings may have gone, though,
       // and then most columns are found without that. Above the right row there may be one with a few of the same names
       if (old && isFetched(old.kind)) {
@@ -689,7 +690,7 @@ async function here(tx: Tx, id: string): Promise<Source> {
   return source;
 }
 const hiddenTable = ({ status, problem }: Source, tables: Table[]) =>
-  status === 'failed' ? tables.find((t) => !t.partly && problem?.title === hiddenIn(t.label).title) : undefined;
+  status === 'failed' ? tables.find((t) => !t.partly && t.id === problem?.table) : undefined;
 const tables_ = (tx: Tx, id: string) =>
   tx.select().from(sourceTables).where(eq(sourceTables.sourceId, id)).orderBy(asc(sourceTables.position));
 

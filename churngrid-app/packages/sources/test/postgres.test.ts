@@ -258,10 +258,47 @@ describe('rows that are hidden from a sign-in', () => {
     expect(await their.record(id, '1')).toMatchObject([{ region: 'south' }]);
     expect(await their.record(id, '2')).toEqual([]);
 
+    // Another sign-in may see fewer rows, so somebody has to say it again
+    const again = await their.connect(their.signIn(now));
+    await s.sources.reconnect(who, { id, connection: again.id });
+    expect(await settled(s, who, id)).toMatchObject({ status: 'failed', hidden: table, rows: 20 });
+
     // Once its sign-in may see every row, nothing is said any more
     await now.sql('alter policy p on visits using (true)');
     expect(await their.sync(id)).toMatchObject({ status: 'ok', rows: 40, tables: [{ rows: 40, sight: null }] });
     await now.sql('drop table visits');
+  });
+
+  it('are agreed to for the right one of two tables whose long names begin the same', async () => {
+    // As long as PostgreSQL lets a name be. What is said about it has room for the first 60 characters
+    const [one, two] = ['1', '2'].map((n) => `${'visits_'.repeat(9).slice(0, 62)}${n}`) as [string, string];
+    for (const table of [one, two])
+      await now.sql(`${half(table)} alter table ${table} disable row level security;
+        grant select on ${table} to ${now.user}`);
+    const { id, tables } = await their.add(now, [one, two]);
+    expect(tables.map((t) => t.label)).toEqual([one, two]);
+    await now.sql(`alter table ${two} enable row level security`);
+    expect(await their.sync(id)).toMatchObject({ status: 'failed', hidden: tables[1]?.id });
+    expect(await fault(s.sources.partly(who, { id, table: tables[0]?.id ?? '' }))).toContain('nothing at this address');
+    await now.sql(`drop table ${one}, ${two}`);
+  });
+
+  it('cannot be agreed to for a view that reaches them through a function', async () => {
+    const { user } = now;
+    await now.sql(`${half('stays')} alter table stays disable row level security;
+      create function how_many() returns bigint language sql stable as 'select count(*) from public.stays';
+      create view nights as select id, how_many() as n from stays;
+      grant select on stays, nights to ${user}`);
+    const { id } = await their.add(now, ['nights']);
+    await now.sql(`alter table stays enable row level security;
+      create policy p on stays for select to ${user} using (region = 'north')`);
+    const stopped = await their.sync(id);
+    expect(stopped).toMatchObject({ status: 'failed', hidden: null, copies: [{ number: 1, rows: 40 }] });
+    expect(stopped.problem?.title).toBe('Rows that “nights” needs may be hidden from this sign-in');
+    expect(stopped.problem?.text).toContain('cannot be copied in part');
+    const [view] = stopped.tables;
+    expect(await fault(s.sources.partly(who, { id, table: view?.id ?? '' }))).toContain('nothing at this address');
+    await now.sql('drop view nights; drop function how_many(); drop table stays');
   });
 
   it('are agreed to when the table is chosen, and not by leaving it out of the answer', async () => {

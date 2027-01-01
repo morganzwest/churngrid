@@ -1,7 +1,8 @@
 """What the app asks for when a source is somebody's own database, bucket or HubSpot: a look, and a copy of a table."""
 
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pyarrow as pa
@@ -60,7 +61,9 @@ def copy_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
             found = s3.copy(asked, report)
         else:
             with sign_in(asked.database, 3000) as db:
-                found = _copy(db, asked, report)
+                table = _table(db, asked)
+                with _all_or_nothing(table):
+                    found = _copy(db, table, asked, report)
     except NoConnectionError as error:
         found = {"failed": error.problem}
     except RefusedError as error:
@@ -76,7 +79,9 @@ def compare_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
             found = {"found": s3.compare(asked, report)}
         else:
             with sign_in(asked.database, 3000) as db:
-                found = {"found": _compare(db, asked, report)}
+                table = _table(db, asked)
+                with _all_or_nothing(table):
+                    found = {"found": _compare(db, table, asked, report)}
     except NoConnectionError as error:
         found = {"failed": error.problem}
     except RefusedError as error:
@@ -84,8 +89,7 @@ def compare_table(body: dict[str, Any], report: Report) -> dict[str, Any]:
     return TableCompareResult.model_validate(found).model_dump(exclude_unset=True)
 
 
-def _compare(db: Connector, asked: TableCompareRequest, report: Report) -> dict[str, Any]:
-    table = _table(db, asked)
+def _compare(db: Connector, table: Table, asked: TableCompareRequest, report: Report) -> dict[str, Any]:
     known = {source_name(column): column.keep for column in asked.plan}
     # Those that were copied come first, so that none of them seems to be gone because there are many others
     room = 200 - sum(known.get(column.shown, False) for column in table.columns)
@@ -124,11 +128,28 @@ def _table(db: Connector, asked: TableCopyRequest | TableCompareRequest) -> Tabl
     return table
 
 
-def _copy(db: Connector, asked: TableCopyRequest, report: Report) -> dict[str, Any]:
+@contextmanager
+def _all_or_nothing(table: Table) -> Iterator[None]:
+    """Says so when a view runs into hidden rows that the catalogue does not show. Then nobody can agree to a part."""
+    try:
+        yield
+    except NoConnectionError as error:
+        # A table itself only gets here if its policies changed a moment ago. The next look finds them
+        if error.problem != "hidden-rows" or table.solid:
+            raise
+        # A policy for every row would not help, because the server stops at any policy and not only at one that hides
+        raise RefusedError(
+            f"Rows that “{table.shown[:60]}” needs may be hidden from this sign-in",
+            "This view uses a function that reads a table with row-level security, so it cannot be copied in part."
+            " Ask whoever runs the database for BYPASSRLS on the role of this sign-in, and sync again."
+            " Or add the tables behind the view as a new source. Earlier copies may lack rows too.",
+        ) from error
+
+
+def _copy(db: Connector, table: Table, asked: TableCopyRequest, report: Report) -> dict[str, Any]:
     plan = asked.plan
     # Plain values. Some of them are wrapped in classes of their own
     key, last = (plan.model_dump(include={"key", "last"})[name] for name in ("key", "last"))
-    table = _table(db, asked)
     here = {column.shown: column for column in table.columns}
     missing = [column.name for column in plan.columns if column.keep and source_name(column) not in here]
     shape = {"missing": missing, "added": _added(db, table, {source_name(column) for column in plan.columns})}

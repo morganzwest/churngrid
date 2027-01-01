@@ -28,7 +28,8 @@ create login churngrid_reader with password = <your own, in quotes>;
 -- Then in the database that ChurnGrid reads
 create user churngrid_reader for login churngrid_reader;
 alter role db_datareader add member churngrid_reader;
--- Lets ChurnGrid see whether a security policy hides rows, and how tables, views and procedures are defined
+-- Lets ChurnGrid see whether a security policy hides rows. It covers the whole database, so this login can then also
+-- see how every table, view and procedure in it is defined
 grant view definition to churngrid_reader;`,
 };
 

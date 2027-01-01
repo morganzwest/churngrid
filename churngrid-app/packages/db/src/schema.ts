@@ -324,7 +324,8 @@ export const sources = churngrid.table('sources', {
   status: text('status', { enum: ['syncing', 'ok', 'failed', 'changed'] })
     .notNull()
     .default('syncing'),
-  problem: jsonb('problem').$type<Refusal>(),
+  /** `table` is there when rows of that one are hidden, and somebody can say that the others will do. */
+  problem: jsonb('problem').$type<Refusal & { table?: string }>(),
   jobId: text('job_id'),
   createdAt: when('created_at').defaultNow(),
   syncedAt: timestamp('synced_at', { withTimezone: true }),

@@ -107,8 +107,9 @@ describe('SQL Server', () => {
   });
 
   it('says where a security policy filters rows, and where it cannot tell', async () => {
-    await db.sql(`create table regions (id int primary key, region varchar(10));
-      insert into regions values (1, 'north'), (2, 'south'), (3, 'south')`);
+    await db.sql(`create table regions (id int primary key, region varchar(10), updated_at datetime2);
+      insert into regions select n, iif(n % 2 = 0, 'north', 'south'), dateadd(day, -n, '2026-01-01')
+        from (select top 40 row_number() over (order by object_id) as n from sys.all_objects) x`);
     await db.sql(`exec('create view regions_seen as select id from regions');
       exec('create function only_north (@region varchar(10)) returns table with schemabinding as
               return select 1 as yes where @region = ''north''');
@@ -128,7 +129,9 @@ describe('SQL Server', () => {
     // Nothing says which views read from it
     expect(await sights()).toEqual([undefined, 'filtered', 'unknown']);
     const page = await their.add(db, ['regions']);
-    expect(page).toMatchObject({ status: 'ok', rows: 1, tables: [{ sight: 'filtered' }] });
+    expect(page).toMatchObject({ status: 'ok', rows: 20, tables: [{ sight: 'filtered' }] });
+    // Every row again, because nothing says that the filter lets others through now
+    expect(await their.sync(page.id)).toMatchObject({ status: 'ok', rows: 20, asked: 20 });
     await db.sql(`deny view definition on object::dbo.regions to ${db.user}`);
     expect((await sights())[0]).toBe('unknown');
     await db.sql(`revoke view definition on object::dbo.regions from ${db.user}`);

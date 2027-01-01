@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pyarrow as pa
 import pytest
-from churngrid_contract.models import DatabasePass, TableCompareRequest
+from churngrid_contract.models import DatabasePass, Refusal, TableCompareRequest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -20,7 +20,7 @@ from cryptography.x509.oid import NameOID
 
 from churngrid_reader import connector, mysql, postgres, way_out
 from churngrid_reader.connector import Column, OursError, Rows, Table, _moment
-from churngrid_reader.database import _all_differ, _table, connect
+from churngrid_reader.database import _all_differ, _all_or_nothing, _table, connect
 from churngrid_reader.postgres import Postgres, _Csv, column, quoted
 from churngrid_reader.refusal import RefusedError
 from churngrid_reader.table import Notes
@@ -316,6 +316,20 @@ def test_a_view_that_runs_into_a_policy_is_left_out_and_says_why() -> None:
     assert "row-level security" in why
     # As long as the contract lets it be
     assert len(why) <= 200
+
+
+def test_a_view_that_was_copied_before_is_refused_when_it_runs_into_a_policy() -> None:
+    # Nobody could agree to a part of it, so this must not pass for a table with hidden rows
+    view = Table("v", "v", 1, False, solid=False, shown="v" * 200)
+    with pytest.raises(RefusedError) as refused, _all_or_nothing(view):
+        raise NoConnectionError("hidden-rows")
+    said = Refusal(title=refused.value.title, text=refused.value.text)
+    assert "cannot be copied in part" in said.text
+    # Any other failure stays what it is, and so does a table whose policies changed a moment ago
+    with pytest.raises(NoConnectionError, match="no-answer"), _all_or_nothing(view):
+        raise NoConnectionError("no-answer")
+    with pytest.raises(NoConnectionError, match="hidden-rows"), _all_or_nothing(Table("t", "t", 1, False)):
+        raise NoConnectionError("hidden-rows")
 
 
 def rows(*pieces: bytes, columns: int = 2) -> list[dict[str, object]]:
