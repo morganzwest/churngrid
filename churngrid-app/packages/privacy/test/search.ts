@@ -1,7 +1,7 @@
 /** Looks for words in everything that a workspace has: every table of the database, and every file, opened and unpacked. */
 import { zstdDecompressSync } from 'node:zlib';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import type { Item } from '@churngrid/storage';
+import { type Item, NoSuchFile } from '@churngrid/storage';
 import { parquetMetadata, parquetReadObjects } from 'hyparquet';
 import { readPdf } from '../../reports/test/plain/read.ts';
 import type { Started, Workspace } from '../../sources/test/start.ts';
@@ -71,6 +71,13 @@ export async function places(s: Started, who: Workspace, words: string[]): Promi
   });
   const folder = `org/${who.orgId}/ws/${who.workspaceId}/`;
   const paths = (await files(s, folder)).map((path) => path.slice(folder.length));
-  for (const path of paths) if (has(await opened(s, who, path))) found.push(path);
+  for (const path of paths) {
+    // A job that has ended takes its files with it, also since they were listed
+    const text = await opened(s, who, path).catch((error) => {
+      if (error instanceof NoSuchFile) return '';
+      throw error;
+    });
+    if (has(text)) found.push(path);
+  }
   return found;
 }

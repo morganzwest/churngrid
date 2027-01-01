@@ -90,9 +90,11 @@ it('says what is wrong, for how many who are still clients, and who they are', a
 
   const { csv: text, ...many } = await health.copy(who, form);
   expect(many).toEqual({ rows: 14, all: 14 });
+  // Whoever is first can be the one whose name looks like a formula
+  const called = all[0]?.name?.replace(/^=/, "'=");
   expect(text.split('\r\n').slice(0, 2)).toEqual([
     'record_id,name,account_manager',
-    `${all[0]?.id},${all[0]?.name},${all[0]?.owner ?? ''}`,
+    `${all[0]?.id},${called},${all[0]?.owner ?? ''}`,
   ]);
   expect(text.split('\r\n')).toHaveLength(15);
   expect(text).toContain(`\r\n${some[4]?.[ID]},'=1+1,`);

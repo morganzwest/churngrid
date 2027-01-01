@@ -6,6 +6,7 @@ import { Records } from '@churngrid/maps';
 import { CannotDo } from '@churngrid/queue';
 import { Reports, reportWork } from '@churngrid/reports';
 import type { Item } from '@churngrid/storage';
+import { makeMember } from '@churngrid/testing';
 import { allWork, Watching } from '@churngrid/watching';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { Health } from '../../health/src/index.ts';
@@ -362,7 +363,7 @@ it('discards what only another system has sent, and nobody that a copy has (FR-1
 
   const counted = await p.privacy.sent(who, table);
   expect(counted).toMatchObject({ records: 2, working: false, failed: false });
-  await send('made 3', 'Later Ltd');
+  await send('made 3', 'Fenwolde Ltd');
   const discard = async (at: string) => {
     await p.privacy.discard(who, { table, at });
     await expect.poll(async () => (await p.privacy.sent(who, table)).working, { timeout: 60_000 }).toBe(false);
@@ -404,7 +405,7 @@ it('discards what only another system has sent, and nobody that a copy has (FR-1
   expect((await entries()).at(-1)?.text).toBe('Discarding what another system sent about Clients did not finish');
   expect(await discard(at)).toMatchObject({ records: 0, failed: false });
   await a.scored(who);
-  expect(await places(a.s, who, ['Imaginary', 'made 1', 'Later'])).toEqual(['ledger_entries']);
+  expect(await places(a.s, who, ['Imaginary', 'made 1', 'Fenwolde'])).toEqual(['ledger_entries']);
   await inside((tx) => tx.delete(recordChanges).where(eq(recordChanges.recordId, anotherWay(client))));
 }, 120_000);
 it('goes through thousands of ways to write one ID, some at a time', async () => {
@@ -439,6 +440,7 @@ it('goes through thousands of ways to write one ID, some at a time', async () =>
 it('stops when another ID comes at the last moment, and takes nothing more once it is blocked', async () => {
   const { who, goal } = made;
   const sent = { 'Company Name': 'Thornwick Ltd', Seats: 4 };
+  const admin = await makeMember(a.s.t, who.orgId, 'admin');
   await records.put(who, { table: 'Clients', id: 'new 99', record: sent });
   const first = await p.found(who, goal, 'new 99');
   const [clients] = await inside((tx) => tx.select().from(recordChanges).where(eq(recordChanges.recordId, 'new 99')));
@@ -456,7 +458,7 @@ it('stops when another ID comes at the last moment, and takes nothing more once 
   });
   // Searching again is another request, so nothing would ever end a notice that lasts
   const told = await inside((tx) => tx.select().from(notifications).where(eq(notifications.ref, first.id)));
-  expect(new Set(told.map((n) => n.kind))).toEqual(new Set(['erasure.stopped']));
+  expect(told.map((n) => [n.kind, n.userId])).toEqual([['erasure.stopped', admin]]);
   expect(await inside((tx) => tx.$count(recordChanges, eq(recordChanges.recordId, 'new 99')))).toBe(1);
 
   const { id } = await p.chosen(who, goal, 'new 99', { same: ['NEW-99'] });

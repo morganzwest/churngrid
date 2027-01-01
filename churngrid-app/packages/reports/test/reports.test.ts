@@ -8,7 +8,7 @@ import { COUNT } from '../../scores/test/calls.ts';
 import { startScores } from '../../scores/test/start.ts';
 import { fault, somebody } from '../../sources/test/start.ts';
 import { makeDue, namedInReports, namesInReports, Reports, reportWork } from '../src/index.ts';
-import { firstOf, lastOf, monthsFrom } from '../src/months.ts';
+import { dueMonth, firstOf, lastOf, monthsFrom } from '../src/months.ts';
 import { ask, Refs } from '../src/work.ts';
 import { readPdf } from './plain/read.ts';
 
@@ -186,7 +186,10 @@ it('makes one on the 2nd of each month, once, and says so when it cannot', async
   await reports.set(who, { goal, auto: true });
   const { settings, next: day, reports: before } = await reports.page(who, made.goal);
   expect(settings).toEqual({ auto: true, names: false });
-  expect(day).toEqual({ month: next, day: `${monthsFrom(month, 2)}-02`, waits: false });
+  // Until the 2nd at 8 the next one is about the month that has just ended, and after that about this one
+  const last = dueMonth(new Date());
+  expect([monthsFrom(month, -1), month]).toContain(last);
+  expect(day).toEqual({ month: monthsFrom(last, 1), day: `${monthsFrom(last, 2)}-02`, waits: false });
   await makeDue(a.s.t.db);
   expect((await ended()).reports).toHaveLength(before.length);
   // As if it had been on for longer
