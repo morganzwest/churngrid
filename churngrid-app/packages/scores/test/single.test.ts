@@ -469,8 +469,9 @@ it('takes what another system sends about a record, until a copy has it', async 
     Colour: expect.stringMatching(/^No column of this name is copied/),
   });
   // Rows of another table are no records, and other workspaces have no such table
-  for (const work of [put(known, {}, 'Calls'), put(known, {}, 'clients', await somebody(a.s.t.db))])
-    expect(await fault(work)).toMatch(/^No question has a main table of this name/);
+  const elsewhere = await somebody(a.s.t.db);
+  for (const work of [() => put(known, {}, 'Calls'), () => put(known, {}, 'clients', elsewhere)])
+    expect(await fault(work())).toMatch(/^No question has a main table of this name/);
   const written = await entries(who, 'record.sent');
   expect(written.map((e) => [e.text, e.ref])).toEqual(
     [known, known, 'NEW-9', 'NEW-8'].map((id) => ['One client sent by another system', id]),

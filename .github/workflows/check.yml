@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tests: { description: 'Only these tests, as vitest takes them', default: '' }
+      browser: { description: 'Only these in a browser, as Playwright takes them', default: '' }
 permissions:
   contents: read
 concurrency:
@@ -28,6 +31,15 @@ jobs:
       - run: pnpm --filter @churngrid/console exec playwright install --with-deps chromium-headless-shell
       - run: node scripts/uv.mjs --version
       - run: pnpm check
+        if: ${{ !inputs.tests && !inputs.browser }}
+      - if: ${{ inputs.tests || inputs.browser }}
+        env: { TESTS: "${{ inputs.tests }}", BROWSER: "${{ inputs.browser }}" }
+        run: |
+          node -e "import('./scripts/services.mjs').then((m) => { const missing = m.readyServices(); if (missing) throw new Error(missing); })"
+          failed=0
+          if [ -n "$TESTS" ]; then node packages/testing/src/images.ts && pnpm vitest run $TESTS || failed=1; fi
+          if [ -n "$BROWSER" ]; then pnpm check:browser $BROWSER || failed=1; fi
+          exit $failed
       - uses: actions/upload-artifact@v5
         if: failure()
         with:

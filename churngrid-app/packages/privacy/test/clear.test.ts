@@ -307,7 +307,7 @@ describe('erasing by way of several questions', () => {
   }
   it('names those that are like an ID that nobody uses, and goes no further', async () => {
     await sentBefore('C-08');
-    const like = (id: string) => `exactly as written. These are like it: ${id}. Type the one you mean.`;
+    const like = (id: string) => `exactly as written. This is like it: ${id}. Type the one you mean.`;
     expect((await p.found(who, goals.clients, 'C-008')).problem).toContain(like('C-08'));
     // A row of another table is about whoever has the ID, however it is written there
     expect((await p.found(who, goals.clients, 'c 05')).problem).toContain(like('C-05'));
@@ -334,7 +334,7 @@ describe('erasing by way of several questions', () => {
       [['C-12'], ['C-12']],
     ] as const)
       expect(await fault(p.privacy.choose(who, { id: looked.id, same: [...same], other: [...other] }))).toBe(
-        'Say whose “C-12” is.',
+        'Say whose this ID is.',
       );
     await expect(p.privacy.confirm(who, { id: looked.id, typed: 'c 12' })).rejects.toThrow('Load the page again');
     await p.privacy.choose(who, { id: looked.id, same: ['C-12'], other: [] });

@@ -2,7 +2,7 @@
 // gets it back from its backups and measures what was lost. Everything it makes has its own name, and is removed at the end.
 // It takes about ten minutes, because it waits for backups as they come by themselves.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { codeAt, stepAt } from '../packages/auth/src/totp.ts';
@@ -10,6 +10,8 @@ import { codeAt, stepAt } from '../packages/auth/src/totp.ts';
 const place = mkdtempSync(join(tmpdir(), 'churngrid-restore-'));
 const [backups, secrets] = [join(place, 'backups'), join(place, 'secrets.env')];
 mkdirSync(backups);
+// On Linux the folder has to belong to the user of the backup program, as docs/RUNNING.md says. Only root can do that
+if (process.platform === 'linux') chownSync(backups, 70, 70);
 const HOME = 'https://churngrid.localhost';
 const env = { ...process.env, CHURNGRID_NAME: `churngrid-restore-${process.pid}` };
 const run = (args, input) =>

@@ -71,7 +71,7 @@ const STANDINS = {
   ss: '#!/bin/sh\ncat "$FAKE/taken" 2>/dev/null\n',
   df: `#!/bin/sh
 echo Filesystem
-case $2 in /var/lib/docker) echo "/dev/a 0 0 $(cat "$FAKE/free") 0% /" ;; *) echo "/dev/b 0 0 1 0% /mnt" ;; esac
+case $2 in /var/lib/*) echo "/dev/a 0 0 $(cat "$FAKE/free") 0% /" ;; *) echo "/dev/b 0 0 1 0% /mnt" ;; esac
 `,
   getent: '#!/bin/sh\nexit 0\n',
   timedatectl: '#!/bin/sh\necho yes\n',

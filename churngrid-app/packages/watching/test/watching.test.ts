@@ -53,7 +53,7 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString
 const trainedLongAgo = () =>
   a.s.t.asAdmin(async (admin) => {
     await admin`alter table churngrid.model_versions disable trigger stage`;
-    await admin`update churngrid.model_versions set created_at = now() - interval '100 days' where goal_id = ${made.goal}`;
+    await admin`update churngrid.model_versions set created_at = (now() at time zone 'Europe/London')::date - 100 + time '12:00' where goal_id = ${made.goal}`;
     await admin`alter table churngrid.model_versions enable trigger stage`;
   });
 

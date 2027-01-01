@@ -386,11 +386,13 @@ it('discards what only another system has sent, and nobody that a copy has (FR-1
 
   // Nothing is blocked, and one that stopped half way can be done again
   await send('made 1', 'Imaginary Ltd');
+  const open = inArray(jobs.status, ['waiting', 'running']);
+  const quiet = () => expect.poll(() => inside((tx) => tx.$count(jobs, open)), { timeout: 60_000 }).toBe(0);
+  await quiet();
   await a.scores.scoreEveryone(who, { goal });
   await a.scored(who);
   // The looks ahead and back read the run too
-  const open = inArray(jobs.status, ['waiting', 'running']);
-  await expect.poll(() => inside((tx) => tx.$count(jobs, open)), { timeout: 60_000 }).toBe(0);
+  await quiet();
   before(
     ({ kind }) => kind === 'run',
     async () => {

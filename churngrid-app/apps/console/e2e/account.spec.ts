@@ -22,7 +22,7 @@ const withReader = async (page: Page) => {
 const addPasskey = async (page: Page, name: string) => {
   await page.getByLabel('Name for a new passkey').fill(name);
   await page.getByRole('button', { name: 'Add a passkey' }).click();
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
 };
 /** As if more than ten minutes had passed. The API answers so for the next change only. */
 const askOnce = async (page: Page, path: string) => {

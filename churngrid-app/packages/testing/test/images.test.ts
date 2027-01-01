@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,9 +12,9 @@ const said = () => vi.mocked(process.stderr.write).mock.calls.flat().join('');
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'churngrid-docker-'));
-  // Windows starts only an .exe by its bare name, so the stand-in is node itself under another name
-  if (process.platform === 'win32') copyFileSync(process.execPath, join(folder, 'docker.exe'));
-  else symlinkSync(process.execPath, join(folder, 'docker'));
+  // Windows starts only an .exe by its bare name, so the stand-in is node itself under another name. A link would not do:
+  // node would go by the name of what it leads to
+  copyFileSync(process.execPath, join(folder, process.platform === 'win32' ? 'docker.exe' : 'docker'));
   vi.stubEnv('PATH', `${folder}${delimiter}${process.env.PATH}`);
   vi.stubEnv('NODE_OPTIONS', `--import ${pathToFileURL(join(import.meta.dirname, 'docker.mjs')).href}`);
   vi.stubEnv('STAND_IN', folder);

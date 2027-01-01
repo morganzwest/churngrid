@@ -48,6 +48,8 @@ export const stops = async (page: Page) => {
       if (!e || e === document.body) return 'outside';
       if (e.dataset.stop) return 'again';
       e.dataset.stop = 'yes';
+      // A dialog that has the focus itself is like a page that does: nothing in it is chosen yet
+      if (e.tagName === 'DIALOG') return '';
       const box = e.getBoundingClientRect();
       const name =
         e.ariaLabel || e.ariaLabelledByElements?.[0]?.textContent || e.labels?.[0]?.textContent || e.textContent;

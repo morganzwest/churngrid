@@ -287,6 +287,8 @@ export class Worker {
       }
       // It was picked up again too often, because its worker died each time
       if (row.tries > row.mostTries) throw new CannotDo(UNKNOWN);
+      // Somebody may have asked it to stop before the handler could listen for that
+      signal.throwIfAborted();
       const { result, save } = await handler.run(work);
       signal.throwIfAborted();
       await db.withTenant(tenant, async (tx) => {

@@ -27,4 +27,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @churngrid/console exec playwright install --with-deps chromium-headless-shell
       - run: node scripts/uv.mjs --version
-      - run: pnpm ${{ matrix.check }}
+      # Root, because the folder of the backups has to belong to another user
+      - run: sudo -E env "PATH=$PATH" pnpm ${{ matrix.check }}

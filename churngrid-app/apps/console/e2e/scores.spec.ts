@@ -110,7 +110,7 @@ test('everyone is scored when a version goes live, and people see who, why and s
   const saved = page.waitForEvent('download');
   await dialog(page).getByRole('button', { name: 'Download as CSV' }).click();
   expect((await saved).suggestedFilename()).toMatch(/^churngrid-scores-20\d\d-\d\d-\d\d\.csv$/);
-  await expect(page.getByText('The audit trail says so too')).toBeVisible(slow);
+  await expect(page.getByText('The audit trail says so too').first()).toBeVisible(slow);
   await page.keyboard.press('Escape');
   await scoreFile(page);
 

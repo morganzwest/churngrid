@@ -27,7 +27,7 @@ cg() { held docker compose -f infra/compose.yml "$@"; }
 quiet() {
   "$@" >>"$log" 2>&1 </dev/null && return
   printf '\n%s\n' 'The last lines of what was written:' >&2
-  tail -n 12 "$log" | sed 's/^/  /' >&2
+  tail -n 25 "$log" | sed 's/^/  /' >&2
   return 1
 }
 # Keeps the one from before, which somebody may still want to show to whoever helps them

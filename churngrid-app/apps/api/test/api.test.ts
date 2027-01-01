@@ -633,7 +633,8 @@ describe('every route in an organisation', () => {
         const { status } = await call(asked, org, headers, { wrong: true }, workspace);
         // Those that read one thing are asked without saying which
         const read =
-          route.startsWith('GET') && !/\/(one|rows|preview|request|timeline|compare|questions\/versions)$/.test(route);
+          route.startsWith('GET') &&
+          !/\/(one|rows|preview|request|sent|timeline|compare|questions\/versions)$/.test(route);
         // Nobody is on a list of data health before there is a data map, nor scored before a version is live
         const early = route.endsWith('/health/list') ? 404 : route.endsWith('/score/find') ? 409 : undefined;
         const good = early ?? (read ? 200 : 422);
@@ -677,7 +678,15 @@ describe('every route in an organisation', () => {
     expect(first).toMatchObject({ status: 200, runs: true, said: { release: 'v1.4.0', mail: true } });
     expect(first.said.parts).toHaveLength(7);
     expect(await look(others)).toMatchObject({ status: 404, runs: false });
-    await t.asAdmin((admin) => admin`update churngrid.memberships set role = 'admin' where org_id = ${mine.org}`);
+    await t.asAdmin(async (admin) => {
+      const [marta] =
+        await admin`update churngrid.memberships set role = 'owner' where org_id = ${mine.org} returning user_id`;
+      const id = newId('user');
+      // The database keeps an Owner in place, so a second one comes first
+      await admin`insert into churngrid.users (id, email, name) values (${id}, ${`behind${n}@harbour.example`}, 'Stand In')`;
+      await admin`insert into churngrid.memberships (org_id, user_id, role) values (${mine.org}, ${id}, 'owner')`;
+      await admin`update churngrid.memberships set role = 'admin' where org_id = ${mine.org} and user_id = ${marta?.user_id}`;
+    });
     expect((await look(mine)).status).toBe(403);
   });
   it('opens a workspace only through its own organisation', async () => {
