@@ -69,7 +69,7 @@ env[pathName] = `${resolve('node_modules/.bin')}${delimiter}${env[pathName]}`;
 let missed = 0;
 for (const [name, path, text, command, sign] of faults) {
   let made;
-  const original = text === null ? spawnSync('git', ['show', `:${path}`], { encoding: 'utf8' }).stdout : null;
+  const original = text === null ? spawnSync('git', ['show', `:./${path}`], { encoding: 'utf8' }).stdout : null;
   try {
     made = mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text ?? '{}\n');
