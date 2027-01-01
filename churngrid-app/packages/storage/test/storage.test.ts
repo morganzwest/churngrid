@@ -227,7 +227,15 @@ describe('stored files', () => {
     const run = () =>
       spawnSync(
         process.execPath,
-        ['scripts/uv.mjs', 'run', '--project', 'python/service', 'python', 'python/service/tests/copy_file.py'],
+        [
+          'scripts/uv.mjs',
+          'run',
+          '--quiet',
+          '--project',
+          'python/service',
+          'python',
+          'python/service/tests/copy_file.py',
+        ],
         { input: JSON.stringify(passes), encoding: 'utf8' },
       );
     const first = run();
