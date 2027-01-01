@@ -5,8 +5,13 @@ import { notTaken } from '@churngrid/notifications';
 /**
  * Sends each email and remembers an address that the mail server refuses for good, so that somebody can see why a person
  * gets nothing. An answer that comes back later goes to the sender's mailbox, where only people can read it.
+ * `log` hears of every email that is not taken, and never to whom it was.
  */
-export function posting(auth: Pick<Auth, 'mailed'>, send: (mail: Mail) => Promise<void>) {
+export function posting(
+  auth: Pick<Auth, 'mailed'>,
+  send: (mail: Mail) => Promise<void>,
+  log: (entry: object) => void = () => {},
+) {
   // It has left or not, whether or not this can be written down. Failing here would send it twice
   const said = ({ to }: Mail, taken: boolean) => auth.mailed(to, taken).catch(() => {});
   return async (mail: Mail): Promise<void> => {
@@ -14,6 +19,10 @@ export function posting(auth: Pick<Auth, 'mailed'>, send: (mail: Mail) => Promis
       await send(mail);
     } catch (error) {
       const one = notTaken(error);
+      if (one) {
+        const { responseCode: answer } = error as { responseCode?: unknown };
+        log({ event: 'email-refused', forGood: one.forGood, ...(typeof answer === 'number' ? { answer } : {}) });
+      }
       if (one?.forGood && one.address) await said(mail, false);
       throw error;
     }

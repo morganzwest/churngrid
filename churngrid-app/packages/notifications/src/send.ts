@@ -23,10 +23,15 @@ export interface MailParts {
  * not help. Undefined for a fault of the server itself, or of how it is set up.
  */
 export function notTaken(error: unknown): { forGood: boolean; address: boolean } | undefined {
-  const { code, command, responseCode } = error as { code?: unknown; command?: unknown; responseCode?: unknown };
+  const { code, command, responseCode, rejected } = error as Record<string, unknown>;
+  // No address at all to the library that sends, which then asks no server. It names no recipient when the sender is wrong
+  if (code === 'EENVELOPE' && command === 'API' && Array.isArray(rejected) && rejected.length > 0)
+    return { forGood: true, address: true };
   const forGood = Number(responseCode) >= 500;
   const address = code === 'EENVELOPE' && command === 'RCPT TO';
-  return address || (code === 'EMESSAGE' && command === 'DATA' && forGood) ? { forGood, address } : undefined;
+  // Before the text or after it
+  const text = (code === 'EENVELOPE' || code === 'EMESSAGE') && command === 'DATA' && forGood;
+  return address || text ? { forGood, address } : undefined;
 }
 
 /** Sends every email that is due: one to each person for a workspace, with all that waits for them. */

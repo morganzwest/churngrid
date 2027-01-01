@@ -359,6 +359,103 @@ describe('an email that cannot be sent', () => {
     expect(seen).toHaveLength(6);
     expect(new Set(seen).size).toBe(6);
   });
+  const refusal = (responseCode: number) =>
+    Object.assign(new Error('Not taken'), { code: 'EENVELOPE', command: 'RCPT TO', responseCode });
+  /** A mail server that answers so about these addresses, and takes the others. */
+  const server = (answers: Record<string, Error>) => {
+    const asked: Mail[] = [];
+    const taken: string[] = [];
+    const send = async (mail: Mail) => {
+      asked.push(mail);
+      const answer = answers[mail.to];
+      if (answer) throw answer;
+      taken.push(mail.to);
+    };
+    return { asked, taken, send };
+  };
+  const ask = (email: string) =>
+    auth.signUp({ organisation: 'Harbour IT Support', name: 'Marta Ellis', email, password: PASSWORD }, from());
+  /** Three who ask one after another, each at an address of their own. */
+  const three = async () => {
+    await post();
+    const emails = ['first', 'second', 'third'].map((name) => `${name}${++n}@harbour.example`);
+    for (const email of emails) {
+      await ask(email);
+      pass(1);
+    }
+    return emails as [string, string, string];
+  };
+  it('at one address does not hold up the others, and is tried once when it is refused for good', async () => {
+    const [first, second, third] = await three();
+    const { asked, taken, send } = server({ [first]: refusal(550) });
+    expect(await auth.sendWaiting(send)).toBe(2);
+    expect(taken).toEqual([second, third]);
+    for (let i = 0; i < 3; i++) {
+      pass(24 * 60);
+      await auth.sendWaiting(send);
+    }
+    expect(asked.map((m) => m.to)).toEqual([first, second, third]);
+  });
+  it('at this moment is tried again by itself, and the others do not wait for it', async () => {
+    const [first, second, third] = await three();
+    const answers = { [first]: refusal(450) };
+    const { asked, taken, send } = server(answers);
+    expect(await auth.sendWaiting(send)).toBe(2);
+    expect(taken).toEqual([second, third]);
+    delete answers[first];
+    // Not at once
+    expect(await auth.sendWaiting(send)).toBe(0);
+    pass(1);
+    expect(await auth.sendWaiting(send)).toBe(1);
+    expect(taken).toEqual([second, third, first]);
+    await auth.confirm(linkIn(asked.at(-1)), from());
+  });
+  it('because the mail server is away leaves the others as they were', async () => {
+    const emails = await three();
+    const away = server(
+      Object.fromEntries(emails.map((e) => [e, Object.assign(new Error('No answer'), { code: 'ECONNECTION' })])),
+    );
+    await expect(auth.sendWaiting(away.send)).rejects.toThrow('No answer');
+    expect(away.asked.map((m) => m.to)).toEqual([emails[0]]);
+    const tries = await t.asAdmin(
+      (admin) => admin<{ tries: number }[]>`select m.tries from churngrid.mails m
+        join churngrid.sign_ups s on s.id = m.sign_up_id where s.email in ${admin(emails)} order by m.created_at`,
+    );
+    expect(tries.map((row) => row.tries)).toEqual([1, 0, 0]);
+    pass(1);
+    const back = server({});
+    await auth.sendWaiting(back.send);
+    expect(back.taken.toSorted()).toEqual(emails.toSorted());
+  });
+  it('for good counts towards no limit, so that another can be asked for at once', async () => {
+    const { email } = await join();
+    const newcomer = `newcomer${n}@harbour.example`;
+    await post();
+    const refusing = server({ [email]: refusal(552), [newcomer]: refusal(552) });
+    for (let i = 0; i < 4; i++) {
+      await auth.forgot({ email }, from());
+      await ask(newcomer);
+      await auth.sendWaiting(refusing.send);
+    }
+    expect(refusing.asked).toHaveLength(8);
+    await auth.forgot({ email }, from());
+    await ask(newcomer);
+    expect((await post()).map((m) => m.to)).toEqual([email, newcomer]);
+  });
+  it('goes to somebody with an account or an invitation before those who have only asked for one', async () => {
+    const { email, org } = await join();
+    const { session } = await auth.signIn({ email, password: PASSWORD }, from());
+    const waiting = await three();
+    await auth.forgot({ email }, from());
+    pass(1);
+    const tenant = { orgId: org.id, actor: { ...ACTOR, id: session.user.id } };
+    const invited = `invited${n}@harbour.example`;
+    await auth.organisations.invite(
+      { tenant, role: 'owner', session, from: from() },
+      { name: 'Robin Hale', email: invited, role: 'viewer' },
+    );
+    expect((await post()).map((m) => m.to)).toEqual([email, invited, ...waiting]);
+  });
   it('is sent once when two workers look at the same moment', async () => {
     await auth.signUp({ organisation: 'A', name: 'B', email: 'once@harbour.example', password: PASSWORD }, from());
     const seen: string[] = [];

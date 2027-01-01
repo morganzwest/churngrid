@@ -394,6 +394,9 @@ importers:
       '@churngrid/ledger':
         specifier: workspace:*
         version: link:../ledger
+      '@churngrid/notifications':
+        specifier: workspace:*
+        version: link:../notifications
       '@churngrid/settings':
         specifier: workspace:*
         version: link:../settings

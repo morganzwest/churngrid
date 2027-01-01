@@ -21,7 +21,7 @@ const { db, vault, anchors, auth, mailer } = parts;
 if (!settings.CHURNGRID_PRIVACY_URL) throw new Error('These settings are missing or not valid: CHURNGRID_PRIVACY_URL');
 const keeper = connect(settings.CHURNGRID_PRIVACY_URL, { max: 4 });
 const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
-const send = mailer && posting(auth, (mail) => mailer.send(mail));
+const send = mailer && posting(auth, (mail) => mailer.send(mail), say);
 /** A person who mistypes is locked out now and then. This many at once is somebody who guesses. */
 const MANY_LOCKED = 5;
 const worker = new Worker({

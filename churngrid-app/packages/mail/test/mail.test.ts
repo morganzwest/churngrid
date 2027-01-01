@@ -103,6 +103,16 @@ it('cannot be given a second address or header through the text', async () => {
   expect(got[0]?.to).toEqual([mail.to]);
   expect(got[0]?.text).not.toMatch(/^Bcc:/m);
 });
+it('names the recipient when that is no address, and not when the sender is none', async () => {
+  const none = { code: 'EENVELOPE', command: 'API' };
+  const url = 'smtps://smtp.example';
+  const to = '.marta@harbour.example';
+  await expect(mailer(url).send({ ...mail, to })).rejects.toMatchObject({ ...none, rejected: [to] });
+  const wrong = mailer(url, { from: 'no@reply@churngrid.example' }).send(mail);
+  await expect(wrong).rejects.toMatchObject(none);
+  await expect(wrong).rejects.not.toHaveProperty('rejected');
+  expect(got).toEqual([]);
+});
 it('may not use a port that has no TLS or belongs to something else', async () => {
   for (const port of [25, 2375, 3306])
     await expect(mailer(`smtp://smtp.example:${port}`).send(mail)).rejects.toThrow(/port-refused/);

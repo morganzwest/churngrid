@@ -12,6 +12,7 @@ import {
   users,
 } from '@churngrid/db/people';
 import { append } from '@churngrid/ledger';
+import { notTaken } from '@churngrid/notifications';
 import { Account } from './account.ts';
 import {
   AuthFault,
@@ -395,7 +396,10 @@ export class Auth {
     return Boolean(user?.at);
   }
 
-  /** Sends what is waiting. A link is made at the moment of sending, and nothing but its fingerprint is kept. */
+  /**
+   * Sends what is waiting. A link is made at the moment of sending, and nothing but its fingerprint is kept. Throws when the
+   * mail server itself is at fault, and goes on with the next one when it does not take one email.
+   */
   async sendWaiting(send: (mail: Mail) => Promise<void>, signal?: AbortSignal): Promise<number> {
     let sent = 0;
     while (!signal?.aborted) {
@@ -408,7 +412,8 @@ export class Auth {
             sql`${mails.id} = (select id from ${mails} m where m.sent_at is null and m.tries < 6
               and m.run_after <= ${now.toISOString()}::timestamptz
               and (m.lease_until is null or m.lease_until < ${now.toISOString()}::timestamptz)
-              order by m.run_after limit 1 for update skip locked)`,
+              -- Somebody with an account or an invitation does not wait for those who have only asked for one
+              order by m.sign_up_id is not null, m.run_after limit 1 for update skip locked)`,
           )
           .returning();
         if (!mail) return undefined;
@@ -444,11 +449,25 @@ export class Auth {
         await set({ sentAt: now });
         sent++;
       } catch (error) {
-        await set({ runAfter: new Date(now.getTime() + 15_000 * 4 ** (next.mail.tries - 1)) });
-        throw error;
+        const one = notTaken(error);
+        if (one?.forGood) await this.#forget(next.mail);
+        else await set({ runAfter: new Date(now.getTime() + 15_000 * 4 ** (next.mail.tries - 1)) });
+        // A server that is away would only fail them all
+        if (!one) throw error;
       }
     }
     return sent;
+  }
+
+  /**
+   * An email that is refused for good is not tried again, and is as if nobody had asked for it. It counts towards no limit
+   * then, so somebody whose mailbox works again can ask for another at once.
+   */
+  async #forget({ id, signUpId }: typeof mails.$inferSelect): Promise<void> {
+    await this.#core.people((tx) =>
+      // Its email goes with it
+      signUpId ? tx.delete(signUps).where(eq(signUps.id, signUpId)) : tx.delete(mails).where(eq(mails.id, id)),
+    );
   }
 
   /** How many people, addresses or organisations are held back now, after too much that was refused. */

@@ -171,6 +171,8 @@ Task numbers are from the build plan. A task is done when its acceptance list is
 - **Going back leads to a mark, one every two minutes,** and not to any second. The database and the files then belong together. Some files that nothing refers to can remain after going back to an earlier moment.
 - **A restore drill of an installation proves the database and the audit trails, not every file.** It runs beside the installation and has no key that opens files. `pnpm check:restore` proves all of it: it installs, loses everything, restores and reads a file again.
 - **An email that comes back later is not seen.** ChurnGrid has no mailbox. It sees only what a mail server refuses at once, and shows that on the page Team and in the person's own account.
+- **An email that the mail server refuses for good is tried once, and then forgotten.** It counts towards no limit, so whoever mends their mailbox can ask for another at once. One that is put off is tried again by itself, and the others do not wait for it.
+- **Emails to people who have an account or an invitation go first,** before those that confirm a new account.
 - **`/v1` is on the installation's own address,** and not on one of its own such as `api.`. Whoever runs ChurnGrid themselves then needs one name and one certificate. A hosted one with an address for the API would also have to change the command that the page shows.
 - **A category is only named where at least ten clients share it,** and numbers are rounded and cut off at the ends. A version then holds nothing that points at one client.
 - **"No better than guessing" also when luck alone would do as well one time in a hundred,** not only below a fixed mark.
