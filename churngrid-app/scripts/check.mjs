@@ -1,4 +1,5 @@
 // Runs the checks side by side and prints only what failed. `--fast` leaves out the ones that need Docker or the network.
+// `--part=rest`, `--part=services:1/4` and `--part=browser:1/4` share all of them out between several machines.
 import { spawn, spawnSync } from 'node:child_process';
 import { globSync, mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -7,6 +8,16 @@ import { readyServices } from './services.mjs';
 import { turn } from './turn.mjs';
 
 const fast = process.argv.includes('--fast');
+const [, part, share, shares] = /^--part=(rest|services|browser)(?::(\d+)\/(\d+))?$/.exec(process.argv[2] ?? '') ?? [];
+if (
+  process.argv[2] &&
+  !fast &&
+  (!part || (part !== 'rest' && !(Number(share) >= 1 && Number(share) <= Number(shares))))
+) {
+  console.error('Give --fast, --part=rest, --part=services:1/4 or --part=browser:1/4, or nothing at all.');
+  process.exit(1);
+}
+const has = (what) => !part || part === what;
 const uv = (project, ...args) => ['node', 'scripts/uv.mjs', 'run', '--project', `python/${project}`, ...args];
 const python = ['contract', 'service', 'reader'];
 const each = (what, make) => Object.fromEntries(python.map((p) => [`${what}: ${p}`, uv(p, ...make(p))]));
@@ -113,13 +124,14 @@ if (!fast) {
   checks['Known faults in packages'] = ['pnpm', 'audit', '--audit-level', 'moderate'];
   checks['Known faults in Python packages'] = ['node', 'scripts/python-faults.mjs'];
 }
-const missing = fast ? undefined : readyServices();
+const alone = fast || part === 'rest';
+const missing = alone ? undefined : readyServices();
 if (missing) {
   console.error(missing);
   process.exit(1);
 }
 // Before the tests, which have limits of their own
-if (!fast && spawnSync(process.execPath, ['packages/testing/src/images.ts'], { stdio: 'inherit' }).status !== 0)
+if (!alone && spawnSync(process.execPath, ['packages/testing/src/images.ts'], { stdio: 'inherit' }).status !== 0)
   process.exit(1);
 
 const env = { ...process.env, NO_COLOR: '1', CHURNGRID_TURN: 'taken' };
@@ -141,9 +153,10 @@ const run = ([command, ...args]) =>
 // Some tests measure time, and would fail on a machine that is asked to do everything at once.
 // The browsers fill a machine by themselves, so they come after everything else
 const BROWSERS = 'Console in a browser';
-const browsers = checks[BROWSERS];
+const browsers = [...checks[BROWSERS], ...(part === 'browser' ? [`--shard=${share}/${shares}`] : [])];
 delete checks[BROWSERS];
-const waiting = Object.entries(checks).reverse();
+const waiting = has('rest') ? Object.entries(checks).reverse() : [];
+const services = Object.entries(withDocker).filter((_, i) => part !== 'services' || i % shares === share - 1);
 const results = [];
 const next = async (from = waiting) => {
   for (let check = from.shift(); check; check = from.shift()) {
@@ -155,9 +168,9 @@ const next = async (from = waiting) => {
 };
 const lanes = Math.max(3, Math.min(5, Math.floor(availableParallelism() / 2)));
 const databases = async () => {
-  if (fast) return;
+  if (fast || !has('services')) return;
   const end = await turn();
-  await next(Object.entries(withDocker));
+  await next(services);
   end();
 };
 const beside = async () => {
@@ -167,7 +180,7 @@ const beside = async () => {
 };
 await Promise.all([databases(), beside()]);
 // They use the whole product, with its databases
-if (!fast) await next([[BROWSERS, browsers]]);
+if (!fast && has('browser')) await next([[BROWSERS, browsers]]);
 const failed = results.filter((r) => !r.ok);
 if (failed.length) mkdirSync('test-results', { recursive: true });
 for (const r of failed) {

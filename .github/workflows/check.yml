@@ -13,9 +13,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  app:
+  # Every check of `pnpm check`, shared out between machines
+  parts:
+    name: app (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON((inputs.tests || inputs.browser) && '["some"]' || '["rest","services:1/4","services:2/4","services:3/4","services:4/4","browser:1/4","browser:2/4","browser:3/4","browser:4/4"]') }}
     defaults:
       run:
         working-directory: churngrid-app
@@ -30,9 +36,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @churngrid/console exec playwright install --with-deps chromium-headless-shell
       - run: node scripts/uv.mjs --version
-      - run: pnpm check
-        if: ${{ !inputs.tests && !inputs.browser }}
-      - if: ${{ inputs.tests || inputs.browser }}
+      - if: matrix.part != 'some'
+        env: { PART: "${{ matrix.part }}" }
+        run: node scripts/check.mjs "--part=$PART"
+      - if: matrix.part == 'some'
         env: { TESTS: "${{ inputs.tests }}", BROWSER: "${{ inputs.browser }}" }
         run: |
           node -e "import('./scripts/services.mjs').then((m) => { const missing = m.readyServices(); if (missing) throw new Error(missing); })"
@@ -43,11 +50,18 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
-          name: what-failed
+          name: what-failed-${{ strategy.job-index }}
           path: |
             churngrid-app/test-results
             churngrid-app/apps/console/test-results
           if-no-files-found: ignore
+  app:
+    if: always()
+    needs: parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.parts.result }}" = success
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 30
