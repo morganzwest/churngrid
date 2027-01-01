@@ -1,5 +1,5 @@
 import { erasureName } from '@churngrid/contract';
-import { and, eq, gt, inArray, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
+import { and, eq, inArray, isNotNull, isNull, ne, schema, sql, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { over, tell } from '@churngrid/notifications';
 import { CannotDo, type Handler, job, type Work } from '@churngrid/queue';
@@ -355,7 +355,7 @@ export const erase = (o: WithKeeper): Handler => ({
 /**
  * Whoever held one of these has died, and may not save anything any more should they come back. A copy that stopped
  * between two tables has rows in files that no list of copies has yet, so it begins again, without the record. Scores of
- * somebody who died are in no list either, and whoever tries again writes them anew.
+ * somebody who died or was stopped are in no list either, and whoever tries again writes them anew.
  */
 export async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> {
   const begun = await o.db.withTenant(tenant, async (tx) => {
@@ -372,7 +372,8 @@ export async function alone(o: WithKeeper, { id, tenant }: Work): Promise<void> 
     tx
       .select({ refs: jobs.refs })
       .from(jobs)
-      .where(and(inArray(jobs.kind, [SCORE, COMPARE]), eq(jobs.status, 'waiting'), gt(jobs.tries, 0))),
+      // Not by its tries. A worker that is told to stop gives a job back with as many as it had
+      .where(and(inArray(jobs.kind, [SCORE, COMPARE]), eq(jobs.status, 'waiting'), isNotNull(jobs.startedAt))),
   );
   for (const { refs } of scored) {
     const { run, runs = [] } = refs as { run?: string; runs?: string[] };

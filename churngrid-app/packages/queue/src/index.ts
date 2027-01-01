@@ -163,7 +163,7 @@ export class Worker {
     return this;
   }
 
-  /** Lets go of everything at once. Unfinished jobs go back to waiting, and keep the parts that were done. */
+  /** Lets go of everything at once. Unfinished jobs go back to waiting, and keep their tries and the parts that were done. */
   async stop(): Promise<void> {
     this.#stop.abort();
     await this.#loop;
@@ -221,6 +221,8 @@ export class Worker {
     const signal = AbortSignal.any([ending.signal, this.#stop.signal]);
     const free = { lease: null, leaseUntil: null };
     const done = { ...free, finishedAt: sql`now()` };
+    /** It was not the fault of the job, so this does not count as a try. */
+    const back = { ...free, status: 'waiting', tries: sql`greatest(0, ${jobs.tries} - 1)` } as const;
     const change = async (tx: Tx, values: Parameters<ReturnType<Tx['update']>['set']>[0]) => {
       const changed = await tx.update(jobs).set(values).where(ours).returning({ cancelAsked: jobs.cancelAsked });
       if (!changed[0]) throw new Stopped('lost');
@@ -302,7 +304,7 @@ export class Worker {
           await end('cancelled', null);
           say('cancelled');
         } else if (this.#stop.signal.aborted) {
-          await db.withTenant(tenant, (tx) => change(tx, { ...free, status: 'waiting' }));
+          await db.withTenant(tenant, (tx) => change(tx, back));
           say('again', 'stopping');
         } else if (error instanceof Stopped || ending.signal.aborted) say('lost');
         else if (error instanceof CannotDo) {
@@ -310,12 +312,7 @@ export class Worker {
           say('failed', 'CannotDo');
         } else if (error instanceof NotYet) {
           await db.withTenant(tenant, (tx) =>
-            change(tx, {
-              ...free,
-              status: 'waiting',
-              tries: sql`greatest(0, ${jobs.tries} - 1)`,
-              runAfter: sql`now() + make_interval(secs => ${this.#o.againMs / 1000})`,
-            }),
+            change(tx, { ...back, runAfter: sql`now() + make_interval(secs => ${this.#o.againMs / 1000})` }),
           );
           say('again', 'NotYet');
         } else if (row.tries >= row.mostTries) {

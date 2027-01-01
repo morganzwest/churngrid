@@ -324,6 +324,31 @@ describe('stopping', () => {
     await worker.stop();
     expect(await see(id)).toMatchObject({ status: 'waiting', lease: null });
   });
+  it('a job that is given back more often than it may be tried still has all its tries', async () => {
+    const held: Handler = {
+      run: ({ signal }) =>
+        new Promise((_, fail) => signal.addEventListener('abort', () => fail(new Error('stopping')))),
+    };
+    const id = await add('slow', { mostTries: 3 });
+    for (let restarts = 0; restarts < 5; restarts++) {
+      const worker = work({ slow: held });
+      await expect.poll(async () => (await see(id))?.status).toBe('running');
+      await worker.stop();
+      expect(await see(id)).toMatchObject({ status: 'waiting', lease: null, tries: 0 });
+    }
+    let ran = 0;
+    work({
+      slow: {
+        async run() {
+          ran++;
+          if (ran < 3) throw new Error('A real fault');
+          return {};
+        },
+      },
+    });
+    await ends(id, 'done');
+    expect([ran, (await see(id))?.tries]).toEqual([3, 3]);
+  });
 });
 
 describe('sharing', () => {

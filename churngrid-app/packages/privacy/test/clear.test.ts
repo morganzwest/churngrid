@@ -98,6 +98,17 @@ describe('erasing by way of names', () => {
     });
     const part = { kind: 'snapshot', snapshot, table: newId('table'), part: 0 } as const;
     await a.s.store.write(who, part, Buffer.from('Juniperfern Ltd'));
+    // Scores that were being written when the worker was told to stop. The job got its try back
+    const run = newId('run');
+    const scoring = await inside(who, async (tx) => {
+      const id = await enqueue(tx, who, { kind: 'score', refs: { run } });
+      const runAfter = new Date(Date.now() + 86_400_000);
+      await tx.update(jobs).set({ runAfter }).where(eq(jobs.id, id));
+      return id;
+    });
+    await a.s.t.asAdmin((admin) => admin`update churngrid.jobs set started_at = now() where id = ${scoring}`);
+    await a.s.store.write(who, { kind: 'run', run }, Buffer.from('Juniperfern Ltd'));
+    expect((await places(a.s, who, words)).join()).toContain(run);
 
     const request = await p.found(who, goal, 'C-1059');
     expect(request.found).toMatchObject({
@@ -115,7 +126,9 @@ describe('erasing by way of names', () => {
     });
     const [begun] = await inside(who, (tx) => tx.select().from(jobs).where(eq(jobs.id, copy)));
     expect(begun).toMatchObject({ status: 'waiting', stages: {} });
-    expect((await places(a.s, who, words)).join()).not.toContain(snapshot);
+    const left = (await places(a.s, who, words)).join();
+    expect(left).not.toContain(snapshot);
+    expect(left).not.toContain(run);
     // A second request would begin where nobody knows any more what the first one was looking for
     await expect(p.privacy.look(who, { goal, record: 'C-1059', kind: 'erasure' })).rejects.toThrow('did not finish');
     const told = () =>
