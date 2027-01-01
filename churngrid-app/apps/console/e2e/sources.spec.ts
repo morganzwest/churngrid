@@ -184,6 +184,9 @@ test('a lost connection picks up where it stopped, even after the page was close
   await expect(dialog(page).getByText(/^(8\.4|1\.1) MB of/)).toBeVisible();
   const second = await context.newPage();
   await second.goto(page.url());
+  // It leaves before it closes. A page that closes no longer holds anything back, so a piece that it tries again just then
+  // would arrive without being noted here
+  await page.goto('about:blank');
   await page.close();
   await second.route('**/pieces/*', async (route) => {
     sent.push(route.request().url().split('/').at(-1) ?? '');
