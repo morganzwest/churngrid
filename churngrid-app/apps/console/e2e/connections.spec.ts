@@ -25,7 +25,7 @@ const firm = () =>
   });
 /** What somebody would copy from the site of Companies House for developers. */
 const key = async (page: Page): Promise<string> =>
-  (await (await page.request.get('http://127.0.0.1:53012/companies-house')).json()).key;
+  (await (await page.request.get('http://127.0.0.1:23012/companies-house')).json()).key;
 
 test('Companies House is connected with a key, asked by a recipe, and disconnected', async ({ page }) => {
   await started(page);

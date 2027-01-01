@@ -129,7 +129,7 @@ test('a risky change asks for a code first, and carries on after it', async ({ p
 
 test('codes move to a new phone, and other places are signed out', async ({ page, browser }) => {
   const { email, key } = await signedIn(page);
-  const other = await browser.newContext({ baseURL: 'http://localhost:53010' });
+  const other = await browser.newContext({ baseURL: 'http://localhost:23010' });
   const elsewhere = await other.newPage();
   await signIn(elsewhere, email);
   await elsewhere.getByLabel('Digit 1').click();
@@ -166,7 +166,7 @@ test('codes move to a new phone, and other places are signed out', async ({ page
 test('one place, or every other one, can be signed out', async ({ page, browser }) => {
   const { email, codes } = await signedIn(page);
   for (const recovery of codes.slice(0, 2)) {
-    const other = await browser.newContext({ baseURL: 'http://localhost:53010' });
+    const other = await browser.newContext({ baseURL: 'http://localhost:23010' });
     const elsewhere = await other.newPage();
     await signIn(elsewhere, email);
     await elsewhere.getByRole('button', { name: 'Use a recovery code' }).click();

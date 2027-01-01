@@ -7,8 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-/** Whoever holds the port has the turn. One is for everything that uses Docker, the other for checks that fill a computer. */
-const PORTS = { docker: 53_008, checks: 53_007 };
+/**
+ * Whoever holds the port has the turn. One is for everything that uses Docker, the other for checks that fill a computer.
+ * Below 32768, where Linux begins to hand out ports for outgoing connections, which would look like a turn.
+ */
+const PORTS = { docker: 23_008, checks: 23_007 };
 /** Who waits has a file here, named after the moment it came. */
 const queueOf = (what) => join(tmpdir(), what === 'docker' ? 'churngrid-turn' : `churngrid-turn-${what}`);
 function isFirst(queue, ticket) {

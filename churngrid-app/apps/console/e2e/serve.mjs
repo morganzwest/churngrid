@@ -2,7 +2,7 @@
 import { cpSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const [port = '53010', api = '53011'] = process.argv.slice(2);
+const [port = '23010', api = '23011'] = process.argv.slice(2);
 const at = (path) => fileURLToPath(new URL(`../.next/${path}`, import.meta.url));
 cpSync(at('static'), at('standalone/apps/console/.next/static'), { recursive: true });
 Object.assign(process.env, {

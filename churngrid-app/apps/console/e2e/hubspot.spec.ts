@@ -82,7 +82,7 @@ test('an app that was removed in HubSpot says so, and is connected again', async
   const account = await approve(page);
   await expect(page.getByText(`Connected to Harbour demo account (account ${account})`)).toBeVisible();
   // As an administrator of the account would
-  await page.request.post(`http://127.0.0.1:53012/hubspot?account=${account}`, {
+  await page.request.post(`http://127.0.0.1:23012/hubspot?account=${account}`, {
     headers: { 'x-churngrid-test': 'yes' },
   });
   await expect(async () => {
@@ -123,7 +123,7 @@ test('a workflow sends a record, and the page says what it was told', async ({ p
   await page.getByLabel('Also save the answers on the record').check();
   await expect(page.getByText('Answers are saved on the records from now on')).toBeVisible();
   // As HubSpot would, with its signature
-  const sent = await page.request.post('http://127.0.0.1:53012/hubspot/workflow', {
+  const sent = await page.request.post('http://127.0.0.1:23012/hubspot/workflow', {
     form: { account: String(account), record: 'C-1042' },
   });
   expect(await sent.text()).toContain('FAIL_CONTINUE');

@@ -47,7 +47,7 @@ test('Xero is approved, its invoices are copied, and it is connected again after
   await looksRight(page);
 
   // Somebody takes the approval back over there. ChurnGrid finds out by itself
-  await page.request.post(`http://127.0.0.1:53012/books/xero?company=${encodeURIComponent(company)}`, {
+  await page.request.post(`http://127.0.0.1:23012/books/xero?company=${encodeURIComponent(company)}`, {
     headers: { 'x-churngrid-test': 'yes' },
   });
   await expect(async () => {

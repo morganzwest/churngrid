@@ -13,7 +13,7 @@ export default defineConfig({
   reporter: 'line',
   forbidOnly: Boolean(process.env.CI),
   use: {
-    baseURL: 'http://localhost:53010',
+    baseURL: 'http://localhost:23010',
     locale: 'en-GB',
     timezoneId: 'Europe/London',
     trace: 'off',
@@ -26,11 +26,12 @@ export default defineConfig({
       use: { viewport, colorScheme, hasTouch: size === 'phone' },
     })),
   ),
+  // Below 32768, where Linux begins to hand out ports for outgoing connections. One of those could have it already
   webServer: [
-    { command: 'next build && node e2e/serve.mjs', url: 'http://localhost:53010/icon.svg', timeout: 90_000 },
+    { command: 'next build && node e2e/serve.mjs', url: 'http://localhost:23010/icon.svg', timeout: 90_000 },
     {
-      command: 'node ../api/test/serve.ts http://localhost:53010 53011 53012',
-      url: 'http://127.0.0.1:53011/api/health',
+      command: 'node ../api/test/serve.ts http://localhost:23010 23011 23012',
+      url: 'http://127.0.0.1:23011/api/health',
       timeout: 90_000,
     },
   ],

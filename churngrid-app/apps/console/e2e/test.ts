@@ -68,12 +68,21 @@ export const stops = async (page: Page) => {
   await was.evaluate((e) => (e as HTMLElement | null)?.focus({ preventScroll: true }));
   return found ? wrong : ['no stop at all'];
 };
+/**
+ * What is wrong with a page that has its title. While one page makes way for another there is none for a moment, also in
+ * the middle of a look, so then it is looked at again. A page that stays without a title still fails.
+ */
+const faultsOfPage = async (page: Page) => {
+  for (let looks = 1; ; looks++) {
+    await expect(page).toHaveTitle(/ChurnGrid/);
+    const wrong = await faults(page);
+    if (looks === 3 || !wrong.some((w) => w.startsWith('document-title:'))) return wrong;
+  }
+};
 /** Nothing sticks out of the screen, and nothing is hard to use with a screen reader or by keyboard. */
 let pictures = 0;
 export const looksRight = async (page: Page) => {
-  // Between two pages there is no title for a moment
-  await expect(page).toHaveTitle(/ChurnGrid/);
-  expect(await faults(page)).toEqual([]);
+  expect(await faultsOfPage(page)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   // Once is enough, because the order is the same in every colour. A list that is open would close
   if (test.info().project.name === 'desktop light' && !(await page.locator(':popover-open').count()))

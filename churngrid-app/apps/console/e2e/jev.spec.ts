@@ -42,7 +42,7 @@ interface StandIn {
 }
 /** The stand-in for Jev: the key that somebody would copy from its site, and what it was sent. Other tests use it too. */
 const jev = async (page: Page, own = '') => {
-  const { key, asked }: StandIn = await (await page.request.get('http://127.0.0.1:53012/jev')).json();
+  const { key, asked }: StandIn = await (await page.request.get('http://127.0.0.1:23012/jev')).json();
   return { key, sent: asked.map((a) => a.state.note).filter((note) => note.includes(own)) };
 };
 

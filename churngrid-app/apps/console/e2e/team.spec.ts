@@ -98,7 +98,7 @@ test('somebody is invited, joins, gets another role and is removed', async ({ pa
   await expect.poll(() => linkTo(page, 'invite', email)).not.toBe(first);
   const second = await linkTo(page, 'invite', email);
 
-  const other = await browser.newContext({ baseURL: 'http://localhost:53010', viewport: page.viewportSize() });
+  const other = await browser.newContext({ baseURL: 'http://localhost:23010', viewport: page.viewportSize() });
   const theirs = await other.newPage();
   await theirs.goto(first);
   await expect(alert(theirs)).toContainText('used or is too old');
@@ -158,7 +158,7 @@ test('somebody is invited, joins, gets another role and is removed', async ({ pa
 
 test('somebody with an account joins a second organisation, and leaves it', async ({ page, browser }) => {
   await started(page);
-  const other = await browser.newContext({ baseURL: 'http://localhost:53010', viewport: page.viewportSize() });
+  const other = await browser.newContext({ baseURL: 'http://localhost:23010', viewport: page.viewportSize() });
   const theirs = await other.newPage();
   const { email } = await signedIn(theirs);
   const dialog = await invite(page, email, 'Owner');

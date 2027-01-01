@@ -14,7 +14,7 @@ export async function reports(page: Page, base: string) {
   await looksRight(page);
 
   const workspace = base.split('/').at(-1);
-  await page.request.post(`http://127.0.0.1:53012/month-ago?workspace=${workspace}`, {
+  await page.request.post(`http://127.0.0.1:23012/month-ago?workspace=${workspace}`, {
     headers: { 'x-churngrid-test': '1' },
   });
   await page.reload();

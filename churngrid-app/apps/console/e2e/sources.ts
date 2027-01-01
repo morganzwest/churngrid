@@ -23,7 +23,7 @@ interface Customer {
 }
 /** The made-up customer's database. `change` is run there first, by its owner. */
 export const customer = async (page: Page, change = ''): Promise<Customer> => {
-  const answer = await page.request.post('http://127.0.0.1:53012/customer', {
+  const answer = await page.request.post('http://127.0.0.1:23012/customer', {
     data: change,
     headers: { 'x-churngrid-test': 'yes', 'content-type': 'text/plain' },
   });

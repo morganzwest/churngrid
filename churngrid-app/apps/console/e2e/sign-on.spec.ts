@@ -160,7 +160,7 @@ test('somebody new comes in through the provider, and sees only that organisatio
 test('a password stops opening an organisation that requires it', async ({ page, context, browser }) => {
   const firm = await company(context);
   await started(page);
-  const other = await browser.newContext({ baseURL: 'http://localhost:53010', viewport: page.viewportSize() });
+  const other = await browser.newContext({ baseURL: 'http://localhost:23010', viewport: page.viewportSize() });
   await firm.serve(other);
   const theirs = await other.newPage();
   // Somebody with an account and an organisation of their own
