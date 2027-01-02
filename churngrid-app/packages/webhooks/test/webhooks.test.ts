@@ -230,6 +230,25 @@ describe('an address that does not answer', () => {
     await later(60);
     expect(new Set(sources()).size).toBe(12);
   });
+  it('gets all of them, also when the one before ends just as the next is asked for', async () => {
+    await add();
+    for (let i = 0; i < 3; i++) await happens(harbour, `Source ${i}`);
+    // In doubt, so each has to wait for the one before
+    await t.asAdmin(
+      (admin) => admin`update churngrid.webhooks set failures = 5, hold_until = now() - interval '1 minute'`,
+    );
+    const late: SendParts['db'] = {
+      ...t.db,
+      // What it finds is known only when the call that was under way has ended
+      withoutTenant: async (work) => {
+        const found = await t.db.withoutTenant(work);
+        await new Promise((done) => setTimeout(done, 500));
+        return found;
+      },
+    };
+    await sendDue({ ...parts, db: late });
+    expect(new Set(sources()).size).toBe(3);
+  });
   it('is not paused when only one kind of call fails', async () => {
     const { id } = await add();
     receiver.answer = ({ body }) => (body.includes('Broken') ? 400 : 200);

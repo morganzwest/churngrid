@@ -73,6 +73,8 @@ export async function sendDue(o: SendParts, signal?: AbortSignal): Promise<void>
   const until = Date.now() + 5 * MINUTE;
   try {
     while (!signal?.aborted && Date.now() < until) {
+      // One of these can end while the next is asked for. What had to wait for it is due then, so it is asked for again
+      const before = running.size;
       const [next] =
         running.size < AT_ONCE
           ? await o.db.withoutTenant((tx) =>
@@ -85,9 +87,9 @@ export async function sendDue(o: SendParts, signal?: AbortSignal): Promise<void>
           .catch((error) => o.log?.({ event: 'webhook-failed', org: next.org_id, error: (error as Error).name }))
           .finally(() => running.delete(work));
         running.add(work);
-      } else if (running.size === 0) return;
+      } else if (before === 0) return;
       // Something may have become due meanwhile, so it does not wait for the slowest
-      else await Promise.race([...running, new Promise((done) => setTimeout(done, 1000))]);
+      else if (running.size > 0) await Promise.race([...running, new Promise((done) => setTimeout(done, 1000))]);
     }
   } finally {
     await Promise.all(running);
