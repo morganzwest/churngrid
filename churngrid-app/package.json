@@ -30,8 +30,8 @@
     "dependency-cruiser": "^18.9.1",
     "esbuild": "^0.28.2",
     "fast-check": "^5.0.1",
-    "knip": "^6.57.0",
-    "secretlint": "^15.1.0",
+    "knip": "^6.59.0",
+    "secretlint": "^15.5.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   }

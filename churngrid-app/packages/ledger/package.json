@@ -12,6 +12,6 @@
   },
   "devDependencies": {
     "@churngrid/testing": "workspace:*",
-    "postgres": "^4.3.0"
+    "postgres": "^4.4.0"
   }
 }
