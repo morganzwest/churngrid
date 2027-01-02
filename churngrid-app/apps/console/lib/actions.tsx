@@ -508,10 +508,13 @@ function ChooseClient(props: { chosen: string; setChosen: (text: string) => void
   useEffect(() => {
     // What was picked is not looked for once more
     if (known.has(chosen)) return;
+    // The answer to an older search can come after that to a newer one
+    let gone = false;
     const soon = setTimeout(
       () =>
         ask<ClientsPage>(`${at}/clients?${new URLSearchParams({ goal: goal.id, search: chosen })}`).then(
           ({ rows }) => {
+            if (gone) return;
             const names = rows.map((r) => (r.name === r.id ? r.id : `${r.name} (${r.id})`));
             rows.forEach((r, i) => {
               known.set(names[i] ?? '', r.id);
@@ -520,13 +523,17 @@ function ChooseClient(props: { chosen: string; setChosen: (text: string) => void
             setProblem(names.length === 0 ? 'Nothing with a score matches that.' : '');
           },
           (e: Refused) => {
+            if (gone) return;
             setFound([]);
             setProblem(e.message);
           },
         ),
       200,
     );
-    return () => clearTimeout(soon);
+    return () => {
+      gone = true;
+      clearTimeout(soon);
+    };
   }, [at, goal.id, chosen, known]);
   return (
     <>

@@ -16,7 +16,28 @@ export async function actions(page: Page, base: string) {
   const client = dialog(page).getByRole('combobox', { name: 'Client' });
   await client.fill('Somebody unknown');
   await expect(dialog(page).getByText('Nothing with a score matches that.')).toBeVisible();
+  // The answer to an older search comes last, and changes nothing
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  const older = /\/clients\?.*search=Nobody/;
+  await page.route(older, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const asked = page.waitForRequest(older);
+  await client.fill('Nobody either');
+  await asked;
+  const newer = page.waitForResponse(/\/clients\?.*search=Client/);
   await client.fill('Client 1');
+  await (await newer).finished();
+  const late = page.waitForResponse(older);
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)));
+  await expect(dialog(page).getByText('Nothing with a score matches that.')).toHaveCount(0);
+  await page.unroute(older);
   await page.getByRole('option').first().click();
   await dialog(page).getByLabel('Due').fill('01/02/2020');
   await dialog(page).getByRole('button', { name: 'Create' }).click();
