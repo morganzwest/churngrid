@@ -119,7 +119,7 @@ export function Dialog(props: {
               </h2>
               {props.about && <p id={`${id}-d`}>{props.about}</p>}
             </div>
-            {onClose && <Button kind="plain" small icon={X} label="Close" onClick={onClose} />}
+            {onClose && <Button kind="plain" small icon={X} label="Close" onClick={() => onClose()} />}
           </header>
           {props.children && <div className="body">{props.children}</div>}
           {props.footer && <footer>{props.footer}</footer>}

@@ -19,6 +19,14 @@ test('a spreadsheet export becomes a source with a dated copy', async ({ page })
   await started(page);
   await expect(page.getByText('No sources yet')).toBeVisible();
   await looksRight(page);
+  // What was sent is thrown away with the dialog, also by its cross
+  await upload(page, clients());
+  await expect(dialog(page).getByText('60 rows, 6 columns')).toBeVisible(slow);
+  const thrown = page.waitForRequest(/\/uploads\/drop$/);
+  await dialog(page).locator('header').getByRole('button', { name: 'Close', exact: true }).click();
+  await thrown;
+  await expect(dialog(page)).toHaveCount(0);
+
   await page.getByRole('button', { name: 'Add your first source' }).click();
   await expect(dialog(page).getByRole('button', { name: /^PostgreSQL/ })).toBeFocused();
   await looksRight(page);
