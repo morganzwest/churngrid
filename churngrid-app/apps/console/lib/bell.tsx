@@ -76,7 +76,7 @@ export function Bell(props: {
     [toOf, at, goal, here],
   );
   const say = useToast();
-  const { page, problem, read } = useLive<{ notes: Note[]; unread: number }>(`${api}/notifications`);
+  const { page, problem, read } = useLive<{ notes: Note[]; unread: number }>(`${api}/notifications`, () => EVERY);
   const [notes, unread] = [page?.notes ?? [], page?.unread ?? 0];
   const shown = notes.filter((n) => !n.read).map((n) => n.id);
   const mark = useCallback(
@@ -96,15 +96,6 @@ export function Bell(props: {
   useEffect(() => {
     read().then((found) => mark(found?.notes.filter((n) => !n.read && isHere(n)).map((n) => n.id) ?? []));
   }, [isHere, read, mark]);
-  useEffect(() => {
-    const look = () => void (document.hidden || read());
-    const again = setInterval(look, EVERY);
-    document.addEventListener('visibilitychange', look);
-    return () => {
-      clearInterval(again);
-      document.removeEventListener('visibilitychange', look);
-    };
-  }, [read]);
   return (
     <Menu
       button={{

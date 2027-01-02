@@ -18,7 +18,7 @@ interface Answer {
 interface Part {
   source: SourcePage;
   change: Change;
-  done: () => Promise<void>;
+  done: () => Promise<unknown>;
 }
 
 /** One column that seems to have another name, and nothing else to decide. Most changes are like this. */

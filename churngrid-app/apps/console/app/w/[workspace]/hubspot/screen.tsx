@@ -11,11 +11,12 @@ import {
 } from '@churngrid/contract';
 import { Badge, Button, Card, Empty, Head, Menu, Message, Table, Toggle, useToast } from '@churngrid/ui';
 import { Ellipsis, Flow, Link as LinkIcon, Plus, X } from '@churngrid/ui/icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ask, type Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { type HubSpotMap, type HubSpotQuestion, MapRecord } from '../../../../lib/hubspot-map.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
+import { useLive } from '../../../../lib/live.ts';
 import { useQuestion } from '../../../../lib/question.tsx';
 import { ago, day, moment } from '../../../../lib/time.ts';
 
@@ -51,42 +52,24 @@ const MISSED = {
 };
 const RISK = { high: { tone: 'bad' }, medium: { tone: 'warn' }, low: {} } as const;
 
+const isUndone = (page?: Page) => page?.recent.some((e) => !e.answer && !e.problem) ?? false;
+
 export function Screen() {
   const { me, organisation, workspace } = useHere();
   const say = useToast();
   const at = `/organisations/${organisation.id}/workspaces/${workspace.id}/hubspot`;
-  const [page, setPage] = useState<Page>();
-  const [problem, setProblem] = useState('');
+  const { page, setPage, problem, read } = useLive<Page>(at, (p) => (isUndone(p) ? 3000 : 0));
   const [leaving, setLeaving] = useState(false);
   const [stays, setStays] = useState(false);
   const [mapping, setMapping] = useState<{ was?: HubSpotMap }>();
   const { consider, dialog } = useQuestion();
   const why = can(organisation.role, 'keys') ? undefined : whoCan('keys');
-  /** Counts what was asked for, because an older answer may come after a newer one. */
-  const newest = useRef(0);
-  const read = useCallback(() => {
-    const mine = ++newest.current;
-    return ask<Page>(at).then(
-      (found) => {
-        if (mine !== newest.current) return;
-        setPage(found);
-        setProblem('');
-      },
-      (e: Refused) => setProblem(e.message),
-    );
-  }, [at]);
+  const undone = isUndone(page);
   useEffect(() => {
-    read();
-  }, [read]);
-  const undone = page?.recent.some((e) => !e.answer && !e.problem);
-  useEffect(() => {
-    // Somebody who sent a record in HubSpot comes back to see what came of it
+    // Somebody who sent a record in HubSpot comes back to see what came of it. While one has no answer that is asked anyway
+    if (undone) return;
     window.addEventListener('focus', read);
-    const timer = undone ? setInterval(read, 3000) : undefined;
-    return () => {
-      window.removeEventListener('focus', read);
-      clearInterval(timer);
-    };
+    return () => window.removeEventListener('focus', read);
   }, [read, undone]);
   useEffect(() => {
     // Somebody who goes back from HubSpot may find this page as they left it
@@ -133,7 +116,6 @@ export function Screen() {
     });
 
   const save = async (on: boolean) => {
-    newest.current++;
     setPage((now) => now && { ...now, connection: now.connection && { ...now.connection, save: on } });
     try {
       await ask(`${at}/save`, { save: on }, me.token);

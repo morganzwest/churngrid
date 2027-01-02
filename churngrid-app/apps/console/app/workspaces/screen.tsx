@@ -10,11 +10,8 @@ import { toProvider } from '../../lib/company.ts';
 import { Comparing } from '../../lib/comparing.tsx';
 import { Frame, Moment } from '../../lib/frame.tsx';
 import { useMe } from '../../lib/me.ts';
-import { aRole, NewWorkspace, type Organisation, useOrganisations } from '../../lib/organisations.tsx';
+import { aRole, NewWorkspace, type Organisation, useOrganisations, waits } from '../../lib/organisations.tsx';
 import { day } from '../../lib/time.ts';
-
-/** One that asks for company sign-on first says so instead. */
-const waits = (o: Organisation) => o.held && !o.company;
 
 export function Screen() {
   const { me, fault } = useMe('inside');
@@ -42,7 +39,7 @@ export function Screen() {
         </Message>
       )}
       {!organisations && !fault && !problem && <Moment />}
-      {organisations?.some(waits) && <Comparing {...{ organisations, read }} />}
+      {organisations?.some(waits) && <Comparing organisations={organisations} />}
       {organisations?.map((o) => {
         if (waits(o)) return null;
         const add = (

@@ -4,23 +4,25 @@ import { Badge, Button, Card, Empty, Message, Table } from '@churngrid/ui';
 import { Database, Plus } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { AddSource, approvedIn } from '../../../../lib/add-source.tsx';
-import { ask, type Refused } from '../../../../lib/ask.ts';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
+import { useLive } from '../../../../lib/live.ts';
 import { Foot, Title, useGuide } from '../../../../lib/setup.tsx';
 import { KINDS, number, type SourceRow, STATUS } from '../../../../lib/sources.ts';
 import { ago } from '../../../../lib/time.ts';
+
+const isBusy = (page?: { sources: SourceRow[] }) => page?.sources.some((s) => s.status === 'syncing') ?? false;
 
 export function Screen() {
   const { organisation, workspace, goal, to: address } = useHere();
   const guide = useGuide();
   const at = useAt();
   const router = useRouter();
-  const [sources, setSources] = useState<SourceRow[]>();
-  const [problem, setProblem] = useState('');
+  const { page, problem, read } = useLive<{ sources: SourceRow[] }>(`${at}/sources`, (p) => (isBusy(p) ? 1500 : 0));
+  const sources = page?.sources;
   const [adding, setAdding] = useState(false);
   const [approved, setApproved] = useState<ReturnType<typeof approvedIn>>();
   useEffect(() => {
@@ -35,26 +37,6 @@ export function Screen() {
     setApproved(back);
     setAdding(true);
   }, [guide, goal.setup, router, address]);
-  const read = useCallback(
-    () =>
-      ask<{ sources: SourceRow[] }>(`${at}/sources`).then(
-        (a) => {
-          setSources(a.sources);
-          setProblem('');
-        },
-        (e: Refused) => setProblem(e.message),
-      ),
-    [at],
-  );
-  useEffect(() => {
-    read();
-  }, [read]);
-  const busy = sources?.some((s) => s.status === 'syncing');
-  useEffect(() => {
-    if (!busy) return;
-    const again = setInterval(read, 1500);
-    return () => clearInterval(again);
-  }, [busy, read]);
   const why = can(organisation.role, 'build') ? undefined : whoCan('build');
   const add = (
     <Button kind="primary" icon={Plus} why={why} onClick={() => setAdding(true)}>
@@ -139,7 +121,7 @@ export function Screen() {
             sources.some((s) => s.copy !== null)
               ? undefined
               : sources.length > 0
-                ? busy
+                ? isBusy(page)
                   ? 'The first copy is being made'
                   : 'The copy failed. Open the source to see why'
                 : 'Add a source first'

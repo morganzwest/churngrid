@@ -45,7 +45,7 @@ import { type Asked, type Here, HereContext } from './here.tsx';
 import { useLeaving } from './leaving.tsx';
 import { useLive } from './live.ts';
 import { comeBack, useMe } from './me.ts';
-import { NewWorkspace, type Organisation, useOrganisations } from './organisations.tsx';
+import { NewWorkspace, type Organisation, useOrganisations, waits } from './organisations.tsx';
 import { useTold } from './told.ts';
 
 export { useHere } from './here.tsx';
@@ -79,7 +79,7 @@ export function Inside({ children }: { children: ReactNode }) {
   const organisation = organisations?.find((o) => o.workspaces.some((w) => w.id === id));
   const workspace = organisation?.workspaces.find((w) => w.id === id);
   const closed = organisations?.find((o) => o.company);
-  const held = organisations?.some((o) => o.held && !o.company);
+  const held = organisations?.some(waits);
   if (me && organisation && workspace)
     return (
       <Within key={workspace.id} {...{ me, organisation, workspace, read }} fault={fault || problem}>
@@ -92,7 +92,7 @@ export function Inside({ children }: { children: ReactNode }) {
       {organisations && held && (
         <>
           <Head title="Not open yet" />
-          <Comparing {...{ organisations, read }} />
+          <Comparing organisations={organisations} />
         </>
       )}
       {organisations && !held && (
@@ -151,7 +151,7 @@ function useOpenGoal(workspace: string, goals: Asked[] | undefined) {
   return { goal, page, shows, keep, missing: named && goals && !found ? named : undefined };
 }
 type Around = Pick<Here, 'me' | 'organisation' | 'workspace'>;
-function Within(props: Around & { read: () => Promise<void>; fault: string; children: ReactNode }) {
+function Within(props: Around & { read: () => Promise<unknown>; fault: string; children: ReactNode }) {
   const { me, organisation, workspace, children } = props;
   const path = usePathname();
   const router = useRouter();

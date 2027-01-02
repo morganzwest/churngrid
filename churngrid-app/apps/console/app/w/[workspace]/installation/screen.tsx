@@ -2,7 +2,6 @@
 import { can, type InstallationPage, isRelease, PARTS, type Part, whoCan } from '@churngrid/contract';
 import { Badge, Button, Card, Code, Empty, Head, KeyValues, Message, Table } from '@churngrid/ui';
 import { Lock, Refresh } from '@churngrid/ui/icons';
-import { useEffect } from 'react';
 import { CameBack } from '../../../../lib/came-back.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
@@ -64,11 +63,10 @@ const broken = ({ name }: Part, { backups }: InstallationPage) => {
 const free = (bytes: number | null | undefined) => (typeof bytes === 'number' ? `${size(bytes)} free` : 'Not known');
 
 function Doing({ organisation }: { organisation: string }) {
-  const { page, problem, busy, read, doing } = useLive<InstallationPage>(`/organisations/${organisation}/installation`);
-  useEffect(() => {
-    const again = setInterval(read, 60_000);
-    return () => clearInterval(again);
-  }, [read]);
+  const { page, problem, busy, doing } = useLive<InstallationPage>(
+    `/organisations/${organisation}/installation`,
+    () => 60_000,
+  );
   const again = (
     <Button icon={Refresh} busy={busy === 'look'} onClick={() => doing('look')}>
       Look again

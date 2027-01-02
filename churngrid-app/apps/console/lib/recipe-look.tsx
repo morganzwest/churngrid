@@ -14,6 +14,7 @@ import { useAt } from './add-file.tsx';
 import { ask, Refused } from './ask.ts';
 import { Moment } from './frame.tsx';
 import { useHere } from './inside.tsx';
+import { whenSeen } from './live.ts';
 import { isAsking, lookupNews, SERVICES } from './outside.tsx';
 import type { RecipeChange, RecipePage, RecipeStep } from './recipe.ts';
 import { many, number } from './sources.ts';
@@ -31,7 +32,7 @@ function useLook<T>({ goal: { id: goal }, version, draft, fresh, companies, jev 
   // biome-ignore lint/correctness/useExhaustiveDependencies: whoever else changes the recipe changes what it is about
   useEffect(() => {
     let gone = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop = () => {};
     setProblem('');
     const look = async (again: boolean) => {
       try {
@@ -43,7 +44,11 @@ function useLook<T>({ goal: { id: goal }, version, draft, fresh, companies, jev 
         if (gone) return;
         if (answer.found) setFound({ about, shown: answer.found });
         setProblem(answer.problem ?? '');
-        if (!answer.found && !answer.problem) timer = setTimeout(() => look(false), 700);
+        if (answer.found || answer.problem) return;
+        stop = whenSeen(() => {
+          stop();
+          look(false);
+        }, 700);
       } catch (e) {
         if (!(e instanceof Refused)) throw e;
         if (!gone) setProblem(e.message);
@@ -52,7 +57,7 @@ function useLook<T>({ goal: { id: goal }, version, draft, fresh, companies, jev 
     look(turn.again);
     return () => {
       gone = true;
-      clearTimeout(timer);
+      stop();
     };
   }, [at, goal, step, me.token, turn, about, fresh, asking]);
   const look = useCallback((again: boolean) => setTurn({ again }), []);

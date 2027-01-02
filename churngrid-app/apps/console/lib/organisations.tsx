@@ -2,8 +2,9 @@
 import { ROLE_NAMES, type Role } from '@churngrid/contract';
 import { Button, Dialog, Field, Message, TextField } from '@churngrid/ui';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ask, type Refused, useForm, valuesOf } from './ask.ts';
+import { useRef } from 'react';
+import { ask, useForm, valuesOf } from './ask.ts';
+import { useLive } from './live.ts';
 import type { Me } from './me.ts';
 
 export interface Workspace {
@@ -32,22 +33,15 @@ export interface Organisation {
 /** "an Owner", "a Viewer". */
 export const aRole = (role: Role) => `${/^[AO]/.test(ROLE_NAMES[role]) ? 'an' : 'a'} ${ROLE_NAMES[role]}`;
 
-/** The organisations of the person who is signed in. Gone ones disappear at the next read. */
+/** Nothing of it opens until a restore was compared. One that asks for company sign-on first says so instead. */
+export const waits = (o: Organisation) => o.held && !o.company;
+
+/** The organisations of the person who is signed in. Gone ones disappear at the next read. Held ones open by themselves. */
 export function useOrganisations(me: Me | undefined) {
-  const [organisations, setOrganisations] = useState<Organisation[]>();
-  const [problem, setProblem] = useState('');
-  const read = useCallback(
-    () =>
-      ask<{ organisations: Organisation[] }>('/organisations').then(
-        (a) => setOrganisations(a.organisations),
-        (e: Refused) => setProblem(e.message),
-      ),
-    [],
+  const { page, problem, read } = useLive<{ organisations: Organisation[] }>(me ? '/organisations' : '', (p) =>
+    p?.organisations.some(waits) ? 10_000 : 0,
   );
-  useEffect(() => {
-    if (me) read();
-  }, [me, read]);
-  return { organisations, problem, read };
+  return { organisations: page?.organisations, problem, read };
 }
 
 /** Makes a workspace and goes there. */

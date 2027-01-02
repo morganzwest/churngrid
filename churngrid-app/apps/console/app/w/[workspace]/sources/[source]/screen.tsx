@@ -18,7 +18,7 @@ import {
 import { Compass, Ellipsis, FileUp, Flow, Key, Pencil, Refresh, Trash } from '@churngrid/ui/icons';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DatabaseForm, OpenHubSpot, useDatabase } from '../../../../../lib/add-database.tsx';
 import { FileSteps, useAt, useFile } from '../../../../../lib/add-file.tsx';
 import { LinkForm } from '../../../../../lib/add-link.tsx';
@@ -28,6 +28,7 @@ import { ApprovalForm } from '../../../../../lib/books.tsx';
 import { Changed, Noted } from '../../../../../lib/changed.tsx';
 import { Moment } from '../../../../../lib/frame.tsx';
 import { useHere } from '../../../../../lib/inside.tsx';
+import { useLive } from '../../../../../lib/live.ts';
 import {
   EVERY,
   KINDS,
@@ -49,14 +50,23 @@ import { SentAlone } from './sent.tsx';
 const again = (kind: SourcePage['kind']) =>
   isApproved(kind) ? 'Connect again' : kind === 'link' ? 'Change the link' : 'Change the sign-in';
 
+const isSyncing = (source?: SourcePage) => source?.status === 'syncing';
+/** It waits for minutes before the next try. */
+const isWaiting = (source?: SourcePage) => isSyncing(source) && Boolean(source?.problem);
+
 export function Screen() {
   const { me, organisation, workspace, goal, to } = useHere();
   const { source: id } = useParams<{ source: string }>();
   const at = useAt();
   const router = useRouter();
   const say = useToast();
-  const [source, setSource] = useState<SourcePage>();
-  const [problem, setProblem] = useState<Refused>();
+  const {
+    page: source,
+    fault: problem,
+    read,
+  } = useLive<SourcePage>(`${at}/sources/one?id=${encodeURIComponent(id)}`, (s) =>
+    isWaiting(s) ? 5000 : isSyncing(s) ? 1500 : 0,
+  );
   const [open, setOpen] = useState<'file' | 'sign-in' | 'rename' | 'remove'>();
   const [busy, setBusy] = useState(false);
   const [approved, setApproved] = useState('');
@@ -68,28 +78,8 @@ export function Screen() {
     setApproved(back.id);
     setOpen('sign-in');
   }, []);
-  const read = useCallback(
-    () =>
-      ask<SourcePage>(`${at}/sources/one?id=${encodeURIComponent(id)}`).then(
-        (s) => {
-          setSource(s);
-          setProblem(undefined);
-        },
-        (e: Refused) => setProblem(e),
-      ),
-    [at, id],
-  );
-  useEffect(() => {
-    read();
-  }, [read]);
-  const syncing = source?.status === 'syncing';
-  // It waits for minutes before the next try
-  const waiting = syncing && Boolean(source?.problem);
-  useEffect(() => {
-    if (!syncing) return;
-    const again = setInterval(read, waiting ? 5000 : 1500);
-    return () => clearInterval(again);
-  }, [syncing, waiting, read]);
+  const syncing = isSyncing(source);
+  const waiting = isWaiting(source);
   const list = `/w/${workspace.id}/sources`;
   const above = (
     <>
@@ -375,7 +365,7 @@ export function Screen() {
 }
 
 /** How often it is copied by itself (FR-45). */
-function Schedule({ source, done }: { source: SourcePage; done: () => Promise<void> }) {
+function Schedule({ source, done }: { source: SourcePage; done: () => Promise<unknown> }) {
   const { me, organisation } = useHere();
   const at = useAt();
   const say = useToast();
@@ -425,7 +415,7 @@ function Schedule({ source, done }: { source: SourcePage; done: () => Promise<vo
   );
 }
 
-function Columns({ source, table: t, done }: { source: SourcePage; table: SourceTable; done: () => Promise<void> }) {
+function Columns({ source, table: t, done }: { source: SourcePage; table: SourceTable; done: () => Promise<unknown> }) {
   const { organisation } = useHere();
   const erased = t.blocked - t.alike;
   const notes = [
@@ -489,7 +479,7 @@ interface Part {
   open: boolean;
   source: SourcePage;
   onClose: () => void;
-  done: () => Promise<void>;
+  done: () => Promise<unknown>;
 }
 function Rename({ open, source, onClose, done }: Part) {
   const { me } = useHere();

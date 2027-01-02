@@ -1,21 +1,14 @@
 'use client';
 import { can, type InstallationPage, PARTS } from '@churngrid/contract';
 import { Card, Message } from '@churngrid/ui';
-import { useEffect } from 'react';
 import { useLive } from './live.ts';
 import type { Organisation } from './organisations.tsx';
 
-const EVERY = 10_000;
-
 /**
  * In place of the workspaces after ChurnGrid went back to a backup, until that was compared with what happened since
- * (issue 3). It looks again by itself, and goes away with the answer that opens them.
+ * (issue 3). `useOrganisations` looks again by itself, and this goes away with the answer that opens them.
  */
-export function Comparing({ organisations, read }: { organisations: Organisation[]; read: () => Promise<unknown> }) {
-  useEffect(() => {
-    const again = setInterval(read, EVERY);
-    return () => clearInterval(again);
-  }, [read]);
+export function Comparing({ organisations }: { organisations: Organisation[] }) {
   const runs = organisations.find((o) => o.runs && can(o.role, 'installation'));
   return (
     <>
@@ -31,11 +24,7 @@ export function Comparing({ organisations, read }: { organisations: Organisation
 
 /** What does not run, and why, for an Owner of the organisation that looks after the installation. */
 function Parts({ organisation }: { organisation: string }) {
-  const { page, problem, read } = useLive<InstallationPage>(`/organisations/${organisation}/installation`);
-  useEffect(() => {
-    const again = setInterval(read, EVERY);
-    return () => clearInterval(again);
-  }, [read]);
+  const { page, problem } = useLive<InstallationPage>(`/organisations/${organisation}/installation`, () => 10_000);
   if (problem) return <Message tone="bad">{problem}</Message>;
   const waits = page?.parts.filter((p) => p.state !== 'works') ?? [];
   if (waits.length === 0) return null;

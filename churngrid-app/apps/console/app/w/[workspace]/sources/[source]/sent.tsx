@@ -21,7 +21,7 @@ interface SentPage {
 }
 
 /** Records that another system has sent and no copy has, such as made-up ones, and a way to be rid of them (FR-184). */
-export function SentAlone({ table, done }: { table: SourceTable; done: () => Promise<void> }) {
+export function SentAlone({ table, done }: { table: SourceTable; done: () => Promise<unknown> }) {
   const { me } = useHere();
   const at = `${useAt()}/privacy`;
   const say = useToast();
