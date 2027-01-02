@@ -6,7 +6,7 @@ requires-python = ">=3.13"
 dependencies = ["pydantic==2.14.*"]
 
 [dependency-groups]
-dev = ["datamodel-code-generator==0.117.*", "hypothesis>=6.179", "pytest>=9.2", "ruff==0.17.*"]
+dev = ["datamodel-code-generator>=0.117,<0.119", "hypothesis>=6.179", "pytest>=9.2", "ruff==0.17.*"]
 
 [build-system]
 requires = ["hatchling"]
