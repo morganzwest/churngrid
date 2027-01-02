@@ -2,7 +2,8 @@
 // deals are lost, and then no screen, email or message may speak of clients that leave, or call a deal "who" (FR-29).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import ts from 'typescript';
+import * as ts from 'typescript/ast';
+import { API } from 'typescript/sync';
 
 const FIXED =
   /\b(clients?|customers?)\b|\bchurn(ed|ing|s)?\b|\b(may|might|will) leave\b|\b(who|that|have|has) (left|stayed)\b/i;
@@ -41,11 +42,14 @@ const files = (folder) =>
   });
 const packages = readdirSync(join(root, 'packages')).filter((p) => p !== 'testing');
 const found = [];
+// The compiler is a program of its own, which reads the code for us
+const compiler = new API({ cwd: root });
 for (const path of ['apps/console/app', 'apps/console/lib', 'apps/api/src']
   .concat(packages.map((p) => `packages/${p}/src`))
   .flatMap(files)) {
   const code = readFileSync(join(root, path), 'utf8');
-  const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true);
+  const parsed = compiler.createSourceFile(path, code);
+  const source = parsed.sourceFile;
   const add = (at, text, say) => {
     const { line } = source.getLineAndCharacterOfPosition(at);
     if (!MAY.some(([where, what]) => where.test(path) && what.test(text)))
@@ -54,7 +58,7 @@ for (const path of ['apps/console/app', 'apps/console/lib', 'apps/api/src']
   const look = (node) => {
     const text =
       ts.isJsxText(node) ||
-      ts.isStringLiteralLike(node) ||
+      ts.isStringLiteralLikeNode(node) ||
       ts.isTemplateMiddleOrTemplateTail(node) ||
       ts.isTemplateHead(node)
         ? node.text
@@ -62,11 +66,13 @@ for (const path of ['apps/console/app', 'apps/console/lib', 'apps/api/src']
     // A name in the code, a path or a column has no spaces around it, and a route begins with how it is asked
     const reads = ts.isJsxText(node) || (/\s/.test(text.trim()) && !/^(GET|POST) \//.test(text));
     if (reads && FIXED.test(text)) add(node.getStart(), text, 'Use the words of the question');
-    ts.forEachChild(node, look);
+    node.forEachChild(look);
   };
   look(source);
+  parsed.dispose();
   for (const { is, say } of AROUND) for (const m of code.matchAll(is)) add(m.index, m[0], say);
 }
+compiler.close();
 if (found.length > 0) {
   console.error(found.join('\n'));
   process.exit(1);
