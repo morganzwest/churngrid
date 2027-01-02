@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { main } from './firm.ts';
 import { dialog, slow, title } from './sources.ts';
 import { expect, looksRight, type Page, phone } from './test.ts';
+import { instead } from './watching.ts';
 
 /** Somebody asks what is held about them, and then to be forgotten. Everyone has been scored, and there is a report. */
 export async function privacy(page: Page, base: string) {
@@ -33,6 +34,46 @@ export async function privacy(page: Page, base: string) {
   await looksRight(page);
   await dialog(page).getByRole('button', { name: 'Save and delete' }).click();
   await expect(page.getByText('It applies from the coming night')).toBeVisible();
+
+  // Two people change them from the same times. The second one loses nothing that was typed, and overwrites nothing
+  const other = await page.context().newPage();
+  // As while something is being erased, when the page is read again by itself
+  await instead(other, '/privacy', (said: object) => ({ ...said, working: true }));
+  const [runs, copies] = ['Scoring runs, in months', 'Copies of your data, in months'];
+  const saving = async (by: Page) => {
+    const answer = by.waitForResponse((r) => r.url().endsWith('/privacy/keep'));
+    await main(by).getByRole('button', { name: 'Save' }).click();
+    return (await answer).status();
+  };
+  await other.goto(page.url());
+  await main(other).getByLabel(runs).fill('36');
+  await main(page).getByLabel(copies).fill('36');
+  expect(await saving(page)).toBe(200);
+  expect(await saving(other)).toBe(403);
+  await expect(main(other).getByText(/^Somebody else saved this while you were changing it/)).toBeVisible();
+  await expect(main(other).getByText('Somebody else has changed these times.')).toBeVisible();
+  await expect(main(other).getByLabel(runs)).toHaveValue('36');
+  await expect(main(other).getByLabel(copies)).toHaveValue('24');
+  await looksRight(other);
+  // What cannot be saved deletes nothing, so nobody is asked about it
+  await main(other).getByLabel(runs).fill('12');
+  expect(await saving(other)).toBe(403);
+  await main(other).getByRole('button', { name: 'Show theirs' }).click();
+  await expect(main(other).getByLabel(copies)).toHaveValue('36');
+  await expect(main(other).getByLabel(runs)).toHaveValue('24');
+  await expect(main(other).getByText(/^Somebody else /)).toHaveCount(0);
+  // What is less than theirs is asked about, although it is what this page showed at first
+  await main(other).getByLabel(copies).fill('24');
+  await main(other).getByRole('button', { name: 'Save' }).click();
+  await expect(dialog(other).getByText(/copies of your data older than 24 months/)).toBeVisible();
+  await dialog(other).getByRole('button', { name: 'Cancel' }).click();
+  // With nothing typed, the new ones are simply shown
+  await main(other).getByLabel(copies).fill('36');
+  await main(page).getByLabel(copies).fill('48');
+  expect(await saving(page)).toBe(200);
+  await expect(main(other).getByLabel(copies)).toHaveValue('48');
+  await expect(main(other).getByText(/^Somebody else /)).toHaveCount(0);
+  await other.close();
 
   await main(page).getByRole('button', { name: 'See everything held' }).click();
   await expect(dialog(page).getByText(/1 row in Clients \(by Client ID\)/)).toBeVisible(slow);

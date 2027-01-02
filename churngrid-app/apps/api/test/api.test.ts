@@ -672,6 +672,24 @@ describe('every route in an organisation', () => {
     const { rules } = await json(await call(monitor, org, headers, {}, workspace));
     expect(rules).toMatchObject({ number: 2, drift_at: 0.3, every_days: 60 });
   });
+  it('saves how long things are kept only over the times that the person saw', async () => {
+    const { headers, org, workspace } = await person();
+    const rules = async () =>
+      (await json(await call('GET /workspaces/:workspace/privacy', org, headers, {}, workspace))).rules;
+    const seen = await rules();
+    const save = (form: object) =>
+      call('POST /workspaces/:workspace/privacy/keep', org, headers, { ...seen, ...form }, workspace);
+    // From a page that was open since before an update, which does not say what it saw
+    const old = await save({ copyMonths: 36 });
+    expect(old.status).toBe(422);
+    expect((await json(old)).detail).toBe('The request was not understood. Load the page again.');
+    expect(await rules()).toEqual(seen);
+    expect((await save({ seen, copyMonths: 36 })).status).toBe(200);
+    const late = await save({ seen, runMonths: 36 });
+    expect(late.status).toBe(403);
+    expect((await json(late)).detail).toMatch('Somebody else saved this while you were changing it.');
+    expect(await rules()).toEqual({ ...seen, copyMonths: 36 });
+  });
   it('looks the same for somebody else’s organisation as for one that does not exist', async () => {
     const mine = await person();
     n++;

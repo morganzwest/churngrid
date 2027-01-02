@@ -232,13 +232,15 @@ export async function takeTurns(tx: Tx, { workspaceId }: Workspace): Promise<voi
 export async function inUse<K extends Whole>(tx: Tx, goalId: string, kind: K, seen: number) {
   const now = await live(tx, (await goal(tx, goalId)).id, kind);
   if (!now) throw nothing();
-  if (now.number !== seen)
-    throw new Fault(
-      'not-allowed',
-      'Somebody else saved this while you were changing it. Yours is not saved. Load the page again to see theirs.',
-    );
+  if (now.number !== seen) throw savedMeanwhile();
   return now;
 }
+/** For whoever changed something that is no longer what they saw. */
+export const savedMeanwhile = () =>
+  new Fault(
+    'not-allowed',
+    'Somebody else saved this while you were changing it. Yours is not saved. Load the page again to see theirs.',
+  );
 const linesOf = (kind: Whole, body: unknown) => (LINES[kind] as (body: unknown) => Line[])(body);
 
 /** What somebody typed, as it is kept: every part of it is there, and the words fit in the middle of a sentence. */

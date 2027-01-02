@@ -4,7 +4,7 @@ import { append } from '@churngrid/ledger';
 import { newest, tableNames } from '@churngrid/maps';
 import { cancel, enqueue, job } from '@churngrid/queue';
 import type { WithEngine } from '@churngrid/recipes';
-import { goal, goals, live } from '@churngrid/settings';
+import { goal, goals, live, savedMeanwhile } from '@churngrid/settings';
 import { letIn, nearlyErased, newInTables, readManifest, type Workspace } from '@churngrid/sources';
 import { rulesOf } from './clear.ts';
 import { type Counts, ERASE, LOOK, type Request } from './erase.ts';
@@ -14,6 +14,8 @@ import { type Answer, answered, type Said, shownOf, undecided } from './said.ts'
 
 const { jobs, modelVersions, privacyRules, recordRequests, settingVersions } = schema;
 const DAY = 86_400_000;
+const KEPT = Object.keys(KEEP_LIMITS) as (keyof Rules)[];
+const same = (a: Rules, b: Rules) => KEPT.every((field) => a[field] === b[field]);
 
 /** One request, for whoever looks at it. The record is only named until it is erased. */
 export interface RequestPage {
@@ -122,8 +124,9 @@ export class Privacy {
     );
   }
 
-  async keepFor(tenant: Workspace, form: Rules): Promise<void> {
-    const errors = (Object.keys(KEEP_LIMITS) as (keyof Rules)[]).flatMap((field) => {
+  /** `seen` are the times that the person changed. */
+  async keepFor(tenant: Workspace, { seen, ...form }: Rules & { seen: Rules }): Promise<void> {
+    const errors = KEPT.flatMap((field) => {
       const [least, most] = KEEP_LIMITS[field];
       const unit = field === 'singleDays' ? 'days' : 'months';
       return Number.isInteger(form[field]) && form[field] >= least && form[field] <= most
@@ -132,11 +135,14 @@ export class Privacy {
     });
     if (errors.length > 0) throw new Fault('the-form-has-problems', 'Some of this needs changing.', { errors });
     await this.#o.db.withTenant(tenant, async (tx) => {
+      const { orgId, workspaceId } = tenant;
+      // Two people at the same moment take turns. Before the first change there is no row that could be held instead
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`keep ${workspaceId}`}, 0))`);
       const before = await rulesOf(tx);
+      if (!same(before, seen)) throw savedMeanwhile();
       const { singleDays, runMonths, copyMonths, trailMonths } = form;
       const after: Rules = { singleDays, runMonths, copyMonths, trailMonths };
-      if (JSON.stringify(before) === JSON.stringify(after)) return;
-      const { orgId, workspaceId } = tenant;
+      if (same(before, after)) return;
       await tx
         .insert(privacyRules)
         .values({ orgId, workspaceId, ...after })

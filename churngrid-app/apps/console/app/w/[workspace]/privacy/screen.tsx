@@ -65,8 +65,7 @@ function Page() {
       <AboutOne {...{ page, guard }} onConfirmed={read} />
       <Erased {...{ page, guard, read }} />
       {page.out.length > 0 && <KeptOut {...{ page, guard, read }} />}
-      {/* Begins again with what was saved, and not at each look at the page */}
-      <Kept key={JSON.stringify(page.rules)} {...{ page, guard, read }} />
+      <Kept {...{ page, guard, read }} />
       {dialog}
     </>
   );
@@ -332,13 +331,21 @@ const TIMES = [
   },
 ] as const;
 
+type Times = PrivacyPage['rules'];
+const sameTimes = (a: Times, b: Times) => TIMES.every(({ name }) => a[name] === b[name]);
+
 function Kept({ page: { rules }, guard, read }: Doing) {
   const { me, organisation } = useHere();
   const at = useAt();
   const say = useToast();
   const form = useRef<HTMLFormElement>(null);
-  const { busy, faults, message, run } = useForm(form);
+  const { busy, faults, message, run, clear } = useForm(form);
   const [less, setLess] = useState<string[]>([]);
+  const [unsaved, setUnsaved] = useState(false);
+  // What somebody is typing stays on top of the times it began with, so that saving it says when there are newer ones
+  const [from, setFrom] = useState(rules);
+  if (!unsaved && from !== rules) setFrom(rules);
+  const newer = !sameTimes(from, rules);
   const sent = () => {
     const values = valuesOf(form.current);
     // A form says '' for a box that is empty, which is not a number of days
@@ -346,20 +353,22 @@ function Kept({ page: { rules }, guard, read }: Doing) {
   };
   const save = async () => {
     setLess([]);
-    if (!(await guard(() => ask(`${at}/privacy/keep`, sent(), me.token)))) return;
+    if (!(await guard(() => ask(`${at}/privacy/keep`, { seen: from, ...sent() }, me.token)))) return;
+    setUnsaved(false);
     say('Saved. It applies from the coming night');
     await read();
   };
-  // A shorter time deletes something this very night, so it is said first (FR-9)
+  // A shorter time deletes something this very night, so it is said first (FR-9). Over newer
+  // times nothing is saved, and so nothing deleted, and there is nothing to ask
   const begin = () => {
     const now = sent();
-    const shorter = TIMES.filter(({ name }) => (now[name] ?? 0) < rules[name]);
+    const shorter = TIMES.filter(({ name }) => (now[name] ?? 0) < from[name]);
     // What is not allowed is for the form to say
     const right = TIMES.every(({ name }) => {
       const [least, most] = KEEP_LIMITS[name];
       return Number.isInteger(now[name]) && (now[name] ?? 0) >= least && (now[name] ?? 0) <= most;
     });
-    if (shorter.length > 0 && right)
+    if (shorter.length > 0 && right && !newer)
       setLess(shorter.map(({ name, what, unit }) => `${what} older than ${many(now[name] ?? 0, unit)}`));
     else run(save);
   };
@@ -368,20 +377,49 @@ function Kept({ page: { rules }, guard, read }: Doing) {
       title="How long things are kept"
       about="Every night, what is older than this is deleted for good. Uploaded files always go after a day, and answers to HubSpot after four."
     >
+      {/* Begins again with what was saved, and not at each look at the page */}
       <form
+        key={TIMES.map(({ name }) => from[name]).join(' ')}
         ref={form}
         className="stack"
         noValidate
+        onChange={() => {
+          const now = valuesOf(form.current);
+          setUnsaved(TIMES.some(({ name }) => now[name] !== String(from[name])));
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           begin();
         }}
       >
         {message && <Message tone="bad">{message}</Message>}
+        {/* While it is being saved, the newer times may be their own */}
+        {unsaved && !busy && newer && (
+          <div role="status">
+            <Message
+              tone="warn"
+              title="Somebody else has changed these times."
+              actions={
+                <Button
+                  small
+                  onClick={() => {
+                    clear();
+                    setUnsaved(false);
+                  }}
+                >
+                  Show theirs
+                </Button>
+              }
+            >
+              What you typed is still here, but cannot be saved over theirs. Look at theirs, then make your change
+              again.
+            </Message>
+          </div>
+        )}
         <div className="fields">
           {TIMES.map(({ name, label, ...more }) => (
             <Field key={name} label={label} error={faults[name]} hint={'hint' in more ? more.hint : undefined}>
-              <TextField name={name} inputMode="numeric" defaultValue={String(rules[name])} />
+              <TextField name={name} inputMode="numeric" defaultValue={String(from[name])} />
             </Field>
           ))}
         </div>

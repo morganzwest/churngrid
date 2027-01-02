@@ -4,13 +4,14 @@ import { eq, schema } from '@churngrid/db';
 import { append, check, read } from '@churngrid/ledger';
 import { aboutOf } from '@churngrid/maps';
 import { CannotDo, enqueue } from '@churngrid/queue';
+import { dayOf } from '@churngrid/recipes';
 import { firstQuestion, save } from '@churngrid/settings';
 import { ageTrail, makeMember } from '@churngrid/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { COLUMNS, calls, clients, csv, startMaps } from '../../maps/test/start.ts';
 import { twoRuns } from '../../scores/test/runs.ts';
 import { fault, looked, send, settled, somebody, type Workspace } from '../../sources/test/start.ts';
-import { clearDue, STANDARD } from '../src/index.ts';
+import { clearDue, type Rules, STANDARD } from '../src/index.ts';
 import { eraseKept, eraseRest } from '../src/rows.ts';
 import { places } from './search.ts';
 import { startPrivacy } from './start.ts';
@@ -497,7 +498,7 @@ describe('a night of clearing', () => {
     const before = await matched();
     expect(await cleared(who, new Date())).toMatchObject({ sent: 0 });
     expect(await matched()).toBe(before);
-    await p.privacy.keepFor(who, { ...STANDARD, singleDays: 30 });
+    await p.privacy.keepFor(who, { seen: STANDARD, ...STANDARD, singleDays: 30 });
     expect(await cleared(who, new Date())).toMatchObject({ sent: 1 });
     // Everyone is scored again without it, which begins with this
     expect(await matched()).toBe(before + 1);
@@ -586,17 +587,42 @@ describe('a night of clearing', () => {
     await Promise.all([clearDue(a.s.parts, day), clearDue(a.s.parts, day)]);
     expect(await waiting()).toBe(1);
     expect((await p.privacy.page(who)).rules).toEqual(STANDARD);
-    const errors = p.privacy.keepFor(who, { ...STANDARD, runMonths: 2, singleDays: 1096 });
+    const errors = p.privacy.keepFor(who, { seen: STANDARD, ...STANDARD, runMonths: 2, singleDays: 1096 });
     await expect(errors).rejects.toMatchObject({
       errors: [
         { field: 'singleDays', message: 'Enter a whole number of days from 30 to 1,095.' },
         { field: 'runMonths', message: 'Enter a whole number of months from 3 to 84.' },
       ],
     });
-    await p.privacy.keepFor(who, { ...STANDARD, runMonths: 6 });
+    await p.privacy.keepFor(who, { seen: STANDARD, ...STANDARD, runMonths: 6 });
     expect((await p.privacy.page(who)).rules.runMonths).toBe(6);
     const [row] = await inside(who, (tx) => tx.select().from(privacyRules));
     expect(row?.runMonths).toBe(6);
+  });
+  it('saves no times over those of somebody else', async () => {
+    const who = await somebody(a.s.t.db);
+    const save = (seen: Rules, change: Partial<Rules>) => p.privacy.keepFor(who, { seen, ...seen, ...change });
+    const rules = async () => (await p.privacy.page(who)).rules;
+    const late = 'Somebody else saved this while you were changing it.';
+    // At the same moment, while the workspace has no row of its own yet
+    const ends = await Promise.allSettled([save(STANDARD, { copyMonths: 36 }), save(STANDARD, { copyMonths: 48 })]);
+    expect(ends.map((e) => e.status).toSorted()).toEqual(['fulfilled', 'rejected']);
+    expect(ends.find((e) => e.status === 'rejected')?.reason.message).toMatch(late);
+    const first = await rules();
+    expect(first).toEqual({ ...STANDARD, copyMonths: ends[0].status === 'fulfilled' ? 36 : 48 });
+    // And one after the other, both from the same page
+    await save(first, { copyMonths: 60 });
+    await expect(save(first, { runMonths: 12 })).rejects.toThrow(late);
+    expect(await rules()).toEqual({ ...first, copyMonths: 60 });
+    const entries = (await inside(who, (tx) => read(tx))).filter((e) => e.text === 'Changed how long data is kept');
+    expect(entries).toHaveLength(2);
+  });
+  it('leaves the times alone that somebody saves while it clears', async () => {
+    const who = await somebody(a.s.t.db);
+    const after = { ...STANDARD, copyMonths: 36 };
+    await Promise.all([cleared(who, new Date()), p.privacy.keepFor(who, { seen: STANDARD, ...after })]);
+    const [row] = await inside(who, (tx) => tx.select().from(privacyRules));
+    expect(row).toMatchObject({ ...after, done: dayOf(now) });
   });
 });
 

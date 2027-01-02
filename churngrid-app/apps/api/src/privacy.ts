@@ -6,6 +6,9 @@ const id = z.strictObject({ id: text });
 const ids = z.array(z.string().max(4000)).max(100);
 const done = { saved: true };
 const whole = z.number().int();
+const times = { singleDays: whole, runMonths: whole, copyMonths: whole, trailMonths: whole };
+/** The times that the person saw. */
+const seen = { seen: z.strictObject(times) };
 
 /** How long data is kept, a copy of everything about one record, and erasing it (15.1). */
 export const privacy: Record<string, Route<unknown>> = {
@@ -20,7 +23,7 @@ export const privacy: Record<string, Route<unknown>> = {
   }),
   'POST /privacy/keep': route(
     'config',
-    z.strictObject({ singleDays: whole, runMonths: whole, copyMonths: whole, trailMonths: whole }),
+    z.strictObject({ ...seen, ...times }),
     async ({ privacy, auth }, place, form) => {
       // What is older than this is gone after the next night
       auth.recentlyProved(place.session);
