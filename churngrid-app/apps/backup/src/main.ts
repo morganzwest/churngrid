@@ -11,11 +11,12 @@
 import { createWriteStream, existsSync } from 'node:fs';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { connectStorage, Mirror, prepareBuckets } from '@churngrid/storage';
+import { connectStorage, Mirror, NoteCopies, NoteShelf, prepareBuckets } from '@churngrid/storage';
 import { z } from 'zod';
 import { anchorOf, drill, madeAt } from './drill.ts';
 import { Folder } from './folder.ts';
 import { Keeper } from './keep.ts';
+import { since } from './notes.ts';
 import { choose, from } from './plan.ts';
 import { here, restore } from './restore.ts';
 import { kindOf, tell } from './tell.ts';
@@ -43,6 +44,7 @@ function parts() {
       CHURNGRID_S3_SECRET: z.string().min(1),
       CHURNGRID_S3_FILES: z.string().default('churngrid-files'),
       CHURNGRID_S3_ANCHORS: z.string().default('churngrid-anchors'),
+      CHURNGRID_S3_NOTES: z.string().default('churngrid-notes'),
       CHURNGRID_ANCHOR_DAYS: z.coerce.number().int().min(1).max(3650).default(400),
     })
     // An empty value means the same as none, because Compose cannot leave one out
@@ -65,15 +67,20 @@ function parts() {
     folder: join(folder.path, 'anchors'),
     locked: true,
   });
-  return { s, s3, files, anchors };
+  const notes = new NoteCopies({
+    shelf: new NoteShelf({ s3, bucket: s.CHURNGRID_S3_NOTES }),
+    folder: join(folder.path, 'notes'),
+  });
+  return { s, s3, files, anchors, notes };
 }
 
 async function keep() {
-  const { s, files, anchors } = parts();
+  const { s, files, anchors, notes } = parts();
   await rm(join(SCRATCH, 'drill'), { recursive: true, force: true });
   const keeper = new Keeper({
     folder,
     mirrors: [files, anchors],
+    notes,
     scratch: SCRATCH,
     days: s.CHURNGRID_BACKUP_DAYS,
     log: say,
@@ -114,10 +121,14 @@ async function keep() {
 async function putBack(until: Date | undefined) {
   if (existsSync(join(DATABASE, 'PG_VERSION')))
     throw new Error('There is a database here already. Nothing was changed. See “Restore” in docs/RUNNING.md.');
-  const { s, s3, files, anchors } = parts();
+  const { s, s3, files, anchors, notes } = parts();
   const { point } = choose(await folder.points(), await folder.bases(), await folder.log(), until);
   process.stdout.write(`Going back to ${point.at.toISOString()}\n`);
-  await prepareBuckets(s3, { files: s.CHURNGRID_S3_FILES, anchors: s.CHURNGRID_S3_ANCHORS });
+  await prepareBuckets(s3, {
+    files: s.CHURNGRID_S3_FILES,
+    anchors: s.CHURNGRID_S3_ANCHORS,
+    notes: s.CHURNGRID_S3_NOTES,
+  });
   // The files first. If something fails after them, the same command can simply be given again
   const copied = await files.back(point.at);
   await anchors.back(point.at, {
@@ -126,6 +137,8 @@ async function putBack(until: Date | undefined) {
     lock: (key) => new Date(Math.max(Date.now() + DAY, (madeAt(key).getTime() || 0) + s.CHURNGRID_ANCHOR_DAYS * DAY)),
   });
   process.stdout.write(`${copied} files are back\n`);
+  // All of them, and not only those of that moment: they say what has happened since
+  const all = await notes.back();
   // Beside where it belongs, so that one that is only half there is never taken for a database
   const beside = join(dirname(DATABASE), 'restoring');
   await rm(beside, { recursive: true, force: true });
@@ -136,9 +149,12 @@ async function putBack(until: Date | undefined) {
   await here(
     "do $$ begin if to_regclass('churngrid.programs') is not null then delete from churngrid.programs; end if; end $$",
   );
+  // How far the list had come then. A backup from before there was one has nothing of it
+  const has = await here("select to_regclass('churngrid.notes_kept') is not null");
+  const last = has === 't' ? Number(await here('select last from churngrid.notes_kept')) : 0;
   await stop();
   await rename(beside, DATABASE);
-  process.stdout.write('The database is back. Now start ChurnGrid\n');
+  process.stdout.write(`The database is back\n${since(all, last).join('\n')}\nNow start ChurnGrid\n`);
 }
 
 const tasks: Record<string, () => Promise<unknown>> = {

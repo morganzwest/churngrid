@@ -37,6 +37,16 @@ export { LockedAnchors } from './anchors.ts';
 export { connectStorage } from './connect.ts';
 export { DamagedFile, decrypt, encrypt, HEADER, readHeader } from './format.ts';
 export { Mirror, stamp, stamped } from './mirror.ts';
+export {
+  isShutOut,
+  NOTE_KINDS,
+  NoteCopies,
+  type NoteKind,
+  type NoteName,
+  NoteShelf,
+  nameOfNote,
+  readNoteName,
+} from './notes.ts';
 export { type Item, PARTS } from './path.ts';
 export { bucketAnswers, prepareBuckets } from './prepare.ts';
 

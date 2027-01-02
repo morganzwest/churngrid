@@ -17,6 +17,32 @@ export const BackupsTold = z.strictObject({
 });
 export type BackupsTold = z.infer<typeof BackupsTold>;
 
+/** What the worker says about itself. */
+export const WorkerTold = z.strictObject({
+  /**
+   * Why it does nothing yet. After a restore it first compares the database with what had happened since (issue 3). For
+   * that it needs the whole list, and has to be able to open it.
+   */
+  held: z.enum(['comparing', 'missing', 'unreadable', 'away']).nullable(),
+});
+export type WorkerTold = z.infer<typeof WorkerTold>;
+
+/** Something that a restore has brought back, and that an Owner has to decide about. Nobody gets in with it meanwhile. */
+export interface CameBackItem {
+  kind: 'member' | 'key' | 'token' | 'erasure' | 'notes';
+  id: string;
+  /** What had been done about it before the restore. */
+  what: 'removed' | 'suspended' | 'revoked' | 'replaced' | 'no-question' | 'lost';
+  name: string;
+  /** An email address, or the first characters of a key. */
+  more: string | null;
+  workspace: string | null;
+  /** It could not be shut out, because an organisation keeps its last Owner. */
+  open: boolean;
+  /** Who has to be erased by hand, because the question was made after the backup. */
+  erase: { record: string; same: string[]; table: string | null; column: string | null } | null;
+}
+
 /** Every part of an installation, by the name that Compose has for it. */
 export const PARTS = {
   postgres: { name: 'Database', does: 'Accounts, settings, scores and the audit trail' },

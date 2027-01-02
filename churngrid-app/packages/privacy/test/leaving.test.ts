@@ -25,6 +25,7 @@ const FROM = { address: '198.51.100.1', agent: 'Mozilla/5.0 (Windows NT 10.0) Fi
 const OF_NO_ORGANISATION = [
   'challenges',
   'migrations',
+  'notes_kept',
   'organisations',
   'passkeys',
   'programs',
@@ -96,6 +97,7 @@ const makeWorker = () =>
     ...a.s.parts,
     keeper,
     people: auth.closing,
+    notes: { write: async () => {} },
     hubspot: {
       disconnect: async ({ workspaceId }) =>
         void disconnected.push({ workspace: workspaceId, rows: (await rowsWith([workspaceId])).length }),

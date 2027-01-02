@@ -261,14 +261,29 @@ function Within(props: Around & { read: () => Promise<void>; fault: string; chil
             places: [
               { title: 'Team', href: to('team'), icon: Users },
               { title: 'Sign-on and SCIM', href: to('sign-on'), icon: Key },
-              ...(organisation.runs ? [{ title: 'Installation', href: to('installation'), icon: Layers }] : []),
+              ...(organisation.runs || organisation.back
+                ? [{ title: 'Installation', href: to('installation'), icon: Layers }]
+                : []),
             ],
           },
         ]}
         notice={
-          (wrong || organisation.gone || workspace.gone) && (
+          (wrong || organisation.back || organisation.gone || workspace.gone) && (
             <div className="stack grow">
               {wrong && <Message tone="bad">{wrong}</Message>}
+              {organisation.back && open !== 'installation' && (
+                <Message
+                  tone="warn"
+                  title="ChurnGrid went back to an earlier backup."
+                  actions={
+                    <Link className="btn small" href={to('installation')}>
+                      See what came back
+                    </Link>
+                  }
+                >
+                  An Owner has to decide about what had been removed, suspended or revoked since.
+                </Message>
+              )}
               <Closed {...{ me, organisation, read }} />
               <Closed {...{ me, organisation, workspace, read }} />
             </div>

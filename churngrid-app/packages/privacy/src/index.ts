@@ -10,6 +10,7 @@ export type { WithKeeper } from './files.ts';
 export type { Found } from './find.ts';
 export { type Rules, STANDARD } from './kept.ts';
 export { Leaving, type LeavingParts } from './leaving.ts';
+export { CannotCompare, type Compared, Notes, type NotesParts, WentBack } from './notes.ts';
 export { FILES, type Rule, TABLES } from './places.ts';
 export { Privacy, type PrivacyPage, type RequestPage, type SentPage } from './privacy.ts';
 

@@ -467,6 +467,16 @@ export const ROUTES: Record<string, Route<unknown>> = {
     },
   ),
   'GET /installation': route('installation', nothing, ({ installation }, { tenant }) => installation.page(tenant)),
+  'GET /came-back': route('installation', nothing, ({ auth }, place) => auth.cameBack.list(place)),
+  'POST /came-back/apply': route('installation', nothing, ({ auth }, place) => auth.cameBack.apply(place)),
+  'POST /came-back/decide': route(
+    'installation',
+    z.strictObject({ kind: z.enum(['member', 'key', 'token', 'erasure', 'notes']), id: text, back: z.boolean() }),
+    async ({ auth }, place, form) => {
+      await auth.cameBack.decide(place, form);
+      return done;
+    },
+  ),
   ...closing,
   ...inWorkspace(closing),
   ...signOn,
@@ -501,6 +511,8 @@ export const WHILE_CLOSED = new Set([
   ...[...Object.keys(closing), ...Object.keys(inWorkspace(closing))],
   ...[...Object.keys(trail), ...Object.keys(inWorkspace(trail))].filter((name) => name.startsWith('POST')),
   'POST /leave',
+  'POST /came-back/apply',
+  'POST /came-back/decide',
   'POST /emails',
   'POST /invitations/withdraw',
   'POST /members/role',

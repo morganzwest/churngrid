@@ -14,6 +14,7 @@ import {
 import { append } from '@churngrid/ledger';
 import { notTaken } from '@churngrid/notifications';
 import { Account } from './account.ts';
+import { CameBack } from './came-back.ts';
 import { Closing } from './closing.ts';
 import {
   AuthFault,
@@ -83,6 +84,8 @@ export class Auth {
   readonly organisations: Organisations;
   /** Deleting a workspace or a whole organisation. */
   readonly closing: Closing;
+  /** What a restore has brought back, until an Owner has decided about it. */
+  readonly cameBack: CameBack;
   /** What a person sees and can end under Your account. */
   readonly account: Account;
   /** Company sign-on: how an organisation sets it up, and people who come through it. */
@@ -95,6 +98,7 @@ export class Auth {
     this.passkeys = new Passkeys(this.#core);
     this.organisations = new Organisations(this.#core);
     this.closing = new Closing(this.#core);
+    this.cameBack = new CameBack(this.#core);
     this.account = new Account(this.#core);
     this.signOn = new SignOn(this.#core);
     this.directory = new Directory(this.#core);

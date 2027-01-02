@@ -107,6 +107,8 @@ export const scimTokens = churngrid.table('scim_tokens', {
   prefix: text('prefix').notNull(),
   createdAt: when('created_at').defaultNow(),
   usedAt: timestamp('used_at', { withTimezone: true }),
+  /** It came back with a restore, and lets nobody in until an Owner says so. */
+  heldAt: timestamp('held_at', { withTimezone: true }),
 });
 export const scimGroups = churngrid.table('scim_groups', {
   id: text('id').primaryKey(),
@@ -255,6 +257,35 @@ export const programs = churngrid.table('programs', {
   since: when('since'),
   at: when('at'),
   told: jsonb('told').notNull(),
+});
+
+/** How far the list outside the database has come, and on which line of its history the two were last compared. */
+export const notesKept = churngrid.table('notes_kept', {
+  one: boolean('one').primaryKey().default(true),
+  last: bigint('last', { mode: 'number' }).notNull().default(0),
+  line: text('line'),
+});
+/** What still has to be written there. The database fills it by itself, with whatever it is about. */
+export const notesWaiting = churngrid.table('notes_waiting', {
+  id: text('id').primaryKey(),
+  seq: bigint('seq', { mode: 'number' }).notNull().generatedAlwaysAsIdentity(),
+  orgId: text('org_id').notNull(),
+  workspaceId: text('workspace_id'),
+  kind: text('kind').notNull(),
+  ref: text('ref').notNull(),
+  body: jsonb('body').$type<Record<string, unknown>>().notNull(),
+  at: when('at'),
+});
+/** What came back with a restore and waits for an Owner. */
+export const cameBack = churngrid.table('came_back', {
+  orgId: text('org_id').notNull(),
+  workspaceId: text('workspace_id'),
+  kind: text('kind', { enum: ['member', 'key', 'token', 'erasure', 'notes'] }).notNull(),
+  ref: text('ref').notNull(),
+  /** What had been done about it before the restore. */
+  what: text('what').notNull(),
+  detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
+  foundAt: when('found_at').defaultNow(),
 });
 
 const inWorkspace = { orgId: text('org_id').notNull(), workspaceId: text('workspace_id').notNull() };

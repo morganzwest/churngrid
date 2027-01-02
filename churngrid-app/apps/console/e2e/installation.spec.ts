@@ -1,4 +1,4 @@
-import { type InstallationPage, PARTS, type Part } from '@churngrid/contract';
+import { type CameBackItem, type InstallationPage, PARTS, type Part } from '@churngrid/contract';
 import { inWorkspace } from './people.ts';
 import { expect, looksRight, type Page, phone, test } from './test.ts';
 
@@ -22,7 +22,11 @@ const well: InstallationPage = {
  * The organisation that was made first runs the installation, and here many are made at once. So the browser is told that
  * it is this one, and how the parts are doing. The API's own answer is in `apps/api/test/api.test.ts`.
  */
-const open = async (page: Page, answer: () => InstallationPage, as: { role?: string; runs?: boolean } = {}) => {
+const open = async (
+  page: Page,
+  answer: () => InstallationPage,
+  as: { role?: string; runs?: boolean; back?: boolean } = {},
+) => {
   await inWorkspace(page);
   await page.route('**/api/organisations', async (route) => {
     const real = await route.fetch();
@@ -84,4 +88,36 @@ test('a customer of the installation is told whose it is', async ({ page }) => {
   await expect(page.getByText('This belongs to whoever runs ChurnGrid')).toBeVisible();
   if (phone(page)) await page.getByRole('button', { name: 'Open the menu' }).click();
   await expect(page.getByRole('link', { name: 'Installation' })).toHaveCount(0);
+});
+
+test('an Owner sees who came back with a restore, and keeps them out with one press', async ({ page }) => {
+  const item = { open: false, erase: null, workspace: null };
+  let found: CameBackItem[] = [
+    { ...item, kind: 'member', id: 'usr_1', what: 'removed', name: 'Robin Hale', more: 'robin@harbour.example' },
+    { ...item, kind: 'key', id: 'key_1', what: 'revoked', name: 'Billing', more: 'cg_1234…', workspace: 'UK clients' },
+    {
+      ...{ ...item, kind: 'erasure', id: 'prq_1', what: 'no-question', name: 'ERA-002', more: null },
+      erase: { record: 'C-1035', same: [], table: 'Clients', column: 'Client ID' },
+    },
+  ];
+  const sent: unknown[] = [];
+  await page.route('**/came-back', (route) => route.fulfill({ json: { found } }));
+  await page.route('**/came-back/*', (route) => {
+    sent.push(route.request().postDataJSON());
+    found = route.request().url().endsWith('/apply') ? found.filter((i) => i.kind === 'erasure') : [];
+    return route.fulfill({ json: { left: 0, saved: true } });
+  });
+  // Also where somebody else runs the installation
+  await open(page, () => well, { runs: false, back: true });
+  await expect(page.getByText('Robin Hale')).toBeVisible();
+  await expect(
+    page.getByText('has to be erased again by hand: C-1035 in the column Client ID of Clients'),
+  ).toBeVisible();
+  await looksRight(page);
+  await page.getByRole('button', { name: 'Keep all of them out' }).click();
+  await expect(page.getByText('Robin Hale')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Keep all of them out' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'It is done (ERA-002)' }).click();
+  await expect(page.getByText('ERA-002')).toHaveCount(0);
+  expect(sent).toEqual([{}, { kind: 'erasure', id: 'prq_1', back: false }]);
 });

@@ -15,6 +15,8 @@ export type LeavingParts = Pick<WithKeeper, 'db' | 'keeper' | 'store' | 'vault' 
   hubspot?: { disconnect(tenant: Workspace): Promise<unknown> } | undefined;
   /** The end of an organisation, which has to do with who people are. */
   people: { remove(tenant: Tenant): Promise<void> };
+  /** What a restore may not undo, written down outside the database (issue 3). */
+  notes: { write(): Promise<void> };
   log?: (entry: { event: string; org: string; workspace?: string; error?: string }) => void;
   /** Milliseconds by a clock that only ever goes on, whatever the time of day is set to. */
   passed?: () => number;
@@ -69,7 +71,7 @@ export class Leaving {
 
   /** From here on nobody can cancel. The database refuses before the 30 days are over. Gives whether it is being removed. */
   async #begin(tenant: Tenant): Promise<boolean> {
-    return this.#o.keeper.withTenant(tenant, async (tx) => {
+    const begun = await this.#o.keeper.withTenant(tenant, async (tx) => {
       const [it] = await tx.execute<{ begun: boolean }>(sql`select churngrid.deletion_begin() as begun`);
       if (it?.begun) {
         // The trail of a workspace says so once it is done. That of an organisation is then gone itself
@@ -88,6 +90,9 @@ export class Leaving {
       );
       return was?.going === true;
     });
+    // Before the first thing goes, so that a backup from before this moment cannot bring it back to life
+    if (begun) await this.#o.notes.write();
+    return begun;
   }
 
   async #removeWorkspace(tenant: Workspace, signal: AbortSignal): Promise<boolean> {

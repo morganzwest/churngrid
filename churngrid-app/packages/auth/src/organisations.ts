@@ -19,6 +19,7 @@ import { firstQuestion } from '@churngrid/settings';
 import {
   AuthFault,
   badLink,
+  COMPARES,
   type Core,
   codeOf,
   type FieldFault,
@@ -36,8 +37,17 @@ import { goneAt } from './gone.ts';
 import { passwordFault } from './password.ts';
 import { domainOf, looksLikeEmail, normalEmail } from './secrets.ts';
 
-const { deletions, domains, invitations, ledgerEntries, memberships, organisations, ssoConnections, workspaces } =
-  schema;
+const {
+  cameBack,
+  deletions,
+  domains,
+  invitations,
+  ledgerEntries,
+  memberships,
+  organisations,
+  ssoConnections,
+  workspaces,
+} = schema;
 type Member = typeof memberships.$inferSelect;
 /** So that nobody can use ChurnGrid to send a lot of email (SEC-26). */
 const INVITATIONS_A_DAY = 100;
@@ -73,6 +83,7 @@ export class Organisations {
   /** Undefined for an organisation the person is not in, exactly as for one that does not exist. Asked at every request. */
   async enter(session: Session, orgId: string, from: From): Promise<Place | undefined> {
     const mine = (await this.#core.organisationsOf(session)).find((o) => o.id === orgId);
+    if (mine?.held && mine.role !== 'owner') throw new AuthFault('refused', COMPARES);
     return mine && { tenant: { orgId, actor: person(session.user.id, from) }, role: mine.role, session, from };
   }
   /** The same place, now in one of its workspaces. */
@@ -96,7 +107,8 @@ export class Organisations {
     return Promise.all(
       mine.map(async ({ id, name, role, company }) => {
         // Named, because the person belongs there, but closed until they come through its provider
-        if (company && !through) return { id, name, role, company, runs: false, gone: null, workspaces: [] };
+        if (company && !through)
+          return { id, name, role, company, runs: false, gone: null, back: false, workspaces: [] };
         const tenant: Tenant = { orgId: id, actor: person(session.user.id, from) };
         return this.#core.o.db.withTenant(tenant, async (tx) => {
           const rows = await tx
@@ -111,6 +123,8 @@ export class Organisations {
           const [it] = await tx.execute<{ runs: boolean }>(sql`select churngrid.runs_installation() as runs`);
           return {
             ...{ id, name, role, company: null, runs: it?.runs === true, gone: gone(null) },
+            // Whether an Owner has to decide about what a restore brought back (issue 3)
+            back: role === 'owner' && (await tx.$count(cameBack)) > 0,
             workspaces: rows.map((w) => ({ ...w, gone: gone(w.id) })),
           };
         });

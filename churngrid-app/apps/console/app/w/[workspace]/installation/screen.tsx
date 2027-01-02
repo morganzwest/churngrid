@@ -3,6 +3,7 @@ import { can, type InstallationPage, isRelease, PARTS, type Part, whoCan } from 
 import { Badge, Button, Card, Code, Empty, Head, KeyValues, Message, Table } from '@churngrid/ui';
 import { Lock, Refresh } from '@churngrid/ui/icons';
 import { useEffect } from 'react';
+import { CameBack } from '../../../../lib/came-back.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { useLive } from '../../../../lib/live.ts';
@@ -15,6 +16,7 @@ export function Screen() {
   return (
     <>
       <Top />
+      <CameBack />
       <Card>
         {organisation.runs ? (
           <Empty icon={Lock} title="Your role cannot open this">
@@ -103,6 +105,7 @@ function Doing({ organisation }: { organisation: string }) {
     <>
       <Top actions={again} />
       {refused}
+      <CameBack />
       {bad.map((part) => (
         <Message key={part.name} tone="bad" title={broken(part, page)}>
           {MEANS[part.name]}

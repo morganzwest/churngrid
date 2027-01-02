@@ -1,4 +1,12 @@
-import { BackupsTold, Fault, type InstallationPage, PARTS, type Part, type PartName } from '@churngrid/contract';
+import {
+  BackupsTold,
+  Fault,
+  type InstallationPage,
+  PARTS,
+  type Part,
+  type PartName,
+  WorkerTold,
+} from '@churngrid/contract';
 import { type Db, schema, sql, type Tenant } from '@churngrid/db';
 
 const MINUTE = 60_000;
@@ -38,6 +46,12 @@ const WHY = {
   refused: 'The backups may not write to their folder. It has to belong to user 70.',
   other: 'The folder of the backups may be full or not connected.',
 };
+const READ = 'Nothing runs until somebody has read “After a restore” in docs/RUNNING.md.';
+const HELD = {
+  missing: `The list of who was erased, removed or shut out since the backup is not there, or not all of it. ${READ}`,
+  unreadable: `The list of who was erased, removed or shut out since the backup cannot be opened. ${READ}`,
+  away: 'It cannot compare the database with what has happened since the last backup, because something that it needs does not answer. It tries again every half minute.',
+};
 const gigabytes = (bytes: number) => `${Math.floor(bytes / 1e9)} GB`;
 
 /** What to say about each part. Only decisions, so that each can be tested by itself. */
@@ -58,7 +72,10 @@ export function judge(found: Found, now = Date.now()): InstallationPage {
     const it = heard('worker');
     if (!it) return fails('It has not started yet.');
     if (now - it.at.getTime() > QUIET) return fails(`It has not said anything for ${since(it.at)}.`);
-    return older(it) ?? works;
+    const held = WorkerTold.safeParse(it.told).data?.held;
+    if (held === 'comparing')
+      return starts('It compares the database with what had happened since the backup. Nothing else runs until then.');
+    return older(it) ?? (held ? fails(HELD[held]) : works);
   };
   const first = 'The first backup is being made. It takes a few minutes, and longer with a large database.';
   const backup = () => {

@@ -63,6 +63,18 @@ describe('how an installation is doing', () => {
   ])('says that the worker %s', (_, programs, problem) => {
     expect(say({ programs }, 'worker')).toMatchObject({ state: 'fails', problem });
   });
+  it.each([
+    ['comparing', 'starts', 'compares the database'],
+    ['missing', 'fails', 'not all of it. Nothing runs until somebody has read “After a restore”'],
+    ['unreadable', 'fails', 'cannot be opened. Nothing runs until somebody has read “After a restore”'],
+    ['away', 'fails', 'tries again every half minute'],
+  ])('says that the worker holds everything after a restore (%s)', (held, state, problem) => {
+    expect(say({ programs: [row('worker', { told: { held } })] }, 'worker')).toMatchObject({
+      state,
+      problem: expect.stringContaining(problem),
+    });
+    expect(say({ programs: [row('worker', { told: { held: null } })] }, 'worker')?.state).toBe('works');
+  });
   it('gives the worker two minutes, because it is heard from four times in one', () => {
     expect(say({ programs: [row('worker', { at: before(1.9) })] }, 'worker')?.state).toBe('works');
   });

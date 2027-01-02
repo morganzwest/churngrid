@@ -210,6 +210,7 @@ The program `backup` runs all the time. Every two minutes it marks a moment and 
 - **What is in the folder.** The database is encrypted with `CHURNGRID_BACKUP_KEY`. Files are encrypted with the keys of their organisations, which only `CHURNGRID_KEY` opens. Both keys are in `infra/.env` and nowhere in the folder.
 - **What is lost** if the machine burns down: what happened since the last marked moment, two minutes or a little more.
 - **Something that was deleted** stays in the backups until they expire, after 35 days. Then nothing of it is left. That is so for a whole workspace or organisation too. An organisation's keys are destroyed with it, but the backups of the database have them, so its files in the backups can be read until those have expired as well.
+- **What a restore must not undo** is in `notes/` in the folder as well: who was erased, removed or suspended, which keys and directory tokens were closed, and which deletions were asked for, cancelled or begun. ChurnGrid writes each of these down outside the database within seconds, and the backups copy it with the next round. Each is encrypted with the key of its organisation. Its name can be read: a number, a time, what kind it is, and the IDs of the organisation and of the request. They expire with the backups, a day later.
 - **If the folder cannot be reached or is full**, the database keeps its log until it can go on, up to 10 GB. After that ChurnGrid makes a new full backup.
 - **After a long break, or with a wrong clock**, nothing from before expires until there are two new full backups, a day apart.
 - **One folder belongs to one installation.** ChurnGrid writes nothing into the folder of another.
@@ -227,7 +228,7 @@ A drill proves the database. Twice a year, prove the rest too, on another machin
 2. Put your copy of `.env` into `infra/` there. Set `CHURNGRID_BACKUP_FOLDER` to the copy of the folder and `CHURNGRID_ADDRESS=https://localhost`, and take out `CHURNGRID_FRONT` if it is there. On Linux the copy has to belong to user 70: `sudo chown -R 70:70` and the folder.
 3. `cg run --build --rm restore`
 4. `cg up -d --build front engine reader`. That leaves out the programs that write backups and that send emails and webhooks.
-5. Sign in on that machine with a password and a code, and open a client. Write down how long it all took.
+5. Sign in on that machine as an Owner, with a password and a code, and open a client. Nobody else gets in there, and nothing can be changed, because the worker does not run. Write down how long it all took.
 6. **Check with `hostname` that you are on the test machine.** On the real one the next command deletes the database and every file. Then give `cg down --volumes`, and delete the copy of the folder and of `.env`.
 
 ## What to watch
@@ -249,6 +250,10 @@ A drill proves the database. Twice a year, prove the rest too, on another machin
 | `workspace-deleted`     | The 30 days after an Owner deleted a workspace were over, and everything of it is gone                               | Nothing                                                                                                                                                                                                       |
 | `organisation-deleted`  | The same for a whole organisation, with its keys                                                                     | Nothing                                                                                                                                                                                                       |
 | `deletion-failed`       | One of these stopped half way. It goes on after five minutes, from where it was                                      | If it repeats, `cg ps`: most often the database or the storage is away                                                                                                                                        |
+| `went-back`             | The database is from an earlier backup. What had happened since was done again, as often as the numbers say          | [After a restore](#after-a-restore). If nobody restored anything, [a suspected break-in](#a-suspected-break-in)                                                                                               |
+| `not-compared`          | The database is from an earlier backup, and nothing runs, because the worker cannot find out what happened since     | `why` is `missing` or `unreadable`: [after a restore](#after-a-restore). It is `away`: `cg ps`, and it tries again every half minute                                                                          |
+| `notes-not-written`     | What a restore must not undo could not be written down outside the database. It tries again every minute             | If it repeats, `cg ps`: most often the storage is away. With `WentBack` the worker starts again and compares                                                                                                  |
+| `notes-gone`            | The list of it in storage is shorter than it was. The database still has everything                                  | Somebody emptied that storage, or it is new. If nobody did, [a suspected break-in](#a-suspected-break-in)                                                                                                     |
 | `schedule-failed`       | Something that runs by the clock failed. `kind` says what                                                            | If it repeats for the same one, [a stuck queue](#a-stuck-queue)                                                                                                                                               |
 | `email-refused`         | The mail server did not take one email. `forGood` says that it is not tried again. `answer` is the server's code     | Nothing, if it is one now and then. If it is every email, check the sender, and whether the sign-in may send                                                                                                  |
 | `sign-ins-locked`       | Five or more people or addresses are locked out after wrong passwords or codes. Said every 15 minutes while it lasts | Somebody may be guessing. The audit trail of each organisation has the addresses. Block them in your firewall                                                                                                 |
@@ -368,11 +373,42 @@ You need the folder of the backups and your copy of `infra/.env`. If you replace
 
 5. **Check that it worked.** Sign in, which everybody has to do again. Look at the audit trail for the newest entry, and open a client. Give `cg ps` after ten minutes: `backup` is healthy again. Then tell people what has to be done again.
 
-6. **If you went back to an earlier moment**, what was taken away since then is there again. Compare with the audit trail that you downloaded, or with your own notes, and repeat it: people who were suspended or removed, API keys and directory tokens that were revoked, passwords that were changed, and whoever was erased.
+6. **Check what ChurnGrid did again.** `restore` printed how much had been written down after the moment it went back to. Before the worker does anything else, it compares that with the database, and does it again. Give `./churngrid check`, or `cg logs worker` on Windows or a Mac. The worker works, and its line `went-back` has the numbers. If not, or if `restore` found no list, go on with [After a restore](#after-a-restore). Then ask each Owner to open the page Installation and decide who gets in again.
 
    If you kept the files, fingerprints from after that moment are still there. So `audit-chain-changed` is written once, within the first hour, and "Check the chain" shows a change for two days. That is expected. Another `audit-chain-changed` after the first hour is not: treat it as [a suspected break-in](#a-suspected-break-in).
 
 Nothing is overwritten: the command stops if there is a database already. If that is one that you started by mistake or restored to the wrong moment, give `cg down`, then `docker volume rm churngrid_postgres churngrid_backup-scratch`, and restore again. That deletes it for good. If a restore fails half way, give it again.
+
+### After a restore
+
+An earlier backup does not know what happened after it. ChurnGrid compares it with the list that it keeps outside the database. Until that is done nothing is copied, scored, sent or deleted, API keys are refused, and only Owners get in.
+
+| Since the backup                                      | After the restore                                                                                                                                                                          |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Somebody was erased                                   | Erased again, under the same name, such as ERA-003. If the question was made after the backup, the page Installation shows an Owner what to erase by hand                                  |
+| Somebody was removed or suspended                     | Suspended, until an Owner decides. Only the last Owner still gets in, and the page says so                                                                                                 |
+| An API key or a directory token was closed            | Closed, until an Owner decides                                                                                                                                                             |
+| The deletion of a workspace or organisation was asked | Waits again, with all of its 30 days                                                                                                                                                       |
+| Such a deletion was cancelled                         | Is cancelled                                                                                                                                                                               |
+| Its 30 days were over and the removal had begun       | Goes on at once, and removes everything for good. The backup of the database has the organisation's key again, so the list can be read. Without the key only the names of the files can be |
+
+Each Owner sees under **Installation** what came back, and keeps all of it out with one press or lets one in again. The audit trail says what was done and why.
+
+**If the worker says that the list is missing or cannot be opened**, nothing goes on until you say so:
+
+1. **Look for the list first.** It is in `notes/` in the folder of the backups. If you have another copy of that folder, copy what is missing into it, and [restore](#restore) again. If it cannot be opened, check that `CHURNGRID_KEY` in `infra/.env` is the right one, and that you went back with the release that made the backup.
+2. If there is no more of it, go on with what there is:
+
+   ```bash
+   cg exec worker node main.mjs go-on
+   ```
+
+   It does again what it can read. The rest counts as unknown, and every Owner is told so on the page Installation.
+
+3. **Do the rest by hand.** Compare with the audit trail that somebody downloaded, or with your own notes: people who were suspended or removed, API keys and directory tokens that were closed, whoever was erased, and workspaces or organisations that were being deleted, or whose deletion was cancelled.
+4. Ask the Owners to press **It is checked** when that is done.
+
+**What is never on the list**, and always has to be done again by hand: changed passwords, roles and settings, records that another system had asked to throw away, and directory tokens that were removed before the release that began the list. A list also lags like the backups: if the machine is lost, the last two minutes of it can be lost too.
 
 ### A drill that failed
 

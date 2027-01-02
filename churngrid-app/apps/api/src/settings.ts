@@ -19,7 +19,7 @@ import { Reports } from '@churngrid/reports';
 import { afterLive, Batches, Comparing, isErased, Lists, lastScore, Scores, SingleScores } from '@churngrid/scores';
 import { Questions } from '@churngrid/settings';
 import { Approvals, Connections, Copies, Roles, Sources, Uploads } from '@churngrid/sources';
-import { bucketAnswers, connectStorage, LockedAnchors, Store } from '@churngrid/storage';
+import { bucketAnswers, connectStorage, LockedAnchors, NoteShelf, Store } from '@churngrid/storage';
 import { TokenMaker } from '@churngrid/tokens';
 import {
   AwsKms,
@@ -94,6 +94,7 @@ const Settings = z
     CHURNGRID_S3_SECRET: ownSecret,
     CHURNGRID_S3_FILES: z.string().default('churngrid-files'),
     CHURNGRID_S3_ANCHORS: z.string().default('churngrid-anchors'),
+    CHURNGRID_S3_NOTES: z.string().default('churngrid-notes'),
     CHURNGRID_ANCHOR_DAYS: z.coerce.number().int().min(1).max(3650).default(400),
     CHURNGRID_KEYS: z.enum(['local', 'aws-kms', 'google-kms', 'azure-key-vault', 'vault-transit']).default('local'),
     CHURNGRID_KEY: secret,
@@ -257,6 +258,7 @@ export function makeParts(s: Settings) {
     privacy: new Privacy({ db, store, vault }),
     reports: new Reports({ db, store, people: (tenant) => auth.everyone(tenant) }),
     anchors,
+    shelf: new NoteShelf({ s3, bucket: s.CHURNGRID_S3_NOTES }),
     installation: new Installation({
       db,
       release: s.CHURNGRID_RELEASE,

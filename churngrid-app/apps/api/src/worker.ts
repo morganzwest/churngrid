@@ -1,11 +1,17 @@
-/** Runs what waits in the queue, and what the installation does by the clock. */
+/**
+ * Runs what waits in the queue, and what the installation does by the clock. After a restore it first does again whatever
+ * that has undone. docs/RUNNING.md says when to use this:
+ *
+ *   go-on   compares with what can be read of the list, when some of it is lost
+ */
 
+import type { WorkerTold } from '@churngrid/contract';
 import { connect, sql } from '@churngrid/db';
 import { sendDigests, tidyDigests } from '@churngrid/digest';
 import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
 import { sendDue as sendNotifications, tidy as tidyNotifications } from '@churngrid/notifications';
-import { clearDue, Leaving, privacyWork } from '@churngrid/privacy';
+import { CannotCompare, clearDue, Leaving, Notes, privacyWork, WentBack } from '@churngrid/privacy';
 import { late, Worker } from '@churngrid/queue';
 import { makeDue, reportWork } from '@churngrid/reports';
 import { scoreDue, tidyBatches } from '@churngrid/scores';
@@ -22,15 +28,27 @@ if (!settings.CHURNGRID_PRIVACY_URL) throw new Error('These settings are missing
 const keeper = connect(settings.CHURNGRID_PRIVACY_URL, { max: 4 });
 const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
 const send = mailer && posting(auth, (mail) => mailer.send(mail), say);
-const leaving = new Leaving({ ...parts, keeper, people: auth.closing, log: say });
+const notes = new Notes({ db, keeper, vault, shelf: parts.shelf, log: say });
+const leaving = new Leaving({ ...parts, keeper, notes, people: auth.closing, log: say });
 /** A person who mistypes is locked out now and then. This many at once is somebody who guesses. */
 const MANY_LOCKED = 5;
+if (process.argv[2] === 'go-on') {
+  const { back, unread, ...done } = await notes.compare({ anyway: true });
+  const many = Object.entries(done).flatMap(([what, n]) => (n > 0 ? [`${n} ${what}`] : []));
+  process.stdout.write(
+    back
+      ? `Done again: ${many.join(', ') || 'nothing'}. Could not be read: ${unread || 'whatever is missing'}.\nChurnGrid goes on within a minute. Now do the steps by hand under “After a restore” in docs/RUNNING.md.\n`
+      : 'Nothing was held. Nothing was changed.\n',
+  );
+  await Promise.all([db.close(), keeper.close()]);
+  process.exit(0);
+}
 const worker = new Worker({
   db,
   handlers: {
     ...allWork({ ...parts, address: settings.CHURNGRID_ADDRESS }),
     ...reportWork(parts),
-    ...privacyWork({ ...parts, keeper }),
+    ...privacyWork({ ...parts, keeper, notes }),
   },
   schedules: {
     'anchor-audit': {
@@ -109,21 +127,64 @@ const worker = new Worker({
     'wrap-keys': { everySeconds: 3600, run: async () => void (await vault.wrapAgain(db)) },
   },
   log: say,
-}).start();
+});
+const stop = async () => {
+  await worker.stop();
+  await Promise.all([db.close(), keeper.close()]);
+  process.exit(0);
+};
+for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void stop());
+
 // By itself and not among the schedules, whose place a worker that was killed keeps for ten minutes
+let held: WorkerTold['held'] = 'comparing';
 const alive = () =>
   void db
-    .withoutTenant((tx) => tx.execute(sql`select churngrid.program_told(${settings.CHURNGRID_RELEASE}, '{}')`))
+    .withoutTenant((tx) =>
+      tx.execute(
+        sql`select churngrid.program_told(${settings.CHURNGRID_RELEASE}, ${JSON.stringify({ held } satisfies WorkerTold)}::jsonb)`,
+      ),
+    )
     .catch(() => {});
 alive();
 setInterval(alive, 15_000);
+
+// Before anything is copied, scored, sent or deleted. What a restore brought back is done again first, and as long as
+// that cannot be known nothing else begins (issue 3). The database refuses it as well
+for (let told = 0; held; ) {
+  try {
+    const { back, ...done } = await notes.compare();
+    if (back) say({ event: 'went-back', ...done });
+    held = null;
+  } catch (error) {
+    const why = error instanceof CannotCompare ? error.why : 'away';
+    // Said again every quarter of an hour, like everything that needs somebody
+    if (why !== held || Date.now() - told > 900_000) {
+      say({ event: 'not-compared', why, error: error instanceof Error ? error.name : 'unknown' });
+      told = Date.now();
+    }
+    held = why;
+    alive();
+    await new Promise((next) => setTimeout(next, 30_000));
+  }
+}
+alive();
+worker.start();
+
+// Written down outside within seconds, so that a restore cannot undo it
+const writeDown = async () => {
+  let next = 5000;
+  try {
+    await notes.write();
+  } catch (error) {
+    say({ event: 'notes-not-written', error: error instanceof Error ? error.name : 'unknown' });
+    // Somebody has put an earlier database under a worker that runs. It begins again, and compares first
+    if (error instanceof WentBack) process.exit(1);
+    next = 60_000;
+  }
+  setTimeout(writeDown, next);
+};
+void writeDown();
 // Each worker counts for itself, because only it knows how much time has really passed since it looked last
 const count = () => void leaving.count().catch(() => {});
 count();
 setInterval(count, 60_000);
-for (const signal of ['SIGTERM', 'SIGINT'] as const)
-  process.once(signal, async () => {
-    await worker.stop();
-    await Promise.all([db.close(), keeper.close()]);
-    process.exit(0);
-  });

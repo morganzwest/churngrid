@@ -21,6 +21,7 @@ const tables = new Map<string, Column[]>();
 const workspaceIn = (all: Column[]) => all.find((c) => c.name === 'workspace_id' || c.name === 'chain')?.name;
 /** Seen from every workspace of the organisation, because they are about the organisation or list what is in it. */
 const OF_THE_ORGANISATION = [
+  'came_back',
   'connection_tries',
   'deletions',
   'domains',
@@ -157,8 +158,9 @@ it('keeps every row of another tenant out of reach when a query has no filter (T
   }
   // Whoever adds a table here has to say why it needs no tenant, or why every workspace may see it
   expect(shared.sort()).toEqual(OF_THE_ORGANISATION);
-  // Which changes of the database were made concerns only the command that makes them
-  expect(kept.sort()).toEqual([...OF_PEOPLE, 'migrations'].sort());
+  // Which changes of the database were made concerns only the command that makes them, and what is written down outside
+  // for after a restore only the worker
+  expect(kept.sort()).toEqual([...OF_PEOPLE, 'migrations', 'notes_kept', 'notes_waiting'].sort());
   expect(loose.sort()).toEqual(OF_THE_INSTALLATION);
   // A table that shows nothing at all would prove nothing
   expect(

@@ -315,6 +315,67 @@ describe('migrations', () => {
       await drop();
     }
   });
+  it('write down who was erased or shut out before, as far back as a backup goes (0053)', async () => {
+    const { admin, drop } = await makeDatabase(await postgresServer());
+    const owner = admin.replace('postgres:', 'churngrid_owner:');
+    const from = join(import.meta.dirname, '..', 'migrations');
+    const earlier = readdirSync(from).filter((name) => name < '0053');
+    try {
+      await oneAtATime(admin, () => prepareRoles(admin, { owner: PASSWORD, app: PASSWORD, privacy: PASSWORD }));
+      await migrate(owner, folder(Object.fromEntries(earlier.map((n) => [n, readFileSync(join(from, n), 'utf8')]))));
+      const server = postgres(admin, { max: 1, onnotice: () => {} });
+      const [org, ws, goal] = [newId('organisation'), newId('workspace'), newId('goal')];
+      const [marta, gone, out] = [newId('user'), newId('user'), newId('user')];
+      await server`insert into churngrid.organisations (id, name) values (${org}, 'Harbour IT Support')`;
+      await server`insert into churngrid.workspaces (id, org_id, name) values (${ws}, ${org}, 'UK clients')`;
+      await server`insert into churngrid.goals (id, org_id, workspace_id) values (${goal}, ${org}, ${ws})`;
+      for (const [id, status] of [
+        [marta, 'active'],
+        [out, 'suspended'],
+      ] as const) {
+        await server`insert into churngrid.users (id, email, name) values (${id}, ${`${id}@harbour.example`.toLowerCase()}, 'Marta Ellis')`;
+        await server`insert into churngrid.memberships (org_id, user_id, role, status)
+          values (${org}, ${id}, ${id === marta ? 'owner' : 'analyst'}, ${status})`;
+      }
+      // One that is done no longer has the ID. Only the trail does
+      const requests = [newId('recordRequest'), newId('recordRequest'), newId('recordRequest')];
+      for (const [i, days] of [40, 2, 1].entries())
+        await server`insert into churngrid.record_requests
+          (id, org_id, workspace_id, goal_id, kind, state, record_id, number, person, confirmed_at) values
+          (${requests[i] ?? ''}, ${org}, ${ws}, ${goal}, 'erasure', ${i === 2 ? 'waiting' : 'done'}, ${i === 2 ? 'C-3' : null},
+           ${i + 1}, ${marta}, now() - ${days} * interval '1 day')`;
+      await server.begin(async (tx) => {
+        await tx`select set_config('app.org_id', ${org}, true), set_config('app.workspace_id', ${ws}, true)`;
+        for (const n of [1, 2])
+          await tx`select churngrid.ledger_append('privacy.erased', '{}', null, ${`ERA-00${n} was confirmed`}, ${`C-${n}`}, null)`;
+        await tx`select set_config('app.workspace_id', '', true)`;
+        await tx`select churngrid.ledger_append('member.removed', '{}', null, 'Removed someone from the team', ${gone}, null)`;
+      });
+      // The oldest backup is 30 days old, so the first one is of no use to anybody
+      await server`insert into churngrid.programs (name, release, told)
+        values ('backup', 'v1', jsonb_build_object('from', now() - interval '30 days'))`;
+
+      expect(await migrate(owner)).toContain('0053_notes.sql');
+      const notes =
+        await server`select kind, ref, body ->> 'record' as record from churngrid.notes_waiting order by seq`;
+      expect(notes).toHaveLength(5);
+      expect(notes).toEqual(
+        expect.arrayContaining([
+          { kind: 'erasure', ref: requests[1], record: 'C-2' },
+          { kind: 'erasure', ref: requests[2], record: 'C-3' },
+          { kind: 'member-suspended', ref: out, record: null },
+          { kind: 'member-removed', ref: gone, record: null },
+          // It has no key yet. This note makes one, which then is in every backup from here on
+          { kind: 'member-in', ref: marta, record: null },
+        ]),
+      );
+      // An update is no restore
+      expect(await server`select churngrid.went_back() as back`).toMatchObject([{ back: false }]);
+      await server.end();
+    } finally {
+      await drop();
+    }
+  });
   it('make the same tables that the code describes', async () => {
     const admin = postgres(t.urls.admin, { max: 1 });
     const rows = await admin<{ table: string; column: string; type: string; optional: boolean }[]>`

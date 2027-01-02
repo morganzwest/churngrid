@@ -52,6 +52,12 @@ export async function isClosed(tx: Tx): Promise<boolean> {
   return it?.closed === true;
 }
 
+/** Whether the database went back to an earlier backup, and was not compared yet with what happened since. */
+export async function wentBack(tx: Tx): Promise<boolean> {
+  const [it] = await tx.execute<{ back: boolean }>(sql`select churngrid.went_back() as back`);
+  return it?.back === true;
+}
+
 /** Kept apart so that a test can look at the same connection afterwards. Not exported from the package. */
 export function overClient(client: postgres.Sql): Db {
   const db = make(client);

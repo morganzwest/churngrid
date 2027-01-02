@@ -245,6 +245,8 @@ export const erase = (o: WithKeeper): Handler => ({
   async run(work) {
     const { tenant } = work;
     const asked = await requestOf(o, work);
+    // Once the ID is gone from here, nothing else could say who has to be erased again after a restore
+    await o.notes?.write();
     await alone(o, work);
     work.progress(2, 'Looking for every row');
     await sweep(o, tenant);

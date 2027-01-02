@@ -22,7 +22,7 @@ interface Key {
   others: string[];
 }
 /** What the installation itself does. Nothing of any organisation is in them. */
-const OF_THE_INSTALLATION = ['migrations', 'programs', 'schedules'];
+const OF_THE_INSTALLATION = ['migrations', 'notes_kept', 'programs', 'schedules'];
 /**
  * Made before, by whatever makes a workspace, seals something and asks for a deletion. A made-up entry would not fit its
  * trail, and nothing could be sealed with a made-up key.

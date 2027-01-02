@@ -55,9 +55,15 @@ export interface TestDatabase {
 
 /** A database of its own on the shared server, with the real roles and migrations. It is dropped when the tests end. */
 export async function startDatabase(): Promise<TestDatabase> {
+  return begin(await makeDatabase(await postgresServer()));
+}
+/** Another one with the same in it, as a backup of that moment would be. Whoever asks has closed `t.db` before. */
+export async function copyDatabase(t: TestDatabase): Promise<TestDatabase> {
+  return begin(await makeDatabase(await postgresServer(), undefined, new URL(t.urls.admin).pathname.slice(1)));
+}
+async function begin({ admin, drop }: Awaited<ReturnType<typeof makeDatabase>>): Promise<TestDatabase> {
   // The roles belong to the whole server, so every test has to use the same passwords
   const passwords = { owner: PASSWORD, app: PASSWORD, privacy: PASSWORD };
-  const { admin, drop } = await makeDatabase(await postgresServer());
   const as = (user: string, password: string) => {
     const url = new URL(admin);
     url.username = user;

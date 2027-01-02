@@ -280,10 +280,10 @@ tried("its own program", lambda: open("/env/planted.py", "w"))`;
       (
         await python(
           'engine',
-          `import urllib.request, urllib.error\nfor path in ("", "churngrid-files", "churngrid-anchors"):\n    try:\n        print(urllib.request.urlopen("http://storage:8333/" + path, timeout=5).status)\n    except urllib.error.HTTPError as e:\n        print(e.code)`,
+          `import urllib.request, urllib.error\nfor path in ("", "churngrid-files", "churngrid-anchors", "churngrid-notes"):\n    try:\n        print(urllib.request.urlopen("http://storage:8333/" + path, timeout=5).status)\n    except urllib.error.HTTPError as e:\n        print(e.code)`,
         )
       ).output.replace(/\s+/g, ' '),
-    (got) => got === '403 403 403',
+    (got) => got === '403 403 403 403',
   ],
   'the reader cannot reach the internet directly': [() => reach('reader', '1.1.1.1', 443), closed],
   'the reader cannot see the database': [() => reach('reader', 'postgres', 5432), closed],

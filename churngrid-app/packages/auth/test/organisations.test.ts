@@ -279,3 +279,22 @@ describe('a workspace', () => {
     expect(await on.trail(a.orgId)).toContain('workspace.created: Workspace created');
   });
 });
+
+describe('after ChurnGrid went back to a backup', () => {
+  it('only an Owner gets in, and nobody changes anything, until it knows who was shut out since', async () => {
+    const { place, session, orgId } = await owner();
+    const who = await joined(place);
+    await on.t.asAdmin((a) => a`update churngrid.notes_kept set line = null`);
+    try {
+      for (const work of [
+        () => on.auth.organisations.enter(who.session, orgId, on.from()),
+        () => on.auth.closing.stillOpen(place),
+      ])
+        expect((await on.fault(work())).message).toContain('went back to an earlier backup');
+      expect(await on.auth.organisations.enter(session, orgId, on.from())).toBeDefined();
+    } finally {
+      await on.t.asAdmin((a) => a`update churngrid.notes_kept set line = churngrid.line_now()`);
+    }
+    await on.auth.closing.stillOpen(await enter(who.session, orgId));
+  });
+});

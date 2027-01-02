@@ -10,10 +10,11 @@ import {
   sql,
   type Tenant,
   type Tx,
+  wentBack,
 } from '@churngrid/db';
 import { asPeople, authenticators, users } from '@churngrid/db/people';
 import { append } from '@churngrid/ledger';
-import { AuthFault, type Core, FORM, type Place } from './core.ts';
+import { AuthFault, COMPARES, type Core, FORM, type Place } from './core.ts';
 import { goneAt } from './gone.ts';
 import { NOT_THROUGH } from './organisations.ts';
 import { PURPOSE } from './second.ts';
@@ -97,14 +98,16 @@ export class Closing {
   /** Stops a change to what is closed. People can still look at it, and take with them what they need. */
   async stillOpen(place: Place): Promise<void> {
     const { workspaceId } = place.tenant;
-    const [it] = await this.#in(place, (tx) =>
-      tx
+    const [it] = await this.#in(place, async (tx) => {
+      // What is found out now could undo the change
+      if (await wentBack(tx)) throw new AuthFault('refused', COMPARES);
+      return tx
         .select({ whole: isNull(deletions.workspaceId).mapWith(Boolean), gone: goneAt })
         .from(deletions)
         .where(or(isNull(deletions.workspaceId), eq(deletions.workspaceId, workspaceId ?? '')))
         .orderBy(sql`${deletions.workspaceId} nulls first`)
-        .limit(1),
-    );
+        .limit(1);
+    });
     if (!it) return;
     throw new AuthFault(
       'refused',

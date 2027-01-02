@@ -1,6 +1,6 @@
 /** Run once before a new version starts: roles, tables and buckets. Safe to run again. */
-import { migrate, prepareRoles } from '@churngrid/db';
-import { prepareBuckets } from '@churngrid/storage';
+import { connect, migrate, prepareRoles, sql } from '@churngrid/db';
+import { NoteShelf, prepareBuckets } from '@churngrid/storage';
 import { guessable, makeS3, readSettings } from './settings.ts';
 
 const need = (name: string) => {
@@ -25,5 +25,14 @@ await prepareRoles(as(process.env.CHURNGRID_ADMIN_USER ?? 'postgres', need('CHUR
   backup: need('CHURNGRID_BACKUP_PASSWORD'),
 });
 const ran = await migrate(as('churngrid_owner', owner), process.env.CHURNGRID_MIGRATIONS);
-await prepareBuckets(makeS3(settings), { files: settings.CHURNGRID_S3_FILES, anchors: settings.CHURNGRID_S3_ANCHORS });
+const s3 = makeS3(settings);
+const { CHURNGRID_S3_FILES: files, CHURNGRID_S3_ANCHORS: anchors, CHURNGRID_S3_NOTES: notes } = settings;
+await prepareBuckets(s3, { files, anchors, notes });
+// A backup from before there was a list of what a restore may not undo cannot know that it is one. The list does
+const shelf = new NoteShelf({ s3, bucket: notes });
+if (ran.includes('0053_notes.sql') && ((await shelf.last()) !== undefined || (await shelf.isMissing()))) {
+  const keeper = connect(as('churngrid_privacy', need('CHURNGRID_PRIVACY_PASSWORD')), { max: 1 });
+  await keeper.withoutTenant((tx) => tx.execute(sql`select churngrid.notes_hold()`));
+  await keeper.close();
+}
 process.stdout.write(`Ready. ${ran.length} migrations ran\n`);

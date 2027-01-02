@@ -73,6 +73,8 @@ export interface Belongs {
   sessionHours: number;
   /** The provider this person has to come through. It then opens for no other sign-in (FR-23). */
   company: string | null;
+  /** ChurnGrid went back to a backup, and does not know yet who was shut out since. */
+  held: boolean;
 }
 export interface Mail {
   to: string;
@@ -108,6 +110,9 @@ export const lockedFor = (until: Date, now: Date) => {
   });
 };
 
+/** An Owner can look in the meantime, because somebody has to be able to. */
+export const COMPARES =
+  'ChurnGrid went back to an earlier backup, and still finds out who was shut out since. Try again in a few minutes.';
 export const badLink = () => new AuthFault('link', 'This link has been used or is too old. Ask for a new one.');
 export const stillGood = (kind: 'confirm' | 'reset' | 'invite', secret: string, now: Date) =>
   and(eq(links.hash, fingerprint(secret)), eq(links.kind, kind), isNull(links.usedAt), gt(links.expiresAt, now));
@@ -269,7 +274,8 @@ export class Core {
         trust_days: number;
         session_hours: number;
         company: string | null;
-      }>(sql`select * from churngrid.organisations_of(${userId})`);
+        held: boolean;
+      }>(sql`select *, (select churngrid.went_back()) as held from churngrid.organisations_of(${userId})`);
       return rows
         .filter((r) => r.status === 'active')
         .map((r) => ({
@@ -279,6 +285,7 @@ export class Core {
           trustDays: r.trust_days,
           sessionHours: r.session_hours,
           company: r.company,
+          held: r.held,
         }));
     });
   }

@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { access, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import type { Mirror } from '@churngrid/storage';
+import type { Mirror, NoteCopies } from '@churngrid/storage';
 import type { Folder } from './folder.ts';
 import { from, isSegment, nameOf } from './plan.ts';
 import { ask, streamed, tool } from './tools.ts';
@@ -13,6 +13,8 @@ const HOUR = 3_600_000;
 export interface KeepOptions {
   folder: Folder;
   mirrors: Mirror[];
+  /** What a restore may not undo. All of it counts, whichever moment the rest goes back to. */
+  notes: NoteCopies;
   /** Where the log arrives before it is encrypted. On a disk of this computer. */
   scratch: string;
   days: number;
@@ -99,7 +101,7 @@ export class Keeper {
 
   /** Makes sure that the folder is ours, and makes room in it. */
   async #begin(): Promise<void> {
-    const { folder, mirrors, scratch, days, log } = this.#o;
+    const { folder, mirrors, notes, scratch, days, log } = this.#o;
     const claimed = join(scratch, 'claimed');
     if (await folder.claim(await ask('select system_identifier from pg_control_system()'))) {
       const before = await access(claimed).then(
@@ -114,11 +116,12 @@ export class Keeper {
     // Each time and before anything else, or a full disk would never have room again
     const before = await folder.expire(days);
     for (const mirror of mirrors) await mirror.expire(before);
+    await notes.expire(before);
   }
 
   /** Makes one more moment to go back to. `leads` is false while the first copy of the database is still being made. */
   async round(): Promise<{ at: Date; leads: boolean }> {
-    const { folder, mirrors, log } = this.#o;
+    const { folder, mirrors, notes, log } = this.#o;
     await this.#begin();
     const at = new Date();
     await this.#slot();
@@ -127,8 +130,12 @@ export class Keeper {
     const segment = await ask(`select pg_walfile_name(pg_create_restore_point('${nameOf(at)}'))`);
     await ask('select pg_switch_wal()');
     const bytes = Number(await ask('select pg_database_size(current_database())'));
-    // Both to their ends, even if one fails, or the next round would write to the same files beside this one
-    const done = await Promise.allSettled([this.#fetch(segment), ...mirrors.map((mirror) => mirror.round(at))]);
+    // All to their ends, even if one fails, or the next round would write to the same files beside this one
+    const done = await Promise.allSettled([
+      this.#fetch(segment),
+      notes.round(),
+      ...mirrors.map((mirror) => mirror.round(at)),
+    ]);
     for (const one of done) if (one.status === 'rejected') throw one.reason;
     for (const one of done) {
       if (one.status === 'rejected' || !one.value) continue;

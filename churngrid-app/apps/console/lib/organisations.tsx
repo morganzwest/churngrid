@@ -21,6 +21,8 @@ export interface Organisation {
   company: string | null;
   /** Whether it looks after the installation. Others that share it are its customers. */
   runs: boolean;
+  /** Whether a restore has brought something back that an Owner has to decide about. */
+  back: boolean;
   /** As with a workspace, for all of it. */
   gone: string | null;
   workspaces: Workspace[];

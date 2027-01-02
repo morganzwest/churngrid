@@ -33,7 +33,7 @@ export const TABLES: Record<string, Place> = {
   memberships: {
     plain: 'org_id user_id role status created_at source by_group external_id names changed_at no_mail',
   },
-  scim_tokens: { plain: 'id org_id hash prefix created_at used_at' },
+  scim_tokens: { plain: 'id org_id hash prefix created_at used_at held_at' },
   scim_groups: { plain: 'id org_id name external_id role created_at changed_at' },
   scim_group_members: { plain: 'org_id group_id user_id' },
   domains: { plain: 'org_id name record proved_at created_at' },
@@ -49,6 +49,11 @@ export const TABLES: Record<string, Place> = {
     plain: `id ${OURS} person name start hash can addresses days created_at expires_at replaced_at revoked_at used_at refused`,
   },
   programs: { plain: 'name release since at told' },
+  // `body` has the ID that an erasure is about, for the few seconds until it is written down outside (issue 3). In
+  // `detail` it waits for an Owner who has to erase it by hand, because its question is no longer there
+  notes_kept: { plain: 'one last line' },
+  notes_waiting: { plain: `id seq ${OURS} kind ref at`, held: { body: 'keep' } },
+  came_back: { plain: `${OURS} kind ref what found_at`, held: { detail: 'keep' } },
   schedules: { plain: 'name due_at lease lease_until last_ok_at' },
   // An entry has no name of a client in it, and only the ID in `ref` or `detail` (FR-112)
   ledger_entries: {

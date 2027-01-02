@@ -27,7 +27,11 @@ import { meantTogether } from './reach.ts';
 const { schemaVersions, snapshots, sources } = schema;
 const HOUR = 3600;
 /** `keeper` is a connection of its own. Only it may change what is otherwise never changed (FR-153). */
-export type WithKeeper = WithEngine & { keeper: Db };
+export type WithKeeper = WithEngine & {
+  keeper: Db;
+  /** What a restore may not undo, written down outside the database (issue 3). */
+  notes?: { write(): Promise<void> };
+};
 type Part = Manifest['parts'][number];
 export interface Kept {
   item: Item;
