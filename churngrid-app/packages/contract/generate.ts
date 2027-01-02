@@ -192,7 +192,7 @@ try {
     '--output-model-type',
     'pydantic_v2.BaseModel',
     '--target-python-version',
-    '3.13',
+    '3.14',
     '--use-annotated',
     '--use-standard-collections',
     '--use-union-operator',

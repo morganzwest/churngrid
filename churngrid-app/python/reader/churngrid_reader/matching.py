@@ -52,7 +52,7 @@ def match(asked: MatchRequest, report: Callable[[int], None]) -> dict[str, Any]:
     return {"main": main.result(), "tables": out}
 
 
-def _table(main: "Main", asked: MatchTable) -> dict[str, Any]:
+def _table(main: Main, asked: MatchTable) -> dict[str, Any]:
     plain = asked.model_dump(include={"ids", "names"})
     return {
         "table": asked.table,
@@ -140,7 +140,7 @@ class Main:
             self._linkers[key] = Linker(zip(self._values[key], self._values[self._id], strict=True))
         return self._linkers[key]
 
-    def names(self) -> "Names":
+    def names(self) -> Names:
         if self._names is None:
             assert self._name is not None  # noqa: S101
             known: dict[str, str] = {}

@@ -103,7 +103,7 @@ class HubSpot(Connector):
             self._http.request(method, path, body, headers)
             answer = self._http.getresponse()
             said = answer.read(LARGEST_MESSAGE + 1)
-        except (http.client.HTTPException, OSError):
+        except http.client.HTTPException, OSError:
             self._close()
             return 0, b"", ""
         except NoConnectionError:

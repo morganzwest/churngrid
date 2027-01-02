@@ -43,7 +43,7 @@ class Asked:
     notes: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
 
     @staticmethod
-    def of(given: Prepared) -> "Asked":
+    def of(given: Prepared) -> Asked:
         return Asked(
             given.today,
             given.map,
@@ -164,7 +164,7 @@ class Span:
     patience: np.ndarray
 
     @staticmethod
-    def of(days: np.ndarray, taken: int) -> "Span":
+    def of(days: np.ndarray, taken: int) -> Span:
         days = np.unique(days).astype(np.int64)
         gaps = np.diff(days, prepend=days[:1])
         begins = gaps > _BREAK
@@ -178,7 +178,7 @@ class Span:
         return Span(taken, days, days[first], np.where(enough, np.maximum(QUIET, 2 * usual), ALWAYS))
 
     @staticmethod
-    def told(first: int, until: int) -> "Span":
+    def told(first: int, until: int) -> Span:
         """For rows that were sent, which cannot show it themselves."""
         return Span(until, np.array([until - 1]), np.array([first]), np.array([ALWAYS]))
 
@@ -240,7 +240,7 @@ class Register:
     late: Sequence[tuple[np.ndarray, np.ndarray]]
 
     @staticmethod
-    def of(answers: Sequence[CompanyAnswer]) -> "Register":
+    def of(answers: Sequence[CompanyAnswer]) -> Register:
         def days(some: Iterable[Any], missing: float = np.nan) -> np.ndarray:
             return np.array([*(day_number(d) if d else missing for d in some), np.nan], np.float64)
 

@@ -41,7 +41,7 @@ class Learned:
     def chances(self, rows: pl.DataFrame) -> np.ndarray:
         return self.calibration.chance(self.fitted.raw(self._numbers(rows)))
 
-    def explain(self, rows: pl.DataFrame) -> "Explained":
+    def explain(self, rows: pl.DataFrame) -> Explained:
         """The parts of one fact, such as each value of a category, are added together (FR-86)."""
         parts, start = self.fitted.pushes(self._numbers(rows))
         raw = np.zeros((rows.height, len(self.facts)))

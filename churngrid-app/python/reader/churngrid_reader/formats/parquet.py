@@ -58,7 +58,7 @@ def read(file: BinaryIO, give: Give, position: Callable[[int], None]) -> Notes:
             position(100 * notes.rows // max(total, notes.rows))
     except MemoryError:
         raise
-    except (pa.ArrowException, OSError, ValueError, OverflowError):
+    except pa.ArrowException, OSError, ValueError, OverflowError:
         raise damaged() from None
     return notes
 

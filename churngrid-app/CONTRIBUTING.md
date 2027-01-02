@@ -11,7 +11,7 @@ You may change ChurnGrid for your own use under [the licence](../LICENSE). To su
 
 ## Starting
 
-You need Node 24, pnpm 12, Python 3.13 (on Debian and Ubuntu `python3-venv` too) and Docker. Everything else installs inside the folders. Give the commands in `churngrid-app`.
+You need Node 24, pnpm 12, Python 3.14 (on Debian and Ubuntu `python3-venv` too) and Docker. Everything else installs inside the folders. Give the commands in `churngrid-app`.
 
 ```bash
 pnpm install

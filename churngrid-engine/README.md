@@ -23,7 +23,7 @@ The messages between the app and the engine are described once, in `churngrid-ap
 
 ## Check it
 
-You need Node 24 and Python 3.13. Node only starts the checks. It installs what it needs inside this folder.
+You need Node 24 and Python 3.14. Node only starts the checks. It installs what it needs inside this folder.
 
 ```bash
 node scripts/check.mjs

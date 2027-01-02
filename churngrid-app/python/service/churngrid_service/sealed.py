@@ -93,7 +93,7 @@ class Sealed(io.RawIOBase):
             locked += more
         try:
             return self._lock.decrypt(_nonce(number, number == self._last), locked, None)
-        except (InvalidTag, ValueError):
+        except InvalidTag, ValueError:
             raise DamagedFileError from None
 
 

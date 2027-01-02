@@ -2,7 +2,7 @@
 name = "churngrid-service"
 version = "0.1.0"
 description = "What the reader and the engine share: job tokens, encrypted files and private HTTP"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = ["churngrid-contract", "cryptography>=51.0", "starlette>=1.0", "uvicorn>=0.50"]
 
 [dependency-groups]

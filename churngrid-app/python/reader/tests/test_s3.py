@@ -139,7 +139,7 @@ COLUMNS = {"id": "id", "plan": "category", "seats": "number"}
 
 class Made:
     def __init__(
-        self, shop: Shop, place: Any, name: str, table: str, before: "Made | None" = None, blocked: Any = None
+        self, shop: Shop, place: Any, name: str, table: str, before: Made | None = None, blocked: Any = None
     ) -> None:
         self.files, url = place
         self.name, self.before = name, before

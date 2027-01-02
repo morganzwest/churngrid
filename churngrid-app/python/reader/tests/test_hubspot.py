@@ -234,7 +234,7 @@ class Made:
         crm: Crm,
         place: Any,
         name: str,
-        before: "Made | None" = None,
+        before: Made | None = None,
         table: str = "Companies",
         columns: dict[str, str] = COLUMNS,
     ) -> None:

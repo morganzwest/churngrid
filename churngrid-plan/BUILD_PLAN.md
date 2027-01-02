@@ -877,8 +877,8 @@ Boundaries checked in CI: only `packages/db` opens a database connection; only `
 | Console | Next.js, React, the prototype's own style sheet, components matching the prototype, charts drawn as SVG |
 | API | Node, Hono, zod, Drizzle, pino |
 | Sign-in | Our own accounts and sessions, `@simplewebauthn/server`, `@node-saml/node-saml`, `openid-client`, our own SCIM |
-| Engine | Python 3.13, Polars, DuckDB, PyArrow, XGBoost, Pydantic, FastAPI |
-| Reader | Python 3.13, PyArrow, and Python's own zip and XML parsers for XLSX, read as a stream |
+| Engine | Python 3.14, Polars, DuckDB, PyArrow, XGBoost, Pydantic, FastAPI |
+| Reader | Python 3.14, PyArrow, and Python's own zip and XML parsers for XLSX, read as a stream |
 | Database drivers | `pg8000`, `PyMySQL`, `python-tds` |
 | Tests | Vitest, Playwright, axe, pytest, Hypothesis, and a few small servers in Docker that every test shares |
 

@@ -101,7 +101,7 @@ def _broken_off() -> Iterator[None]:
     """Around what the service says, and nothing else. A full disk is trouble of our own."""
     try:
         yield
-    except (http.client.HTTPException, OSError, ValueError):
+    except http.client.HTTPException, OSError, ValueError:
         raise NoConnectionError("broken-off") from None
 
 
@@ -175,7 +175,7 @@ class Bucket:
                     if len(key) > 1024 or not 0 <= size < 2**53:
                         raise NoConnectionError("broken-off")
                     yield File(key, size, text["ETag"], text["LastModified"][:40])
-            except (ET.ParseError, ValueError):
+            except ET.ParseError, ValueError:
                 raise NoConnectionError("broken-off") from None
             after = page.findtext("{*}NextContinuationToken")
             if page.findtext("{*}IsTruncated") != "true":

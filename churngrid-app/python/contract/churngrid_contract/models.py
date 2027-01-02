@@ -1,7 +1,5 @@
 # Generated from packages/contract. Do not edit: run `pnpm contract:generate`.
 
-from __future__ import annotations
-
 from datetime import date as date_aliased
 from typing import Annotated, Any, Literal, Optional, Union
 

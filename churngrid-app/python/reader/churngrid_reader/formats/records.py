@@ -35,7 +35,7 @@ def lines(stream: Iterator[str]) -> Iterator[dict[str, Any]]:
         try:
             value = _decoder.decode(line)
         # Too deep, or a number with thousands of digits
-        except (ValueError, RecursionError):
+        except ValueError, RecursionError:
             raise _bad(f"Line {number:,}") from None
         yield _record(value, f"Line {number:,}")
 

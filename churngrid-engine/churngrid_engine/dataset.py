@@ -120,7 +120,7 @@ def load(given: FilePass, wanted: str) -> History:
             )
         facts = tuple(Fact.model_validate_json(json.dumps(fact)) for fact in about["facts"])
         history = History(facts, rows, about["horizon"], date.fromisoformat(about["today"]), about["dated"])
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         raise DamagedFileError from None
     if fingerprint(history) != wanted:
         raise DamagedFileError

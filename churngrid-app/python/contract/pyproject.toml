@@ -2,7 +2,7 @@
 name = "churngrid-contract"
 version = "0.1.0"
 description = "Messages between the ChurnGrid app and an engine"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = ["pydantic==2.14.*"]
 
 [dependency-groups]
@@ -17,7 +17,7 @@ packages = ["churngrid_contract"]
 
 [tool.ruff]
 line-length = 110
-target-version = "py313"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S", "TID", "RUF"]

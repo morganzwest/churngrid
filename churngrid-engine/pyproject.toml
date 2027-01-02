@@ -2,7 +2,7 @@
 name = "churngrid-engine"
 version = "0.0.1"
 description = "Prepares, trains, scores and explains."
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = [
     "churngrid-contract",
     "churngrid-service",
@@ -39,7 +39,7 @@ packages = ["churngrid_engine"]
 
 [tool.ruff]
 line-length = 110
-target-version = "py313"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S", "TID", "RUF"]

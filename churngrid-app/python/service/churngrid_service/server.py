@@ -64,7 +64,7 @@ UNREADABLE = _refuse(400, "The request could not be read.", again=False)
 def _read(body: bytes) -> dict[str, Any] | None:
     try:
         asked = json.loads(body)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return None
     return asked if isinstance(asked, dict) else None
 
@@ -311,7 +311,7 @@ async def _feed(pipe: asyncio.StreamWriter, body: bytes) -> None:
     try:
         pipe.write(body)
         await pipe.drain()
-    except (BrokenPipeError, ConnectionResetError):
+    except BrokenPipeError, ConnectionResetError:
         pass
     finally:
         pipe.close()

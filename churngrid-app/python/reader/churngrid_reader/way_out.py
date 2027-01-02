@@ -74,7 +74,7 @@ def _trust(authority: str | None) -> ssl.SSLContext:
     if authority:
         try:
             trust.load_verify_locations(cadata=authority)
-        except (ssl.SSLError, ValueError):
+        except ssl.SSLError, ValueError:
             raise NoConnectionError("certificate-refused") from None
         # A certificate somebody made for their own database often leaves out a field that a public one must have
         trust.verify_flags &= ~ssl.VERIFY_X509_STRICT
@@ -161,7 +161,7 @@ class Careful:
 
     # ---- What a driver asks of a socket
 
-    def makefile(self, mode: str) -> "Careful":
+    def makefile(self, mode: str) -> Careful:
         return self
 
     def settimeout(self, _: float | None) -> None:

@@ -15,7 +15,7 @@ if (spawnSync(uv, ['--version'], { stdio: 'ignore' }).status !== 0) {
   uv = inTools('uv');
   if (!existsSync(uv)) {
     const python = ['python3', 'python'].find((p) => spawnSync(p, ['--version'], { stdio: 'ignore' }).status === 0);
-    if (!python) throw new Error('Install Python 3.13 or newer, then try again.');
+    if (!python) throw new Error('Install Python 3.14 or newer, then try again.');
     run(python, ['-m', 'venv', join(root, '.tools')]);
     run(inTools('python'), ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', `uv==${VERSION}`]);
   }

@@ -87,7 +87,7 @@ def _batch(contents: bytes) -> tuple[pa.RecordBatch, Sequence[int] | None]:
         with pa.ipc.open_stream(contents) as stream:
             batch = stream.read_next_batch()
         batch.validate(full=True)
-    except (pa.ArrowException, OSError, StopIteration):
+    except pa.ArrowException, OSError, StopIteration:
         raise ReaderFaultError("A batch was not valid") from None
     if batch.num_columns > COLUMNS or any(column.type != pa.string() for column in batch.schema):
         raise ReaderFaultError("A batch had the wrong shape")

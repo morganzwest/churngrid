@@ -185,7 +185,7 @@ class Connector(ABC):
         """Whatever goes wrong gets one of our names. What the server said about it goes no further."""
         try:
             yield
-        except (NoConnectionError, MemoryError):
+        except NoConnectionError, MemoryError:
             raise
         except OursError as error:
             raise error.__cause__ or error from None

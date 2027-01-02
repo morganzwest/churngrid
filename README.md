@@ -14,7 +14,7 @@ ChurnGrid learns from the clients you have lost, scores the ones you have, and s
 ![Status: early preview](https://img.shields.io/badge/status-early_preview-00678A?style=flat-square&labelColor=16181D)
 ![Licence: source-available](https://img.shields.io/badge/licence-source--available-00678A?style=flat-square&labelColor=16181D)
 ![TypeScript: strict](https://img.shields.io/badge/TypeScript-strict-00678A?style=flat-square&labelColor=16181D)
-![Python 3.13](https://img.shields.io/badge/Python-3.13-00678A?style=flat-square&labelColor=16181D)
+![Python 3.14](https://img.shields.io/badge/Python-3.14-00678A?style=flat-square&labelColor=16181D)
 ![Postgres 18](https://img.shields.io/badge/Postgres-18-00678A?style=flat-square&labelColor=16181D)
 
 </div>
@@ -86,7 +86,7 @@ what](churngrid-app/README.md#what-it-can-connect-to).
 unpack it and open `churngrid-plan/prototype/index.html`. It is the clickable prototype, with every screen and simpler
 models that train in your browser.
 
-**The real product, with a made-up firm.** You need Node.js 24, pnpm 12, Python 3.13 and Docker.
+**The real product, with a made-up firm.** You need Node.js 24, pnpm 12, Python 3.14 and Docker.
 
 ```sh
 git clone https://github.com/morganzwest/churngrid.git && cd churngrid/churngrid-app
