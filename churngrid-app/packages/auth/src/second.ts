@@ -14,7 +14,7 @@ import { deviceName, fingerprint, newSecret } from './secrets.ts';
 import { newKey, newRecoveryCode, plainRecoveryCode, setUpLink, stepOf } from './totp.ts';
 import { count, forget, PERSON } from './tries.ts';
 
-const PURPOSE = 'authenticator.key';
+export const PURPOSE = 'authenticator.key';
 const DAY = 24 * 60 * 60_000;
 const RECOVERY_CODES = 8;
 const WRONG = {

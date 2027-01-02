@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { useAgain } from '../../../../lib/again.tsx';
 import { ask, type Refused, useForm, valuesOf } from '../../../../lib/ask.ts';
 import { useChanges } from '../../../../lib/change.tsx';
+import { DeleteCard } from '../../../../lib/closing.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { useHere } from '../../../../lib/inside.tsx';
 import { aRole } from '../../../../lib/organisations.tsx';
@@ -284,8 +285,7 @@ export function Screen() {
         <Table
           label="Permissions by role"
           dense
-          // Nothing can be deleted yet
-          rows={Object.values(PERMISSIONS).filter((p) => p !== PERMISSIONS.destroy)}
+          rows={Object.values(PERMISSIONS)}
           rowKey={(p) => p.allows}
           columns={[
             { title: 'Permission', cell: (p) => p.allows },
@@ -309,6 +309,7 @@ export function Screen() {
           ]}
         />
       </Card>
+      <DeleteCard me={me} organisation={organisation} read={readHere} />
       <Invite open={inviting} roles={roles} guard={guard} onClose={() => setInviting(false)} done={read} />
       {dialogs}
     </>

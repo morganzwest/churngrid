@@ -37,6 +37,7 @@ import Link from 'next/link';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Bell } from './bell.tsx';
+import { Closed } from './closing.tsx';
 import { Frame, Moment, useSignOut } from './frame.tsx';
 import { NewQuestion } from './goals.tsx';
 import { type Asked, type Here, HereContext } from './here.tsx';
@@ -264,7 +265,15 @@ function Within(props: Around & { read: () => Promise<void>; fault: string; chil
             ],
           },
         ]}
-        notice={wrong && <Message tone="bad">{wrong}</Message>}
+        notice={
+          (wrong || organisation.gone || workspace.gone) && (
+            <div className="stack grow">
+              {wrong && <Message tone="bad">{wrong}</Message>}
+              <Closed {...{ me, organisation, read }} />
+              <Closed {...{ me, organisation, workspace, read }} />
+            </div>
+          )
+        }
         switchers={
           <>
             <Switcher

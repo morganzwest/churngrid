@@ -10,6 +10,8 @@ export interface Workspace {
   id: string;
   name: string;
   about: string;
+  /** When it will be gone, if somebody asked for it to be deleted. It is closed until then. */
+  gone: string | null;
 }
 export interface Organisation {
   id: string;
@@ -19,6 +21,8 @@ export interface Organisation {
   company: string | null;
   /** Whether it looks after the installation. Others that share it are its customers. */
   runs: boolean;
+  /** As with a workspace, for all of it. */
+  gone: string | null;
   workspaces: Workspace[];
 }
 /** "an Owner", "a Viewer". */

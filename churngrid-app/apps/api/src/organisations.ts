@@ -405,6 +405,17 @@ const notifications: Record<string, Route<unknown>> = {
     },
   ),
 };
+/** Deleting this workspace, or outside one the whole organisation (FR-157). */
+const closing: Record<string, Route<unknown>> = {
+  'POST /delete': route('destroy', z.strictObject({ name: text }), async ({ auth }, place, form) => {
+    await auth.closing.ask(place, form);
+    return { asked: true };
+  }),
+  'POST /delete/cancel': route('destroy', nothing, async ({ auth }, place) => {
+    await auth.closing.cancel(place);
+    return { cancelled: true };
+  }),
+};
 const inWorkspace = (routes: Record<string, Route<unknown>>) =>
   Object.fromEntries(Object.entries(routes).map(([name, r]) => [name.replace(' ', ' /workspaces/:workspace'), r]));
 
@@ -456,6 +467,8 @@ export const ROUTES: Record<string, Route<unknown>> = {
     },
   ),
   'GET /installation': route('installation', nothing, ({ installation }, { tenant }) => installation.page(tenant)),
+  ...closing,
+  ...inWorkspace(closing),
   ...signOn,
   ...directory,
   ...trail,
@@ -478,3 +491,27 @@ export const ROUTES: Record<string, Route<unknown>> = {
   ...inWorkspace(reports),
   ...inWorkspace(notifications),
 };
+
+/**
+ * What can still be changed in a workspace or an organisation that is being deleted: cancelling it, taking away somebody's
+ * way in, the trail, and what is only about the person who asks. Reading is never stopped. A new route is closed until it
+ * is added here.
+ */
+export const WHILE_CLOSED = new Set([
+  ...[...Object.keys(closing), ...Object.keys(inWorkspace(closing))],
+  ...[...Object.keys(trail), ...Object.keys(inWorkspace(trail))].filter((name) => name.startsWith('POST')),
+  'POST /leave',
+  'POST /emails',
+  'POST /invitations/withdraw',
+  'POST /members/role',
+  'POST /members/remove',
+  'POST /directory/tokens/remove',
+  'POST /workspaces/:workspace/keys/revoke',
+  // Each of these is a file that somebody takes with them
+  'POST /workspaces/:workspace/health/copy',
+  'POST /workspaces/:workspace/privacy/download',
+  'POST /workspaces/:workspace/reports/download',
+  'POST /workspaces/:workspace/runs/copy',
+  'POST /workspaces/:workspace/score/files/copy',
+  'POST /workspaces/:workspace/notifications/read',
+]);

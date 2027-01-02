@@ -14,6 +14,7 @@ import {
 import { append } from '@churngrid/ledger';
 import { notTaken } from '@churngrid/notifications';
 import { Account } from './account.ts';
+import { Closing } from './closing.ts';
 import {
   AuthFault,
   type AuthOptions,
@@ -80,6 +81,8 @@ export class Auth {
   readonly passkeys: Passkeys;
   /** Workspaces, teams and invitations. */
   readonly organisations: Organisations;
+  /** Deleting a workspace or a whole organisation. */
+  readonly closing: Closing;
   /** What a person sees and can end under Your account. */
   readonly account: Account;
   /** Company sign-on: how an organisation sets it up, and people who come through it. */
@@ -91,6 +94,7 @@ export class Auth {
     this.second = new SecondStep(this.#core);
     this.passkeys = new Passkeys(this.#core);
     this.organisations = new Organisations(this.#core);
+    this.closing = new Closing(this.#core);
     this.account = new Account(this.#core);
     this.signOn = new SignOn(this.#core);
     this.directory = new Directory(this.#core);

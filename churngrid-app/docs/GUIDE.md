@@ -165,3 +165,19 @@ It also leaves out anybody who comes later with nearly the same ID, because that
 **Clients that were only made up**, to try the API, need no erasing. Open the page of the source under **Sources** and press **Discard**. It names the clients that another system has sent and no copy has, and then deletes them with their scores. Read the list first: somebody real who is not in your source yet is in it too. Nothing is blocked, so the same ID can be sent again.
 
 Everything else is deleted when it is old enough. **Privacy** says after how long, and an Owner or Admin can change it.
+
+## Delete a workspace or the organisation
+
+Only an Owner can do this.
+
+1. Download what you want to keep, the audit trail as well.
+2. For a workspace, open **Question and bands** and the tab **Workspace**. For the whole organisation, open **Team** and go to the end of the page. An organisation with no workspace has the button under **All workspaces**.
+3. Press **Delete**, and read what goes and what stays. Type the name, confirm, and give a code if you are asked for one.
+
+**It closes at once.** Nothing is copied, scored or sent any more, and API keys and HubSpot get no answer. People can still look at everything and download it. Every page says on which day it will be gone.
+
+**For 30 days an Owner can cancel,** with the button in that message. Then everything goes on as before. If ChurnGrid was switched off for some of those days, it waits for that much longer.
+
+**After that it is removed for good:** every row, file, password and key, with the audit trail of the workspace. Approvals that you gave to an accounting system, Google or HubSpot are handed back first. The organisation's own audit trail keeps who deleted the workspace, and when. If the organisation goes, so do its trail, its encryption keys and the accounts of people who belong to no other one.
+
+**What stays:** everything in your own systems, files that people downloaded, and backups, normally for 35 days. Destroying the keys makes the files in the backups unreadable only once the backups of the database, which have those keys too, have expired as well.

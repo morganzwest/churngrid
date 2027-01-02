@@ -6,7 +6,7 @@ import { Busy, Outside } from '@churngrid/egress';
 import { Notifications } from '@churngrid/notifications';
 import { type MadeUpBooks, madeUpBooks, makeMember } from '@churngrid/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { Approvals } from '../src/index.ts';
+import { Approvals, forgetAll } from '../src/index.ts';
 import { everything, fault, settled, somebody, trail, type Workspace } from './start.ts';
 import { startTheirs } from './theirs.ts';
 
@@ -278,6 +278,37 @@ export function accounting(kind: BooksKind, open: () => Promise<StandIn>): void 
       const left = await connect();
       await their.s.connections.drop(who, left.id);
       expect(ends()).toBe(before + 1);
+    });
+
+    it('takes the approvals of a workspace back before it is deleted, and none that another one lives by', async () => {
+      const ends = () => there.asked.filter((a) => /^DELETE|revoke/.test(a)).length;
+      const left = (of: Workspace) =>
+        their.s.t.asAdmin(
+          (sql) => sql`select id from churngrid.sealed_values where org_id = ${of.orgId}
+            union all select id from churngrid.connections where org_id = ${of.orgId}`,
+        );
+      const gone = who;
+      await add();
+      await connect();
+      // Another organisation reads the same books
+      who = await somebody(their.s.t.db);
+      const { id } = await add();
+      await forgetAll(their.s.parts, gone);
+      expect(ends()).toBe(0);
+      expect(await left(gone)).toHaveLength(0);
+      expect(await their.sync(id)).toMatchObject({ status: 'ok' });
+
+      await forgetAll(their.s.parts, who);
+      expect(ends()).toBe(1);
+      expect(await left(who)).toHaveLength(0);
+      // Done again, as after a stop half way, there is nothing left to hand back
+      await forgetAll(their.s.parts, who);
+      expect(ends()).toBe(1);
+      // Nobody can be reached over there, and the tokens are gone from here all the same
+      await add('Another');
+      there.fault = 0;
+      await forgetAll(their.s.parts, who);
+      expect(await left(who)).toHaveLength(0);
     });
 
     it('takes a code back once, from the same person in the same workspace', async () => {

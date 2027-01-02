@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useAt } from '../../../../lib/add-file.tsx';
 import { ask, useForm } from '../../../../lib/ask.ts';
+import { DeleteCard } from '../../../../lib/closing.tsx';
 import { Moment } from '../../../../lib/frame.tsx';
 import { NewQuestion, QuestionForm, type QuestionPage, useOf } from '../../../../lib/goals.tsx';
 import { type Asked, useHere, useUnsaved } from '../../../../lib/here.tsx';
@@ -18,7 +19,7 @@ type Of = { page: QuestionPage; again: () => Promise<unknown>; why: string | und
 
 /** What is asked, in the words of the workspace, and where the lines between low, medium and high are (FR-29, FR-30). */
 export function Screen() {
-  const { organisation, read: readHere } = useHere();
+  const { me, organisation, workspace, read: readHere } = useHere();
   const { page, problem, read } = useLive<QuestionPage>(useOf()('questions/one'));
   // Training and going live happen on other pages, and may have changed what the list says
   const first = useRef(true);
@@ -49,6 +50,11 @@ export function Screen() {
             { id: 'question', title: 'Question', content: <Words {...{ page, again, why }} /> },
             { id: 'bands', title: 'Risk bands', content: <Lines {...{ page, again, why }} /> },
             { id: 'all', title: 'All questions', content: <All why={why} /> },
+            {
+              id: 'workspace',
+              title: 'Workspace',
+              content: <DeleteCard {...{ me, organisation, workspace, read: readHere }} />,
+            },
           ]}
         />
       )}

@@ -43,8 +43,9 @@ export const csv = (head: string[], rows: unknown[][]) =>
     [head, ...rows].map((r) => r.map((v) => `"${String(v ?? '').replaceAll('"', '""')}"`).join(',')).join('\n'),
   );
 const helpers = (s: Started, maps: Maps) => {
-  async function newcomer(): Promise<{ who: Workspace; goal: string }> {
-    const who = await somebody(s.t.db);
+  /** `there` is for a workspace that was made before. */
+  async function newcomer(there?: Workspace): Promise<{ who: Workspace; goal: string }> {
+    const who = there ?? (await somebody(s.t.db));
     return { who, goal: await s.t.db.withTenant(who, (tx) => firstQuestion(tx, who)) };
   }
   const add = (who: Workspace, name: string, head: string[], rows: unknown[][]) =>

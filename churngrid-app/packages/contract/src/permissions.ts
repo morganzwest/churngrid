@@ -35,7 +35,7 @@ export const PERMISSIONS = {
   audit: { allows: 'Read and export the audit trail', roles: builders },
   privacy: { allows: 'Export and erase a person or a record', roles: admins },
   workspace: { allows: 'Create workspaces', roles: admins },
-  destroy: { allows: 'Delete a workspace or a question', roles: ['owner'] },
+  destroy: { allows: 'Delete a workspace, a question or the organisation', roles: ['owner'] },
   installation: { allows: 'See how the installation is doing', roles: ['owner'] },
 } as const satisfies Record<string, { allows: string; roles: readonly Role[] }>;
 export type Permission = keyof typeof PERMISSIONS;

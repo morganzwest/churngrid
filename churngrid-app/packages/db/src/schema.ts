@@ -54,6 +54,8 @@ export const organisations = churngrid.table('organisations', {
   trustDays: smallint('trust_days').notNull().default(30),
   sessionHours: smallint('session_hours').notNull().default(12),
   firstRole: text('first_role', { enum: FIRST_ROLES }).notNull().default('viewer'),
+  /** The first one that was made here. It looks after the installation, and nobody takes that over. */
+  runsInstallation: boolean('runs_installation').notNull().default(sql`churngrid.is_first()`),
 });
 
 export const workspaces = churngrid.table('workspaces', {
@@ -63,6 +65,22 @@ export const workspaces = churngrid.table('workspaces', {
   createdAt: when('created_at').defaultNow(),
   about: text('about').notNull().default(''),
   secondApproval: boolean('second_approval').notNull().default(false),
+});
+
+/** Closed, and gone once the 30 days are over. Without a workspace it is the whole organisation. */
+export const deletions = churngrid.table('deletions', {
+  orgId: text('org_id').notNull(),
+  workspaceId: text('workspace_id'),
+  person: text('person').notNull(),
+  askedAt: when('asked_at').defaultNow(),
+  dueAt: when('due_at').default(sql`now() + interval '720 hours'`),
+  /** How long the worker has seen it wait, in milliseconds. */
+  waited: bigint('waited', { mode: 'number' }).notNull().default(0),
+  lookedAt: timestamp('looked_at', { withTimezone: true }),
+  /** The run of the worker that counts. */
+  lookedBy: text('looked_by'),
+  /** From here on it can no longer be cancelled. */
+  removingSince: timestamp('removing_since', { withTimezone: true }),
 });
 
 export const memberships = churngrid.table('memberships', {

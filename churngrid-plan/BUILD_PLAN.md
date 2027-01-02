@@ -360,7 +360,7 @@ The same table drives the console, the API, the HubSpot app and the tests. It li
 | `audit` | Read and export the audit trail | ✓ | ✓ | ✓ | – | – |
 | `privacy` | Export and erase a person or a record | ✓ | ✓ | – | – | – |
 | `workspace` | Create workspaces | ✓ | ✓ | – | – | – |
-| `destroy` | Delete a workspace or a question | ✓ | – | – | – | – |
+| `destroy` | Delete a workspace, a question or the organisation | ✓ | – | – | – | – |
 | `installation` | See how the installation is doing | ✓ | – | – | – | – |
 
 - **FR-10** Only an Owner can make or remove another Owner. The last Owner cannot leave, be removed, suspended or given another role.
@@ -747,7 +747,7 @@ A version is in one of four stages.
 - **FR-111** Reading matters too: opening a client's record, exporting data and copying the audit trail are recorded. So is every refused attempt.
 - **FR-112** An entry never holds personal details beyond the actor and a record's ID. When entries reach the end of their retention, the oldest are removed and a signed marker with the fingerprint of the last one keeps the rest checkable. No entry goes before it is 12 months old, and none of a trail that does not fit, because that is evidence. The trail says so instead. The trail of an organisation is kept for 84 months, because the setting belongs to a workspace.
 
-Entry types: `signin.ok`, `signin.failed`, `password.changed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.created`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.failed`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `digest.*`, `report.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `privacy.let_in`, `privacy.discarded`, `audit.copied`, `audit.checked`, `access.denied`.
+Entry types: `signin.ok`, `signin.failed`, `password.changed`, `mfa.*`, `session.ended`, `security.changed`, `sso.*`, `scim.*`, `member.*`, `org.*`, `workspace.*`, `goal.*`, `bands.saved`, `source.*`, `map.saved`, `map.names`, `recipe.saved`, `leak.removed`, `jev.question`, `connection.*`, `hubspot.*`, `model.started`, `model.trained`, `model.failed`, `model.cancelled`, `model.requested`, `model.approved`, `model.refused`, `model.withdrawn`, `model.live`, `model.checked`, `policy.saved`, `scores.run`, `scores.file`, `scores.copied`, `score.single`, `record.viewed`, `action.*`, `digest.*`, `report.*`, `key.*`, `hook.*`, `privacy.retention`, `privacy.exported`, `privacy.erased`, `privacy.let_in`, `privacy.discarded`, `audit.copied`, `audit.checked`, `access.denied`.
 
 ---
 
@@ -1317,7 +1317,7 @@ The customer decides why and how data is used (the controller). ChurnGrid acts f
   - its results and lineage stay, because they are counts.
 - **FR-155** The audit trail keeps the record's ID, which no longer points to anyone. If a customer's IDs are names or email addresses, they stay readable there, and the page says so before anyone confirms. What somebody typed into the search is not written down, because it can be a name.
 - **FR-156** **Decisions about people.** ChurnGrid suggests who to contact. It must not be used alone for decisions with a legal or similarly serious effect on a person. The terms say so, every score has its reasons, and a person always acts.
-- **FR-157** **Leaving.** Deleting a workspace or organisation removes its data within 30 days and destroys its key. Until then an Owner can cancel.
+- **FR-157** **Leaving.** Deleting a workspace or organisation closes it at once, and removes its data once 30 days are over. An organisation's key is destroyed with it. Until then an Owner can cancel.
 - **FR-158** A list of outside services, a processing agreement and a data protection impact assessment template come with the product. Jev, Companies House, the accounting systems and Google are listed as optional. The email service is listed as always used when the digest or notifications are on.
 
 ### 15.2 Quality targets

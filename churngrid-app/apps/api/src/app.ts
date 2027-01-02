@@ -9,7 +9,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { addressOf, refuse, tooLarge } from './answers.ts';
 import { makeHubSpotCalls } from './hubspot-calls.ts';
-import { leave, ROUTES, TRIP } from './organisations.ts';
+import { leave, ROUTES, TRIP, WHILE_CLOSED } from './organisations.ts';
 import { inside, type Services } from './route.ts';
 import { makeScim, SCIM } from './scim.ts';
 import { makePublic } from './v1.ts';
@@ -312,6 +312,7 @@ export function makeApi(options: ApiOptions) {
   app.put(PIECES, signedIn('full'), async (c) => {
     const place = await enter(c, 'build', c.req.param('org'), c.req.param('workspace'));
     if (place instanceof Response) return place;
+    await auth.closing.stillOpen(place);
     if (pieces >= PIECES_AT_ONCE)
       throw new Fault('too-many-requests', 'Many files are arriving at this moment.', { wait: 2 });
     pieces++;
@@ -329,6 +330,7 @@ export function makeApi(options: ApiOptions) {
       const workspace = path.includes(':workspace') ? (c.req.param('workspace') ?? '') : undefined;
       const place = await enter(c, needs, c.req.param('org') ?? '', workspace);
       if (place instanceof Response) return place;
+      if (method !== 'GET' && !WHILE_CLOSED.has(name)) await auth.closing.stillOpen(place);
       const answer = await run(
         options,
         place,

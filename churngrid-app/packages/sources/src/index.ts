@@ -13,7 +13,7 @@ export {
 } from './blocked.ts';
 export { type Chosen, type SourcePage, type SourceRow, Sources, type SourceTable } from './catalogue.ts';
 export type { Decision, TableChange } from './changes.ts';
-export { type ConnectionState, Connections, type SignIn } from './connections.ts';
+export { type ConnectionState, Connections, forgetAll, type SignIn } from './connections.ts';
 export { Copies, type Place, partOf, type Row } from './copies.ts';
 export { guessKeys } from './keys.ts';
 export { howMuchLater, newInTables, sendLater, sentLater } from './later.ts';

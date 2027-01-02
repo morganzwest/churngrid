@@ -17,6 +17,7 @@ import { and, eq, gt, ne, schema, sql, type Tx } from '@churngrid/db';
 import { isAddress, portOk } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 import { enqueue, job } from '@churngrid/queue';
+import { CannotOpen } from '@churngrid/vault';
 import type { Parts, Workspace } from './parts.ts';
 import { isRole } from './problems.ts';
 import { CannotConnect } from './roles.ts';
@@ -247,6 +248,30 @@ export async function forget(
   await tx.delete(connections).where(eq(connections.id, row.id));
   if (row.credential) await o.vault.discard(tx, row.credential);
   return after;
+}
+
+/**
+ * Before a workspace goes (FR-157): every way into somebody else's system is forgotten, and whoever approved one hears
+ * that it has ended, as when a source is removed. Begun again, it goes on with those that are left.
+ */
+export async function forgetAll(
+  o: Pick<Parts, 'db' | 'store' | 'vault' | 'approvals'>,
+  tenant: Workspace,
+): Promise<void> {
+  const all = await o.db.withTenant(tenant, (tx) => tx.select({ id: connections.id }).from(connections));
+  for (const row of all) {
+    const leave = (parts: typeof o) =>
+      o.db.withTenant(tenant, async (tx) => {
+        await tx.update(sources).set({ connectionId: null }).where(eq(sources.connectionId, row.id));
+        return forget(parts, tx, tenant, row);
+      });
+    const after = await leave(o).catch((error) => {
+      // What nobody can open any more cannot be handed back either, and must not keep the rest from going
+      if (!(error instanceof CannotOpen)) throw error;
+      return leave({ ...o, approvals: undefined });
+    });
+    await after();
+  }
 }
 
 /**

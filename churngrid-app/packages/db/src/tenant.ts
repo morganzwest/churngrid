@@ -44,6 +44,14 @@ export async function enterWorkspace(tx: Tx, workspaceId: string): Promise<void>
   await tx.execute(sql`select set_config('app.workspace_id', ${idOf('workspace').parse(workspaceId)}, true)`);
 }
 
+/** Whether the workspace or organisation of this transaction is being deleted, by itself or with its organisation. */
+export async function isClosed(tx: Tx): Promise<boolean> {
+  const [it] = await tx.execute<{ closed: boolean }>(
+    sql`select churngrid.closed(churngrid.org_id(), churngrid.workspace_id()) as closed`,
+  );
+  return it?.closed === true;
+}
+
 /** Kept apart so that a test can look at the same connection afterwards. Not exported from the package. */
 export function overClient(client: postgres.Sql): Db {
   const db = make(client);

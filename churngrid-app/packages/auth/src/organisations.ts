@@ -32,10 +32,12 @@ import {
   stillGood,
 } from './core.ts';
 import { ruledByGroups, settle } from './directory.ts';
+import { goneAt } from './gone.ts';
 import { passwordFault } from './password.ts';
 import { domainOf, looksLikeEmail, normalEmail } from './secrets.ts';
 
-const { domains, invitations, ledgerEntries, memberships, organisations, ssoConnections, workspaces } = schema;
+const { deletions, domains, invitations, ledgerEntries, memberships, organisations, ssoConnections, workspaces } =
+  schema;
 type Member = typeof memberships.$inferSelect;
 /** So that nobody can use ChurnGrid to send a lot of email (SEC-26). */
 const INVITATIONS_A_DAY = 100;
@@ -59,6 +61,9 @@ async function requiredOf(tx: Tx, domain: string): Promise<string | undefined> {
   return row?.name;
 }
 
+/** One that is being removed is half gone, so nobody opens it any more. */
+const stays = sql`not churngrid.removing(${workspaces.orgId}, ${workspaces.id})`;
+
 export class Organisations {
   readonly #core: Core;
   constructor(core: Core) {
@@ -73,7 +78,10 @@ export class Organisations {
   /** The same place, now in one of its workspaces. */
   async open(place: Place, workspaceId: string): Promise<Place | undefined> {
     const [found] = await this.#in(place, (tx) =>
-      tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId)),
+      tx
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(and(eq(workspaces.id, workspaceId), stays)),
     );
     return found && { ...place, tenant: { ...place.tenant, workspaceId } };
   }
@@ -88,16 +96,23 @@ export class Organisations {
     return Promise.all(
       mine.map(async ({ id, name, role, company }) => {
         // Named, because the person belongs there, but closed until they come through its provider
-        if (company && !through) return { id, name, role, company, runs: false, workspaces: [] };
+        if (company && !through) return { id, name, role, company, runs: false, gone: null, workspaces: [] };
         const tenant: Tenant = { orgId: id, actor: person(session.user.id, from) };
         return this.#core.o.db.withTenant(tenant, async (tx) => {
           const rows = await tx
             .select({ id: workspaces.id, name: workspaces.name, about: workspaces.about })
             .from(workspaces)
+            .where(stays)
             .orderBy(asc(workspaces.name));
+          // Closed, and gone on that day unless an Owner cancels (FR-157)
+          const going = await tx.select({ of: deletions.workspaceId, gone: goneAt }).from(deletions);
+          const gone = (of: string | null) => going.find((g) => g.of === of)?.gone ?? null;
           // Whether it looks after the installation that they all share (FR-177)
           const [it] = await tx.execute<{ runs: boolean }>(sql`select churngrid.runs_installation() as runs`);
-          return { id, name, role, company: null, runs: it?.runs === true, workspaces: rows };
+          return {
+            ...{ id, name, role, company: null, runs: it?.runs === true, gone: gone(null) },
+            workspaces: rows.map((w) => ({ ...w, gone: gone(w.id) })),
+          };
         });
       }),
     );

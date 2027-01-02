@@ -291,6 +291,30 @@ describe('migrations', () => {
       await drop();
     }
   });
+  it('write down which organisation runs the installation, so that no other takes it over (0052)', async () => {
+    const { admin, drop } = await makeDatabase(await postgresServer());
+    const owner = admin.replace('postgres:', 'churngrid_owner:');
+    const from = join(import.meta.dirname, '..', 'migrations');
+    const earlier = readdirSync(from).filter((name) => name < '0052');
+    try {
+      await oneAtATime(admin, () => prepareRoles(admin, { owner: PASSWORD, app: PASSWORD, privacy: PASSWORD }));
+      await migrate(owner, folder(Object.fromEntries(earlier.map((n) => [n, readFileSync(join(from, n), 'utf8')]))));
+      const server = postgres(admin, { max: 1, onnotice: () => {} });
+      // The age counts, and not the order of the IDs
+      const [second, first] = [newId('organisation'), newId('organisation')];
+      await server`insert into churngrid.organisations (id, name, created_at) values
+        (${second}, 'Tidewell Payroll', now()), (${first}, 'Harbour IT Support', now() - interval '1 day')`;
+      expect(await migrate(owner)).toContain('0052_deletions.sql');
+      const runs = () => server`select id from churngrid.organisations where runs_installation`;
+      expect(await runs()).toMatchObject([{ id: first }]);
+      await server`insert into churngrid.organisations (id, name) values (${newId('organisation')}, 'Fernhill Gyms')`;
+      await server`delete from churngrid.organisations where id = ${first}`;
+      expect(await runs()).toHaveLength(0);
+      await server.end();
+    } finally {
+      await drop();
+    }
+  });
   it('make the same tables that the code describes', async () => {
     const admin = postgres(t.urls.admin, { max: 1 });
     const rows = await admin<{ table: string; column: string; type: string; optional: boolean }[]>`

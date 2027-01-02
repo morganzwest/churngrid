@@ -3,17 +3,20 @@ import { can, whoCan } from '@churngrid/contract';
 import { Button, Card, Empty, Head, Message } from '@churngrid/ui';
 import { Box, Company, Plus } from '@churngrid/ui/icons';
 import Link from 'next/link';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { Refused } from '../../lib/ask.ts';
+import { Closed, DeleteDialog } from '../../lib/closing.tsx';
 import { toProvider } from '../../lib/company.ts';
 import { Frame, Moment } from '../../lib/frame.tsx';
 import { useMe } from '../../lib/me.ts';
 import { aRole, NewWorkspace, type Organisation, useOrganisations } from '../../lib/organisations.tsx';
+import { day } from '../../lib/time.ts';
 
 export function Screen() {
   const { me, fault } = useMe('inside');
-  const { organisations, problem } = useOrganisations(me);
+  const { organisations, problem, read } = useOrganisations(me);
   const [adding, setAdding] = useState<Organisation>();
+  const [deleting, setDeleting] = useState<Organisation>();
   const [going, setGoing] = useState(false);
   const [refused, setRefused] = useState('');
   const enter = async () => {
@@ -40,7 +43,13 @@ export function Screen() {
           <Button
             icon={Plus}
             small
-            why={can(o.role, 'workspace') ? undefined : whoCan('workspace')}
+            why={
+              !can(o.role, 'workspace')
+                ? whoCan('workspace')
+                : o.gone
+                  ? 'This organisation is closed, because it is being deleted.'
+                  : undefined
+            }
             onClick={() => setAdding(o)}
           >
             New workspace
@@ -62,27 +71,45 @@ export function Screen() {
             </Card>
           );
         return (
-          <Card key={o.id} title={o.name} about={`You are ${aRole(o.role)} here`} actions={!none && add} flush>
-            {none ? (
-              <Empty icon={Box} title="No workspaces yet" actions={add}>
-                Make one for whatever you want to follow on its own, such as one country or one service.
-              </Empty>
-            ) : (
-              <ul className="list">
-                {o.workspaces.map((w) => (
-                  <li key={w.id}>
-                    <div className="grow">
-                      <strong>{w.name}</strong>
-                      {w.about && <div className="muted small">{w.about}</div>}
-                    </div>
-                    <Link className="btn sm" href={`/w/${w.id}/overview`} aria-label={`Open ${w.name}`}>
-                      Open
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+          <Fragment key={o.id}>
+            {me && <Closed {...{ me, read }} organisation={o} />}
+            <Card title={o.name} about={`You are ${aRole(o.role)} here`} actions={!none && add} flush>
+              {none ? (
+                <Empty
+                  icon={Box}
+                  title="No workspaces yet"
+                  actions={
+                    <>
+                      {add}
+                      {/* It is among the pages of a workspace otherwise */}
+                      {can(o.role, 'destroy') && !o.gone && !me?.through && (
+                        <Button small onClick={() => setDeleting(o)}>
+                          Delete the organisation
+                        </Button>
+                      )}
+                    </>
+                  }
+                >
+                  Make one for whatever you want to follow on its own, such as one country or one service.
+                </Empty>
+              ) : (
+                <ul className="list">
+                  {o.workspaces.map((w) => (
+                    <li key={w.id}>
+                      <div className="grow">
+                        <strong>{w.name}</strong>
+                        {w.about && <div className="muted small">{w.about}</div>}
+                        {w.gone && <div className="muted small">Closed. Will be deleted on {day(w.gone)}</div>}
+                      </div>
+                      <Link className="btn sm" href={`/w/${w.id}/overview`} aria-label={`Open ${w.name}`}>
+                        Open
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </Fragment>
         );
       })}
       {organisations?.length === 0 && (
@@ -91,6 +118,9 @@ export function Screen() {
             You may have been removed or suspended. Ask an Owner, or whoever looks after your company’s accounts.
           </Empty>
         </Card>
+      )}
+      {me && deleting && (
+        <DeleteDialog {...{ me, read }} organisation={deleting} open onClose={() => setDeleting(undefined)} />
       )}
       {me && <NewWorkspace me={me} organisation={adding} onClose={() => setAdding(undefined)} />}
     </Frame>

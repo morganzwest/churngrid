@@ -18,6 +18,8 @@ export const AUDIT_TYPES = [
   'member.changed',
   'member.removed',
   'org.created',
+  'org.changed',
+  'org.deleted',
   'workspace.created',
   'workspace.changed',
   'workspace.deleted',

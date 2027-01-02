@@ -1,5 +1,5 @@
 import { type Fault, newId } from '@churngrid/contract';
-import { schema, type Tenant } from '@churngrid/db';
+import { schema, sql, type Tenant } from '@churngrid/db';
 import { append, read } from '@churngrid/ledger';
 import { enqueue } from '@churngrid/queue';
 import { makeTenant, startDatabase, type TestDatabase } from '@churngrid/testing';
@@ -100,6 +100,22 @@ describe('a key', () => {
     const { key } = await keys.make(harbour, form({ addresses: ['203.0.113.0/24', ' 2001:db8::1 ', ''] }));
     for (const from of [FROM, '2001:db8::1']) expect(await fault(keys.enter(key, from))).toBe('let in');
     for (const from of ['198.51.100.1', null]) expect(await fault(keys.enter(key, from))).toBe('not-allowed');
+  });
+  it('opens nothing while its workspace or its organisation is being deleted', async () => {
+    const { key } = await keys.make(harbour, form());
+    const other = await makeTenant(t.db, 'Tidewell Payroll');
+    const theirs = await keys.make(other, form());
+    const { orgId, workspaceId } = harbour;
+    for (const workspace of [workspaceId, null]) {
+      await t.db.withTenant(harbour, (tx) =>
+        tx.execute(sql`insert into churngrid.deletions (org_id, workspace_id, person)
+          values (${orgId}, ${workspace}, 'usr_test')`),
+      );
+      expect(await fault(keys.enter(key, FROM))).toBe('not-allowed');
+      expect(await fault(keys.enter(theirs.key, FROM))).toBe('let in');
+      await t.db.withTenant(harbour, (tx) => tx.delete(schema.deletions));
+      expect(await fault(keys.enter(key, FROM))).toBe('let in');
+    }
   });
   it('stops when its time is over', async () => {
     const { id, key } = await keys.make(harbour, form({ days: 30 }));

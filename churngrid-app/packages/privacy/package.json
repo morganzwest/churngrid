@@ -25,6 +25,7 @@
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1190.0",
     "@churngrid/actions": "workspace:*",
+    "@churngrid/auth": "workspace:*",
     "@churngrid/testing": "workspace:*",
     "@churngrid/watching": "workspace:*",
     "drizzle-orm": "^0.45.4",

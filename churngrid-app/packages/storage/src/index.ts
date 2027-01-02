@@ -352,17 +352,26 @@ export class Store {
 
   /** Whoever wrote a file may have died half way, and its parts are in no list of files. */
   async #giveUpAll(Prefix: string): Promise<void> {
-    const { Uploads = [] } = await this.#s3.send(new ListMultipartUploadsCommand({ Bucket: this.#bucket, Prefix }));
-    for (const { Key, UploadId } of Uploads)
-      if (Key?.startsWith(Prefix))
-        await this.#s3.send(new AbortMultipartUploadCommand({ Bucket: this.#bucket, Key, UploadId })).catch((error) => {
-          if (!missing(error)) throw error;
-        });
+    let after: { KeyMarker?: string | undefined; UploadIdMarker?: string | undefined } = {};
+    for (let more = true; more; ) {
+      const page = await this.#s3.send(new ListMultipartUploadsCommand({ Bucket: this.#bucket, Prefix, ...after }));
+      for (const { Key, UploadId } of page.Uploads ?? [])
+        if (Key?.startsWith(Prefix))
+          await this.#s3
+            .send(new AbortMultipartUploadCommand({ Bucket: this.#bucket, Key, UploadId }))
+            .catch((error) => {
+              if (!missing(error)) throw error;
+            });
+      after = { KeyMarker: page.NextKeyMarker, UploadIdMarker: page.NextUploadIdMarker };
+      more = page.IsTruncated === true && after.KeyMarker !== undefined;
+    }
   }
 
-  /** Every file of a workspace. Gives back how many there were. */
+  /** Every file of a workspace, and the parts of those that were never finished. Gives back how many files there were. */
   async removeWorkspace(tenant: Tenant): Promise<number> {
-    return this.#removeAll(folderOf(tenant));
+    const folder = folderOf(tenant);
+    await this.#giveUpAll(folder);
+    return this.#removeAll(folder);
   }
 
   async #removeAll(prefix: string, which: (path: string) => boolean = () => true): Promise<number> {

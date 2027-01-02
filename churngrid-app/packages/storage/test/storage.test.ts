@@ -303,7 +303,16 @@ describe('stored files', () => {
     const one = dataset();
     await store.write(tenant, one, Buffer.from('x'));
     await store.remove(tenant, one);
+    // Parts of files that nobody finished are in no list, and have to go as well
+    const begun = async (to: Tenant) => {
+      const arriving = await store.begin(to, { kind: 'upload', upload: newId('upload') });
+      const receipt = await store.add(to, arriving, { number: 0, from: 0, bytes: randomBytes(100), last: true });
+      return () => store.finish(to, arriving, [receipt]);
+    };
+    const [theirs, ours] = [await begun(tenant), await begun(harbour)];
     expect(await store.removeWorkspace(tenant)).toBe(5);
+    await expect(theirs()).rejects.toThrow();
+    await ours();
     expect((await s3.send(new ListObjectsV2Command({ Bucket, Prefix: `org/${tenant.orgId}/` }))).KeyCount).toBe(0);
     expect(String(await store.readAll(harbour, kept))).toBe('kept');
   });

@@ -154,7 +154,11 @@ export function Shell(props: {
           {props.tools}
           <ThemeButton />
         </header>
-        {props.notice && <div className="notice">{props.notice}</div>}
+        {props.notice && (
+          <section className="notice" aria-label="About this workspace">
+            {props.notice}
+          </section>
+        )}
         <main id="main" className="page" tabIndex={-1}>
           {props.children}
         </main>

@@ -6,7 +6,7 @@ import {
   type HubSpotRecord,
   type HubSpotScore,
 } from '@churngrid/contract';
-import { and, desc, eq, inArray, isNull, lte, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { and, desc, eq, inArray, isClosed, isNull, lte, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { goals } from '@churngrid/settings';
 import { z } from 'zod';
@@ -447,7 +447,9 @@ export class Evaluations {
     const [place] = await this.#o.db.withoutTenant((tx) =>
       tx.execute<{ org_id: string; workspace_id: string }>(sql`select * from churngrid.hubspot_holder(${portalId})`),
     );
-    return place && asHubSpot(place);
+    const tenant = place && asHubSpot(place);
+    // One that is being deleted answers as if nobody was connected, so that workflows carry on (FR-157)
+    return tenant && !(await this.#o.db.withTenant(tenant, isClosed)) ? tenant : undefined;
   }
   #ready(): HubSpotApi {
     if (!this.#api) throw new Error('No app at HubSpot');

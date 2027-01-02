@@ -34,8 +34,8 @@ export async function startScores(work: typeof allWork = allWork) {
     return scores.overview(who);
   }
   /** Clients and their calls, with a version that is live and one run. */
-  async function live() {
-    const { who, goal } = await a.newcomer();
+  async function live(there?: Workspace) {
+    const { who, goal } = await a.newcomer(there);
     await a.add(
       who,
       'Clients',

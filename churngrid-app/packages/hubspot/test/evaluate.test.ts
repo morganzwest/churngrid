@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Fault, HubSpotScore } from '@churngrid/contract';
-import type { Tenant } from '@churngrid/db';
+import { schema, sql, type Tenant } from '@churngrid/db';
 import { Outside } from '@churngrid/egress';
 import { read } from '@churngrid/ledger';
 import { firstQuestion } from '@churngrid/settings';
@@ -233,6 +233,17 @@ describe('an evaluation', () => {
     await hubspot.disconnect(harbour);
     expect(await evaluate(asked())).toEqual(NONE);
     expect(scored).toEqual([]);
+  });
+  it('is about none while the workspace is being deleted', async () => {
+    const { orgId, workspaceId } = harbour;
+    await t.db.withTenant(harbour, (tx) =>
+      tx.execute(sql`insert into churngrid.deletions (org_id, workspace_id, person)
+        values (${orgId}, ${workspaceId}, 'usr_test')`),
+    );
+    expect(await evaluate(asked())).toEqual(NONE);
+    expect(scored).toEqual([]);
+    await t.db.withTenant(harbour, (tx) => tx.delete(schema.deletions));
+    expect(await evaluate(asked())).toEqual(ANSWER);
   });
   it('is not answered in another workspace once the account has moved there', async () => {
     const request = asked();

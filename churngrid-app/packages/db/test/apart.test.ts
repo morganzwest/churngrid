@@ -22,6 +22,7 @@ const workspaceIn = (all: Column[]) => all.find((c) => c.name === 'workspace_id'
 /** Seen from every workspace of the organisation, because they are about the organisation or list what is in it. */
 const OF_THE_ORGANISATION = [
   'connection_tries',
+  'deletions',
   'domains',
   'invitations',
   'memberships',

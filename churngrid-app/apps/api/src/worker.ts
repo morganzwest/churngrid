@@ -5,7 +5,7 @@ import { sendDigests, tidyDigests } from '@churngrid/digest';
 import { lookupsDue } from '@churngrid/enrich';
 import { anchorAll } from '@churngrid/ledger';
 import { sendDue as sendNotifications, tidy as tidyNotifications } from '@churngrid/notifications';
-import { clearDue, privacyWork } from '@churngrid/privacy';
+import { clearDue, Leaving, privacyWork } from '@churngrid/privacy';
 import { late, Worker } from '@churngrid/queue';
 import { makeDue, reportWork } from '@churngrid/reports';
 import { scoreDue, tidyBatches } from '@churngrid/scores';
@@ -22,6 +22,7 @@ if (!settings.CHURNGRID_PRIVACY_URL) throw new Error('These settings are missing
 const keeper = connect(settings.CHURNGRID_PRIVACY_URL, { max: 4 });
 const say = (entry: object) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
 const send = mailer && posting(auth, (mail) => mailer.send(mail), say);
+const leaving = new Leaving({ ...parts, keeper, people: auth.closing, log: say });
 /** A person who mistypes is locked out now and then. This many at once is somebody who guesses. */
 const MANY_LOCKED = 5;
 const worker = new Worker({
@@ -35,7 +36,7 @@ const worker = new Worker({
     'anchor-audit': {
       everySeconds: 3600,
       run: async () => {
-        // Whoever runs ChurnGrid needs an alert on these two. A chain also goes when an organisation leaves
+        // Whoever runs ChurnGrid needs an alert on these two. A chain also goes when a workspace or an organisation is deleted
         for (const { gone, ...where } of (await anchorAll(db, anchors)).changed)
           say({ event: gone ? 'audit-chain-gone' : 'audit-chain-changed', ...where });
       },
@@ -81,6 +82,7 @@ const worker = new Worker({
         }
       : {}),
     'score-everyone': { everySeconds: 900, run: () => scoreDue(db) },
+    'remove-closed': { everySeconds: 300, run: (signal) => leaving.removeDue(signal) },
     // More often than once a night, because one of them may have been stopped
     'clear-old': { everySeconds: 900, run: () => clearDue({ db }) },
     'make-reports': { everySeconds: 900, run: () => makeDue(db) },
@@ -115,6 +117,10 @@ const alive = () =>
     .catch(() => {});
 alive();
 setInterval(alive, 15_000);
+// Each worker counts for itself, because only it knows how much time has really passed since it looked last
+const count = () => void leaving.count().catch(() => {});
+count();
+setInterval(count, 60_000);
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.once(signal, async () => {
     await worker.stop();

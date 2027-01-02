@@ -817,6 +817,9 @@ importers:
       '@churngrid/actions':
         specifier: workspace:*
         version: link:../actions
+      '@churngrid/auth':
+        specifier: workspace:*
+        version: link:../auth
       '@churngrid/testing':
         specifier: workspace:*
         version: link:../testing

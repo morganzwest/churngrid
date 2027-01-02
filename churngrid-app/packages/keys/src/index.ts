@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Fault, KEY_PERMISSIONS, type KeyDays, type KeyPermission, newId } from '@churngrid/contract';
-import { and, type Db, desc, eq, gt, isNull, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { and, type Db, desc, eq, gt, isClosed, isNull, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import { isRange, within } from '@churngrid/egress';
 import { append } from '@churngrid/ledger';
 
@@ -206,6 +206,11 @@ export class Keys {
             : 'This key may only be used from certain addresses, and yours could not be seen.',
         );
       }
+      if (await isClosed(tx))
+        return new Fault(
+          'not-allowed',
+          'This workspace is closed, because it is being deleted. An Owner can cancel that in ChurnGrid.',
+        );
       // To the minute is enough, and spares a write for each request
       if (!usedAt || Date.now() - usedAt.getTime() > 60_000)
         await tx.update(apiKeys).set({ usedAt: new Date() }).where(eq(apiKeys.id, id));

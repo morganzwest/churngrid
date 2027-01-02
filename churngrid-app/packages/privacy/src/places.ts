@@ -27,8 +27,9 @@ interface Place {
 const OURS = 'org_id workspace_id';
 export const TABLES: Record<string, Place> = {
   // The installation, and the people who work with it
-  organisations: { plain: 'id name created_at trust_days session_hours first_role' },
+  organisations: { plain: 'id name created_at trust_days session_hours first_role runs_installation' },
   workspaces: { plain: 'id org_id name created_at second_approval', held: { about: 'words' } },
+  deletions: { plain: `${OURS} person asked_at due_at waited looked_at looked_by removing_since` },
   memberships: {
     plain: 'org_id user_id role status created_at source by_group external_id names changed_at no_mail',
   },

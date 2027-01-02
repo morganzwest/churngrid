@@ -28,7 +28,7 @@ import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeApi } from '../src/app.ts';
 import { Installation } from '../src/installation.ts';
-import { ROUTES } from '../src/organisations.ts';
+import { ROUTES, WHILE_CLOSED } from '../src/organisations.ts';
 
 const HOME = 'https://churngrid.example';
 const PASSWORD = 'otter candle bridge 42';
@@ -349,10 +349,7 @@ describe('every route in an organisation', () => {
 
   /** That one runs the installation (FR-177). */
   const madeFirst = (org: string) =>
-    t.asAdmin(
-      (admin) =>
-        admin`update churngrid.organisations set created_at = case when id = ${org} then '2020-01-01' else now() end`,
-    );
+    t.asAdmin((admin) => admin`update churngrid.organisations set runs_installation = (id = ${org})`);
 
   const PIECES = 'PUT /workspaces/:workspace/uploads/:upload/pieces/:number';
   it('is in the list with the right permission, and there is no other', () => {
@@ -365,6 +362,10 @@ describe('every route in an organisation', () => {
     expect(Object.fromEntries(Object.entries(ROUTES).map(([route, { needs }]) => [route, needs]))).toEqual({
       'GET /team': 'read',
       'POST /leave': 'read',
+      'POST /delete': 'destroy',
+      'POST /delete/cancel': 'destroy',
+      'POST /workspaces/:workspace/delete': 'destroy',
+      'POST /workspaces/:workspace/delete/cancel': 'destroy',
       'POST /workspaces': 'workspace',
       'POST /invitations': 'team',
       'POST /invitations/again': 'team',
@@ -756,6 +757,66 @@ describe('every route in an organisation', () => {
       expect((await app.request(`/api/organisations/${org}/audit${query}`, { headers })).status, `${query}`).toBe(
         status,
       );
+  });
+  it('closes what is being deleted to every change but a few, until an Owner cancels (FR-157)', async () => {
+    const { headers, org, workspace } = await person();
+    const at = (whole: boolean) => `/api/organisations/${org}${whole ? '' : `/workspaces/${workspace}`}`;
+    const { id, key } = await json(
+      await post(`${at(false)}/keys`, { name: 'CRM', can: ['scores:read'], days: 90, addresses: [] }, headers),
+    );
+    const withKey = () => app.request('/v1/key', { headers: { authorization: `Bearer ${key}` } });
+    const listed = async () => (await json(await app.request('/api/organisations', { headers }))).organisations[0];
+    // One that is spelled wrong would leave its route closed, and nobody would know why
+    expect([...WHILE_CLOSED].filter((route) => !(route in ROUTES))).toEqual([]);
+    const changes = Object.keys(ROUTES).filter((r) => !r.startsWith('GET'));
+    for (const whole of [false, true]) {
+      const here = whole ? 'organisation' : 'workspace';
+      await t.asAdmin((admin) => admin`update churngrid.sessions set proved_at = now() - interval '11 minutes'`);
+      const late = await post(`${at(whole)}/delete`, { name: 'UK' }, headers);
+      expect((await json(late)).type).toMatch(/confirm-it-is-you$/);
+      await t.asAdmin((admin) => admin`update churngrid.sessions set proved_at = now()`);
+      const wrong = await post(`${at(whole)}/delete`, { name: 'Another' }, headers);
+      expect(wrong.status).toBe(422);
+      expect((await json(wrong)).errors).toMatchObject([{ field: 'name' }]);
+      expect((await listed()).gone ?? (await listed()).workspaces[0].gone).toBeNull();
+
+      const { name } = whole ? await listed() : (await listed()).workspaces[0];
+      expect((await post(`${at(whole)}/delete`, { name }, headers)).status).toBe(200);
+      const { gone, workspaces } = await listed();
+      const days = (Date.parse(whole ? gone : workspaces[0].gone) - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(29.9);
+      expect(days).toBeLessThan(30.1);
+      expect([gone, workspaces[0].gone].filter(Boolean)).toHaveLength(1);
+
+      // With a form that is not valid, so that whatever is let through does nothing
+      for (const route of changes.filter((r) => whole || r.includes(':workspace'))) {
+        const answer = await call(route, org, headers, { wrong: true }, workspace);
+        expect(answer.status, `${here} ${route}`).toBe(WHILE_CLOSED.has(route) ? 422 : 403);
+        if (answer.status === 403) expect((await json(answer)).detail).toContain(`This ${here} is closed`);
+      }
+      const piece = await app.request(`${at(false)}/uploads/${newId('upload')}/pieces/0`, {
+        method: 'PUT',
+        body: randomBytes(100),
+        headers: { origin: HOME, 'content-type': 'application/octet-stream', ...headers },
+      });
+      expect(piece.status).toBe(403);
+      expect((await json(piece)).detail).toContain('is closed');
+      expect((await withKey()).status).toBe(403);
+      // Looking is never stopped, so that people can take with them what they need
+      expect((await app.request(`${at(false)}/sources`, { headers })).status).toBe(200);
+      expect((await app.request(`${at(true)}/team`, { headers })).status).toBe(200);
+      // One workspace closes nothing of the organisation
+      if (!whole) expect((await call('POST /invitations', org, headers, { wrong: true })).status).toBe(422);
+
+      expect((await post(`${at(whole)}/delete`, { name }, headers)).status).toBe(403);
+      expect((await post(`${at(whole)}/delete/cancel`, {}, headers)).status).toBe(200);
+      expect((await post(`${at(whole)}/delete/cancel`, {}, headers)).status).toBe(403);
+      expect((await withKey()).status).toBe(200);
+      expect((await call('POST /workspaces/:workspace/keys', org, headers, { wrong: true }, workspace)).status).toBe(
+        422,
+      );
+    }
+    expect((await post(`${at(false)}/keys/revoke`, { id }, headers)).status).toBe(200);
   });
   it('takes a piece of a file from those who may build, and only as one', async () => {
     const { headers, org, workspace } = await person();
