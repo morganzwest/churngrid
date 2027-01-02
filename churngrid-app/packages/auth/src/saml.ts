@@ -1,7 +1,7 @@
 import { X509Certificate } from 'node:crypto';
 import type { SignOnFault } from '@churngrid/contract';
 import { type CacheProvider, SAML, SamlStatusError, ValidateInResponseTo } from '@node-saml/node-saml';
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, type Element, onWarningStopParsing } from '@xmldom/xmldom';
 import { SignOnRefused, type Vouched } from './sign-on-types.ts';
 
 const NS = {
@@ -38,27 +38,35 @@ const must = (ok: unknown, fault: SignOnFault): void => {
  */
 function parse(xml: string): Element {
   must(xml.length <= MOST.characters, 'shape');
-  const body = xml.replace(/^\uFEFF?\s*<\?xml [^<>]*\?>/, '');
+  const body = xml.replace(/^\uFEFF?\s*(<\?xml [^<>]*\?>)?/, '');
   must(!/<[!?]/.test(body), 'shape');
   let depth = 0;
+  let attributes = 0;
   const tags = body.match(/<[^<>]*>/g) ?? [];
   must(tags.length <= MOST.tags, 'shape');
   for (const tag of tags) {
     if (tag.startsWith('</')) depth--;
     else if (!tag.endsWith('/>')) depth++;
     must(tag.length <= MOST.tag && depth <= MOST.depth, 'shape');
+    const names = tag.replace(/"[^"]*"|'[^']*'/g, () => {
+      attributes++;
+      return '';
+    });
+    // No name in SAML has a character that takes two places
+    must(!/[\ud800-\udfff]/.test(names), 'shape');
+  }
+  // One element may not be ended both as </a> and as </a >
+  const ends = new Set(tags.filter((tag) => tag.startsWith('</')));
+  for (const end of ends) {
+    const plain = `${end.match(/^[^\s\u0085>]*/)?.[0]}>`;
+    must(end === plain || !ends.has(plain), 'shape');
   }
   // A bracket anywhere else could hide a tag from this count
   must(!/[<>]/.test(body.replace(/<[^<>]*>/g, '')), 'shape');
-  const stop = () => {
-    throw refuse('shape');
-  };
   try {
-    const root = new DOMParser({ errorHandler: { warning: stop, error: stop, fatalError: stop } }).parseFromString(
-      body,
-      'text/xml',
-    ).documentElement;
-    if (root) return root;
+    const root = new DOMParser({ onError: onWarningStopParsing }).parseFromString(body, 'text/xml').documentElement;
+    // Of two attributes with one meaning, such as a:id and b:id where a and b are the same, the parser keeps only one
+    if (root && everything(root).reduce((n, e) => n + e.attributes.length, 0) === attributes) return root;
   } catch {
     // Whatever the parser said, it is not a document
   }
@@ -159,6 +167,8 @@ const client = (o: Asked, more: { forceAuthn?: boolean } = {}) =>
     wantAuthnResponseSigned: false,
     acceptedClockSkewMs: SKEW,
     validateInResponseTo: ValidateInResponseTo.always,
+    // A request is deleted when its answer comes, so no answer counts twice. The library cannot know that
+    rejectReplayedAssertions: false,
     cacheProvider: onlyThis(o.request),
   });
 /** The one request that an answer may name. That it is used up afterwards is seen to in the database. */
@@ -230,12 +240,14 @@ function checkOutline(o: Asked, root: Element): void {
 /** It covers exactly the element it sits in, and is made in one of the ways that are still safe. */
 function checkSignature(signature: Element): void {
   const about = signature.parentNode as Element;
+  const id = about.getAttribute('ID');
   const how = (e: Element) => e.getAttribute('Algorithm') ?? '';
   const info = one(inside(signature, 'signature', 'SignedInfo'), 'signature');
   const reference = one(inside(info, 'signature', 'Reference'), 'signature');
   const transforms = inside(reference, 'signature', 'Transforms').flatMap((t) => inside(t, 'signature', 'Transform'));
   must(
-    reference.getAttribute('URI') === `#${about.getAttribute('ID')}` &&
+    id &&
+      reference.getAttribute('URI') === `#${id}` &&
       everything(signature).filter((e) => e.localName === 'Reference').length === 1 &&
       !everything(signature).some((e) => e.localName === 'Object') &&
       how(one(inside(info, 'signature', 'CanonicalizationMethod'), 'signature')) === C14N &&

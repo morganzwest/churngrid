@@ -368,11 +368,12 @@ createServer(async (request, response) => {
     const form = new URLSearchParams(sent);
     const [account, record] = [form.get('account') ?? '20260041', form.get('record') ?? ''];
     if (request.method !== 'POST') return void show(workflowPage({ account, record }));
-    const ask = async (what: string, body: object): Promise<{ options?: { value: string }[] }> => {
+    const ask = async (what: string, body: object) => {
       const text = JSON.stringify({ origin: { portalId: Number(account) }, ...body });
       // Signed for the address that people know, whichever way it gets here
       const headers = there.signed(`${address}/api/hubspot/${what}`, text);
-      return (await api.request(`/api/hubspot/${what}`, { method: 'POST', headers, body: text })).json();
+      const answer = await api.request(`/api/hubspot/${what}`, { method: 'POST', headers, body: text });
+      return (await answer.json()) as { options?: { value: string }[] };
     };
     const objectId = randomInt(1_000_000, 900_000_000);
     there.put('0-2', objectId, { client_id: record, name: 'A made-up company' });

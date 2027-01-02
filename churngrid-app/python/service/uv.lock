@@ -124,7 +124,7 @@ requires-dist = [{ name = "pydantic", specifier = "==2.14.*" }]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "datamodel-code-generator", specifier = "==0.117.*" },
+    { name = "datamodel-code-generator", specifier = "==0.118.*" },
     { name = "hypothesis", specifier = ">=6.179" },
     { name = "pytest", specifier = ">=9.2" },
     { name = "ruff", specifier = "==0.17.*" },

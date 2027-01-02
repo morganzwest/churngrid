@@ -38,6 +38,8 @@ const parts = () => ({
 const open = (options = {}) => makePublic({ ...parts(), log: (entry) => log.push(entry), ...options });
 const ask = (app: ReturnType<typeof open>, path: string, authorization: string, address = '203.0.113.7') =>
   app.request(path, { headers: { authorization, 'x-forwarded-for': address } });
+// biome-ignore lint/suspicious/noExplicitAny: a test looks inside an answer
+const json = (answer: Response): Promise<any> => answer.json();
 
 describe('the public API', () => {
   it('says what a key can do and when it ends', async () => {
@@ -132,7 +134,7 @@ describe('one score', () => {
         headers: { authorization: `Bearer ${key}`, ...headers },
         body: typeof body === 'string' ? body : JSON.stringify(body),
       });
-      return { status: answer.status, body: await answer.json() };
+      return { status: answer.status, body: await json(answer) };
     };
   };
   const answered = (reasons: number) => ({
@@ -301,7 +303,7 @@ describe('versions', () => {
     await add('good', 'live');
     const { key } = await keys.make(who, { name: `Key ${++n}`, can: ['models:read'], days: 30, addresses: [] });
     const read = async (query: string) =>
-      (await ask(open(), `/goals/${ours.goalId}/models?${query}`, `Bearer ${key}`)).json();
+      json(await ask(open(), `/goals/${ours.goalId}/models?${query}`, `Bearer ${key}`));
     const one = await read('limit=1');
     expect(one).toEqual({
       models: [
@@ -324,7 +326,7 @@ describe('runs and their scores', () => {
     const app = open();
     return async (path: string) => {
       const answer = await ask(app, `/goals/${path}`, `Bearer ${key}`);
-      return { status: answer.status, body: await answer.json() };
+      return { status: answer.status, body: await json(answer) };
     };
   };
   it('are listed a page at a time, and a question goes by its name or its ID', async () => {

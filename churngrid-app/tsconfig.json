@@ -1,7 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
-  // The XML parser brings the browser's types with it, and Node's own need this half of them too
-  "compilerOptions": { "lib": ["ES2023", "DOM.Iterable"] },
   "include": ["packages/*/src", "packages/*/test", "packages/*/*.ts", "apps/*/src", "apps/*/test", "vitest.config.ts"],
   "exclude": ["packages/ui"]
 }

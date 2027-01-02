@@ -10,7 +10,7 @@
   "dependencies": {
     "@churngrid/contract": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "postgres": "^4.3.0"
+    "postgres": "^4.4.0"
   },
   "devDependencies": {
     "@churngrid/testing": "workspace:*"

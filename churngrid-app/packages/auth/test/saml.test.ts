@@ -64,6 +64,13 @@ describe('a good answer', () => {
     const found = (await refused({ attributes })) as { emails: string[]; name: string };
     expect([found.emails.join(), found.name]).toEqual([email, name]);
   });
+  it.each([
+    ['a byte order mark', '\uFEFF'],
+    ['a blank line', '\n'],
+    ['both and an XML declaration', '\uFEFF\n<?xml version="1.0" encoding="UTF-8"?>\n'],
+  ])('may begin with %s', async (_, start) => {
+    expect(await refused({ after: (x) => start + x })).toMatchObject({ emails: [said.email] });
+  });
   it('can end the session early', async () => {
     const found = (await refused({ sessionUntil: 30 })) as { endsAt?: Date };
     expect(((found.endsAt?.getTime() ?? 0) - Date.now()) / 60_000).toBeCloseTo(30, 0);
@@ -139,6 +146,32 @@ describe('an answer that was tampered with', () => {
     expect(await read(pack('<a b="1" b="2"/>'))).toBe('shape');
     // Brackets that would make deep look flat
     expect(await read(pack(`${'<a b="/>">'.repeat(60)}${'</a>'.repeat(60)}`))).toBe('shape');
+  });
+  // The signed part is whole in each of these
+  it.each<[string, (x: string) => string]>([
+    ['text before it', (x) => `x${x}`],
+    ['text after it', (x) => `${x}x`],
+    ['CDATA after it', (x) => `${x}<![CDATA[x]]>`],
+    ['a second root', (x) => `${x}<a/>`],
+    ['a prefix that is not declared', (x) => x.replace('<samlp:Status>', '<samlp:Status><p:a/>')],
+    ['an attribute without quotes', (x) => x.replace('<samlp:Status>', '<samlp:Status a=1>')],
+    ['a name with a character that takes two places', (x) => x.replace('<samlp:Status>', '<samlp:Status a😀="1">')],
+    ['a name ended in two ways', (x) => x.replace('</saml:Issuer>', '</saml:Issuer >')],
+    [
+      'an ID that hides another',
+      (x) =>
+        x.replace(
+          '<samlp:Status>',
+          '<samlp:Status xml:id="_a" xmlns:q="http://www.w3.org/XML/1998/namespace" q:id="_b">',
+        ),
+    ],
+  ])('is refused with %s', async (_, after) => {
+    expect(await refused({ after })).toBe('shape');
+  });
+  it('is refused when a signature is about a part without an ID', async () => {
+    const without = (x: string) =>
+      x.replace(/ ID="_response[^"]+"/, '').replace(/URI="#_response[^"]+"/, 'URI="#null"');
+    expect(await refused({ signs: ['assertion', 'response'], after: without })).toBe('signature');
   });
   it('is refused at once, however it is made to be slow', async () => {
     const most = 190_000;
@@ -263,6 +296,12 @@ describe('metadata', () => {
       entry: theirs.entry,
       certificates: [expect.stringContaining('BEGIN CERTIFICATE')],
     });
+  });
+  it('is refused with text after it', () => {
+    expect(fault(`${theirs.metadata()}x`)).toContain('not metadata');
+  });
+  it('may begin with a byte order mark or a blank line', () => {
+    for (const start of ['\uFEFF', '\n', '\uFEFF\n']) expect(fault(start + theirs.metadata())).toBe('read');
   });
   it('says what is wrong with anything else', () => {
     expect(fault('hello')).toContain('not metadata');

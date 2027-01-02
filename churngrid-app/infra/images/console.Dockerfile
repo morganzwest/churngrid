@@ -1,7 +1,7 @@
 # The console as Next.js packs it: a small server and the files of the pages.
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /src
-RUN npm install --global pnpm@12.18.0
+RUN npm install --global pnpm@12.31.0
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 RUN pnpm fetch
 COPY . .
