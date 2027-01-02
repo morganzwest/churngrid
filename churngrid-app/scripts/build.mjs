@@ -17,7 +17,7 @@ await build({
   outExtension: { '.js': '.mjs' },
   bundle: true,
   platform: 'node',
-  target: 'node24',
+  target: 'node26',
   format: 'esm',
   // Some libraries still ask for `require`, which a module does not have. The name is one that none of them uses itself
   banner: {

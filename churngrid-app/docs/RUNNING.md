@@ -125,7 +125,7 @@ On Windows or a Mac, use a folder on a disk of this computer, such as a second o
 #### 2. Make the secrets
 
 ```bash
-docker run --rm -it -v "$PWD/infra:/infra" node:24-alpine node /infra/first-run.mjs
+docker run --rm -it -v "$PWD/infra:/infra" node:26-alpine node /infra/first-run.mjs
 ```
 
 It asks where people will open ChurnGrid and where the backups go. Then it makes every key and password and writes them to `infra/.env`. It never replaces a file that is there.
@@ -486,7 +486,7 @@ Signs of one are an alert about the audit trail, sign-ins that nobody recognises
 5. **Replace every secret** that may be known. Whoever has read `infra/.env` knows all that are in it. Keep the old file in your password manager with today's date until the backups from before have expired, 35 days: they open only with the keys and passwords of their time. This makes a full new set beside it, to take the values from:
 
    ```bash
-   docker run --rm -it -v "$PWD/infra:/infra" node:24-alpine node /infra/first-run.mjs --file /infra/.env.new
+   docker run --rm -it -v "$PWD/infra:/infra" node:26-alpine node /infra/first-run.mjs --file /infra/.env.new
    ```
 
    | What                                                                                                                                   | How                                                                                                                       |

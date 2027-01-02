@@ -86,7 +86,7 @@ what](churngrid-app/README.md#what-it-can-connect-to).
 unpack it and open `churngrid-plan/prototype/index.html`. It is the clickable prototype, with every screen and simpler
 models that train in your browser.
 
-**The real product, with a made-up firm.** You need Node.js 24, pnpm 12, Python 3.14 and Docker.
+**The real product, with a made-up firm.** You need Node.js 26, pnpm 12, Python 3.14 and Docker.
 
 ```sh
 git clone https://github.com/morganzwest/churngrid.git && cd churngrid/churngrid-app

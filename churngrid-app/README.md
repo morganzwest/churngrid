@@ -41,7 +41,7 @@ You need the history of at least 100 clients, counting those who have left: 30 w
 
 **The quickest way** is the prototype, which needs no installation. Open [`churngrid-plan/prototype/index.html`](../churngrid-plan/prototype/index.html) in a browser. It holds made-up companies, and what you do stays in that browser.
 
-**The product itself, with a made-up firm.** You need Node 24, pnpm 12, Python 3.14 (on Debian and Ubuntu `python3-venv` too) and Docker, which has to be running. The ports 53000 to 53002 have to be free. In this folder:
+**The product itself, with a made-up firm.** You need Node 26, pnpm 12, Python 3.14 (on Debian and Ubuntu `python3-venv` too) and Docker, which has to be running. The ports 53000 to 53002 have to be free. In this folder:
 
 ```bash
 pnpm install

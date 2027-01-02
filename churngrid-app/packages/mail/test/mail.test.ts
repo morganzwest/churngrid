@@ -16,7 +16,15 @@ const portOf = (server: { address(): unknown }) => (server.address() as AddressI
 beforeAll(async () => {
   const pair = await generate([{ name: 'commonName', value: 'smtp.example' }], {
     keyType: 'ec',
-    extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: 'smtp.example' }] }],
+    extensions: [
+      {
+        name: 'subjectAltName',
+        altNames: [
+          { type: 2, value: 'smtp.example' },
+          { type: 7, ip: '93.184.216.34' },
+        ],
+      },
+    ],
   });
   ca = pair.cert;
   const start = (options: { secure?: boolean; disabledCommands?: string[] }) =>
@@ -74,16 +82,19 @@ const mail = { to: 'marta@harbour.example', subject: 'A test', text: 'Hello\n\nC
 const mailer = (url: string, more = {}) =>
   new Mailer(outside, { url, from: 'ChurnGrid <no-reply@churngrid.example>', ca, ...more });
 
-it.each(['smtps://name:made%20up@smtp.example', 'smtp://name:made%20up@smtp.example'])(
-  'sends over TLS by %s',
-  async (url) => {
-    await mailer(url).send(mail);
-    expect(got).toHaveLength(1);
-    expect(got[0]).toMatchObject({ from: 'no-reply@churngrid.example', to: [mail.to], secure: true, user: 'name' });
-    expect(got[0]?.text).toMatch(/Content-Type: text\/plain/);
-    expect(got[0]?.text).not.toMatch(/text\/html/);
-  },
-);
+it.each([
+  'smtps://name:made%20up@smtp.example',
+  'smtp://name:made%20up@smtp.example',
+  // A server on one's own network may have only an address
+  'smtps://name:made%20up@93.184.216.34',
+  'smtp://name:made%20up@93.184.216.34',
+])('sends over TLS by %s', async (url) => {
+  await mailer(url).send(mail);
+  expect(got).toHaveLength(1);
+  expect(got[0]).toMatchObject({ from: 'no-reply@churngrid.example', to: [mail.to], secure: true, user: 'name' });
+  expect(got[0]?.text).toMatch(/Content-Type: text\/plain/);
+  expect(got[0]?.text).not.toMatch(/text\/html/);
+});
 it('tries the sign-in, and sends nothing', async () => {
   await mailer('smtps://name:made%20up@smtp.example').check();
   await expect(mailer('smtps://name:wrong@smtp.example').check()).rejects.toMatchObject({ code: 'EAUTH' });
@@ -95,6 +106,7 @@ it('sends nothing to a server that offers no TLS', async () => {
 });
 it('sends nothing to a server with somebody else’s certificate', async () => {
   await expect(mailer('smtps://other.example').send(mail)).rejects.toThrow();
+  await expect(mailer('smtps://93.184.216.35').send(mail)).rejects.toThrow();
   await expect(new Mailer(outside, { url: 'smtps://smtp.example', from: 'a@b.example' }).send(mail)).rejects.toThrow();
   expect(got).toEqual([]);
 });

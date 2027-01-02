@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { Outside } from '@churngrid/egress';
 import { createTransport, type Transporter } from 'nodemailer';
 
@@ -36,7 +37,12 @@ export class Mailer {
       secure,
       requireTLS: true,
       connection,
-      tls: { minVersion: 'TLSv1.2', servername: host, ...(this.#server.ca ? { ca: this.#server.ca } : {}) },
+      tls: {
+        minVersion: 'TLSv1.2',
+        // An address is no name to ask for, and Node refuses it there. It is still checked against the certificate
+        ...(isIP(host) ? {} : { servername: host }),
+        ...(this.#server.ca ? { ca: this.#server.ca } : {}),
+      },
       ...(url.username
         ? { auth: { user: decodeURIComponent(url.username), pass: decodeURIComponent(url.password) } }
         : {}),
