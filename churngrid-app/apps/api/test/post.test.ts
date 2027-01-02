@@ -41,13 +41,13 @@ describe('an email that is not taken', () => {
     [fault('EENVELOPE', 'RCPT TO', 550), [{ event: 'email-refused', forGood: true, answer: 550 }]],
     [fault('EENVELOPE', 'RCPT TO', 450), [{ event: 'email-refused', forGood: false, answer: 450 }]],
     [fault('EENVELOPE', 'DATA', 554), [{ event: 'email-refused', forGood: true, answer: 554 }]],
-    // The schedule says that it failed
-    [fault('ECONNECTION', 'CONN'), []],
-    [fault('EENVELOPE', 'MAIL FROM', 550), []],
-    [fault('EENVELOPE', 'API'), []],
-  ])('is in the log without its address, unless the server is at fault', async (error, entries) => {
+    [fault('EMESSAGE', 'DATA', 451), [{ event: 'email-not-sent', error: 'EMESSAGE', answer: 451 }]],
+    [fault('ECONNECTION', 'CONN'), [{ event: 'email-not-sent', error: 'ECONNECTION' }]],
+    [fault('EENVELOPE', 'MAIL FROM', 550), [{ event: 'email-not-sent', error: 'EENVELOPE', answer: 550 }]],
+    [new EgressError('timed-out'), [{ event: 'email-not-sent', error: 'EgressError' }]],
+  ])('is in the log without its address', async (error, entries) => {
     const { log, sent } = sending(error);
-    await expect(sent).rejects.toThrow('Not taken');
+    await expect(sent).rejects.toThrow(error);
     expect(log).toEqual(entries);
   });
   it.each([

@@ -19,16 +19,19 @@ export function posting(
       await send(mail);
     } catch (error) {
       const one = notTaken(error);
-      if (one) {
-        const { responseCode: answer } = error as { responseCode?: unknown };
-        log({ event: 'email-refused', forGood: one.forGood, ...(typeof answer === 'number' ? { answer } : {}) });
-      }
+      const { responseCode, code } = error as { responseCode?: unknown; code?: unknown };
+      const answer = typeof responseCode === 'number' ? { answer: responseCode } : {};
+      if (one) log({ event: 'email-refused', forGood: one.forGood, ...answer });
+      // The others may still leave, and then nothing else says so. Its message may quote data
+      else log({ event: 'email-not-sent', error: typeof code === 'string' ? code : nameOf(error), ...answer });
       if (one?.forGood && one.address) await said(mail, false);
       throw error;
     }
     await said(mail, true);
   };
 }
+
+const nameOf = (error: unknown) => (error instanceof Error ? error.name : typeof error);
 
 /** Why the mail server does not take a sign-in, in words for whoever set it up. */
 export function mailFault(error: unknown): string {

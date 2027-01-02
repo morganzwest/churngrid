@@ -405,13 +405,17 @@ export class Auth {
   }
 
   /**
-   * Sends what is waiting. A link is made at the moment of sending, and nothing but its fingerprint is kept. Throws when the
-   * mail server itself is at fault, and goes on with the next one when it does not take one email.
+   * Sends what is waiting. A link is made at the moment of sending, and nothing but its fingerprint is kept. Goes on with the
+   * next one when the mail server does not take one email. Throws when the server itself is at fault: two in a row could not
+   * be handed over, or the last one could not.
    */
   async sendWaiting(send: (mail: Mail) => Promise<void>, signal?: AbortSignal): Promise<number> {
     let sent = 0;
+    // Why the last one could not be handed over. That can be because of this one email, and the next one shows it
+    let doubt: unknown;
     while (!signal?.aborted) {
       const now = this.#core.o.now();
+      const newcomer = sql`m.sign_up_id is not null`;
       const next = await this.#core.people(async (tx) => {
         const [mail] = await tx
           .update(mails)
@@ -420,8 +424,10 @@ export class Auth {
             sql`${mails.id} = (select id from ${mails} m where m.sent_at is null and m.tries < 6
               and m.run_after <= ${now.toISOString()}::timestamptz
               and (m.lease_until is null or m.lease_until < ${now.toISOString()}::timestamptz)
-              -- Somebody with an account or an invitation does not wait for those who have only asked for one
-              order by m.sign_up_id is not null, m.run_after limit 1 for update skip locked)`,
+              -- Somebody with an account or an invitation does not wait for those who have only asked for one. In doubt
+              -- about the server it is the turn of whichever has failed least, because that one tells the most
+              order by ${doubt ? sql`m.tries, ${newcomer}` : sql`${newcomer}, m.tries`}, m.run_after
+              limit 1 for update skip locked)`,
           )
           .returning();
         if (!mail) return undefined;
@@ -456,14 +462,21 @@ export class Auth {
         await send({ to: next.to, ...write(next.mail.kind, this.#core.o.address, next.secret) });
         await set({ sentAt: now });
         sent++;
+        doubt = undefined;
       } catch (error) {
         const one = notTaken(error);
+        // From now on, because waiting for an answer can take longer than the first of these pauses
+        const again = this.#core.o.now().getTime() + 15_000 * 4 ** (next.mail.tries - 1);
         if (one?.forGood) await this.#forget(next.mail);
-        else await set({ runAfter: new Date(now.getTime() + 15_000 * 4 ** (next.mail.tries - 1)) });
+        else await set({ runAfter: new Date(again) });
         // A server that is away would only fail them all
-        if (!one) throw error;
+        if (!one && doubt) throw error;
+        // One that refuses an email is there
+        doubt = one ? undefined : error;
       }
     }
+    // Nothing was left to show that the server is there
+    if (doubt) throw doubt;
     return sent;
   }
 

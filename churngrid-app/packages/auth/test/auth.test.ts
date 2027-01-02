@@ -410,22 +410,94 @@ describe('an email that cannot be sent', () => {
     expect(taken).toEqual([second, third, first]);
     await auth.confirm(linkIn(asked.at(-1)), from());
   });
-  it('because the mail server is away leaves the others as they were', async () => {
+  const broken = () => Object.assign(new Error('No answer'), { code: 'ECONNECTION', command: 'CONN' });
+  const triesOf = async (emails: string[]) =>
+    (
+      await t.asAdmin(
+        (admin) => admin<{ tries: number }[]>`select m.tries from churngrid.mails m
+          join churngrid.sign_ups s on s.id = m.sign_up_id where s.email in ${admin(emails)} order by m.created_at`,
+      )
+    ).map((row) => row.tries);
+  it('because the mail server is away ends after two, and leaves the others as they were', async () => {
     const emails = await three();
-    const away = server(
-      Object.fromEntries(emails.map((e) => [e, Object.assign(new Error('No answer'), { code: 'ECONNECTION' })])),
-    );
+    const away = server(Object.fromEntries(emails.map((e) => [e, broken()])));
     await expect(auth.sendWaiting(away.send)).rejects.toThrow('No answer');
-    expect(away.asked.map((m) => m.to)).toEqual([emails[0]]);
-    const tries = await t.asAdmin(
-      (admin) => admin<{ tries: number }[]>`select m.tries from churngrid.mails m
-        join churngrid.sign_ups s on s.id = m.sign_up_id where s.email in ${admin(emails)} order by m.created_at`,
-    );
-    expect(tries.map((row) => row.tries)).toEqual([1, 0, 0]);
+    expect(away.asked.map((m) => m.to)).toEqual(emails.slice(0, 2));
+    expect(await triesOf(emails)).toEqual([1, 1, 0]);
     pass(1);
     const back = server({});
     await auth.sendWaiting(back.send);
     expect(back.taken.toSorted()).toEqual(emails.toSorted());
+  });
+  it.each([
+    ['the connection ends', broken()],
+    ['no answer comes', Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT', command: 'CONN' })],
+    [
+      'its text is put off',
+      Object.assign(new Error('Later'), { code: 'EMESSAGE', command: 'DATA', responseCode: 451 }),
+    ],
+  ])('at one email because %s does not hold up the others', async (_, error) => {
+    const [first, second, third] = await three();
+    const answers = { [first]: error };
+    const { taken, send } = server(answers);
+    // The server took the next one, so nobody has to hear of it and nothing waits
+    expect(await auth.sendWaiting(send)).toBe(2);
+    expect(taken).toEqual([second, third]);
+    delete answers[first];
+    pass(1);
+    expect(await auth.sendWaiting(send)).toBe(1);
+    expect(taken).toEqual([second, third, first]);
+  });
+  it('goes on after each that the server takes, and says so when the last one fails', async () => {
+    const [first, second, third] = await three();
+    const { asked, taken, send } = server({ [first]: broken(), [third]: broken() });
+    // Nothing came after the last one to show that the server is there
+    await expect(auth.sendWaiting(send)).rejects.toThrow('No answer');
+    expect(asked.map((m) => m.to)).toEqual([first, second, third]);
+    expect(taken).toEqual([second]);
+  });
+  it('waits for its next try from the moment it failed, however long that took', async () => {
+    await post();
+    await ask(`patient${++n}@harbour.example`);
+    let asked = 0;
+    const slow = async () => {
+      asked++;
+      pass(1);
+      throw broken();
+    };
+    await expect(auth.sendWaiting(slow)).rejects.toThrow('No answer');
+    expect(asked).toBe(1);
+  });
+  it('comes after those that have not failed yet', async () => {
+    const [first, second, third] = await three();
+    const failing = { [first]: broken(), [second]: broken() };
+    await expect(auth.sendWaiting(server(failing).send)).rejects.toThrow('No answer');
+    pass(5);
+    // Later than the two, whose turn it is again
+    const late = `late${++n}@harbour.example`;
+    await ask(late);
+    const { asked, taken, send } = server(failing);
+    await expect(auth.sendWaiting(send)).rejects.toThrow('No answer');
+    expect(taken).toEqual([third, late]);
+    expect(
+      asked
+        .map((m) => m.to)
+        .slice(2)
+        .toSorted(),
+    ).toEqual([first, second].toSorted());
+  });
+  it('with an account does not hold up those who have only asked for one', async () => {
+    const people = [await join(), await join()].map(({ email }) => email);
+    await post();
+    const failing = Object.fromEntries(people.map((email) => [email, broken()]));
+    for (const email of people) await auth.forgot({ email }, from());
+    await expect(auth.sendWaiting(server(failing).send)).rejects.toThrow('No answer');
+    const [first, second, third] = await three();
+    const { asked, taken, send } = server(failing);
+    await auth.sendWaiting(send);
+    expect(taken).toEqual([first, second, third]);
+    // It is their turn, and after each that fails it is that of one that has not
+    expect(asked.map((m) => people.includes(m.to))).toEqual([true, false, true, false, false]);
   });
   it('for good counts towards no limit, so that another can be asked for at once', async () => {
     const { email } = await join();

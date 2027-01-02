@@ -281,6 +281,39 @@ ChurnGrid
     await expect(some).rejects.toThrow('No such mailbox');
     expect(box).toHaveLength(1);
   });
+  /** Three people who wait for one each, in this order, and a server that says nothing for some of them. */
+  const three = async () => {
+    const people: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      people.push((await member('owner')).actor.id);
+      // Whoever was told of it before is not told again
+      await say({ kind: 'source.failed', ref: SOURCE });
+      await later();
+    }
+    const asked: string[] = [];
+    const silentFor = (silent: string[]) =>
+      send({
+        send: async (mail) => {
+          const id = mail.to.split('@')[0] ?? '';
+          asked.push(id);
+          if (silent.includes(id)) throw Object.assign(new Error('No answer'), { code: 'ETIMEDOUT', command: 'CONN' });
+          box.push(mail);
+        },
+      });
+    return { people, asked, silentFor };
+  };
+  it('is sent to everybody else when the connection ends at one of them', async () => {
+    const { people, asked, silentFor } = await three();
+    await expect(silentFor(people.slice(0, 1))).rejects.toThrow('No answer');
+    expect(asked.toSorted()).toEqual(people.toSorted());
+    expect(box).toHaveLength(2);
+  });
+  it('is tried for two and no more when the mail server is away', async () => {
+    const { people, asked, silentFor } = await three();
+    await expect(silentFor(people)).rejects.toThrow('No answer');
+    expect(asked).toHaveLength(2);
+    expect(box).toEqual([]);
+  });
   it('is not tried again at an address that is refused for good, and is at one refused for now', async () => {
     await member('owner');
     await say({ kind: 'source.failed', ref: SOURCE });

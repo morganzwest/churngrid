@@ -310,6 +310,37 @@ describe('when it goes out', () => {
     expect(mailTo(tom)).toHaveLength(1);
     expect((await sent()).map(([, how]) => how).toSorted()).toEqual(['refused', 'sent']);
   });
+  it('goes on with the others when the connection ends at one, and says so', async () => {
+    await scored(ROWS);
+    await on();
+    await due();
+    const broken = async (mail: (typeof box)[number]) => {
+      if (mail.to.startsWith(priya.toLowerCase())) throw Object.assign(new Error('no answer'), { code: 'ECONNECTION' });
+      box.push(mail);
+    };
+    await expect(send({ send: broken })).rejects.toThrow('no answer');
+    expect(mailTo(tom)).toHaveLength(1);
+    expect((await sent()).map(([, how]) => how).toSorted()).toEqual(['sent', 'waiting']);
+    await again();
+    await send();
+    expect(mailTo(priya)).toHaveLength(1);
+  });
+  it('tries two and no more when the mail server is away', async () => {
+    await scored([...ROWS, ['Gorse', 'Una Hart', 0.5, 300]]);
+    await member('Una Hart');
+    await on();
+    await due();
+    let asked = 0;
+    const away = async () => {
+      asked++;
+      throw new Error('away');
+    };
+    await expect(send({ send: away })).rejects.toThrow('away');
+    expect(asked).toBe(2);
+    await again();
+    await send();
+    expect(box).toHaveLength(3);
+  });
   it('tries an address again that is only not taken for now', async () => {
     await scored(ROWS);
     await on();

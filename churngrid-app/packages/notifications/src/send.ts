@@ -20,7 +20,8 @@ export interface MailParts {
 
 /**
  * The server does not take this one email, because of its `address` or of what is in it. `forGood` when another try would
- * not help. Undefined for a fault of the server itself, or of how it is set up.
+ * not help. Undefined for a fault of the server itself, or of how it is set up, and for a connection that ended half way.
+ * One email can cause the last of these, so only the next one shows whether the server is there.
  */
 export function notTaken(error: unknown): { forGood: boolean; address: boolean } | undefined {
   const { code, command, responseCode, rejected } = error as Record<string, unknown>;
@@ -42,6 +43,8 @@ export async function sendDue(o: MailParts, signal?: AbortSignal): Promise<void>
     ),
   );
   let failed: unknown;
+  // The last one could not be handed over. That can be because of this one email, and the next one shows it
+  let doubt = false;
   for (const { org_id: orgId, workspace_id: workspaceId, user_id: userId } of due) {
     if (signal?.aborted) break;
     const tenant: Workspace = {
@@ -53,15 +56,19 @@ export async function sendDue(o: MailParts, signal?: AbortSignal): Promise<void>
     // Asked at the last moment, because somebody may just have been suspended
     const to = notes.length > 0 ? await o.reach(tenant, userId) : undefined;
     try {
-      if (to) await o.send({ to: to.email, ...write(`${o.address}/w/${workspaceId}`, o.address, notes) });
+      if (to) {
+        await o.send({ to: to.email, ...write(`${o.address}/w/${workspaceId}`, o.address, notes) });
+        doubt = false;
+      }
     } catch (error) {
       const one = notTaken(error);
       // An address that is refused for good is shown on the page Team, where somebody can do something about it
       if (!(one?.forGood && one.address)) failed ??= error;
-      // One address does not keep everybody behind it waiting. A server that is away would only fail them all
-      if (!one) break;
+      // One email does not keep everybody behind it waiting. A server that is away would only fail them all
+      if (!one && doubt) break;
+      doubt = !one;
       // Some servers take an address only the second time
-      if (!one.forGood) continue;
+      if (!one?.forGood) continue;
     }
     await o.db.withTenant(tenant, (tx) =>
       tx

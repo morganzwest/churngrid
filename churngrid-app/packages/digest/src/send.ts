@@ -38,6 +38,8 @@ export async function sendDigests(o: SendParts, signal?: AbortSignal): Promise<v
       sql`select * from churngrid.digest_sends_due(100)`,
     ),
   );
+  // The last one could not be handed over. That can be because of this one email, and the next one shows it
+  let doubt = false;
   for (const w of waiting) {
     if (signal?.aborted) break;
     const tenant = tenantOf(w);
@@ -47,15 +49,15 @@ export async function sendDigests(o: SendParts, signal?: AbortSignal): Promise<v
     let problem: 'refused' | null = null;
     try {
       await o.send({ to, subject, text });
+      doubt = false;
     } catch (error) {
       const one = notTaken(error);
-      if (!one) {
-        // A server that is away would only fail them all. They are tried again later
-        failed ??= error;
-        break;
-      }
+      if (!one) failed ??= error;
+      // A server that is away would only fail them all. They are tried again later
+      if (!one && doubt) break;
+      doubt = !one;
       // Some servers take an address only the second time
-      if (!one.forGood) continue;
+      if (!one?.forGood) continue;
       problem = 'refused';
     }
     const finish = () => done(o, tenant, mail, problem);
