@@ -38,7 +38,7 @@ The tests need a few small servers in Docker: a database, object storage and a k
 - A new way in, a new table or a new kind of secret has a test in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) if it touches one of the threats there.
 - Links and commands in the pages are checked by `node scripts/pages.mjs`, which runs with every check.
 
-GitHub runs the same checks on every pull request (`.github/workflows/check.yml`). The long ones that start whole installations are started by hand there (`installation.yml`), before a release.
+GitHub runs the same checks on every pull request (`.github/workflows/check.yml`). One that has not ended after 15 minutes there is stopped and fails, and shows what it said until then. The long ones that start whole installations are started by hand there (`installation.yml`), before a release.
 
 ## What is here
 

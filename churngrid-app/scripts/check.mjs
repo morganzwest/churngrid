@@ -138,16 +138,35 @@ const env = { ...process.env, NO_COLOR: '1', CHURNGRID_TURN: 'taken' };
 const path = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
 env[path] = `${resolve('node_modules/.bin')}${delimiter}${env[path]}`;
 const started = Date.now();
+// On GitHub, where the slowest check takes about ten. Without it one that hangs is stopped with its job, and says nothing.
+// Elsewhere a check may be waiting for another checkout
+const LIMIT_MINUTES = process.env.GITHUB_ACTIONS ? 15 : undefined;
 const run = ([command, ...args]) =>
   new Promise((done) => {
     const at = Date.now();
     let output = '';
-    const child = spawn([command, ...args].join(' '), { shell: true, env });
+    const finish = (ok) => {
+      clearTimeout(limit);
+      done({ ok, output, seconds: (Date.now() - at) / 1000 });
+    };
+    // With a limit it leads a group of its own, so that everything it started can be stopped too
+    const child = spawn([command, ...args].join(' '), { shell: true, env, detached: Boolean(LIMIT_MINUTES) });
+    const limit =
+      LIMIT_MINUTES &&
+      setTimeout(() => {
+        output += `\nStopped, because it had not ended after ${LIMIT_MINUTES} minutes. Above is what it said until then.\n`;
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          // All of it has ended, and something that left the group still holds on to the output
+        }
+        finish(false);
+      }, LIMIT_MINUTES * 60_000);
     for (const stream of [child.stdout, child.stderr])
       stream.on('data', (text) => {
         output += text;
       });
-    child.on('close', (status) => done({ ok: status === 0, output, seconds: (Date.now() - at) / 1000 }));
+    child.on('close', (status) => finish(status === 0));
   });
 
 // Some tests measure time, and would fail on a machine that is asked to do everything at once.
