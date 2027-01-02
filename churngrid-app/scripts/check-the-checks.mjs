@@ -56,6 +56,13 @@ const faults = [
     'jinja2 2.4.1',
   ],
   [
+    'An image with another digest in one file',
+    'infra/images/planted.Dockerfile',
+    `FROM postgres:18-alpine@sha256:${'0'.repeat(64)}\n`,
+    'node scripts/digests.mjs',
+    'postgres has to be the same',
+  ],
+  [
     'A contract changed without generating',
     'packages/contract/generated/contract.schema.json',
     null,

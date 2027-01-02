@@ -40,6 +40,28 @@ The tests need a few small servers in Docker: a database, object storage and a k
 
 GitHub runs the same checks on every pull request (`.github/workflows/check.yml`). One that has not ended after 15 minutes there is stopped and fails, and shows what it said until then. The long ones that start whole installations are started by hand there (`installation.yml`), before a release.
 
+## New versions of what ChurnGrid uses
+
+Dependabot proposes them every Monday ([`.github/dependabot.yml`](../.github/dependabot.yml)): npm and Python packages, images and GitHub Actions. Small updates of packages and actions come together, and each new major version by itself. Each image has a proposal of its own, also when only its digest is new. A version has to be three days old, as `minimumReleaseAge` in `pnpm-workspace.yaml` asks. Security fixes do not wait.
+
+The maintainer looks at each proposal, and none is merged without the checks. Nobody presses GitHub's merge button, because the commits on `main` are the maintainer's own. To take one over, with its number for `123`:
+
+```bash
+git fetch origin main pull/123/head:proposal-123
+git switch --create update-123 origin/main
+git cherry-pick --no-commit origin/main..proposal-123
+git commit   # as yourself, and not as Dependabot
+```
+
+Open a pull request from that branch. When every check has passed, `main` is moved forward to it (`git push origin update-123:main`). Dependabot closes its own proposal when it sees that `main` has the version.
+
+- **An image** has to be the same in every file that names it, and a check fails if it is not. Dependabot changes the Dockerfiles and the compose files in separate proposals, and never `packages/testing/src/images.ts`. Put the new tag and digest in all of them by hand. `node scripts/digests.mjs` says where they differ.
+- **A new major version of an image**, or a new minor one of Python, hides the fixes for the one in use, because Dependabot proposes only the newest tag. Take it over, or answer it at once with `@dependabot ignore this major version` (for Python `minor`). PostgreSQL needs its data moved first.
+- **A security fix for an npm package that is not three days old** is refused by pnpm. Add that one version to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, for example `some-package@1.2.3`, and take it out again later.
+- **A Python package** can be in the lock files of several projects. If the proposal changes a `pyproject.toml`, the projects that use that one need `node scripts/uv.mjs lock --project <folder>` too.
+
+Every Monday GitHub also looks for known faults in the packages on `main` (`known-faults.yml`), as `pnpm check` does. If that fails, somebody has to act, even when there is no proposal.
+
 ## What is here
 
 | Package                  | Does                                                                                                                |

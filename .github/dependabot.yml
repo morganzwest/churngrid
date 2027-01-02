@@ -1,0 +1,47 @@
+# Proposes new versions once a week. CONTRIBUTING.md in churngrid-app says how one is taken over.
+# Security fixes wait for neither the day nor the cooldown, once they are switched on in the settings of the repository.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /churngrid-app
+    schedule: { interval: weekly, day: monday }
+    # As long as minimumReleaseAge in churngrid-app/pnpm-workspace.yaml
+    cooldown: { default-days: 3 }
+    open-pull-requests-limit: 10
+    groups:
+      # A new major version fits in no group, so it comes by itself
+      small-npm: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: uv
+    directories:
+      - /churngrid-app/python/contract
+      - /churngrid-app/python/service
+      - /churngrid-app/python/reader
+      - /churngrid-engine
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 3 }
+    open-pull-requests-limit: 10
+    groups:
+      small-python: { patterns: ["*"], update-types: [minor, patch] }
+      # One proposal for each package, in every project that uses it
+      major-python: { patterns: ["*"], update-types: [major], group-by: dependency-name }
+
+  # Images have no groups. In one without update-types a new major version would come along with the small ones, and one
+  # with them leaves out a new digest of the same tag
+  - package-ecosystem: docker
+    directory: /churngrid-app/infra/images
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 3 }
+
+  - package-ecosystem: docker-compose
+    directory: /churngrid-app/infra
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 3 }
+
+  # They stay pinned to a commit, and the version beside it changes too
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 3 }
+    groups:
+      small-actions: { patterns: ["*"], update-types: [minor, patch] }

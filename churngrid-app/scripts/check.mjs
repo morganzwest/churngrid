@@ -31,6 +31,7 @@ const checks = {
   'Threat table': ['node', 'scripts/threats.mjs'],
   'Links and commands of the pages': ['node', 'scripts/pages.mjs', '..'],
   'Words of one question': ['node', 'scripts/words.mjs'],
+  'One digest for each image': ['node', 'scripts/digests.mjs'],
   'Planted secrets': ['secretlint', '"**/*"'],
   'Generated contract': ['node', 'packages/contract/generate.ts', '--check'],
   'Programs build': ['node', 'scripts/build.mjs'],
