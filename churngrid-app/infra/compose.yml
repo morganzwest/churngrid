@@ -44,7 +44,7 @@ x-release: &release { CHURNGRID_RELEASE: "${CHURNGRID_RELEASE:-}" }
 
 services:
   postgres:
-    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     # It keeps its log until the backups have it, up to 10 GB, so that a backup that stopped cannot fill the disk
     command: ["postgres", "-c", "hba_file=/etc/churngrid/pg_hba.conf", "-c", "max_slot_wal_keep_size=10GB"]
     environment: { POSTGRES_DB: churngrid, POSTGRES_PASSWORD: "${CHURNGRID_ADMIN_PASSWORD:?}" }
