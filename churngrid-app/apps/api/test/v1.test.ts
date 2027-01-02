@@ -477,6 +477,7 @@ describe('the limit of requests', () => {
     expect((await unknown(GOOD)).status).toBe(200);
   });
   it('has room for so many and no more', () => {
+    vi.useFakeTimers({ now: new Date(), toFake: ['Date'] });
     const limit = new PerMinute(0);
     for (let i = 0; i < 100_000; i++) limit.over(String(i));
     expect(limit.over('one more')).toBeUndefined();
