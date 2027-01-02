@@ -33,7 +33,17 @@ SHAPES: dict[str, tuple[str, dict[str, str]]] = {
             "left": "date",
         },
     ),
-    BILLS: ("Bills", {"ref": "id", "sent": "date", "due": "date", "paid": "date", "amount": "number"}),
+    BILLS: (
+        "Bills",
+        {
+            "ref": "id",
+            "sent": "date",
+            "due": "date",
+            "paid": "date",
+            "amount": "number",
+            "status": "category",
+        },
+    ),
     DETAILS: ("Details", {"ref": "id", "tier": "category", "sites": "number", "debit": "yes_no"}),
     CALLS: ("Calls", {"firm": "text", "on": "date", "minutes": "number"}),
 }
@@ -85,7 +95,7 @@ STEPS: list[dict[str, Any]] = [
     {"kind": "tenure"},
     {"kind": "renewal"},
     {"kind": "ratio", "over": "fee", "under": "staff"},
-    {"kind": "late", "table": BILLS, "due": "due", "paid": "paid", "days": 180},
+    {"kind": "late", "table": BILLS, "due": "due", "paid": "paid", "days": 180, "status": "status"},
     {"kind": "count", "table": BILLS, "days": 90},
     {"kind": "trend", "table": BILLS, "days": 90},
     {"kind": "since", "table": BILLS},

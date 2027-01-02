@@ -29,7 +29,7 @@ export function fromStep(step: Step, map: DataMap): From[] {
     case 'companies':
       return main(step.column);
     case 'late':
-      return [step.due, step.paid].map((column) => ({ table: step.table, column }));
+      return [step.due, step.paid, step.status ?? []].flat().map((column) => ({ table: step.table, column }));
     case 'mean':
     case 'lookup':
     case 'jev':

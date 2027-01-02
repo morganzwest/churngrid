@@ -79,6 +79,19 @@ test('a new suggestion keeps what a person had decided', () => {
   expect(merge({ steps: [] }, suggested, map).steps.map((s) => s.id)).toEqual(['s1', 's2', 's3', 's4', 's5']);
 });
 
+test('a step from before there was a setting for it gets the one that is suggested, and stays off', () => {
+  const late = { id: 's2', on: false, kind: 'late', table: tickets, due: 'Due', paid: 'Paid on', days: 180 } as const;
+  const now = merge({ steps: [late] }, { steps: [{ ...late, id: 's1', on: true, status: 'Status' }] }, map);
+  expect(now.steps).toEqual([{ ...late, status: 'Status' }]);
+  // Two versions that differ in nothing else do not read the same
+  const names = new Map([[tickets, 'Invoices']]);
+  const [, step, ...more] = inWords(now, 1, names);
+  expect([step]).toEqual(inWords({ steps: [late] }, 1, names).slice(1));
+  expect(more).toEqual([
+    { setting: 'Average days late on invoices: paid without a day', value: 'Left out, by status' },
+  ]);
+});
+
 const from = (before: Step[], suggested: Step[], given = map) => merge({ steps: before }, { steps: suggested }, given);
 
 test('what was kept apart stays apart, also when it has become the most frequent spelling', () => {

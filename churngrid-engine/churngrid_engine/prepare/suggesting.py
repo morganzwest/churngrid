@@ -4,12 +4,15 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
+import polars as pl
 from churngrid_contract.models import Join, Recipe
 
 from .looking import Seen
 from .records import Asked
 from .steps import STEPS
+from .steps.late import says_paid
 from .steps.spellings import merged
+from .tables import called
 
 # The most details taken from one table without dates, and the most averages from one with
 DETAILS = 8
@@ -25,6 +28,9 @@ COMPANY_NUMBER = "|".join(
         r"registration[ _-]*(num|no(?![a-z]))",
     ]
 )
+# Yes means paid in a column with such a name, and not in one such as Paid late
+_IS_PAID = re.compile(r"^(is[ _-]*)?(fully[ _-]*)?(paid|settled)([ _-]*in[ _-]*full)?\??$", re.IGNORECASE)
+_MAY_SAY_PAID = re.compile(r"status|state|paid|payment|settled", re.IGNORECASE)
 _AN_ID = re.compile(r"(^|_)id$|[a-z]Id$", re.IGNORECASE)
 
 
@@ -101,7 +107,9 @@ def _dated(seen: Seen, join: Join) -> Iterator[dict[str, Any]]:
     due, paid = _first(types, "date", "due"), _first(types, "date", "paid")
     bills = bool(due and paid)
     if bills:
-        yield {"kind": "late", "table": table, "due": due, "paid": paid, "days": 180}
+        status = _status(seen, table)
+        by = {"status": status} if status else {}
+        yield {"kind": "late", "table": table, "due": due, "paid": paid, "days": 180, **by}
     else:
         yield {"kind": "count", "table": table, "days": 90}
         yield {"kind": "trend", "table": table, "days": 90}
@@ -115,6 +123,20 @@ def _dated(seen: Seen, join: Join) -> Iterator[dict[str, Any]]:
         if held == "number" and c != join.column and not _AN_ID.search(c) and seen.different(table, c) > 2
     ]
     yield from ({"kind": "mean", "table": table, "column": c, "days": 90} for c in numbers[:AVERAGES])
+
+
+def _status(seen: Seen, table: str) -> str | None:
+    """The column that says which rows are paid, whether or not it says so of any without a day by now."""
+    held = seen.asked.table(table)
+    for name, kind in held.types.items():
+        if kind == "yes_no" and _IS_PAID.search(name):
+            return name
+        if kind == "category" and _MAY_SAY_PAID.search(name):
+            text = pl.col(called("text", name))
+            says = says_paid(text) | (text.str.to_lowercase() == "unpaid")
+            if held.newest([("text", name)]).select(says.any()).item():
+                return name
+    return None
 
 
 def _details(seen: Seen, join: Join) -> Iterator[dict[str, Any]]:

@@ -95,6 +95,10 @@ describe('what the scores lean on', () => {
     // Nor out of one that the recipe does not join
     const without = recipe.steps.map((s) => (s.kind === 'join' ? { ...s, on: false } : s));
     expect(weightOf(evenly(map, { steps: without }, firms.columns), 'calls')).toBe(0);
+    // Which bills are paid can be said by a column of its own, which a recipe from before has not
+    const late = (more = {}) => [...recipe.steps, step('late', { table: 'calls', due: 'Day', paid: 'Hours', ...more })];
+    const by = (steps: Step[]) => weightOf(evenly(map, { steps }, firms.columns), 'calls', 'State');
+    expect([by(late()), by(late({ status: null })), by(late({ status: 'State' }))]).toEqual([0, 0, 0.2]);
     // No fact comes out of a table that is not joined, or straight out of a date
     const apart = { ...map, joins: [{ ...join, on: false }] };
     const dated = firms.columns.map((c) => (c.name === 'Sector' ? { ...c, type: 'date' as const } : c));

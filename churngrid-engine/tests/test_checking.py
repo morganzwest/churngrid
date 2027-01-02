@@ -468,6 +468,25 @@ def test_an_average_that_tells_too_well_with_a_yes_or_no_that_has_a_day() -> Non
     assert (line["code"], line["level"], line["label"]) == told
 
 
+@pytest.mark.parametrize(("stayed", "left", "code"), [(1, 0, "leak_alone"), (0.5, 0.5, "no_leak")])
+def test_bills_that_only_those_who_stayed_paid_later_without_a_day(
+    stayed: float, left: float, code: str
+) -> None:
+    """They are left out of the days before too, where they were open (FR-61)."""
+    chance = np.random.default_rng(1)
+
+    def one(i: int, row: Row) -> Row:
+        if chance.random() < 0.5:
+            return {**row, "due": row["sent"], "paid": row["sent"], "status": "Paid"}
+        settled = chance.random() < (left if i < 120 else stayed)
+        return {**row, "due": row["sent"], "paid": None, "status": "Paid" if settled else "Unpaid"}
+
+    found = lines(firm(tables={BILLS: [one(i, row) for i in range(200) for row in bills(i)]}))
+    assert code in found
+    if code == "leak_alone":
+        assert (found[code]["level"], found[code]["label"]) == ("stop", "Average days late (bills)")
+
+
 def test_going_quiet_before_leaving_is_no_leak() -> None:
     """If everybody who leaves is quiet for nearly the whole window, that does tell too much."""
 

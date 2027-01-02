@@ -17,6 +17,7 @@ from . import windows
 from .matching import LONGEST_ID, VALUE, Match, is_id, match_ids, match_names
 from .steps import STEPS, Step
 from .steps.dedupe import one_for_each
+from .steps.late import without_a_day
 from .steps.spellings import spelt
 from .tables import Kind, Table, Want, called, stored
 from .windows import Days
@@ -369,6 +370,10 @@ def _known(asked: Asked, fact: Fact, main: Main, joined: Mapping[str, Joined]) -
             # Such as the hours of a ticket or its last note, which are there once it is closed. The past has
             # them too early
             known = table.span.taken if blank[recent].mean() - blank[~recent].mean() > _FILLED_LATER else None
+    elif step.kind == "late" and without_a_day(step, table.rows).any():
+        # Such a row may have been open on any day before the newest copy, and it is left out of that day too.
+        # So the past can show that something was paid later
+        known = table.span.taken
     if known is None or known <= min(until, day_number(asked.main.taken[-1]) - _LONG_AGO):
         return fact
     return fact.model_copy(update={"known_from": day_of_number(known)})

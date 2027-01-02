@@ -73,6 +73,7 @@ def bill(who: st.SearchStrategy[int], sent: st.SearchStrategy[date], paid: Any) 
             "due": st.none() | WHENEVER,
             "paid": paid,
             "amount": NUMBERS,
+            "status": st.sampled_from(["Paid", "Unpaid", None]),
         }
     )
 
@@ -93,7 +94,7 @@ def detail(i: int) -> st.SearchStrategy[Row]:
 
 
 # Rows of others, so that a table began long ago, or began late, or went silent, or has hardly any rows
-NO_BILL: Row = {"ref": "GONE 0", "due": None, "paid": None, "amount": None}
+NO_BILL: Row = {"ref": "GONE 0", "due": None, "paid": None, "amount": None, "status": None}
 NO_CALL: Row = {"firm": "Gone", "minutes": None}
 SILENCE = st.integers(0, 120).map(lambda n: timedelta(days=n))
 EVERY = st.sampled_from([1, 7, 30, 300, 400])
@@ -123,14 +124,17 @@ def firms(draw: Any) -> tuple[int, dict[str, Any]]:
 
 
 def later(draw: Any, size: int, before: dict[str, Any]) -> dict[str, Any]:
-    """The same past, with something else after it: other payments, rows, values and copies."""
+    """The same past, with something else after it: other payments, rows, values and copies. Nothing is paid
+    later without a day, because such a row is left out of the days before too, and the fact says so."""
     who = st.integers(1, size + 2)
     new = draw(st.integers(0, 2))
     made = [
         DAY + timedelta(days=n) for n in sorted(draw(st.sets(st.integers(0, 170), min_size=1, max_size=2)))
     ]
     bills = [
-        {**row, "paid": draw(st.none() | FROM_THEN_ON)} if row["paid"] is None else row
+        {**row, "paid": draw(st.none() | FROM_THEN_ON)}
+        if row["paid"] is None and row["status"] != "Paid"
+        else row
         for row in before[BILLS]
     ]
     bills += draw(st.lists(bill(who, FROM_THEN_ON, st.none() | WHENEVER), max_size=6))

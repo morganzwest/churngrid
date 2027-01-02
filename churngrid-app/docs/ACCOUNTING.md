@@ -9,6 +9,7 @@ Written on 28 December 2026 from public documentation. **Nothing here has been t
 - The tokens are sealed, and renewed when they are about to end. A renewal waits for any other of the same approval, because a refresh token may work only once.
 - Every copy reads all sales invoices. They come up to a thousand to a call, so whatever was changed or deleted over there shows in the next copy. If invoices are removed while they are read, the copy stops, and one that was due by itself is tried again. Only if one is removed and another is added in the same minutes can one be missing, until the next copy. If the reader is busy, the invoices wait for it, and are not fetched twice. There is no hourly schedule, because these services allow only so many calls in a day. More than 500,000 invoices are refused.
 - Every service gives the same table, "Sales invoices": `invoice_id`, `invoice_number`, `contact`, `contact_number`, `invoice_date`, `due_date`, `paid_date`, `amount`, `currency` and `status`, which is Paid or Unpaid. An invoice that is partly paid is Unpaid. Drafts, bills, and what was deleted or made void are left out.
+- Some invoices are Paid and have no `paid_date`, because the service does not say when. Nobody knows how late they were, so "Average days late" leaves them out. They count neither as late nor as on time, and with nothing else that fell due the fact is unknown. An invoice that is Unpaid counts as late up to the day that is asked about. The same goes for any other table with a column that says what is paid. In a recipe that was suggested before ChurnGrid looked at that column, every invoice without a day still counts as not paid. It is put right when a changed data map is saved, and a new version has to be trained after that.
 - A service sends more than that, such as a contact's address or bank details. The worker throws it away as it reads, and it is never stored.
 - Once a day ChurnGrid looks whether the approval still stands. If not, the source says so and is not copied by itself any more.
 - Removing the source deletes the tokens, and takes the approval back over there too, unless another source of the installation uses the same company. An approval that ChurnGrid could not use, because somebody ticked two companies in Xero, stays there until somebody takes it back. ChurnGrid keeps no keys to it.
@@ -30,7 +31,7 @@ The address to come back to, which every service asks for, is that of the instal
 
 ## Xero
 
-[Xero's pages for developers][xero] do not open for a program, so most of this comes from the descriptions of its API that Xero itself [publishes on GitHub][xero-openapi].
+[Xero's pages for developers][xero] do not open for a program, so most of this comes from the descriptions of its API that Xero itself [publishes on GitHub][xero-openapi]. What `summaryOnly=true` leaves out is from the text of the pages themselves, as it was on 2 January 2027.
 
 | Question           | Answer                                                                                                                                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -48,7 +49,7 @@ Still to be tried with a test company:
 
 1. Are the names of the permissions right, and does Xero show only invoices and contacts on its page?
 2. Is `pageSize=1000` accepted for both lists, and are `order=InvoiceID ASC` and `order=ContactID ASC`?
-3. With `summaryOnly=true`, does a contact still have its `AccountNumber`, and an invoice its `FullyPaidOnDate` and `Contact`? Xero says only that it leaves out what is hard to work out.
+3. With `summaryOnly=true`, does a contact still have its `AccountNumber`, and an invoice its `FullyPaidOnDate` and `Contact`? They should. Xero lists what it leaves out of [an invoice][xero] (`Payments`, `HasAttachments`, `LineItems` and `CISDeduction`) and of [a contact][xero-contacts] (such as its addresses and balances), and none of the three is there. It also says that `FullyPaidOnDate` comes only with invoices that are fully paid. Is there any that is `PAID` and has none?
 4. After somebody approves a second time, does `authentication_event_id` in the access token match `authEventId` in the list of connections? ChurnGrid finds the company by it and by nothing else, because the list also holds what the same person approved for other organisations. If the two do not match, nobody can connect.
 5. Disconnect ChurnGrid in Xero under "Connected apps". Does the list of connections become shorter, and is the next question for invoices answered with 401 or 403?
 6. Is a refresh token that was already used refused at once, or does it work a little longer?
@@ -71,7 +72,7 @@ Intuit [publishes its pages for developers][intuit] where a program can read the
 | Limits             | For each company 500 calls a minute, and 10 a second ([limits][intuit-limits]). ChurnGrid makes one call at a time, and waits a minute when it is told to stop. 100,000 invoices with as many payments take about a thousand calls                                                                                                                             |
 | Giving it back     | `POST developer.api.intuit.com/v2/oauth2/tokens/revoke`                                                                                                                                                                                                                                                                                                        |
 
-Sales receipts, which are paid on the spot, are no invoices and are not copied. An invoice that is covered by a deposit on the invoice itself has no payment, so it is Paid without a day.
+Sales receipts, which are paid on the spot, are no invoices and are not copied. An invoice that is covered by a deposit on the invoice itself has no payment, so it is Paid without a day, and [left out](#what-churngrid-does) of "Average days late".
 
 Still to be tried with a test company. Keys for development open only Intuit's own test companies at `sandbox-quickbooks.api.intuit.com`, an address that ChurnGrid does not use. Either a person gets keys for production and connects a company of their own, or the address is changed for the trial.
 
@@ -122,6 +123,7 @@ Still to be tried with a test company:
 [sage-openapi]: https://github.com/nook-io/python-sage
 [sage-sample]: https://github.com/Sage/sbca_api_python_sample
 [xero]: https://developer.xero.com/documentation/api/accounting/invoices
+[xero-contacts]: https://developer.xero.com/documentation/api/accounting/contacts
 [xero-limits]: https://developer.xero.com/faq/limits
 [xero-openapi]: https://github.com/XeroAPI/Xero-OpenAPI
 [xero-scopes]: https://developer.xero.com/faq/granular-scopes

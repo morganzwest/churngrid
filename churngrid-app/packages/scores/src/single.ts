@@ -647,7 +647,7 @@ export function lookedAt(map: DataMap, recipe: Recipe): Set<string> {
 /** What a step reads of a joined table, beside its date. */
 function columnsOf(step: Step, table: string): string[] {
   if (!step.on || !('table' in step) || step.table !== table) return [];
-  if (step.kind === 'late') return [step.due, step.paid];
+  if (step.kind === 'late') return [step.due, step.paid, step.status ?? []].flat();
   return 'column' in step ? [step.column] : [];
 }
 /** The columns that a record can be sent with. `called` has the ID of each table by any name it goes by. */

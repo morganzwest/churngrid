@@ -146,6 +146,33 @@ def test_a_bill_that_is_still_open_is_late_up_to_the_day() -> None:
     assert facts(firm([client(1)], rows))[f"{BILLS}:late:paid:180"] == [pytest.approx((30 + 10 + 0) / 3)]
 
 
+def test_a_bill_that_was_paid_on_a_day_that_nobody_knows_is_left_out() -> None:
+    due = TODAY - timedelta(days=30)
+    rows = [
+        bill(1, due, paid=None, status="Paid"),
+        bill(1, due, paid=None, status="Unpaid"),
+        bill(1, due, paid=due + timedelta(days=10), status="Paid"),
+        # Nothing else fell due, so nobody can say
+        bill(2, due, paid=None, status="PAID_IN_FULL"),
+        # What nobody says is paid is not
+        bill(3, due, paid=None, status=None),
+        bill(4, due, paid=None, status="Part paid"),
+    ]
+    given = firm([client(i) for i in range(1, 5)], rows)
+    key, before = f"{BILLS}:late:paid:180", TODAY - timedelta(days=10)
+    assert facts(given, before, TODAY)[key] == [15, 20, None, None, 20, 30, 20, 30]
+
+    def known(**changed: Any) -> date | None:
+        return next(f.known_from for f in gather(asked(TODAY, given, **changed)).facts if f.key == key)
+
+    # Whether they were paid on a day before the newest copy is not known
+    assert known() == TODAY
+    # A recipe from before there was such a setting says what it always said
+    old = recipe([{k: v for k, v in step.items() if k != "status"} for step in STEPS])
+    assert facts(given, recipe=old)[key] == [pytest.approx((30 + 30 + 10) / 3), 30, 30, 30]
+    assert known(recipe=old) is None
+
+
 def test_the_next_renewal() -> None:
     clients = [
         client(1, since=date(2025, 12, 1)),

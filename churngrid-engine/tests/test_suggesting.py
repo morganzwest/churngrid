@@ -13,10 +13,10 @@ from firm import BILLS, CALLS, CLIENTS, DETAILS, data_map, recipe
 from firm import asked as firm
 from golden import CASES, STAFFED, asked
 
-from churngrid_engine.prepare import Asked
+from churngrid_engine.prepare import Asked, everyone, gather, prepare
 from churngrid_engine.prepare.steps.tenure import Tenure
 from churngrid_engine.prepare.suggesting import COMPANY_NUMBER, describe, suggest
-from churngrid_engine.prepare.tables import held
+from churngrid_engine.prepare.tables import frame_of, held
 
 
 def numbers(text: str) -> list[str]:
@@ -31,7 +31,9 @@ def test_the_same_steps_as_the_prototype(case: dict[str, Any]) -> None:
     def shape(step: dict[str, Any]) -> dict[str, Any]:
         return {k: v for k, v in step.items() if k not in ("id", "fix")}
 
-    assert [shape(s.model_dump()) for s in made.steps] == [shape(s) for s in case["recipe"]["steps"]]
+    assert [shape(s.model_dump(exclude_unset=True)) for s in made.steps] == [
+        shape(s) for s in case["recipe"]["steps"]
+    ]
     # What it counts is the same too, apart from the words around it
     told = describe(asked(case, recipe=made))
     for got, wanted in zip(told, case["suggested"], strict=True):
@@ -128,6 +130,40 @@ def test_without_the_day_of_the_outcome_dated_tables_are_not_used() -> None:
     assert not [s.kind for s in made.steps if s.kind != "join" and getattr(s, "table", None) == BILLS]
     (why,) = (t["why"] for t in describe(replace(given, recipe=made)) if t["title"] == "Join Bills")
     assert "nobody can say which rows came before it" in why
+
+
+@pytest.mark.parametrize(
+    ("column", "kind", "says", "left_out"),
+    [
+        ("status", "category", ["Paid", "Unpaid"], True),
+        ("Payment state", "category", ["Settled", "Overdue"], True),
+        ("Paid?", "yes_no", [True, False], True),
+        # Nobody has paid yet, and some will
+        ("status", "category", ["Unpaid", "Unpaid"], False),
+        # These say something else
+        ("status", "category", ["Sent", "Draft"], None),
+        ("paid_late", "yes_no", [True, False], None),
+        ("colour", "category", ["Paid", "Unpaid"], None),
+    ],
+)
+def test_what_says_that_a_bill_is_paid(
+    column: str, kind: str, says: list[Any], left_out: bool | None
+) -> None:
+    """One of the two bills has no day, and the column says of it what comes first."""
+    types = {"ref": "id", "sent": "date", "due": "date", "paid": "date", column: kind}
+    rows = [
+        {"ref": "DEMO-01", "sent": "2026-11-01", "due": "2026-11-01", "paid": paid, column: said}
+        for paid, said in zip([None, "2026-11-11"], says, strict=True)
+    ]
+    given = small()
+    bills = held(BILLS, "Bills", types, [(TODAY, frame_of(rows, types))])
+    given = replace(given, tables={**given.tables, BILLS: bills})
+    given = replace(given, recipe=suggest(given))
+    (late,) = (s for s in given.recipe.steps if s.kind == "late")
+    assert late.status == (None if left_out is None else column)
+    ready = gather(given)
+    fact = prepare(ready, everyone(ready), now=True).rows[f"{BILLS}:late:paid:180"]
+    assert fact.to_list() == [10 if left_out else (30 + 10) / 2]
 
 
 def test_no_more_steps_than_a_recipe_holds(monkeypatch: pytest.MonkeyPatch) -> None:

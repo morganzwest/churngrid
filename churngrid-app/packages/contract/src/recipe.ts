@@ -94,7 +94,15 @@ export const Step = z
     step('tenure', {}),
     step('renewal', {}),
     step('ratio', { over: Column, under: Column }),
-    step('late', { table: TableId, due: Column, paid: Column, days }),
+    step('late', {
+      table: TableId,
+      due: Column,
+      paid: Column,
+      days,
+      // The column that says whether a row is paid. One that is, and has no day, is left out. Recipes from before it have
+      // none, and without one a row without a day is not paid
+      status: Column.nullable().optional(),
+    }),
     step('count', { table: TableId, days }),
     step('trend', { table: TableId, days }),
     step('since', { table: TableId }),

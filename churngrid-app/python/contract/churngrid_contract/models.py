@@ -1186,6 +1186,7 @@ class StepLate(Message):
     due: Annotated[str, Field(max_length=80, min_length=1)]
     paid: Annotated[str, Field(max_length=80, min_length=1)]
     days: Annotated[int, Field(ge=1, le=730)]
+    status: Annotated[str | None, Field(max_length=80, min_length=1)] = None
 
 
 class StepLookup(Message):

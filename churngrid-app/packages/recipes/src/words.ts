@@ -78,6 +78,9 @@ export function inWords({ steps }: Recipe, map: number | null, tables: Map<strin
             value: was === becomes ? 'Stays as it is' : `Becomes “${becomes}”`,
           }))
         : []),
+      ...(step.kind === 'late' && step.status
+        ? [{ setting: `${title}: paid without a day`, value: `Left out, by ${small(step.status)}` }]
+        : []),
     ];
   });
   return [{ setting: 'Data map', value: map === null ? null : `v${map}` }, ...lines];
