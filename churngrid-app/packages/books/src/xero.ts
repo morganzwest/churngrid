@@ -93,10 +93,14 @@ export const xero: Books = {
   async *invoices(read, company, newest = false) {
     const headers = { 'xero-tenant-id': company };
     const numbers = new Map<string, string>();
+    let known = 0;
     for (let page = 1, last = 1; page <= last; page++) {
       const asked = { order: 'ContactID ASC', page, pageSize: PAGE, includeArchived: 'true', summaryOnly: 'true' };
       const { pagination, Contacts: some } = await read(address('Contacts', asked), Contacts, headers);
-      if (pagination.itemCount > MOST_INVOICES) throw new BooksError('too-many');
+      // As with the invoices below. The one that is hidden would lose its number, and nobody told
+      if (pagination.itemCount < known) throw new BooksError('changed');
+      known = pagination.itemCount;
+      if (known > MOST_INVOICES) throw new BooksError('too-many');
       last = pagesIn(pagination);
       // Much more comes with a contact, such as its address. None of that is kept (FR-139)
       for (const c of some) if (c.AccountNumber?.trim()) numbers.set(c.ContactID, c.AccountNumber.trim());

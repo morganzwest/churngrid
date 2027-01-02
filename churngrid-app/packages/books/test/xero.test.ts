@@ -127,6 +127,16 @@ describe('invoices', () => {
     });
     expect(await problem(gone)).toBe('changed');
   });
+
+  it('are not there either when a contact goes half way, which can hide the number of another', async () => {
+    const left = [1001, 1000];
+    const said = async () => {
+      const itemCount = left.shift() ?? 0;
+      return { pagination: { page: 1, pageCount: 2, itemCount }, Contacts: [], Invoices: [] } as never;
+    };
+    const first = xero.invoices(said, o.books.id)[Symbol.asyncIterator]().next();
+    expect(await problem(first)).toBe('changed');
+  });
 });
 
 describe('limits', () => {
