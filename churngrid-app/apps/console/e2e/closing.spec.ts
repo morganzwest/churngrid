@@ -1,15 +1,20 @@
 import { inWorkspace } from './people.ts';
-import { goTo } from './settings.ts';
+import { goTo, heading } from './settings.ts';
 import { expect, looksRight, type Page, test } from './test.ts';
 
 test.use({ expected: [/status of (403|422)/] });
 
 const dialog = (page: Page) => page.getByRole('dialog');
+// The menu of a phone closes when a page arrives, so wait for the page before opening it.
+const leaveSetup = async (page: Page) => {
+  await page.getByRole('link', { name: 'Leave setup' }).click();
+  await expect(heading(page)).toHaveText('Overview');
+};
 const WHEN = /will be deleted on \d+ \w+ \d{4}\./;
 
 test('a workspace is deleted by its name, says so on every page, and is opened again', async ({ page }) => {
   await inWorkspace(page);
-  await page.getByRole('link', { name: 'Leave setup' }).click();
+  await leaveSetup(page);
   await goTo(page, 'Question and bands');
   await page.getByRole('tab', { name: 'Workspace' }).click();
   await looksRight(page);
@@ -40,7 +45,7 @@ test('a workspace is deleted by its name, says so on every page, and is opened a
 
 test('a whole organisation is deleted from its team page, and opened again', async ({ page }) => {
   await inWorkspace(page);
-  await page.getByRole('link', { name: 'Leave setup' }).click();
+  await leaveSetup(page);
   await goTo(page, 'Team');
   await page.getByRole('button', { name: 'Delete this organisation' }).click();
   await expect(dialog(page)).toContainText('Every encryption key of the organisation.');
