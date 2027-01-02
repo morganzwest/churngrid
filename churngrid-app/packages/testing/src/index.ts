@@ -37,6 +37,7 @@ export {
   type TheirBucket,
   type TheirDatabase,
 } from './theirs.ts';
+export { startTogether, stopIfFails } from './together.ts';
 export { type MadeUpBooks, type MadeUpInvoice, madeUpBooks, startXero } from './xero.ts';
 
 export const ACTOR: Actor = { kind: 'person', id: 'usr_test', route: 'Console', address: null };

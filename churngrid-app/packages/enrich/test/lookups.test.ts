@@ -4,7 +4,14 @@ import { eq, schema, sql, type Tenant } from '@churngrid/db';
 import { Outside } from '@churngrid/egress';
 import { read } from '@churngrid/ledger';
 import { enqueue, Worker } from '@churngrid/queue';
-import { makeTenant, startCompaniesHouse, startDatabase, startGuard, type TestDatabase } from '@churngrid/testing';
+import {
+  makeTenant,
+  startCompaniesHouse,
+  startDatabase,
+  startGuard,
+  startTogether,
+  type TestDatabase,
+} from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -22,7 +29,7 @@ let broken = false;
 /** What the tables of each workspace hold. */
 const written = new Map<string, string[]>();
 beforeAll(async () => {
-  [t, guard, house] = await Promise.all([startDatabase(), startGuard(tokens.publicKey), startCompaniesHouse()]);
+  [t, guard, house] = await startTogether([startDatabase(), startGuard(tokens.publicKey), startCompaniesHouse()]);
   guard.serve(house);
   const outside = new Outside({ guard: guard.address, tokens: new TokenMaker(tokens.privateKey), ca: house.ca });
   parts = { db: t.db, vault: new Vault(new LocalKey(randomBytes(32))), outside };

@@ -10,6 +10,7 @@ import {
   startDatabase,
   startGuard,
   startHubSpot,
+  startTogether,
   type TestDatabase,
 } from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
@@ -44,7 +45,7 @@ let how: ScoreOne;
 let erased = '';
 const log: object[] = [];
 beforeAll(async () => {
-  [t, guard, there] = await Promise.all([startDatabase(), startGuard(keys.publicKey), startHubSpot()]);
+  [t, guard, there] = await startTogether([startDatabase(), startGuard(keys.publicKey), startHubSpot()]);
   guard.serve(there);
   const parts: HubSpotParts = {
     db: t.db,

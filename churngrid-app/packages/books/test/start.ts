@@ -1,7 +1,7 @@
 /** What the tests of every accounting system begin with: its stand-in, a real guard, and an approval. */
 import { newId } from '@churngrid/contract';
 import { Outside } from '@churngrid/egress';
-import { type MadeUpBooks, madeUpBooks, startGuard } from '@churngrid/testing';
+import { type MadeUpBooks, madeUpBooks, startGuard, startTogether } from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 import type { Read } from '../src/call.ts';
@@ -62,7 +62,7 @@ export function begin<T extends StandIn>(service: Service & Partial<Books>, open
   } as Begun<T>;
   beforeAll(async () => {
     const keys = makeTokenKeys();
-    [o.there, guard] = await Promise.all([open(), startGuard(keys.publicKey)]);
+    [o.there, guard] = await startTogether([open(), startGuard(keys.publicKey)]);
     o.there.services.map(guard.serve);
     o.outside = new Outside({ guard: guard.address, tokens: new TokenMaker(keys.privateKey), ca: o.there.ca });
     o.line = new Line(o.outside, { org: newId('organisation'), job: null });

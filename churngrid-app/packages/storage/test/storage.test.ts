@@ -14,7 +14,7 @@ import {
 import { newId } from '@churngrid/contract';
 import type { Tenant } from '@churngrid/db';
 import { anchorAll, append, compareWithAnchors } from '@churngrid/ledger';
-import { makeTenant, startDatabase, startObjects, type TestDatabase } from '@churngrid/testing';
+import { makeTenant, startDatabase, startObjects, startTogether, type TestDatabase } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decrypt, encrypt, encryptPart, type FileKey, HEADER, PIECE } from '../src/format.ts';
@@ -105,7 +105,7 @@ let tidewell: Required<Tenant>;
 let Bucket = '';
 let anchorsIn = '';
 beforeAll(async () => {
-  [t, server] = await Promise.all([startDatabase(), startObjects()]);
+  [t, server] = await startTogether([startDatabase(), startObjects()]);
   s3 = connectStorage(server.connection);
   ({ files: Bucket, anchors: anchorsIn } = server.buckets);
   for (let i = 0; i < 2; i++) await prepareBuckets(s3, { files: Bucket, anchors: anchorsIn });

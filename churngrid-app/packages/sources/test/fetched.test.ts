@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { APPROVED_AT } from '@churngrid/books';
 import { eq, schema } from '@churngrid/db';
 import { Outside } from '@churngrid/egress';
-import { madeUpSheet, startGoogle, startLinks } from '@churngrid/testing';
+import { madeUpSheet, startGoogle, startLinks, startTogether } from '@churngrid/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Approvals } from '../src/index.ts';
 import { answer, everything, fault, settled, somebody, trail, type Workspace } from './start.ts';
@@ -15,7 +15,7 @@ let server: Awaited<ReturnType<typeof startLinks>>;
 let approvals: Approvals;
 let who: Workspace;
 beforeAll(async () => {
-  [their, google, server] = await Promise.all([startTheirs(() => who, []), startGoogle(), startLinks()]);
+  [their, google, server] = await startTogether([startTheirs(() => who, []), startGoogle(), startLinks()]);
   const { parts, guard } = their.s;
   for (const service of [...google.services, server]) guard.serve(service);
   // Leads into a private network

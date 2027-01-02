@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { OBJECT_KEY, objectServer } from './containers.ts';
+import { stopIfFails } from './together.ts';
 
 /** Two empty buckets of their own on the shared storage server. */
 export async function startObjects() {
@@ -46,6 +47,25 @@ export const startReader = (publicKey: string, authority = '') =>
 export const startEngine = (publicKey: string) =>
   startService(`${APP}/../churngrid-engine`, 'churngrid_engine', publicKey);
 
+/** How long a service may take to end by itself once it is asked to, also on a computer that is busy. */
+const TO_END = 10_000;
+/** Ends the process, and always comes back. One that will not end is killed, and the output of the tests says so. */
+export async function end(child: ChildProcess, name: string, patience = TO_END): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise<void>((done) => {
+    const late = setTimeout(() => {
+      process.stderr.write(`${name} was killed, because it had not ended ${patience / 1000}s after it was asked to\n`);
+      child.kill('SIGKILL');
+      done();
+    }, patience);
+    child.once('exit', () => {
+      clearTimeout(late);
+      done();
+    });
+    child.kill();
+  });
+}
+
 async function startService(project: string, module: string, publicKey: string, authority = '') {
   const python = resolve(project, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   const port = await freePort();
@@ -61,30 +81,33 @@ async function startService(project: string, module: string, publicKey: string, 
       CHURNGRID_AT_ONCE: '6',
       ...(authority ? { SSL_CERT_FILE: trusted } : {}),
     },
-    stdio: ['ignore', 'ignore', 'inherit'],
+    // Passed on below. Vitest waits until nobody holds its own output any more, so a service that had it and was left
+    // over would keep the tests from ever ending
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
+  child.stderr?.on('data', (said) => process.stderr.write(said));
+  // For a program that fails while it starts, such as the one behind the browser tests
+  const last = () => child.kill('SIGKILL');
+  process.once('exit', last);
   let ours = false;
   child.on('exit', (code) => {
+    process.off('exit', last);
     // Otherwise every test after it fails without a word about why
     if (!ours) process.stderr.write(`${module} ended by itself at ${new Date().toISOString()}, with code ${code}\n`);
   });
   const address = `http://127.0.0.1:${port}`;
-  for (let tries = 0; ; tries++) {
-    if (await answers(`${address}/health`)) break;
-    if (child.exitCode !== null || tries > 300) throw new Error(`${module} did not start`);
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  return {
-    address,
-    stop: async () => {
-      ours = true;
-      // A test may have stopped it before the end
-      if (child.exitCode === null && child.signalCode === null)
-        await new Promise<void>((done) => {
-          child.once('exit', () => done());
-          child.kill();
-        });
-      await rm(trusted, { force: true });
-    },
+  // A test may have stopped it before the end
+  const stop = async () => {
+    ours = true;
+    await end(child, module);
+    await rm(trusted, { force: true });
   };
+  return stopIfFails([{ stop }], async () => {
+    for (let tries = 0; ; tries++) {
+      if (await answers(`${address}/health`)) break;
+      if (child.exitCode !== null || tries > 300) throw new Error(`${module} did not start`);
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    return { address, stop };
+  });
 }

@@ -6,6 +6,8 @@ import {
   fillTheirs,
   type StandInHubSpot,
   startPostgres,
+  startTogether,
+  stopIfFails,
   THEIR_HOST,
   type TheirBucket,
 } from '@churngrid/testing';
@@ -16,11 +18,11 @@ import { everything, settled, start, type Workspace } from './start.ts';
 type Which = NonNullable<Parameters<typeof startPostgres>[0]> | AnyDatabase;
 /** One set-up for a file of tests. `who` gives whoever asks at the moment. */
 export async function startTheirs(who: () => Workspace, which: Which[], bucket?: TheirBucket, there?: StandInHubSpot) {
-  const [s, ...theirs] = await Promise.all([
+  const [s, ...theirs] = await startTogether([
     start(bucket, there),
     ...which.map((w) => ('sql' in w ? w : startPostgres(w))),
   ]);
-  await Promise.all(theirs.map((db) => fillTheirs(db)));
+  await stopIfFails([s, ...theirs], () => Promise.all(theirs.map((db) => fillTheirs(db))));
   /** The port each has on the outside. */
   const at = new Map<AnyDatabase, number>(theirs.map((db) => [db, s.guard.open(db.port)]));
   const worker = s.work();

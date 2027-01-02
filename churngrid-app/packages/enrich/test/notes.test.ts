@@ -5,7 +5,15 @@ import { Outside } from '@churngrid/egress';
 import { read } from '@churngrid/ledger';
 import { Notifications } from '@churngrid/notifications';
 import { Worker } from '@churngrid/queue';
-import { makeMember, makeTenant, startDatabase, startGuard, startJev, type TestDatabase } from '@churngrid/testing';
+import {
+  makeMember,
+  makeTenant,
+  startDatabase,
+  startGuard,
+  startJev,
+  startTogether,
+  type TestDatabase,
+} from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
@@ -57,7 +65,7 @@ const URGENCY: Question = {
 /** What the recipes of each workspace ask, and about which notes. */
 const written = new Map<string, { question: Question; notes: string[] }[]>();
 beforeAll(async () => {
-  [t, guard, jev] = await Promise.all([startDatabase(), startGuard(tokens.publicKey), startJev()]);
+  [t, guard, jev] = await startTogether([startDatabase(), startGuard(tokens.publicKey), startJev()]);
   guard.serve(jev);
   const outside = new Outside({ guard: guard.address, tokens: new TokenMaker(tokens.privateKey), ca: jev.ca });
   parts = { db: t.db, vault: new Vault(new LocalKey(randomBytes(32))), outside };

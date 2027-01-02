@@ -4,7 +4,14 @@ import { type ColumnPlan, CopyResult, type FilePass, LookResult, MOST_PARTS, new
 import type { Tenant } from '@churngrid/db';
 import { Inside } from '@churngrid/egress';
 import { connectStorage, prepareBuckets, Store } from '@churngrid/storage';
-import { makeTenant, startDatabase, startObjects, startReader, type TestDatabase } from '@churngrid/testing';
+import {
+  makeTenant,
+  startDatabase,
+  startObjects,
+  startReader,
+  startTogether,
+  type TestDatabase,
+} from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
 import { LocalKey, Vault } from '@churngrid/vault';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,7 +25,7 @@ let store: Store;
 let harbour: Required<Tenant>;
 let tidewell: Required<Tenant>;
 beforeAll(async () => {
-  [t, objects, reader] = await Promise.all([startDatabase(), startObjects(), startReader(keys.publicKey)]);
+  [t, objects, reader] = await startTogether([startDatabase(), startObjects(), startReader(keys.publicKey)]);
   const s3 = connectStorage(objects.connection);
   await prepareBuckets(s3, objects.buckets);
   store = new Store({ s3, bucket: objects.buckets.files, vault: new Vault(new LocalKey(randomBytes(32))), db: t.db });

@@ -3,6 +3,7 @@ import type { DataMap } from '@churngrid/contract';
 import type { Tx } from '@churngrid/db';
 import { firstQuestion } from '@churngrid/settings';
 import { handlers } from '@churngrid/sources';
+import { stopIfFails } from '@churngrid/testing';
 import { expect } from 'vitest';
 import {
   everything,
@@ -24,7 +25,7 @@ export async function startMaps(
   }),
 ) {
   const s = await start();
-  const { all, saved } = await more(s);
+  const { all, saved } = await stopIfFails([s], () => more(s));
   const maps = new Maps(s.parts, s.copies, saved);
   const worker = s.work(all);
   return {
@@ -33,8 +34,11 @@ export async function startMaps(
     worker,
     ...helpers(s, maps),
     stop: async () => {
-      await worker.stop();
-      await s.stop();
+      try {
+        await worker.stop();
+      } finally {
+        await s.stop();
+      }
     },
   };
 }

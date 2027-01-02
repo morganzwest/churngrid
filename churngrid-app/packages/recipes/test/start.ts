@@ -2,7 +2,7 @@
 import type { FactsPreview, Shown } from '@churngrid/contract';
 import { Inside, Outside } from '@churngrid/egress';
 import { Enrich } from '@churngrid/enrich';
-import { startCompaniesHouse, startEngine, startJev } from '@churngrid/testing';
+import { startCompaniesHouse, startEngine, startJev, startTogether, stopIfFails } from '@churngrid/testing';
 import { expect } from 'vitest';
 import { startMaps } from '../../maps/test/start.ts';
 import type { Started, Workspace } from '../../sources/test/start.ts';
@@ -11,17 +11,20 @@ import { allWork, queueUpdate, type RecipePage, Recipes } from '../src/index.ts'
 /** `work` is for a package that can do more. */
 export async function startRecipes(work = allWork) {
   const engines: Awaited<ReturnType<typeof startEngine>>[] = [];
-  const [house, jev] = await Promise.all([startCompaniesHouse(), startJev()]);
+  const [house, jev] = await startTogether([startCompaniesHouse(), startJev()]);
   const outsideOf = ({ guard, tokens }: Started['parts']) =>
     new Outside({ guard, tokens, ca: `${house.ca}\n${jev.ca}` });
-  const a = await startMaps(async ({ parts, publicKey, guard }) => {
-    guard.serve(house);
-    guard.serve(jev);
-    const engine = await startEngine(publicKey);
-    engines.push(engine);
-    const all = work({ ...parts, engine: new Inside(engine.address), outside: outsideOf(parts) });
-    return { all, saved: queueUpdate };
-  });
+  const others = { stop: () => Promise.all([...engines, house, jev].map((one) => one.stop())) };
+  const a = await stopIfFails([others], () =>
+    startMaps(async ({ parts, publicKey, guard }) => {
+      guard.serve(house);
+      guard.serve(jev);
+      const engine = await startEngine(publicKey);
+      engines.push(engine);
+      const all = work({ ...parts, engine: new Inside(engine.address), outside: outsideOf(parts) });
+      return { all, saved: queueUpdate };
+    }),
+  );
   const parts = { ...a.s.parts, outside: outsideOf(a.s.parts) };
   const [recipes, enrich] = [new Recipes(parts), new Enrich(parts)];
 
@@ -66,9 +69,11 @@ export async function startRecipes(work = allWork) {
     facts: (who: Workspace, goal: string): Promise<FactsPreview> =>
       looked((again) => recipes.look(who, { goal, step: null, again })),
     stop: async () => {
-      await a.stop();
-      for (const engine of engines) await engine.stop();
-      await Promise.all([house.stop(), jev.stop()]);
+      try {
+        await a.stop();
+      } finally {
+        await others.stop();
+      }
     },
   };
 }

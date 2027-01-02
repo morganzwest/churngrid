@@ -12,6 +12,8 @@ import {
   startGuard,
   startObjects,
   startReader,
+  startTogether,
+  stopIfFails,
   type TheirBucket,
 } from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
@@ -33,14 +35,14 @@ export type Workspace = Required<Tenant>;
 /** With `bucket`, roles at Amazon are borrowed too, and lead there. `there` stands in for HubSpot. */
 export async function start(bucket?: TheirBucket, there?: StandInHubSpot) {
   const keys = makeTokenKeys();
-  const [t, objects, reader, guard] = await Promise.all([
+  const [t, objects, reader, guard] = await startTogether([
     startDatabase(),
     startObjects(),
     startReader(keys.publicKey, bucket?.certificate ?? there?.ca),
     startGuard(keys.publicKey),
   ]);
   const s3 = connectStorage(objects.connection);
-  await prepareBuckets(s3, objects.buckets);
+  await stopIfFails([t, reader, guard], () => prepareBuckets(s3, objects.buckets));
   const vault = new Vault(new LocalKey(randomBytes(32)));
   const store = new Store({ s3, bucket: objects.buckets.files, vault, db: t.db });
   const parts: Parts = {

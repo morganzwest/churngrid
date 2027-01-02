@@ -15,6 +15,7 @@ import {
   startDatabase,
   startGuard,
   startReceiver,
+  startTogether,
   type TestDatabase,
 } from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
@@ -36,7 +37,7 @@ let parts: SendParts;
 let harbour: Required<Tenant>;
 const log: object[] = [];
 beforeAll(async () => {
-  [t, guard, receiver] = await Promise.all([startDatabase(), startGuard(tokens.publicKey), startReceiver(HOST)]);
+  [t, guard, receiver] = await startTogether([startDatabase(), startGuard(tokens.publicKey), startReceiver(HOST)]);
   guard.open(receiver.port, 8443);
   const vault = new Vault(new LocalKey(randomBytes(32)));
   const outside = new Outside({

@@ -4,7 +4,7 @@ import { BOOKS, type BooksKind } from '@churngrid/contract';
 import { eq, schema, sql } from '@churngrid/db';
 import { Busy, Outside } from '@churngrid/egress';
 import { Notifications } from '@churngrid/notifications';
-import { type MadeUpBooks, madeUpBooks, makeMember } from '@churngrid/testing';
+import { type MadeUpBooks, madeUpBooks, makeMember, startTogether } from '@churngrid/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Approvals, forgetAll } from '../src/index.ts';
 import { everything, fault, settled, somebody, trail, type Workspace } from './start.ts';
@@ -39,7 +39,7 @@ export function accounting(kind: BooksKind, open: () => Promise<StandIn>): void 
   let who: Workspace;
   const apps: Partial<Record<BooksKind, App>> = {};
   beforeAll(async () => {
-    [their, there] = await Promise.all([startTheirs(() => who, []), open()]);
+    [their, there] = await startTogether([startTheirs(() => who, []), open()]);
     const { parts, guard } = their.s;
     there.services.map(guard.serve);
     const outside = new Outside({ guard: guard.address, tokens: parts.tokens, ca: there.ca });

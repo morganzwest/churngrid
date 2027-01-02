@@ -10,6 +10,7 @@ import {
   startDatabase,
   startGuard,
   startHubSpot,
+  startTogether,
   type TestDatabase,
 } from '@churngrid/testing';
 import { makeTokenKeys, TokenMaker } from '@churngrid/tokens';
@@ -27,7 +28,7 @@ let hubspot: HubSpot;
 let harbour: Required<Tenant>;
 let portal = 20260040;
 beforeAll(async () => {
-  [t, guard, there] = await Promise.all([startDatabase(), startGuard(keys.publicKey), startHubSpot()]);
+  [t, guard, there] = await startTogether([startDatabase(), startGuard(keys.publicKey), startHubSpot()]);
   guard.serve(there);
   parts = {
     db: t.db,
