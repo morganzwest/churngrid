@@ -160,6 +160,14 @@ describe('a directory', () => {
     await add(org, { userName: both });
     expect(await again(both)).toBe('in');
   });
+  it('gives nobody an address with a sign that nobody sees', async () => {
+    const org = await withDirectory();
+    const userName = `rob\u00adin${next()}@${org.domain}`;
+    expect(await fault(add(org, { userName }))).toBe('400 invalidValue');
+    const made = await add(org);
+    const change = patch({ op: 'replace', path: 'userName', value: userName });
+    expect(await fault(directory().users.patch(org.tenant, made.id, change))).toBe('400 invalidValue');
+  });
   it('finds somebody who was there before it, and does not add them twice', async () => {
     const org = await withDirectory();
     const email = `early${next()}@${org.domain}`;

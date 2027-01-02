@@ -38,6 +38,13 @@ const joined = async (place: Place, role: Role = 'analyst') => {
 };
 
 describe('an invitation', () => {
+  it('goes to no address with a sign that nobody sees', async () => {
+    const { place } = await owner();
+    const form = { name: 'Robin Hale', email: 'rob\u2060in@harbour.example', role: 'viewer' as const };
+    expect(await on.fault(on.auth.organisations.invite(place, form))).toMatchObject({
+      faults: [{ field: 'email', message: 'Enter a full email address.' }],
+    });
+  });
   it('makes an account and a member, once, and says nothing that was typed', async () => {
     const { place, orgId } = await owner();
     const { email, link } = await ask(place, 'manager');

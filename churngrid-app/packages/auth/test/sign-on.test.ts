@@ -184,8 +184,11 @@ describe('who may come in', () => {
     // Full-width letters, a Kelvin sign, and what a web address would drop
     for (const email of [`\uff4fwner@${at}`, `mi\u212ae@${at}`, `owner@\uff46${at.slice(1)}`])
       expect(await signIn2(org, email), email).toEqual({ kind: 'sign-in', fault: 'spelling' });
-    for (const email of [`owner@${at}/x`, `owner@${at}#.x.example`, `owner@${at}?x`])
+    for (const email of [`owner@${at}/x`, `owner@${at}#.x.example`, `owner@${at}?x`, `own\u200cer@${at}`])
       expect(await signIn2(org, email), email).toEqual({ kind: 'sign-in', fault: 'email' });
+    // Nor to begin with
+    const { faults } = await on.fault(signOn().begin(`own\u200cer@${at}`, on.from()));
+    expect(faults).toEqual([{ field: 'email', message: 'Enter a full email address.' }]);
   });
   it('is somebody whose company writes its domain in its own letters', async () => {
     const org = await organisation();

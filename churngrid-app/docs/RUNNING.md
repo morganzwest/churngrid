@@ -92,6 +92,8 @@ To check it, choose "Forgotten password" with your own address. If no email come
 
 When a mail server refuses the address of somebody who has joined, ChurnGrid shows it beside their name on the page Team. It does not show it for an invitation. Some servers take an email and send it back later. That answer goes to the sender's mailbox, and ChurnGrid does not see it.
 
+An address with a sign that nobody sees, such as a space without width, is not taken. Whoever has an account with one from before still signs in, by typing or pasting it as it was, or with a passkey. They cannot ask for a new password or come in through the company's provider with it. An Owner invites them at the same address without that sign, and removes the old account from the team once they have joined. If a directory looks after them, correct the address there instead.
+
 ### Check that a backup can be used
 
 Wait until `cg ps` shows `backup` as healthy. Then:

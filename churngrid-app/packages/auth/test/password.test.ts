@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { breachedList } from '../src/breached.ts';
 import { Passwords } from '../src/password.ts';
-import { deviceName, looksLikeEmail } from '../src/secrets.ts';
+import { deviceName, looksLikeEmail, normalEmail } from '../src/secrets.ts';
 
 const passwords = new Passwords();
 describe('a stored password', () => {
@@ -51,7 +51,17 @@ describe('the list of stolen passwords', () => {
 });
 
 it('tells a slip from an email address', () => {
-  for (const good of ['a@b.example', 'first.last+tag@sub.fernhill.example', 'jörg@müller.example'])
+  for (const good of [
+    'a@b.example',
+    'first.last+tag@sub.fernhill.example',
+    'jörg@müller.example',
+    // Arabic, Devanagari with its vowel signs, Japanese, Greek, and an accent that is a sign of its own
+    '\u0645\u0631\u06cc\u0645@b.example',
+    '\u092e\u0940\u0930\u093e@b.example',
+    '\u7530\u4e2d@b.example',
+    '\u03bc\u03b1\u03c1\u03af\u03b1@b.example',
+    'x\u0323\u0302@b.example',
+  ])
     expect(looksLikeEmail(good), good).toBe(true);
   for (const bad of [
     '',
@@ -63,6 +73,31 @@ it('tells a slip from an email address', () => {
     'a@b.example,c@d.example',
   ])
     expect(looksLikeEmail(bad), bad).toBe(false);
+});
+it.each([
+  ['a control character', '\u0007'],
+  ['a later control character', '\u0085'],
+  ['a soft hyphen', '\u00ad'],
+  ['a space without width', '\u200b'],
+  ['a joiner', '\u200d'],
+  ['the opposite of one', '\u200c'],
+  ['a change of direction', '\u202e'],
+  ['the end of one', '\u2069'],
+  ['a word joiner', '\u2060'],
+  ['a byte order mark', '\ufeff'],
+  ['a tag', '\u{e0061}'],
+  ['a grapheme joiner', '\u034f'],
+  ['a blank Korean letter', '\u115f'],
+  ['another, which has two spellings', '\u3164'],
+  ['a choice of how a sign looks', '\ufe0f'],
+  ['one of the other choices', '\u{e0100}'],
+  ['an empty Braille pattern', '\u2800'],
+  ['a character for private use', '\ue000'],
+])('takes no address with %s in it', (_, sign) => {
+  // At the very ends a space of any kind is a slip, and is left out
+  const ends = sign.trim() ? [`${sign}marta@b.example`] : [];
+  for (const typed of [...ends, `mar${sign}ta@b.example`, `marta${sign}@b.example`])
+    expect(looksLikeEmail(normalEmail(typed)), JSON.stringify(typed)).toBe(false);
 });
 it('names a device', () => {
   expect(deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Version/19.0 Safari/604.1')).toBe(

@@ -24,9 +24,16 @@ export function isWritten(email: string, given: string): boolean {
   const domain = domainOf(email);
   return plain === email || plain === `${email.slice(0, -domain.length)}${domainToUnicode(domain)}`;
 }
+/**
+ * Signs that nobody sees: control and format characters, those without a meaning, the joiners, blank letters, signs that
+ * only choose how the one before them looks, and the empty Braille pattern. An address is what people can read and type.
+ */
+const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\u2800]/u;
 /** Good enough to catch a slip. The link that is sent is what proves the address. */
 export const looksLikeEmail = (email: string) =>
-  email.length <= 254 && /^[^\s@<>"(),:;[\]\\]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.)+[\p{L}\p{N}-]{2,63}$/u.test(email);
+  email.length <= 254 &&
+  !UNSEEN.test(email) &&
+  /^[^\s@<>"(),:;[\]\\]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.)+[\p{L}\p{N}-]{2,63}$/u.test(email);
 
 /** "Firefox on Windows", so that a person can recognise a session. One whose name changes has ended (T-13). */
 export function deviceName(agent: string | undefined): string {

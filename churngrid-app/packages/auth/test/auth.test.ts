@@ -72,6 +72,22 @@ beforeEach(() => {
 });
 
 describe('making an account', () => {
+  it('takes no address with a sign that nobody sees, and says so as of any other', async () => {
+    const email = `mar\u200bta${n}@harbour.example`;
+    const faults = [{ field: 'email', message: 'Enter a full email address.' }];
+    const form = { organisation: 'Harbour', name: 'Marta', email, password: PASSWORD };
+    expect(await fault(auth.signUp(form, from()))).toMatchObject({ kind: 'form', faults });
+    expect(await fault(auth.forgot({ email }, from()))).toMatchObject({ kind: 'form', faults });
+    expect(await fault(auth.signIn({ email, password: PASSWORD }, from()))).toMatchObject({ kind: 'refused' });
+    expect(await post()).toEqual([]);
+  });
+  it('leaves one that has such an address from before open to its password', async () => {
+    const { email, userId } = await join();
+    const old = `\u202e${email}`;
+    await t.asAdmin((admin) => admin`update churngrid.users set email = ${old} where id = ${userId}`);
+    const { session } = await auth.signIn({ email: old, password: PASSWORD }, from());
+    expect(session.user).toMatchObject({ id: userId, email: old });
+  });
   it('needs the link from the email, then makes the person, the organisation and its first audit entry', async () => {
     const { org, userId } = await join('Harbour IT Support');
     expect(org).toMatchObject({ name: 'Harbour IT Support', role: 'owner' });
