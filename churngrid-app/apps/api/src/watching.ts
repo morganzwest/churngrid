@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { inside, known, type Route, route, text } from './route.ts';
 
 const goal = { goal: text };
+/** The version that the person saw. */
+const seen = { seen: z.int().min(1) };
 // Whatever was no number comes as null, and is refused with a word beside its field
 const rules = { auto: z.boolean(), drift_at: z.number().nullable(), every_days: z.number().nullable() };
 
@@ -23,7 +25,7 @@ export const watching: Record<string, Route<unknown>> = {
     await watching.check(inside(place), form);
     return { started: true };
   }),
-  'POST /monitor/rules': route('config', z.strictObject({ ...goal, ...rules }), ({ watching }, place, form) =>
+  'POST /monitor/rules': route('config', z.strictObject({ ...goal, ...seen, ...rules }), ({ watching }, place, form) =>
     watching.saveRules(inside(place), form),
   ),
 };

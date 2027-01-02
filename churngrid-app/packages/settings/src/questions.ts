@@ -225,10 +225,11 @@ export async function fitBands(tx: Tx, tenant: Workspace, goalId: string, rate: 
 }
 
 /** Two people who change the questions of a workspace at the same moment take turns. */
-async function takeTurns(tx: Tx, { workspaceId }: Workspace): Promise<void> {
+export async function takeTurns(tx: Tx, { workspaceId }: Workspace): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${workspaceId} questions`}, 0))`);
 }
-async function inUse<K extends Whole>(tx: Tx, goalId: string, kind: K, seen: number) {
+/** What is in use, if that is still the version that the person changed. After `takeTurns`. */
+export async function inUse<K extends Whole>(tx: Tx, goalId: string, kind: K, seen: number) {
   const now = await live(tx, (await goal(tx, goalId)).id, kind);
   if (!now) throw nothing();
   if (now.number !== seen)

@@ -78,6 +78,40 @@ export async function watching(page: Page, base: string) {
   await expect(page.locator('.toast', { hasText: 'Rules saved' })).toBeVisible();
   await expect(main(page).getByText(/^Last changed by /)).toBeVisible();
   await expect(main(page).getByLabel(score)).toHaveValue('0.3');
+
+  // Two people change them from the same version. The second one loses nothing that was typed, and overwrites nothing
+  const other = await page.context().newPage();
+  const saving = async (by: Page) => {
+    const answer = by.waitForResponse((r) => r.url().endsWith('/monitor/rules'));
+    await main(by).getByRole('button', { name: 'Save the rules' }).click();
+    return (await answer).status();
+  };
+  await other.goto(page.url());
+  await main(other).getByLabel(days).fill('45');
+  await main(page).getByLabel(score).fill('0.35');
+  expect(await saving(page)).toBe(200);
+  expect(await saving(other)).toBe(403);
+  await expect(main(other).getByText(/^Somebody else saved this while you were changing it/)).toBeVisible();
+  await expect(main(other).getByLabel(days)).toHaveValue('45');
+  // Their page is read again while that is still there
+  await main(other).getByRole('button', { name: 'Check now' }).click();
+  await expect(main(other).getByText('Somebody else has changed these rules.')).toBeVisible();
+  await expect(main(other).getByLabel(days)).toHaveValue('45');
+  await expect(main(other).getByLabel(score)).toHaveValue('0.3');
+  await looksRight(other);
+  await main(other).getByRole('button', { name: 'Show theirs' }).click();
+  await expect(main(other).getByLabel(score)).toHaveValue('0.35');
+  await expect(main(other).getByLabel(days)).toHaveValue('60');
+  await expect(main(other).getByText(/^Somebody else /)).toHaveCount(0);
+  await expect(other.getByText('The check is done')).toBeVisible(slow);
+  // With nothing typed, the new ones are simply shown
+  await main(page).getByLabel(score).fill('0.3');
+  expect(await saving(page)).toBe(200);
+  await main(other).getByRole('button', { name: 'Check now' }).click();
+  await expect(main(other).getByLabel(score)).toHaveValue('0.3');
+  await expect(main(other).getByText('Somebody else has changed these rules.')).toHaveCount(0);
+  await expect(main(other).getByText('Working on the check of your data.')).toHaveCount(0, slow);
+  await other.close();
   await instead(page, '/monitor', (page: MonitorSaid) => {
     const run = { gone_from_data: 1, scored: 700, version: 1, expected: 31.4, left: 28, high: 40, high_left: 13 };
     return {

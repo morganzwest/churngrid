@@ -151,9 +151,9 @@ it('suggests a new version by the rules, trains it if it may, and never puts it 
   await trainedLongAgo();
   const lee = await makeMember(a.s.t, who.orgId, 'admin');
   const rules = { goal, drift_at: 0.25, every_days: 90 };
-  expect(await watching.saveRules(who, { ...rules, auto: false })).toEqual({ number: 2 });
+  expect(await watching.saveRules(who, { ...rules, seen: 1, auto: false })).toEqual({ number: 2 });
   expect(await checked()).toMatchObject({ worth: { facts: AGED, age: 100 }, newer: null, training: false });
-  expect(await watching.saveRules(who, { ...rules, auto: true })).toEqual({ number: 3 });
+  expect(await watching.saveRules(who, { ...rules, seen: 2, auto: true })).toEqual({ number: 3 });
   expect(await checked()).toMatchObject({ live: { number: 1 }, worth: { age: 100 }, newer: 2, training: false });
   const versions = await inside(who, (tx) =>
     tx
@@ -186,6 +186,23 @@ it('suggests a new version by the rules, trains it if it may, and never puts it 
   // One waits for a person already
   await checked();
   expect(await inside(who, (tx) => tx.$count(modelVersions, and(eq(modelVersions.goalId, goal))))).toBe(2);
+});
+
+it('saves no rules over those of somebody else', async () => {
+  const { who, goal } = made;
+  const save = (seen: number, every_days: number) =>
+    watching.saveRules(who, { goal, seen, auto: true, drift_at: 0.25, every_days });
+  const { number: seen } = (await watching.monitor(who, goal)).rules;
+  const late = 'Somebody else saved this while you were changing it.';
+  // One after the other, both from the same page
+  expect(await save(seen, 120)).toEqual({ number: seen + 1 });
+  await expect(save(seen, 60)).rejects.toThrow(late);
+  expect((await watching.monitor(who, goal)).rules).toMatchObject({ number: seen + 1, every_days: 120 });
+  // And at the same moment
+  const ends = await Promise.allSettled([save(seen + 1, 90), save(seen + 1, 90)]);
+  expect(ends.map((e) => e.status).toSorted()).toEqual(['fulfilled', 'rejected']);
+  expect(ends.find((e) => e.status === 'rejected')?.reason.message).toMatch(late);
+  expect((await watching.monitor(who, goal)).rules).toMatchObject({ number: seen + 2, every_days: 90 });
 });
 
 it('trains nothing by itself soon after a training that failed or was stopped', async () => {
@@ -248,7 +265,7 @@ it('keeps everything from another workspace', async () => {
     () => watching.monitor(stranger, goal),
     () => watching.impact(stranger, { goal, page: 0 }),
     () => watching.check(stranger, { goal }),
-    () => watching.saveRules(stranger, { goal, auto: false, drift_at: 0.5, every_days: 30 }),
+    () => watching.saveRules(stranger, { goal, seen: 1, auto: false, drift_at: 0.5, every_days: 30 }),
   ])
     expect(await fault(ask())).toBeDefined();
   expect(await inside(stranger, (tx) => tx.select().from(schema.watches))).toEqual([]);

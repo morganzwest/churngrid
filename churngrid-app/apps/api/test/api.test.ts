@@ -654,6 +654,24 @@ describe('every route in an organisation', () => {
     expect((await call('POST /leave', org, headers)).status).toBe(200);
     expect((await call('GET /team', org, headers)).status).toBe(404);
   });
+  it('saves retraining rules only over the ones that the person saw', async () => {
+    const { headers, org, workspace } = await person();
+    const { questions } = await json(await call('GET /workspaces/:workspace/questions', org, headers, {}, workspace));
+    const goal = questions[0].id;
+    const save = (form: object) =>
+      call('POST /workspaces/:workspace/monitor/rules', org, headers, { goal, auto: true, ...form }, workspace);
+    // From a page that was open since before an update, which does not say what it saw
+    const old = await save({ drift_at: 0.3, every_days: 60 });
+    expect(old.status).toBe(422);
+    expect((await json(old)).detail).toBe('The request was not understood. Load the page again.');
+    expect(await json(await save({ seen: 1, drift_at: 0.3, every_days: 60 }))).toEqual({ number: 2 });
+    const late = await save({ seen: 1, drift_at: 0.25, every_days: 30 });
+    expect(late.status).toBe(403);
+    expect((await json(late)).detail).toMatch('Somebody else saved this while you were changing it.');
+    const monitor = `GET /workspaces/:workspace/monitor?goal=${goal}`;
+    const { rules } = await json(await call(monitor, org, headers, {}, workspace));
+    expect(rules).toMatchObject({ number: 2, drift_at: 0.3, every_days: 60 });
+  });
   it('looks the same for somebody else’s organisation as for one that does not exist', async () => {
     const mine = await person();
     n++;

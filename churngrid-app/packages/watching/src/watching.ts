@@ -25,7 +25,7 @@ import {
 import { append } from '@churngrid/ledger';
 import { dayOf } from '@churngrid/recipes';
 import { lastJob as lastScoring } from '@churngrid/scores';
-import { type Goal, goal, live, rulesNote, save } from '@churngrid/settings';
+import { type Goal, goal, inUse, live, rulesNote, save, takeTurns } from '@churngrid/settings';
 import type { Workspace } from '@churngrid/sources';
 import { checkedRules, type RulesForm, seldomCopied, type Worth, worthTraining } from './rules.ts';
 import { ageOf, type LookKind, lastJob, lookAgain, ready } from './work.ts';
@@ -221,14 +221,13 @@ export class Watching {
       await lookAgain(tx, tenant, id, true);
     });
   }
-  async saveRules(
-    tenant: Workspace,
-    { goal: goalId, ...form }: RulesForm & { goal: string },
-  ): Promise<{ number: number }> {
+  /** `seen` is the version that the person changed. */
+  async saveRules(tenant: Workspace, form: RulesForm & { goal: string; seen: number }): Promise<{ number: number }> {
     const rules = checkedRules(form);
     return this.#db.withTenant(tenant, async (tx) => {
-      const { id } = await goal(tx, goalId);
-      return { number: await save(tx, tenant, id, 'policy', { body: rules, note: rulesNote(rules) }) };
+      await takeTurns(tx, tenant);
+      await inUse(tx, form.goal, 'policy', form.seen);
+      return { number: await save(tx, tenant, form.goal, 'policy', { body: rules, note: rulesNote(rules) }) };
     });
   }
 

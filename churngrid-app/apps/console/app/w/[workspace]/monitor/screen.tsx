@@ -84,8 +84,7 @@ export function Screen() {
       ) : (
         <NoVersion>Once one is, ChurnGrid watches here whether its scores stay right.</NoVersion>
       )}
-      {/* Begins again with what was saved, and not at each look at the page */}
-      <Rules key={page.rules.number} {...{ page }} onSaved={() => doing('rules')} />
+      <Rules {...{ page }} onSaved={() => doing('rules')} />
     </>
   );
 }
@@ -279,23 +278,28 @@ function Rules({ page: { rules, goal }, onSaved }: { page: MonitorPage; onSaved:
   const at = useAt();
   const say = useToast();
   const form = useRef<HTMLFormElement>(null);
-  const { busy, faults, message, run } = useForm(form);
+  const { busy, faults, message, run, clear } = useForm(form);
   const why = can(organisation.role, 'config') ? undefined : whoCan('config');
   const [unsaved, setUnsaved] = useState(false);
   useUnsaved(unsaved);
+  // What somebody is typing stays on top of the version it began with, so that saving it says when there is a newer one
+  const [from, setFrom] = useState(rules);
+  if (!unsaved && from !== rules) setFrom(rules);
   return (
     <Card
       title="Retraining rules"
       about={`Last changed by ${rules.person} on ${day(rules.at)}. A new version is only ever suggested. A person decides whether it goes live.`}
     >
+      {/* Begins again with what was saved, and not at each look at the page */}
       <form
+        key={from.number}
         ref={form}
         className="stack"
         noValidate
         onChange={() => {
           const now = valuesOf(form.current);
-          const same = now.drift_at === String(rules.drift_at) && now.every_days === String(rules.every_days);
-          setUnsaved(!same || Boolean(now.auto) !== rules.auto);
+          const same = now.drift_at === String(from.drift_at) && now.every_days === String(from.every_days);
+          setUnsaved(!same || Boolean(now.auto) !== from.auto);
         }}
         onSubmit={(e) => {
           e.preventDefault();
@@ -304,7 +308,10 @@ function Rules({ page: { rules, goal }, onSaved }: { page: MonitorPage; onSaved:
             const asNumber = (text: string) => (text.trim() ? Number(text.trim().replace(',', '.')) : null);
             await ask(
               `${at}/monitor/rules`,
-              { goal: goal.id, drift_at: asNumber(drift_at), every_days: asNumber(every_days), auto: Boolean(auto) },
+              {
+                ...{ goal: goal.id, seen: from.number, auto: Boolean(auto) },
+                ...{ drift_at: asNumber(drift_at), every_days: asNumber(every_days) },
+              },
               me.token,
             );
             setUnsaved(false);
@@ -314,12 +321,35 @@ function Rules({ page: { rules, goal }, onSaved }: { page: MonitorPage; onSaved:
         }}
       >
         {message && <Message tone="bad">{message}</Message>}
+        {/* While it is being saved, the newer version may be their own */}
+        {unsaved && !busy && from.number !== rules.number && (
+          <div role="status">
+            <Message
+              tone="warn"
+              title="Somebody else has changed these rules."
+              actions={
+                <Button
+                  small
+                  onClick={() => {
+                    clear();
+                    setUnsaved(false);
+                  }}
+                >
+                  Show theirs
+                </Button>
+              }
+            >
+              What you typed is still here, but cannot be saved over theirs. Look at theirs, then make your change
+              again.
+            </Message>
+          </div>
+        )}
         <div className="fields even">
           <Field label="Suggest training when a change score reaches" error={faults.drift_at} hint="Usually 0.25.">
             <TextField
               name="drift_at"
               inputMode="decimal"
-              defaultValue={String(rules.drift_at)}
+              defaultValue={String(from.drift_at)}
               disabled={Boolean(why)}
             />
           </Field>
@@ -331,12 +361,12 @@ function Rules({ page: { rules, goal }, onSaved }: { page: MonitorPage; onSaved:
             <TextField
               name="every_days"
               inputMode="numeric"
-              defaultValue={String(rules.every_days)}
+              defaultValue={String(from.every_days)}
               disabled={Boolean(why)}
             />
           </Field>
         </div>
-        <Checkbox name="auto" value="yes" defaultChecked={rules.auto} why={why}>
+        <Checkbox name="auto" value="yes" defaultChecked={from.auto} why={why}>
           Train the suggested version by itself, ready for a person to look at
         </Checkbox>
         <div className="row">
