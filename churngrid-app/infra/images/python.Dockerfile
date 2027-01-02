@@ -1,5 +1,5 @@
 # The reader or the engine. `project` is the folder of either, and `shared` is python/ in churngrid-app.
-FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS build
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS build
 RUN pip install --no-cache-dir uv==0.14.0
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/env
 # The same folders as on a developer's machine, because the lock file names them
@@ -16,7 +16,7 @@ RUN uv sync --frozen --no-editable
 USER 10001:10001
 CMD ["/env/bin/python", "-B", "-m", "pytest", "-p", "no:cacheprovider", "tests"]
 
-FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 ARG MODULE
 # The path has the version of Python in it, so Python is asked for it. The build fails if pip is still there
 RUN rm -rf "$(python -B -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"/pip* /usr/local/bin/pip*
