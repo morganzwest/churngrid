@@ -199,17 +199,28 @@ export function makeGuard(options: GuardOptions): Server {
         return release();
       }
       say('connected');
+      const idle = options.idle ?? 300_000;
+      let last: NodeJS.Timeout | undefined;
       const close = () => {
+        clearTimeout(last);
         near.destroy();
         socket.destroy();
         if (!released) say('connected', { sent: socket.bytesWritten, received: socket.bytesRead });
         release();
       };
-      for (const side of [near, socket])
-        side
-          .setTimeout(options.idle ?? 300_000, close)
-          .on('close', close)
-          .on('error', close);
+      // One side has hung up in good order. The other still gets what waits for it, and what it says goes nowhere. It is
+      // read all the same, because a system that closes with something unread may drop what it has not sent yet.
+      // Each byte of that would start the limit for a quiet side again, so there is one that nothing moves
+      const finish = (other: Socket) => {
+        if (released || other.destroyed) return close();
+        last ??= setTimeout(close, idle);
+        other.unpipe().resume().end(close);
+      };
+      for (const side of [near, socket]) side.setTimeout(idle, close);
+      // An error is always followed by this
+      near.on('close', (broken) => (broken ? close() : finish(socket)));
+      // When it had said everything, an error after that takes nothing away from what it said
+      socket.on('close', () => (socket.readableEnded ? finish(near) : close()));
       near.write('HTTP/1.1 200 Connected\r\n\r\n');
       if (head.length) socket.write(head);
       near.pipe(socket).pipe(near);

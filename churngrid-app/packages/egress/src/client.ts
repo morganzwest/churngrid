@@ -100,8 +100,12 @@ export class Outside {
         timeout: LONGER_THAN_THE_GUARD,
         agent: false,
       });
-      asked.on('connect', (answer, socket) => {
-        if (answer.statusCode === 200) return done(socket);
+      asked.on('connect', (answer, socket, head) => {
+        if (answer.statusCode === 200) {
+          // A server that speaks first can be heard together with the guard's answer
+          if (head.length) socket.unshift(head);
+          return done(socket);
+        }
         socket.destroy();
         fail(new EgressError((answer.headers['x-refused'] as Refusal | undefined) ?? 'guard-unreachable'));
       });
@@ -207,7 +211,8 @@ export class Outside {
     if (wouldWrite(method, host, url.pathname)) throw new EgressError('would-write');
     const socket = await this.connect(behalf, 'web', host, Number(url.port || 443));
     return new Promise<Opened>((done, fail) => {
-      let [sent, answered] = [false, false];
+      let sent = false;
+      let answered: IncomingMessage | undefined;
       let over: EgressError | undefined;
       const stop: Stop = (problem) => {
         over ??= new EgressError(problem, sent);
@@ -230,7 +235,9 @@ export class Outside {
       tls.on('secureConnect', () => {
         sent = true;
       });
-      tls.on('error', () => stop(sent ? 'connection-failed' : 'certificate-refused'));
+      // All of the answer may be here and still wait to be read. What happens to the connection then no longer matters
+      const broke = (problem: EgressProblem) => answered?.complete || stop(problem);
+      tls.on('error', () => broke(sent ? 'connection-failed' : 'certificate-refused'));
       if (quiet < all) tls.setTimeout(quiet, () => stop('timed-out'));
       const asked = httpsRequest(url, {
         ...{ method, headers: r.headers, createConnection: () => tls },
@@ -238,12 +245,12 @@ export class Outside {
         defaultPort: 443,
       });
       asked.on('response', (answer) => {
-        answered = true;
+        answered = answer;
         clearTimeout(timer);
         timer = setTimeout(() => stop('timed-out'), until - Date.now());
         done({ answer, stop, stopped: () => over });
       });
-      asked.on('error', () => stop('connection-failed'));
+      asked.on('error', () => broke('connection-failed'));
       // Some answers end without another word, such as 101 for a change of protocol. After any other this does nothing,
       // because some of it may still wait to be read
       asked.on('close', () => answered || stop('connection-failed'));
