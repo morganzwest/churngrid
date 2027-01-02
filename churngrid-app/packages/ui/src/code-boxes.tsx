@@ -1,5 +1,6 @@
 'use client';
 import { type ClipboardEvent, type KeyboardEvent, useId, useRef } from 'react';
+import { chosen } from './value.ts';
 
 const DIGITS = [1, 2, 3, 4, 5, 6];
 
@@ -43,6 +44,8 @@ export function CodeBoxes(props: { name: string; label?: string; error?: string 
     // Six digits are the whole code, wherever they are pasted
     const digits = e.clipboardData.getData('text').replace(/\D/g, '');
     spread(digits.length >= DIGITS.length ? 0 : at, digits);
+    // From the group, because each box takes this for a digit that was typed in it
+    if (digits) chosen(group.current);
   };
   return (
     <div>

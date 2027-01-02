@@ -137,6 +137,7 @@ function One(props: Parameters<typeof Versions>[0] & { number: number; versions:
   return (
     <Dialog
       open
+      onlyShows
       onClose={onClose}
       wide
       title={`${title} v${number}`}

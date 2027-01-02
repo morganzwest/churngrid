@@ -172,6 +172,7 @@ function ScoreFile(props: { open: string; goal: Goal; main: Main; onOpen: (id: s
     <Dialog
       open={open === 'new'}
       onClose={close}
+      unsaved={file.held}
       wide
       title="Score a file"
       about={`For records that are not in any source yet. Each row is scored, and none is kept as ${aOf(goal.question.noun)}.`}

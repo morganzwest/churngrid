@@ -99,6 +99,7 @@ export function AddSource(props: {
     <Dialog
       open={open}
       onClose={close}
+      unsaved={file.held || database.held}
       wide
       title={kind === 'file' ? 'Upload a file' : kind ? KINDS[kind] : 'Add a source'}
       about={kind ? undefined : 'Anything that holds a table.'}

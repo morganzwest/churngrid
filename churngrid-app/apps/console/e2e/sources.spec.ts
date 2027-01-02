@@ -44,6 +44,13 @@ test('a spreadsheet export becomes a source with a dated copy', async ({ page })
   await expect(dialog(page).getByText('Nothing says which comes first')).toBeVisible();
   await looksRight(page);
 
+  // The file is something to lose, also before anything was changed
+  const question = page.getByRole('dialog', { name: 'Close without saving?' });
+  await page.mouse.click(2, 2);
+  await question.getByRole('button', { name: 'Stay', exact: true }).click();
+  await expect(question).toBeHidden();
+  await expect(dialog(page).getByText('60 rows, 6 columns')).toBeVisible();
+
   const type = dialog(page).getByRole('combobox', { name: 'What client_name holds' });
   await type.click();
   await page.getByRole('option', { name: 'Long text' }).click();

@@ -5,6 +5,7 @@ import { addDays, addMonths, longDay, monthName, readDay, today, weekday, weeksO
 import { useField } from './field.tsx';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from './icons.tsx';
 import { usePopup } from './popup.ts';
+import { chosen } from './value.ts';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -84,6 +85,7 @@ export function DateField(props: {
           choose={(next) => {
             change(writeDay(next));
             back();
+            chosen(input.current);
           }}
         />
       )}

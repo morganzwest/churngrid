@@ -161,8 +161,9 @@ export function Request(props: {
   return (
     <Dialog
       open
-      // One press beside it would throw away every answer. “Cancel” still does
-      onClose={busy || choosing ? undefined : close}
+      onClose={busy ? undefined : close}
+      // The answers that were sent already go with it too
+      unsaved={choosing}
       title={
         choosing
           ? `Which of these is the same ${noun}?`

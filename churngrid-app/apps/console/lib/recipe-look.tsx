@@ -381,6 +381,7 @@ export function FactsLook({ page, onClose }: { page: RecipePage; onClose: () => 
     <Dialog
       open
       wide
+      onlyShows
       onClose={onClose}
       title={found ? `${many(found.facts.length, 'fact')} about each ${question.noun}` : 'Facts'}
       about={`As of today${page.draft ? ', with the changes in the draft' : ''}. This is all that a model is given.`}

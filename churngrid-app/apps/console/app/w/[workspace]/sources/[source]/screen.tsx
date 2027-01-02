@@ -573,6 +573,7 @@ function Reconnect({ open, source, approved, onClose, done }: Part & { approved:
     <Dialog
       open={open}
       onClose={close}
+      unsaved={database.held}
       wide
       title={approvedAt ? `Connect ${approvedAt} again` : again(kind)}
       about={`${kind === 'sage' ? `Sign in to Sage as somebody who can open only “${source.detail}”.` : approvedAt ? `Choose “${source.detail}” there.` : 'It is tried first, and must lead to the same tables.'} The copies so far stay as they are.`}
@@ -626,6 +627,7 @@ function Replace({ open, source, onClose, done }: Part) {
     <Dialog
       open={open}
       onClose={close}
+      unsaved={file.held}
       wide
       title="Replace the file"
       about={`A newer version of ${source.detail || 'the file'}, with the same tables and columns. The copies so far stay as they are.`}

@@ -119,6 +119,101 @@ test('a list inside a dialog closes before the dialog does', async ({ page }) =>
   await expect(opener).toBeFocused();
 });
 
+test('a dialog with nothing typed in it closes by a press beside it', async ({ page }) => {
+  const opener = page.getByRole('button', { name: 'Open in a dialog' });
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'An example dialog' });
+  // A search that chose nothing is nothing to lose
+  await dialog.getByRole('combobox', { name: 'Who follows up' }).click();
+  await page.locator('.ddq input').fill('zoe');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await page.mouse.click(2, 2);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+test('a dialog with something typed in it asks before it closes', async ({ page }) => {
+  const opener = page.getByRole('button', { name: 'Open in a dialog' });
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'An example dialog' });
+  const question = page.getByRole('dialog', { name: 'Close without saving?' });
+  const stay = question.getByRole('button', { name: 'Stay', exact: true });
+  const due = dialog.getByRole('textbox', { name: 'Due', exact: true });
+  await due.click();
+  await due.fill('03/02/2026');
+
+  await page.keyboard.press('Escape');
+  await expect(stay).toBeFocused();
+  await expect(question).toHaveAccessibleDescription('Your changes in this window will be lost.');
+  expect(await faults(page)).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(question).toBeHidden();
+  await expect(due).toBeFocused();
+
+  await page.mouse.click(2, 2);
+  await expect(stay).toBeFocused();
+  // Escape answers the question, and not what it is about
+  await page.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(due).toBeFocused();
+
+  // A browser lets a page refuse Escape only once
+  for (let times = 0; times < 5; times++) await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await expect(due).toHaveValue('03/02/2026');
+  if (await question.isVisible()) await stay.click();
+  await expect(question).toBeHidden();
+
+  await page.mouse.click(2, 2);
+  await question.getByRole('button', { name: 'Close without saving', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  // What was lost does not count when it opens again
+  await opener.click();
+  await expect(due).not.toHaveValue('03/02/2026');
+  await page.mouse.click(2, 2);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a dialog with something chosen in it asks too, and its own button closes it at once', async ({ page }) => {
+  await page.getByRole('button', { name: 'Open in a dialog' }).click();
+  const dialog = page.getByRole('dialog', { name: 'An example dialog' });
+  const question = page.getByRole('dialog', { name: 'Close without saving?' });
+  const who = dialog.getByRole('combobox', { name: 'Who follows up' });
+  await who.click();
+  await page.keyboard.type('zoe');
+  await page.keyboard.press('Enter');
+  await expect(who).toContainText('Zoë Hart');
+  await page.mouse.click(2, 2);
+  await question.getByRole('button', { name: 'Stay', exact: true }).click();
+  await expect(question).toBeHidden();
+  await expect(who).toContainText('Zoë Hart');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Open in a dialog' }).click();
+  await dialog.getByRole('button', { name: 'Open the calendar' }).click();
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(question).toBeVisible();
+});
+
+test('a press that begins in a dialog and ends beside it leaves it open', async ({ page }) => {
+  await page.getByRole('button', { name: 'Open in a dialog' }).click();
+  const dialog = page.getByRole('dialog', { name: 'An example dialog' });
+  const box = await dialog.getByRole('textbox', { name: 'Due', exact: true }).boundingBox();
+  if (!box) throw new Error('The field is not shown');
+  await page.mouse.move(box.x + 20, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(2, 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+});
+
 test('a menu opens, moves and closes by keyboard', async ({ page }) => {
   const button = page.getByRole('button', { name: 'Actions' });
   await button.focus();

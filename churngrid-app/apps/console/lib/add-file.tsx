@@ -91,7 +91,9 @@ export function useFile() {
     [at, me.token],
   );
   useEffect(() => () => going.current?.abort(), []);
-  return { name, sending, upload, problem, give, again, drop };
+  /** There is one that would have to be sent again. */
+  const held = Boolean(sending) || (upload !== undefined && upload.status !== 'refused');
+  return { name, sending, upload, problem, held, give, again, drop };
 }
 
 export const ACCEPT = ['.csv', '.tsv', '.txt', '.jsonl', '.ndjson', '.json', '.xlsx', '.xlsm', '.xls', '.parquet'];

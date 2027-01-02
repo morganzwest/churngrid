@@ -5,7 +5,7 @@ import { ChevronDown } from './icons.tsx';
 import { List, moved } from './list.tsx';
 import { matching, type Option, plain, SEARCH_FROM } from './search.ts';
 import { useToast } from './toast.tsx';
-import { useValue } from './value.ts';
+import { chosen as sayChosen, useValue } from './value.ts';
 
 /** One choice from a list. More than five options get a search box. A real field underneath keeps forms working. */
 export function Dropdown(props: {
@@ -36,6 +36,7 @@ export function Dropdown(props: {
   const [at, setAt] = useState(0);
   const wrap = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const select = useRef<HTMLSelectElement>(null);
   const typed = useRef({ text: '', at: 0 });
   const chosen = options.find((o) => o.value === value);
   const searches = options.length > SEARCH_FROM;
@@ -63,7 +64,9 @@ export function Dropdown(props: {
     const option = shown[index];
     if (!option) return;
     back();
-    if (option.value !== value) setValue(option.value);
+    if (option.value === value) return;
+    setValue(option.value);
+    sayChosen(select.current);
   };
   const jump = (key: string) => {
     const now = Date.now();
@@ -117,6 +120,7 @@ export function Dropdown(props: {
   return (
     <span className="dd" ref={wrap}>
       <select
+        ref={select}
         name={props.name}
         value={value}
         tabIndex={-1}

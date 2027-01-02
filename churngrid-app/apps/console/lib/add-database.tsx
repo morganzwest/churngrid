@@ -126,7 +126,9 @@ export function useDatabase() {
     [drop, follow],
   );
   useEffect(() => () => going.current?.abort(), []);
-  return { connection, looking, test, link, again, resume, drop };
+  /** There is one that works, or is being looked at, and would have to be made again. */
+  const held = looking || connection?.status === 'ready';
+  return { connection, looking, held, test, link, again, resume, drop };
 }
 
 /** Where a database is and how to sign in to it. A password is never shown again, so it is always entered (FR-34). */

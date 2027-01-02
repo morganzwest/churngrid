@@ -4,7 +4,7 @@ import { useField } from './field.tsx';
 import { ChevronDown } from './icons.tsx';
 import { List, moved } from './list.tsx';
 import { matching, type Option } from './search.ts';
-import { useValue } from './value.ts';
+import { chosen, useValue } from './value.ts';
 
 /** Suggests while typing and accepts anything. For a value that may be new, or one of thousands. */
 export function Suggest(props: {
@@ -41,6 +41,7 @@ export function Suggest(props: {
     if (!option) return;
     close();
     setValue(option.value);
+    chosen(input.current);
     input.current?.focus({ preventScroll: true });
   };
   const onKeyDown = (e: KeyboardEvent) => {
