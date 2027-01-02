@@ -127,7 +127,7 @@ function MonthPopup(props: {
       const stops = [...(popup.current?.querySelectorAll<HTMLElement>('button') ?? [])].filter((b) => b.tabIndex === 0);
       const index = stops.indexOf(e.target as HTMLElement);
       take();
-      return stops[(index + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus();
+      return stops.at(e.shiftKey ? Math.max(index, 0) - 1 : (index + 1) % stops.length)?.focus();
     }
     if (!(e.target as HTMLElement).closest('td')) return;
     const step = {
@@ -150,6 +150,8 @@ function MonthPopup(props: {
       popover="manual"
       role="dialog"
       aria-label="Choose a date"
+      // Safari gives a pressed button no focus. It goes here then, and not outside, which would close this
+      tabIndex={-1}
       onKeyDown={onKeyDown}
     >
       <div className="row apart">

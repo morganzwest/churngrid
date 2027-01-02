@@ -103,6 +103,30 @@ test('a date can be typed or picked', async ({ page }) => {
   await expect(date).toHaveAttribute('aria-invalid', 'true');
 });
 
+test('a press between the buttons of the calendar or the filters leaves them open', async ({ page }) => {
+  await page.getByRole('button', { name: 'Open in a dialog' }).click();
+  const dialog = page.getByRole('dialog', { name: 'An example dialog' });
+  await dialog.getByRole('textbox', { name: 'Due', exact: true }).fill('10/03/2026');
+  await dialog.getByRole('button', { name: 'Open the calendar' }).click();
+  const calendar = page.getByRole('dialog', { name: 'Choose a date' });
+  await calendar.getByText('March 2026', { exact: true }).click();
+  // The focus is inside, and goes round from there
+  await page.keyboard.press('Shift+Tab');
+  await expect(calendar.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+  await calendar.getByRole('button', { name: 'Next month' }).click();
+  await calendar.getByRole('button', { name: 'Wednesday, 15 April 2026' }).click();
+  await expect(calendar).toBeHidden();
+  await expect(dialog.getByRole('textbox', { name: 'Due', exact: true })).toHaveValue('15/04/2026');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  const filters = page.getByRole('group', { name: 'Filters' });
+  await filters.click({ position: { x: 4, y: 4 } });
+  await expect(filters).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(filters).toBeHidden();
+});
+
 test('a list inside a dialog closes before the dialog does', async ({ page }) => {
   const opener = page.getByRole('button', { name: 'Open in a dialog' });
   await opener.click();

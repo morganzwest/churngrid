@@ -45,6 +45,8 @@ export function Filters(props: { filters: readonly FilterChoice[]; onClear: () =
             popover="manual"
             role="group"
             aria-label="Filters"
+            // Safari gives a pressed button no focus. It goes here then, and not outside, which would close this
+            tabIndex={-1}
             onKeyDown={(e) => {
               if (e.key === 'Escape') back();
             }}
