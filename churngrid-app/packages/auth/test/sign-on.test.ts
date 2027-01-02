@@ -235,6 +235,21 @@ describe('who may come in', () => {
     expect(await signIn(org, await invite('owner'))).toEqual({ kind: 'sign-in', fault: 'invited' });
     expect((await on.auth.organisations.team(org.place)).invitations).toHaveLength(2);
   });
+  it('is nobody new after ChurnGrid went back to a backup, until that was compared', async () => {
+    const org = await ready();
+    const { email } = await signedIn(org);
+    const late = `late${next()}@${org.domain}`;
+    await on.t.asAdmin((sql) => sql`update churngrid.notes_kept set line = null`);
+    try {
+      expect(await signIn(org, late)).toEqual({ kind: 'sign-in', fault: 'compares' });
+      // Whoever is a member signs in, and is told inside what it waits for
+      const { session } = await signedIn(org, email);
+      expect((await on.fault(enter(session, org.orgId))).message).toContain('went back to an earlier backup');
+    } finally {
+      await on.t.asAdmin((sql) => sql`update churngrid.notes_kept set line = churngrid.line_now()`);
+    }
+    await signedIn(org, late);
+  });
   it('is one person, whatever the letters', async () => {
     const org = await ready();
     const { email, session } = await signedIn(org);

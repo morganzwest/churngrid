@@ -35,7 +35,7 @@ const {
   sources,
 } = schema;
 let a: Awaited<ReturnType<typeof startScores>>;
-let p: ReturnType<typeof startPrivacy>;
+let p: Awaited<ReturnType<typeof startPrivacy>>;
 let made: Awaited<ReturnType<typeof a.live>>;
 let single: SingleScores;
 let batches: Batches;
@@ -49,7 +49,7 @@ let left: string;
 beforeAll(async () => {
   a = await startScores((o) => ({ ...allWork(o), ...reportWork(o) }));
   reports = new Reports({ ...a.s.parts, people: async () => [] });
-  p = startPrivacy(a.s, a.engined);
+  p = await startPrivacy(a.s, a.engined);
   single = new SingleScores(a.engined, a.s.copies);
   batches = new Batches(a.engined, a.s.copies);
   records = new Records(a.engined, async () => {});

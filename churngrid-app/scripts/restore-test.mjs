@@ -145,6 +145,8 @@ const lastPoint = (after, seconds) =>
     const at = await points();
     return at > after && at;
   });
+const compared = () =>
+  until('the worker to compare', 120, async () => (await psql('select churngrid.went_back()')) === 'f');
 /** A row every second or two until it is told to stop, to see how much of the end is lost. */
 const keepMarking = () => {
   let going = true;
@@ -246,6 +248,7 @@ try {
   const lost = (wrote - (await marks())) / 1000;
   check('at most 5 minutes were lost', lost >= 0 && lost <= 300, `${lost.toFixed(0)} seconds`);
   check('it took at most 2 hours', recovered <= 7200, `${recovered.toFixed(0)} seconds until somebody had signed in`);
+  await compared();
   await post(`${at}/uploads/look`, { id: upload, choices: {} }, who);
   const after = await looked(at, who, upload);
   check('the file is there and can be read', JSON.stringify(after) === JSON.stringify(before));
@@ -312,9 +315,17 @@ try {
     newest <= early,
     `${newest.toISOString()} for ${early.toISOString()}`,
   );
-  await must(['up', '-d', '--no-deps', 'worker']);
   who = await signIn();
-  await until('the worker to compare', 120, async () => (await psql('select churngrid.went_back()')) === 'f');
+  check(
+    'an Owner gets in, and opens nothing before the worker has compared',
+    (await ask('/api/organisations', who)).data.organisations[0]?.held === true &&
+      (await ask(`/api/organisations/${org}/team`, who).then(
+        () => false,
+        (error) => error.message.includes('gave 403'),
+      )),
+  );
+  await must(['up', '-d', '--no-deps', 'worker']);
+  await compared();
   await erased(at, who, request);
   check('the record is gone again, under the same request', !(await isThere(at, who, goal, RECORD)));
   const came = async () => (await ask(`/api/organisations/${org}/came-back`, who)).data.found;

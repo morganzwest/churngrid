@@ -527,3 +527,11 @@ export const WHILE_CLOSED = new Set([
   'POST /workspaces/:workspace/score/files/copy',
   'POST /workspaces/:workspace/notifications/read',
 ]);
+
+/**
+ * All that an Owner can open after ChurnGrid went back to a backup, until the worker has compared that with what happened
+ * since. Somebody who was removed after the backup can be an Owner again for that long, and whoever was erased since is
+ * back in the records. So nothing may be here that changes or copies something, or that shows somebody's data. A new route
+ * is closed until it is added here.
+ */
+export const WHILE_COMPARING = new Set(['GET /installation']);

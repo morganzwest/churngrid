@@ -26,6 +26,8 @@ export const SIGN_ON_FAULTS = {
     'Your provider sent an email address outside the domains that your organisation has proved. Check which address it sends.',
   company:
     'This account belongs to a company whose main domain is not proved here. Prove the main domain of your Google Workspace too.',
+  compares:
+    'ChurnGrid went back to an earlier backup, and nobody can join until it has compared that with what happened since. Try again in a few minutes.',
   suspended: 'Your access is suspended. Ask whoever looks after your company’s accounts.',
   invited: 'You are invited with a role that sign-on does not give. Open the link in the invitation first.',
   person: 'You signed in as somebody else. Sign in as the person you are here.',
@@ -40,6 +42,7 @@ export const OPEN_FAULTS: readonly SignOnFault[] = [
   'provider',
   'unreachable',
   'domain',
+  'compares',
   'suspended',
   'invited',
 ];

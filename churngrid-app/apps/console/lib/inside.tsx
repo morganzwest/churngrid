@@ -38,6 +38,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import { Fragment, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Bell } from './bell.tsx';
 import { Closed } from './closing.tsx';
+import { Comparing } from './comparing.tsx';
 import { Frame, Moment, useSignOut } from './frame.tsx';
 import { NewQuestion } from './goals.tsx';
 import { type Asked, type Here, HereContext } from './here.tsx';
@@ -78,6 +79,7 @@ export function Inside({ children }: { children: ReactNode }) {
   const organisation = organisations?.find((o) => o.workspaces.some((w) => w.id === id));
   const workspace = organisation?.workspaces.find((w) => w.id === id);
   const closed = organisations?.find((o) => o.company);
+  const held = organisations?.some((o) => o.held && !o.company);
   if (me && organisation && workspace)
     return (
       <Within key={workspace.id} {...{ me, organisation, workspace, read }} fault={fault || problem}>
@@ -87,7 +89,13 @@ export function Inside({ children }: { children: ReactNode }) {
   return (
     <Frame me={me} fault={fault || problem} link={['Workspaces', '/workspaces']}>
       {!organisations && !fault && !problem && <Moment />}
-      {organisations && (
+      {organisations && held && (
+        <>
+          <Head title="Not open yet" />
+          <Comparing {...{ organisations, read }} />
+        </>
+      )}
+      {organisations && !held && (
         <>
           <Head title="Workspace not found" />
           <Card>

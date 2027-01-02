@@ -16,6 +16,7 @@ import {
   QUICK,
   startDatabase,
   startObjects,
+  stopIfFails,
   type TestDatabase,
 } from '@churngrid/testing';
 import { LocalKey, Vault } from '@churngrid/vault';
@@ -23,7 +24,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { NOTHING_OUTSIDE } from '../../auth/test/start.ts';
 import { type CannotCompare, Notes, WentBack } from '../src/index.ts';
 
-const { apiKeys, cameBack, deletions, goals, jobs, memberships, recordRequests, scimTokens, workspaces } = schema;
+const { apiKeys, cameBack, deletions, goals, invitations, jobs, memberships, recordRequests, scimTokens, workspaces } =
+  schema;
 type Listed = NoteName & { name: string };
 type On = Awaited<ReturnType<typeof on>>;
 const vault = new Vault(new LocalKey(randomBytes(32)));
@@ -53,6 +55,11 @@ async function on(t: TestDatabase, notes: { name: string; body: Buffer }[] = [],
     stop,
     notes: new Notes({ db: t.db, keeper, vault, shelf, log: (e) => log.push(e) }),
   };
+}
+/** The same on a copy of the backup, which is stopped if the rest does not start. */
+async function onCopy(...rest: [notes?: { name: string; body: Buffer }[], last?: number]) {
+  const t = await copyDatabase(backup);
+  return stopIfFails([t], () => on(t, ...rest));
 }
 const wentBack = async (keeper: Db) =>
   (await keeper.withoutTenant((tx) => tx.execute<{ back: boolean }>(sql`select churngrid.went_back() as back`)))[0]
@@ -126,6 +133,7 @@ const over = (t: TestDatabase, id: string) =>
 
 beforeAll(async () => {
   backup = await startDatabase();
+  closing.push(() => backup.stop());
   const { db } = backup;
   harbour = await makeTenant(db);
   tidewell = await makeTenant(db, 'Tidewell Payroll');
@@ -148,6 +156,12 @@ beforeAll(async () => {
     tx.insert(scimTokens).values({ id: token, orgId: harbour.orgId, hash: randomBytes(32), prefix: 'cgscim' }),
   );
   await ask(db, place.cancelled);
+  await db.withTenant(harbour, (tx) =>
+    tx.insert(invitations).values({
+      ...{ id: newId('invitation'), orgId: harbour.orgId, email: 'robin@harbour.example', name: 'Robin Hale' },
+      ...{ role: 'admin', invitedBy: people.owner, expiresAt: new Date(Date.now() + 7 * 86_400_000) },
+    }),
+  );
   const first = await on(backup);
   await first.notes.write();
   knew = (await first.shelf.last()) ?? 0;
@@ -156,8 +170,8 @@ beforeAll(async () => {
   await backup.db.close();
 
   // From here on the backup does not change any more
-  live = await on(await copyDatabase(backup), before, knew);
-  closing.push(live.stop, () => backup.stop());
+  live = await onCopy(before, knew);
+  closing.push(live.stop);
   const { t } = live;
   requests.known = await erase(t.db, goal, 'C-1', 1);
   requests.inNew = await erase(t.db, await addGoal(t.db), 'C-2', 2);
@@ -232,7 +246,7 @@ describe('what is written down', () => {
 /** The backup, in a new place, with the list. Dropped after each test. */
 const restored: On[] = [];
 const restore = async (notes = all, last: number | undefined = highest) => {
-  const it = await on(await copyDatabase(backup), notes, last);
+  const it = await onCopy(notes, last);
   restored.push(it);
   // What PostgreSQL does by itself when it goes back: it begins another line of history
   await it.t.asAdmin((admin) => admin`update churngrid.notes_kept set line = '00000000'`);
@@ -326,6 +340,40 @@ describe('after a restore', () => {
       );
   });
 
+  it('a removed Owner is out before they could do anything, and the other Owner stays', async () => {
+    const it = await restore();
+    // In the backup both are Owners. Only the other one was left when ChurnGrid went back to it
+    await it.t.asAdmin(
+      (admin) => admin`update churngrid.memberships set role = 'owner' where user_id = ${people.removed}`,
+    );
+    const from = { address: '198.51.100.1', agent: 'Mozilla/5.0 (Windows NT 10.0) Firefox/140.0' };
+    const { organisations } = new Auth({
+      ...{ db: it.db, vault, outside: NOTHING_OUTSIDE, address: 'https://churngrid.example' },
+      ...{ breached: async () => false, passwordCost: QUICK },
+    });
+    const enter = (id: string) =>
+      organisations.enter(
+        { id: 'ses_test', through: null, provedAt: new Date(), strength: 'full', user: { id } } as Place['session'],
+        harbour.orgId,
+        from,
+      );
+    for (const id of [people.removed, people.owner])
+      await expect(enter(id)).rejects.toThrow('went back to an earlier backup');
+    await it.notes.compare();
+    expect(await enter(people.removed)).toBeUndefined();
+    expect(await enter(people.owner)).toMatchObject({ role: 'owner' });
+  });
+
+  it('no invitation from before lets anybody in, until an Owner sends it again', async () => {
+    const it = await restore();
+    await it.notes.compare();
+    const [one] = await it.db.withTenant(harbour, (tx) => tx.select().from(invitations));
+    expect(one?.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
+    // It is about the organisation, so it is not in the trail of a workspace
+    const trail = await it.db.withTenant({ orgId: harbour.orgId, actor: ACTOR }, (tx) => read(tx));
+    expect(trail.map((e) => e.text).join()).toContain('Ended the links of all open invitations (1)');
+  });
+
   it('a deletion is where it was: asked for, cancelled, or going on for good', async () => {
     const it = await restore();
     expect(await it.notes.compare()).toMatchObject({ deletions: 4 });
@@ -390,7 +438,7 @@ describe('when the list is not whole', () => {
     ['all of it is gone', () => [[], undefined]],
   ])('it holds when %s', async (_, what) => {
     const [notes, last] = what();
-    const it = await on(await copyDatabase(backup), notes, last);
+    const it = await onCopy(notes, last);
     restored.push(it);
     await it.t.asAdmin((admin) => admin`update churngrid.notes_kept set line = '00000000'`);
     await held(it, 'missing');
@@ -426,7 +474,7 @@ describe('when the list is not whole', () => {
     await it.notes.write();
   });
   it('an empty list takes nothing away from a database that did not go back', async () => {
-    const it = await on(await copyDatabase(backup));
+    const it = await onCopy();
     restored.push(it);
     expect(await it.notes.compare()).toMatchObject({ back: false });
     expect(it.log).toEqual([{ event: 'notes-gone', last: knew, found: null }]);

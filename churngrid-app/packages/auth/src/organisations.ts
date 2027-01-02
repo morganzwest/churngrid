@@ -12,6 +12,7 @@ import {
   sql,
   type Tenant,
   type Tx,
+  wentBack,
 } from '@churngrid/db';
 import { asPeople, authenticators, links, mails, sessions, users } from '@churngrid/db/people';
 import { append } from '@churngrid/ledger';
@@ -80,10 +81,14 @@ export class Organisations {
     this.#core = core;
   }
 
-  /** Undefined for an organisation the person is not in, exactly as for one that does not exist. Asked at every request. */
-  async enter(session: Session, orgId: string, from: From): Promise<Place | undefined> {
+  /**
+   * Undefined for an organisation the person is not in, exactly as for one that does not exist. Asked at every request.
+   * After ChurnGrid went back to a backup nobody gets in until the two were compared, except for what is `early`. Nobody
+   * knows yet whether this person was removed since, or which of the records belong to somebody who was erased.
+   */
+  async enter(session: Session, orgId: string, from: From, early = false): Promise<Place | undefined> {
     const mine = (await this.#core.organisationsOf(session)).find((o) => o.id === orgId);
-    if (mine?.held && mine.role !== 'owner') throw new AuthFault('refused', COMPARES);
+    if (mine?.held && !early) throw new AuthFault('refused', COMPARES);
     return mine && { tenant: { orgId, actor: person(session.user.id, from) }, role: mine.role, session, from };
   }
   /** The same place, now in one of its workspaces. */
@@ -105,12 +110,16 @@ export class Organisations {
     const { through } = session;
     const mine = (await this.#core.belongs(session.user.id)).filter((o) => !through || o.id === through);
     return Promise.all(
-      mine.map(async ({ id, name, role, company }) => {
+      mine.map(async ({ id, name, role, company, held }) => {
+        const closed = { id, name, role, company, held, runs: false, gone: null, back: false, workspaces: [] };
         // Named, because the person belongs there, but closed until they come through its provider
-        if (company && !through)
-          return { id, name, role, company, runs: false, gone: null, back: false, workspaces: [] };
+        if (company && !through) return closed;
         const tenant: Tenant = { orgId: id, actor: person(session.user.id, from) };
         return this.#core.o.db.withTenant(tenant, async (tx) => {
+          // Whether it looks after the installation that they all share (FR-177)
+          const [it] = await tx.execute<{ runs: boolean }>(sql`select churngrid.runs_installation() as runs`);
+          const runs = it?.runs === true;
+          if (held) return { ...closed, company: null, runs };
           const rows = await tx
             .select({ id: workspaces.id, name: workspaces.name, about: workspaces.about })
             .from(workspaces)
@@ -119,10 +128,8 @@ export class Organisations {
           // Closed, and gone on that day unless an Owner cancels (FR-157)
           const going = await tx.select({ of: deletions.workspaceId, gone: goneAt }).from(deletions);
           const gone = (of: string | null) => going.find((g) => g.of === of)?.gone ?? null;
-          // Whether it looks after the installation that they all share (FR-177)
-          const [it] = await tx.execute<{ runs: boolean }>(sql`select churngrid.runs_installation() as runs`);
           return {
-            ...{ id, name, role, company: null, runs: it?.runs === true, gone: gone(null) },
+            ...{ id, name, role, company: null, held, runs, gone: gone(null) },
             // Whether an Owner has to decide about what a restore brought back (issue 3)
             back: role === 'owner' && (await tx.$count(cameBack)) > 0,
             workspaces: rows.map((w) => ({ ...w, gone: gone(w.id) })),
@@ -336,6 +343,8 @@ export class Organisations {
     const now = this.#core.o.now();
     const link = await this.#link(secret, now);
     const seen = await this.#core.o.db.withTenant(this.#outsider(link.orgId), async (tx) => {
+      // It may have been withdrawn since, or used by somebody who was removed after that
+      if (await wentBack(tx)) throw new AuthFault('refused', COMPARES);
       const [row] = await tx
         .select({
           email: invitations.email,

@@ -33,13 +33,13 @@ const {
   suppressedIds,
 } = schema;
 let a: Awaited<ReturnType<typeof startMaps>>;
-let p: ReturnType<typeof startPrivacy>;
+let p: Awaited<ReturnType<typeof startPrivacy>>;
 let now = new Date();
 beforeAll(async () => {
   a = await startMaps();
   // Nothing here asks the engine for anything
   const engined = { ...a.s.parts, engine: a.s.parts.reader, outside: {} as never };
-  p = startPrivacy(a.s, engined, () => now);
+  p = await startPrivacy(a.s, engined, () => now);
 });
 afterAll(async () => {
   await p?.stop();

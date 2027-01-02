@@ -1,13 +1,14 @@
 /** What a restore has undone, done once more. Each of these can be asked for twice, and the second time does nothing. */
 import { erasureName } from '@churngrid/contract';
-import { and, type Db, eq, isNull, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import { and, type Db, eq, gt, isNull, schema, sql, type Tenant, type Tx } from '@churngrid/db';
 import { append } from '@churngrid/ledger';
 import { enqueue } from '@churngrid/queue';
 import type { NoteKind } from '@churngrid/storage';
 import { z } from 'zod';
 import { ERASE } from './erase.ts';
 
-const { apiKeys, cameBack, deletions, goals, memberships, recordRequests, scimTokens, workspaces } = schema;
+const { apiKeys, cameBack, deletions, goals, invitations, memberships, recordRequests, scimTokens, workspaces } =
+  schema;
 export const SYSTEM = { kind: 'system', id: 'system', route: 'Schedule', address: null } as const;
 
 /** One thing that happened, as it is written down outside. */
@@ -174,6 +175,24 @@ async function member(db: Db, tenant: Tenant, { kind, ref }: Note): Promise<bool
     return shut(false);
   }
 }
+
+/**
+ * Ends the link of every open invitation. Somebody may have withdrawn one since, or have joined with it and been removed,
+ * and nothing says so. An Owner can send each again.
+ */
+export const invited = (db: Db, orgId: string): Promise<void> => {
+  const tenant: Tenant = { orgId, actor: SYSTEM };
+  return db.withTenant(tenant, async (tx) => {
+    const ended = await tx
+      .update(invitations)
+      .set({ expiresAt: sql`now()` })
+      .where(gt(invitations.expiresAt, sql`now()`))
+      .returning({ id: invitations.id });
+    if (!ended.length) return;
+    const text = `Ended the links of all open invitations (${ended.length}). Send those again that still count. ${AFTER}`;
+    await append(tx, tenant, { type: 'member.changed', text, ref: orgId });
+  });
+};
 
 const Key = z.object({ revoked: z.boolean(), expires: z.coerce.date() });
 const key = (db: Db, tenant: Tenant, { ref, body }: Note) =>

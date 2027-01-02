@@ -1,13 +1,21 @@
 /** A worker that erases and clears, on top of what other tests start. */
+import { randomBytes } from 'node:crypto';
 import { connect } from '@churngrid/db';
 import type { WithEngine } from '@churngrid/recipes';
+import { NoteShelf, prepareBuckets } from '@churngrid/storage';
 import { expect } from 'vitest';
 import type { Started, Workspace } from '../../sources/test/start.ts';
-import { Privacy, privacyWork, type RequestPage } from '../src/index.ts';
+import { Notes, Privacy, privacyWork, type RequestPage } from '../src/index.ts';
 
-export function startPrivacy(s: Started, parts: WithEngine, clock?: () => Date) {
+export async function startPrivacy(s: Started, parts: WithEngine, clock?: () => Date) {
+  const { db, vault } = parts;
+  const id = randomBytes(6).toString('hex');
+  const bucket = `notes-${id}`;
+  await prepareBuckets(s.s3, { files: s.bucket, anchors: `notes-locked-${id}`, notes: bucket });
   const keeper = connect(s.t.urls.privacy, { max: 4 });
-  const worker = s.work(privacyWork({ ...parts, keeper }, clock));
+  // As in the worker. Until an erasure is written down outside, the database holds its ID once more
+  const notes = new Notes({ db, keeper, vault, shelf: new NoteShelf({ s3: s.s3, bucket }) });
+  const worker = s.work(privacyWork({ ...parts, keeper, notes }, clock));
   const privacy = new Privacy(parts);
   async function ended(who: Workspace, id: string): Promise<RequestPage> {
     await expect

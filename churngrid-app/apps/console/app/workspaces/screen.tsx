@@ -7,10 +7,14 @@ import { Fragment, useState } from 'react';
 import type { Refused } from '../../lib/ask.ts';
 import { Closed, DeleteDialog } from '../../lib/closing.tsx';
 import { toProvider } from '../../lib/company.ts';
+import { Comparing } from '../../lib/comparing.tsx';
 import { Frame, Moment } from '../../lib/frame.tsx';
 import { useMe } from '../../lib/me.ts';
 import { aRole, NewWorkspace, type Organisation, useOrganisations } from '../../lib/organisations.tsx';
 import { day } from '../../lib/time.ts';
+
+/** One that asks for company sign-on first says so instead. */
+const waits = (o: Organisation) => o.held && !o.company;
 
 export function Screen() {
   const { me, fault } = useMe('inside');
@@ -38,7 +42,9 @@ export function Screen() {
         </Message>
       )}
       {!organisations && !fault && !problem && <Moment />}
+      {organisations?.some(waits) && <Comparing {...{ organisations, read }} />}
       {organisations?.map((o) => {
+        if (waits(o)) return null;
         const add = (
           <Button
             icon={Plus}

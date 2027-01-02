@@ -228,8 +228,9 @@ A drill proves the database. Twice a year, prove the rest too, on another machin
 2. Put your copy of `.env` into `infra/` there. Set `CHURNGRID_BACKUP_FOLDER` to the copy of the folder and `CHURNGRID_ADDRESS=https://localhost`, and take out `CHURNGRID_FRONT` if it is there. On Linux the copy has to belong to user 70: `sudo chown -R 70:70` and the folder.
 3. `cg run --build --rm restore`
 4. `cg up -d --build front engine reader`. That leaves out the programs that write backups and that send emails and webhooks.
-5. Sign in on that machine as an Owner, with a password and a code, and open a client. Nobody else gets in there, and nothing can be changed, because the worker does not run. Write down how long it all took.
-6. **Check with `hostname` that you are on the test machine.** On the real one the next command deletes the database and every file. Then give `cg down --volumes`, and delete the copy of the folder and of `.env`.
+5. `cg run --rm --no-deps worker node main.mjs go-on`. Without the worker nothing compares the backup with what had happened since, and nobody gets in before that. This only compares, and sends nothing.
+6. Sign in on that machine as an Owner, with a password and a code, and open a client. Write down how long it all took.
+7. **Check with `hostname` that you are on the test machine.** On the real one the next command deletes the database and every file. Then give `cg down --volumes`, and delete the copy of the folder and of `.env`.
 
 ## What to watch
 
@@ -381,13 +382,14 @@ Nothing is overwritten: the command stops if there is a database already. If tha
 
 ### After a restore
 
-An earlier backup does not know what happened after it. ChurnGrid compares it with the list that it keeps outside the database. Until that is done nothing is copied, scored, sent or deleted, API keys are refused, and only Owners get in.
+An earlier backup does not know what happened after it. ChurnGrid compares it with the list that it keeps outside the database. Until that is done nothing is copied, scored, sent or deleted, API keys are refused, and nobody can read, change, copy or download anything, not even an Owner. Somebody who was removed since can be an Owner again until then, and whoever was erased is back in the records. People can sign in, and are told what it waits for. Nobody can join. An Owner of the organisation that runs ChurnGrid also sees which part does not work, and why. Usually it takes a few minutes, and then everything opens by itself.
 
 | Since the backup                                      | After the restore                                                                                                                                                                          |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Somebody was erased                                   | Erased again, under the same name, such as ERA-003. If the question was made after the backup, the page Installation shows an Owner what to erase by hand                                  |
 | Somebody was removed or suspended                     | Suspended, until an Owner decides. Only the last Owner still gets in, and the page says so                                                                                                 |
 | An API key or a directory token was closed            | Closed, until an Owner decides                                                                                                                                                             |
+| An invitation was withdrawn, or used                  | The links of all open invitations end, because nothing says which still count. An Owner sends them again from the page Team                                                                |
 | The deletion of a workspace or organisation was asked | Waits again, with all of its 30 days                                                                                                                                                       |
 | Such a deletion was cancelled                         | Is cancelled                                                                                                                                                                               |
 | Its 30 days were over and the removal had begun       | Goes on at once, and removes everything for good. The backup of the database has the organisation's key again, so the list can be read. Without the key only the names of the files can be |

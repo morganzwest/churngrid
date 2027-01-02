@@ -110,9 +110,9 @@ export const lockedFor = (until: Date, now: Date) => {
   });
 };
 
-/** An Owner can look in the meantime, because somebody has to be able to. */
+/** Whoever was shut out since can be an Owner again until then, so this is for everybody. */
 export const COMPARES =
-  'ChurnGrid went back to an earlier backup, and still finds out who was shut out since. Try again in a few minutes.';
+  'ChurnGrid went back to an earlier backup, and still compares it with what happened since. Nobody can read or change anything until that is done, which takes a few minutes. If it goes on for longer, whoever runs ChurnGrid finds what to do in docs/RUNNING.md, under “After a restore”.';
 export const badLink = () => new AuthFault('link', 'This link has been used or is too old. Ask for a new one.');
 export const stillGood = (kind: 'confirm' | 'reset' | 'invite', secret: string, now: Date) =>
   and(eq(links.hash, fingerprint(secret)), eq(links.kind, kind), isNull(links.usedAt), gt(links.expiresAt, now));

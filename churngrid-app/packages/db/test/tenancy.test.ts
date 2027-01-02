@@ -37,6 +37,8 @@ const code = (work: Promise<unknown>) =>
 const tablesIn = (from: object) => Object.values(from).filter((x) => is(x, Table)) as Table[];
 const tables = tablesIn(schema);
 const identity = tablesIn(people);
+/** What is written down for after a restore. Only the worker reads it, with a role of its own. */
+const CLOSED: Table[] = [schema.notesKept, schema.notesWaiting];
 
 describe('a tenant', () => {
   it('sees its own rows and nobody else’s', async () => {
@@ -134,8 +136,15 @@ describe('without a tenant', () => {
     const cross = t.db.withTenant(harbour, (tx) => people.asPeople(tx, () => tx.select().from(schema.workspaces)));
     expect(await code(cross)).toBe('42501');
   });
-  it('every table looks empty', async () => {
-    for (const table of tables)
+  it('what is written down for after a restore cannot be read at all, nor inside a tenant', async () => {
+    for (const table of CLOSED) {
+      const name = getTableName(table);
+      expect(await code(t.db.withoutTenant((tx) => tx.select().from(table))), name).toBe('42501');
+      expect(await code(t.db.withTenant(harbour, (tx) => tx.select().from(table))), name).toBe('42501');
+    }
+  });
+  it('every other table looks empty', async () => {
+    for (const table of tables.filter((one) => !CLOSED.includes(one)))
       expect(await t.db.withoutTenant((tx) => tx.select().from(table)), getTableName(table)).toEqual([]);
   });
 });

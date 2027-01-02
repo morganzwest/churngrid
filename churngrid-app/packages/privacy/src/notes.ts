@@ -18,7 +18,7 @@ import {
 import { CannotOpen, type Vault } from '@churngrid/vault';
 import { z } from 'zod';
 import type { Said } from './said.ts';
-import { again, list, Note, SYSTEM, type Undone } from './undone.ts';
+import { again, invited, list, Note, SYSTEM, type Undone } from './undone.ts';
 
 const { notesKept, notesWaiting } = schema;
 /** One after the other, in one transaction, so they have to be written well within half a minute. */
@@ -273,6 +273,7 @@ export class Notes {
       });
       if (kind) done[kind]++;
     }
+    if (back || done.back) for (const org of known) await invited(this.#o.db, org);
     if (anyway && (lost || done.unread > 0)) for (const org of known) await this.#say(org);
     await shelf.setLast(top);
     await shelf.setMissing(false);

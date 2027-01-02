@@ -2,7 +2,20 @@ import { createHmac, X509Certificate } from 'node:crypto';
 import { domainToASCII } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { type FIRST_ROLES, newId, ROLE_NAMES, SIGN_ON_FAULTS, type SignOnFault } from '@churngrid/contract';
-import { and, asc, eq, inArray, isNotNull, isNull, lt, schema, sql, type Tenant, type Tx } from '@churngrid/db';
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  schema,
+  sql,
+  type Tenant,
+  type Tx,
+  wentBack,
+} from '@churngrid/db';
 import { asPeople, authenticators, passkeys, sessions, users } from '@churngrid/db/people';
 import { append } from '@churngrid/ledger';
 import {
@@ -489,6 +502,8 @@ export class SignOn {
       if (more.length || !looksLikeEmail(email)) throw refuse('email');
       if (!isWritten(email, first)) throw refuse('spelling');
       return await db.withTenant(tenant, async (tx) => {
+        // Somebody asked for the test before ChurnGrid went back to a backup
+        if (kind === 'test' && (await wentBack(tx))) throw refuse('compares');
         // The answer took a moment to check. Held until the end, so that nothing changes under it
         const [now] = await tx
           .select()
@@ -554,6 +569,8 @@ export class SignOn {
     const [known] = await asPeople(tx, () => account().for('key share'));
     if (known?.id !== found?.id) throw refuse('old');
     if (member && member.status !== 'active') throw refuse('suspended');
+    // Joining now would count as the last word about somebody who was removed since
+    if (!member && (await wentBack(tx))) throw refuse('compares');
     const invited = asked && asked.expiresAt > now ? asked : undefined;
     // Those roles are never given by a provider. The link shows that an Owner or an Admin meant this person
     if (!member && (invited?.role === 'owner' || invited?.role === 'admin')) throw refuse('invited');

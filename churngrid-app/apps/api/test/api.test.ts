@@ -28,7 +28,7 @@ import { Webhooks } from '@churngrid/webhooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeApi } from '../src/app.ts';
 import { Installation } from '../src/installation.ts';
-import { ROUTES, WHILE_CLOSED } from '../src/organisations.ts';
+import { ROUTES, WHILE_CLOSED, WHILE_COMPARING } from '../src/organisations.ts';
 
 const HOME = 'https://churngrid.example';
 const PASSWORD = 'otter candle bridge 42';
@@ -820,6 +820,94 @@ describe('every route in an organisation', () => {
       );
     }
     expect((await post(`${at(false)}/keys/revoke`, { id }, headers)).status).toBe(200);
+  });
+  describe('after ChurnGrid went back to a backup, until that was compared (issue 3)', () => {
+    const SAYS = 'went back to an earlier backup';
+    const goneBack = async (work: () => Promise<void>) => {
+      await t.asAdmin((admin) => admin`update churngrid.notes_kept set line = null`);
+      try {
+        await work();
+      } finally {
+        await t.asAdmin((admin) => admin`update churngrid.notes_kept set line = churngrid.line_now()`);
+      }
+    };
+    const sendPiece = (org: string, workspace: string, headers: Record<string, string>) =>
+      app.request(`/api/organisations/${org}/workspaces/${workspace}/uploads/up_1/pieces/0`, {
+        method: 'PUT',
+        body: randomBytes(100),
+        headers: { origin: HOME, 'content-type': 'application/octet-stream', ...headers },
+      });
+
+    it('refuses an Owner every route that is not named, and opens all of them again', async () => {
+      const { headers, org, workspace } = await person();
+      await madeFirst(org);
+      // Nothing that changes or copies something may be named
+      expect([...WHILE_COMPARING].filter((route) => !(route in ROUTES) || !route.startsWith('GET'))).toEqual([]);
+      // With a form that is not valid, so that whatever is let through does nothing
+      const ask = (route: string) => call(route, org, headers, { wrong: true }, workspace);
+      pieces.length = 0;
+      await goneBack(async () => {
+        for (const route of Object.keys(ROUTES)) {
+          const answer = await ask(route);
+          expect(answer.status, route).toBe(WHILE_COMPARING.has(route) ? 200 : 403);
+          if (WHILE_COMPARING.has(route)) continue;
+          const { detail } = await json(answer);
+          expect(detail, route).toContain(SAYS);
+          expect(detail, route).toContain('docs/RUNNING.md');
+        }
+        const piece = await sendPiece(org, workspace, headers);
+        expect(piece.status).toBe(403);
+        expect((await json(piece)).detail).toContain(SAYS);
+        // What is only about the person stays, and says why the rest is closed
+        for (const path of ['/api/me', '/api/account'])
+          expect((await app.request(path, { headers })).status, path).toBe(200);
+        const { organisations } = await json(await app.request('/api/organisations', { headers }));
+        expect(organisations).toMatchObject([{ id: org, held: true, runs: true, workspaces: [] }]);
+      });
+      expect(pieces).toEqual([]);
+      for (const route of Object.keys(ROUTES).filter((r) => r !== 'POST /leave')) {
+        const answer = await ask(route);
+        if (answer.status === 403) expect((await json(answer)).detail, route).not.toContain(SAYS);
+      }
+      expect((await ask('GET /team')).status).toBe(200);
+      expect((await ask('POST /members/role')).status).toBe(422);
+      expect((await sendPiece(org, workspace, headers)).status).toBe(200);
+      const { organisations } = await json(await app.request('/api/organisations', { headers }));
+      expect(organisations).toMatchObject([{ id: org, held: false, workspaces: [{ id: workspace }] }]);
+    });
+
+    it('gives nobody who was removed since the time to become the last Owner', async () => {
+      // An Owner in the backup, and nobody any more when ChurnGrid went back to it
+      const removed = await person();
+      const { org } = removed;
+      const other = newId('user');
+      await t.asAdmin(async (admin) => {
+        await admin`insert into churngrid.users (id, email, name) values (${other}, ${`stays${n}@harbour.example`}, 'Dana Reed')`;
+        await admin`insert into churngrid.memberships (org_id, user_id, role) values (${org}, ${other}, 'owner')`;
+      });
+      const members = () =>
+        t.asAdmin(
+          (admin) => admin`select user_id, role, status from churngrid.memberships where org_id = ${org} order by 1`,
+        );
+      const before = [...(await members())];
+      const tries: [string, object][] = [
+        ['POST /members/role', { id: other, role: 'viewer' }],
+        ['POST /members/remove', { id: other }],
+        ['POST /invitations', { name: 'Robin Hale', email: `more${n}@harbour.example`, role: 'owner' }],
+      ];
+      await goneBack(async () => {
+        for (const [route, form] of tries) {
+          const answer = await call(route, org, removed.headers, form);
+          expect(answer.status, route).toBe(403);
+          expect((await json(answer)).detail, route).toContain(SAYS);
+        }
+        expect([...(await members())]).toEqual(before);
+      });
+      // The same request is a good one. Only the state had refused it
+      const [route, form] = tries[0] ?? ['', {}];
+      expect((await call(route, org, removed.headers, form)).status).toBe(200);
+      expect((await members()).find((m) => m.user_id === other)).toMatchObject({ role: 'viewer' });
+    });
   });
   it('takes a piece of a file from those who may build, and only as one', async () => {
     const { headers, org, workspace } = await person();

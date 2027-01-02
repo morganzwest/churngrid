@@ -9,7 +9,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { addressOf, refuse, tooLarge } from './answers.ts';
 import { makeHubSpotCalls } from './hubspot-calls.ts';
-import { leave, ROUTES, TRIP, WHILE_CLOSED } from './organisations.ts';
+import { leave, ROUTES, TRIP, WHILE_CLOSED, WHILE_COMPARING } from './organisations.ts';
 import { inside, type Services } from './route.ts';
 import { makeScim, SCIM } from './scim.ts';
 import { makePublic } from './v1.ts';
@@ -300,8 +300,14 @@ export function makeApi(options: ApiOptions) {
     c.json({ organisations: await auth.organisations.list(c.get('session'), from(c)) }),
   );
   /** Opens the organisation and perhaps a workspace in it, if this person's role may do this there. */
-  const enter = async (c: C, needs: Permission, org: string, workspace?: string): Promise<Place | Response> => {
-    let place = await auth.organisations.enter(c.get('session'), org, from(c));
+  const enter = async (
+    c: C,
+    needs: Permission,
+    org: string,
+    workspace?: string,
+    early = false,
+  ): Promise<Place | Response> => {
+    let place = await auth.organisations.enter(c.get('session'), org, from(c), early);
     if (place && workspace !== undefined) place = await auth.organisations.open(place, workspace);
     if (!place) return refuse(c, 'not-found', 'There is nothing at this address.');
     if (can(place.role, needs)) return place;
@@ -328,7 +334,7 @@ export function makeApi(options: ApiOptions) {
     const [method = '', path = ''] = name.split(' ');
     app.on(method, `/api/organisations/:org${path}`, signedIn('full'), async (c) => {
       const workspace = path.includes(':workspace') ? (c.req.param('workspace') ?? '') : undefined;
-      const place = await enter(c, needs, c.req.param('org') ?? '', workspace);
+      const place = await enter(c, needs, c.req.param('org') ?? '', workspace, WHILE_COMPARING.has(name));
       if (place instanceof Response) return place;
       if (method !== 'GET' && !WHILE_CLOSED.has(name)) await auth.closing.stillOpen(place);
       const answer = await run(

@@ -96,7 +96,15 @@ test('an Owner sees who came back with a restore, and keeps them out with one pr
     { ...item, kind: 'member', id: 'usr_1', what: 'removed', name: 'Robin Hale', more: 'robin@harbour.example' },
     { ...item, kind: 'key', id: 'key_1', what: 'revoked', name: 'Billing', more: 'cg_1234…', workspace: 'UK clients' },
     {
-      ...{ ...item, kind: 'erasure', id: 'prq_1', what: 'no-question', name: 'ERA-002', more: null },
+      ...{
+        ...item,
+        kind: 'erasure',
+        id: 'prq_1',
+        what: 'no-question',
+        name: 'ERA-002',
+        more: null,
+        workspace: 'UK clients',
+      },
       erase: { record: 'C-1035', same: [], table: 'Clients', column: 'Client ID' },
     },
   ];
@@ -109,7 +117,7 @@ test('an Owner sees who came back with a restore, and keeps them out with one pr
   });
   // Also where somebody else runs the installation
   await open(page, () => well, { runs: false, back: true });
-  await expect(page.getByText('Robin Hale')).toBeVisible();
+  await expect(page.getByText('Robin Hale', { exact: true })).toBeVisible();
   await expect(
     page.getByText('has to be erased again by hand: C-1035 in the column Client ID of Clients'),
   ).toBeVisible();
@@ -120,4 +128,32 @@ test('an Owner sees who came back with a restore, and keeps them out with one pr
   await page.getByRole('button', { name: 'It is done (ERA-002)' }).click();
   await expect(page.getByText('ERA-002')).toHaveCount(0);
   expect(sent).toEqual([{}, { kind: 'erasure', id: 'prq_1', back: false }]);
+});
+
+test('until a restore was compared an Owner sees what it waits for, and then the workspace opens', async ({ page }) => {
+  const problem = 'Some of the list is not there. “After a restore” in docs/RUNNING.md says what to do.';
+  const parts = well.parts.map((p) => (p.name === 'worker' ? { ...p, state: 'fails' as const, problem } : p));
+  let held = true;
+  await inWorkspace(page);
+  // As the API answers then: no workspace is named, and only the Installation can be read
+  await page.route('**/api/organisations', async (route) => {
+    const real = await route.fetch();
+    const { organisations } = await real.json();
+    const now = (o: object) => (held ? { ...o, held, runs: true, workspaces: [] } : o);
+    await route.fulfill({ response: real, json: { organisations: organisations.map(now) } });
+  });
+  await page.route('**/api/organisations/*/installation', (route) => route.fulfill({ json: { ...well, parts } }));
+  const inside = page.url();
+  for (const address of ['/workspaces', inside]) {
+    await page.goto(address);
+    await expect(page.getByText('ChurnGrid went back to an earlier backup.')).toBeVisible();
+    await expect(page.getByText(problem)).toBeVisible();
+    await expect(page.getByText('Workspace not found')).toHaveCount(0);
+    await expect(page.getByText('No workspaces yet')).toHaveCount(0);
+    await looksRight(page);
+  }
+  held = false;
+  // It looks again by itself
+  await expect(page.getByText('ChurnGrid went back to an earlier backup.')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Not open yet');
 });
